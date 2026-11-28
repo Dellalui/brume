@@ -7,7 +7,7 @@ export function horizonFoliageBands(o,level,nearRadius=80){
  const lod=normalizeLOD(level),factor=lod==='max'?3:Number(lod);
  const forced=o.treeConfig?.foliageDetail==='high'||lod==='max',low=o.treeConfig?.foliageDetail==='low';
  const start=low?0:forced?Math.max(nearRadius+32,140):35*factor;
- return {start,end:low?0:start+Math.max(18,24*factor),factor:Math.max(.5,factor),mid:Math.max(nearRadius+48,180*factor),far:Math.max(nearRadius+128,420*factor)};
+ return {start,end:low?0:start+Math.max(18,24*factor),factor:Math.max(.5,factor),mid:Math.max(nearRadius+48,240*factor),far:Math.max(nearRadius+128,500*factor)};
 }
 export function horizonFoliageQuality(distance,bands){
  // Reserve enough detail for movement within the resident sector. The

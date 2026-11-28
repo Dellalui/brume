@@ -3,7 +3,7 @@ import * as T from '../dist/vendor/three.module.min.js';
 import {foliageConfig,foliageClusters,foliageGeometry,foliageShadowClusters,foliageLOD,treeFoliage,fitFoliage} from '../dist/tree-foliage.mjs';
 import {treeTypeConfig,treeVariant} from '../dist/tree-types.mjs';
 import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
-import {foliagePixels,foliageTextureKind,foliageMaterial,foliageAlphaHit,MAX_FOLIAGE_CARDS,FOLIAGE_TEXTURE_SIZE} from '../dist/foliage-cards.mjs';
+import {foliagePixels,foliageMipmaps,FOLIAGE_ALPHA_TEST,foliageTextureKind,foliageMaterial,foliageAlphaHit,MAX_FOLIAGE_CARDS,FOLIAGE_TEXTURE_SIZE} from '../dist/foliage-cards.mjs';
 import {cutTreeGraph} from '../dist/tree-damage.mjs';
 const graph=[[0,0,.5,.3,-1,'round'],[0,0,3,.2,0,'round'],[2,0,4,.09,1,'round'],[3,0,5,.04,2,'taper'],[-2,0,4,.05,1,'taper']];
 const config=treeTypeConfig({key:'oak',foliageDensity:1});
@@ -29,12 +29,22 @@ for(const kind of ['oak','broad','fine','needle','willow','spruce','pine','scale
  assert.equal(pixels.length,128*128*4);
  const alpha=pixels.filter((_,i)=>i%4===3);
  assert(alpha.some(a=>a===0)&&alpha.some(a=>a===255));
+ const cut=Math.ceil(FOLIAGE_ALPHA_TEST*255),cover=a=>a.filter((v,i)=>i%4===3&&v>=cut).length/(a.length/4);
+ const base=cover(pixels),mips=foliageMipmaps(pixels,128);
+ assert(base>.10&&base<.72,kind+' must remain a perforated canopy');
+ assert.equal(mips.length,8);assert.equal(mips[0].data,pixels);
+ for(let i=1;i<mips.length;i++){
+  const m=mips[i];assert.equal(m.width,128>>i);assert.equal(m.data.length,m.width*m.width*4);
+  if(m.width>=8)assert(cover(m.data)>=base-.07,kind+' loses alpha coverage at '+m.width);
+ }
+ assert(mips.at(-1).data[3]>=cut,kind+' vanishes at coarsest mip');
+ assert.deepEqual(mips,foliageMipmaps(pixels,128));
 }
 assert.equal(foliageTextureKind(treeTypeConfig({key:'scots-pine'})),'pine');
 assert.equal(foliageTextureKind(treeTypeConfig({key:'cypress'})),'scale');
 assert.equal(foliageTextureKind(treeTypeConfig({key:'spruce'})),'spruce');
 const leaf=foliageMaterial(T,config),leaf2=foliageMaterial(T,config);
-assert.equal(leaf.map,leaf2.map);assert.equal(leaf.map.image.width,FOLIAGE_TEXTURE_SIZE);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
+assert.equal(leaf.map,leaf2.map);assert.equal(leaf.map.image.width,FOLIAGE_TEXTURE_SIZE);assert.equal(leaf.map.generateMipmaps,false);assert.equal(leaf.map.mipmaps.length,9);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
 assert.equal(foliageAlphaHit(leaf.map,{x:0,y:0}),false);
 const shader={fragmentShader:'#include <normal_fragment_begin>'};leaf.onBeforeCompile(shader);assert(shader.fragmentShader.includes('normal *= faceDirection'));
 for(const c of clusters){
