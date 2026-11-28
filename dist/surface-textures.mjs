@@ -94,8 +94,15 @@ mat4 brumesSurfaceMatrix=modelMatrix;
 #endif
 vec3 brumesSurfaceScale=vec3(length(brumesSurfaceMatrix[0].xyz),length(brumesSurfaceMatrix[1].xyz),length(brumesSurfaceMatrix[2].xyz));
 brumesSurfaceRelative=transformed*brumesSurfaceScale;
-brumesSurfaceOrigin=floor(brumesSurfaceMatrix[3].xyz/${SURFACE_ORIGIN_STEP.toFixed(1)})*${SURFACE_ORIGIN_STEP.toFixed(1)};
-vec3 brumesSurfaceLocalTranslation=brumesSurfaceMatrix[3].xyz-brumesSurfaceOrigin;
+// Keep the root translation separate from the local instance translation.
+vec3 brumesRootAnchor=floor(modelMatrix[3].xyz/${SURFACE_ORIGIN_STEP.toFixed(1)})*${SURFACE_ORIGIN_STEP.toFixed(1)};
+vec3 brumesLocalCenter=modelMatrix[3].xyz-brumesRootAnchor;
+#ifdef USE_INSTANCING
+ brumesLocalCenter+=mat3(modelMatrix)*instanceMatrix[3].xyz;
+#endif
+vec3 brumesAnchorDelta=floor(brumesLocalCenter/${SURFACE_ORIGIN_STEP.toFixed(1)})*${SURFACE_ORIGIN_STEP.toFixed(1)};
+brumesSurfaceOrigin=brumesRootAnchor+brumesAnchorDelta;
+vec3 brumesSurfaceLocalTranslation=brumesLocalCenter-brumesAnchorDelta;
 brumesSurfacePosition=brumesSurfaceRelative+brumesSurfaceLocalTranslation;
 brumesSurfaceWorld=mat3(brumesSurfaceMatrix)*transformed+brumesSurfaceLocalTranslation;
 brumesSurfaceNormal=normal;
@@ -325,7 +332,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    before.call(this,shader,renderer);
    Object.assign(shader.uniforms,uniforms);
    let vertexDeclarations=VERTEX_DECLARATIONS,vertexBody=VERTEX_BODY,fragmentDeclarations=FRAGMENT_LIBRARY;
-   if(spec.terrain){vertexDeclarations+='attribute float surfaceGroundType;\nvarying float brumesGroundType;\n';vertexBody+='brumesGroundType=surfaceGroundType;\n';fragmentDeclarations+='varying float brumesGroundType;\nuniform sampler2D brumesGroundStone;\nuniform sampler2D brumesGroundDirt;\nuniform sampler2D brumesGroundSnow;\n';}
+   if(spec.terrain){vertexDeclarations+='attribute float surfaceGroundType;\nflat varying float brumesGroundType;\n';vertexBody+='brumesGroundType=surfaceGroundType;\n';fragmentDeclarations+='flat varying float brumesGroundType;\nuniform sampler2D brumesGroundStone;\nuniform sampler2D brumesGroundDirt;\nuniform sampler2D brumesGroundSnow;\n';}
    if(spec.grassCap)fragmentDeclarations+='uniform sampler2D brumesGrassTexture;\n';
    shader.vertexShader=vertexDeclarations+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+vertexBody);
@@ -333,7 +340,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v2:'+shaderFlags;
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags;
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;

@@ -27,14 +27,42 @@ const lib=createSurfaceLibrary({createCanvas:()=>null});
 const shader=()=>({uniforms:{},vertexShader:'#include <worldpos_vertex>',fragmentShader:'#include <map_fragment>'});
 for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'grass',face:'side',projection:'box'},{kind:'birchwood',face:'side',projection:'uv'},{kind:'gold',face:'side',projection:'box'}]){
  const m=new T.MeshStandardMaterial();lib.apply(m,options);const s=shader();m.onBeforeCompile(s);
- assert(s.vertexShader.includes('brumesSurfaceMatrix[3].xyz-brumesSurfaceOrigin'));
+ assert(s.vertexShader.includes('brumesLocalCenter-brumesAnchorDelta'));
  assert(s.vertexShader.includes('flat varying vec3 brumesSurfaceOrigin'));
  assert(s.fragmentShader.includes('tileOrigin+ivec2(floor(uv))'));
  assert(s.fragmentShader.includes('brumesQuarterTurn(fract(uv),turn)'));
- assert(m.customProgramCacheKey().includes('brumes-surfaces-v2'));
+ assert(m.customProgramCacheKey().includes('brumes-surfaces-v3'));
  if(options.terrain)assert(s.fragmentShader.includes('brumesTileOrigin(brumesSurfaceOrigin.xz,0.7)'));
  if(options.projection==='uv')assert(s.fragmentShader.includes('brumesUVAnchor=vec2(0.0)'));
  m.dispose();
 }
 lib.dispose();
 console.log('PASS: world-space texture precision, stable global tile identity, material projections and local shader coordinates.');
+
+import {fixture} from '../test-support/three-fixture.mjs';
+import * as W from '../dist/world.mjs';
+const map=W.newInfiniteMap('local-projection','Local');W.prepareBlocks(map);const {x,y}=W.mapSpawn(map);
+W.digGround(map,x,y);W.setBlock(map,x+2,y,0,'dirt');
+map.camera.mode='fly';map.camera.fly={x:x+.123,y:1.6,z:y+.531};
+const {r}=fixture(),opts={map,mode:'mj',building:true,selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'32',shadowDistance:'visible'}};
+r.render(opts);
+const m=r.debug().groundBatch,mat=new T.Matrix4(),p=new T.Vector3();
+assert(m.position.x>100000&&m.position.z>100000);
+let found=false;
+for(let i=0;i<m.count;i++){
+ m.getMatrixAt(i,mat);assert(Math.abs(mat.elements[12])<256&&Math.abs(mat.elements[14])<256);
+ p.setFromMatrixPosition(mat).applyMatrix4(m.matrixWorld);
+ if(p.x===x+.5&&p.z===y+.5){assert.equal(p.y,-1);found=true;}
+}
+assert(found,'world-space crater floor preserved');
+const distant=r.debug().horizon.children.find(m=>m.userData.horizonGround);
+assert(distant.position.x>100000);
+for(let i=0;i<distant.count;i++){distant.getMatrixAt(i,mat);assert(Math.abs(mat.elements[12])<600&&Math.abs(mat.elements[14])<600);}
+for(const mesh of r.debug().reliefGroup.children.filter(m=>m.userData.reliefBatch&&!m.userData.cutOverlay)){
+ assert(mesh.position.x>100000);for(let i=0;i<mesh.count;i++){mesh.getMatrixAt(i,mat);const b=mesh.userData.blocks[i];p.setFromMatrixPosition(mat).applyMatrix4(mesh.matrixWorld);assert(Math.abs(p.x-b.x-.5)<1e-5&&Math.abs(p.z-b.y-.5)<1e-5);}
+}
+const ray=new T.Raycaster(new T.Vector3(x+.5,4,y+.5),new T.Vector3(0,-1,0));
+assert(Math.abs(ray.intersectObject(m)[0].point.y+1)<1e-6,'picking still uses world coordinates');
+const prev=m.instanceMatrix.version;map.camera.fly.x+=.01;r.render(opts);assert.equal(r.debug().groundBatch,m);assert.equal(m.instanceMatrix.version,prev);
+r.dispose();
+console.log('PASS: local ground, horizon and relief matrices preserve world coordinates and picking.');
