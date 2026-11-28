@@ -67,13 +67,27 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    farSun.visible=farSun.castShadow=false;const single=shadowImage(false);const energy=compare(without,single);
    planeGeo.dispose();boxGeo.dispose();pm.dispose();bm.dispose();sun.shadow.dispose();farSun.shadow.dispose();gpu.shadowMap.enabled=false;
    const cascades={darkened,energy};
+   const {applyHorizonFoliageFade}=await import('/dist/horizon-foliage.mjs');
+   const leafScene=new T.Scene(),leafGeo=new T.PlaneGeometry(3,3);
+   const count=leafGeo.attributes.position.count,attr=(name,values,n)=>leafGeo.setAttribute(name,new T.Float32BufferAttribute(Array.from({length:count},()=>values).flat(),n));
+   leafGeo.setAttribute('horizonLowPosition',leafGeo.attributes.position.clone());attr('horizonRank',[2],1);attr('horizonTreeCenter',[0,0,0],3);attr('horizonBands',[0,0,20,80],4);
+   const fadeUniforms={horizonViewer:{value:new T.Vector3()},horizonFactor:{value:1}};
+   const leafMat=new T.MeshStandardMaterial({color:0xffffff,map:tex,alphaTest:.26,side:T.DoubleSide}),leafDepth=new T.MeshDepthMaterial({map:tex,alphaTest:.26,side:T.DoubleSide,depthPacking:T.RGBADepthPacking});
+   applyHorizonFoliageFade(leafMat,fadeUniforms);applyHorizonFoliageFade(leafDepth,fadeUniforms);
+   const leaf=new T.Mesh(leafGeo,leafMat);leaf.customDepthMaterial=leafDepth;leaf.castShadow=true;leafScene.add(leaf,new T.AmbientLight(0xffffff,2));
+   const lc=new T.OrthographicCamera(-2,2,2,-2,.1,20);lc.position.set(0,0,5);lc.lookAt(0,0,0);
+   function leafPixels(distance){fadeUniforms.horizonViewer.value.set(distance,0,0);gpu.render(leafScene,lc);const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);let lit=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]+pixels[i+1]+pixels[i+2]>15)lit++;return lit;}
+   const foliageFade={near:leafPixels(0),far:leafPixels(200)};
+   leaf.material=leafDepth;gpu.render(leafScene,lc);
+   leafGeo.dispose();leafMat.dispose();leafDepth.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,glError};
+   return {repeated,seams,walls,cascades,foliageFade,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
+  assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

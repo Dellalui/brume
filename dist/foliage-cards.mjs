@@ -127,7 +127,7 @@ export function installFoliagePicking(mesh){
 // anchor. Cards use its local frame and never exceed its unrotated bounds.
 // Low detail samples the same deterministic sequence (no crown popping from RNG).
 export function foliageCardGeometry(T,clusters,config,quality='high'){
- const pos=[],col=[],uv=[],norm=[],indices=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low';
+ const pos=[],col=[],uv=[],norm=[],indices=[],lod=[],lowPos=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low',horizon=quality.startsWith('horizon-'),high=quality==='horizon-high',stride=high?1:quality==='horizon-mid'?8:quality==='horizon-far'?16:4;
  // Respect the configured hue, but lift very dark greens just enough for
  // the shadowed canopy. The lighting itself remains controlled by the scene.
  base.lerp(new T.Color('#a2b67a'),.13);
@@ -150,15 +150,19 @@ export function foliageCardGeometry(T,clusters,config,quality='high'){
    const w=(needle?.36:drooping?.29:.38)*(.74+random()*.58);
    const l=(needle?.49:drooping?.63:.48)*(.74+random()*.58);
    const hw=Math.min(.38,w/Math.max(.001,physical(u))),hl=Math.min(.48,l/Math.max(.001,physical(v)));
-   const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=low?1.55:1;
+   const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=low||horizon&&!high?1.55:1;
    // Keep exactly the same random sequence in both LODs.
-   if(low&&i%4)continue;
+   if((low&&i%4)||(horizon&&i%stride))continue;
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+u[j]*x*hw*scale+v[j]*y*hl*scale));
    // Preserve a planar parallelogram and fitted collision bounds.
    const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));
-   for(const q of corners){
-    const local=q.map(a=>a/fit),p=point(local);
+   const lowCorners=horizon&&high?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+u[j]*x*hw*1.55+v[j]*y*hl*1.55)):corners;
+   const lowFit=Math.max(1,...lowCorners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));
+   for(let j=0;j<corners.length;j++){
+    const q=corners[j],local=q.map(a=>a/fit),p=point(local);
     pos.push(...p);col.push(base.r*tint,base.g*tint,base.b*tint);
+    if(horizon){lod.push(i%4?3:i%8?2:i%16?1:0);lowPos.push(...point(lowCorners[j].map(a=>a/lowFit)));}
+
     // Up-biased radial normals give the canopy a soft continuous appearance,
     // without altering the true position or making the leaf emissive.
     const x=local[0]*co-local[2]*si,z=local[0]*si+local[2]*co;
@@ -167,5 +171,5 @@ export function foliageCardGeometry(T,clusters,config,quality='high'){
    uv.push(0,0,1,0,1,1,0,1);indices.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
   }
  }
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));g.setIndex(indices);g.computeBoundingBox();g.computeBoundingSphere();return g;
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));g.setIndex(indices);if(horizon){g.setAttribute('horizonRank',new T.Float32BufferAttribute(lod,1));g.setAttribute('horizonLowPosition',new T.Float32BufferAttribute(lowPos,3));}g.computeBoundingBox();g.computeBoundingSphere();return g;
 }
