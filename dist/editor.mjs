@@ -643,7 +643,7 @@ function commitThrownImpacts(impacts,metrics={}){
   if(selection&&!m.objects.some(o=>o.id===selection))selection=null;
   const t=performance.now();invalidate({removed:result.changes.objects});settleBlockActors();scene.finishImpactEdit(m,terrainEpoch,token,result.changes);metrics['invalidation impacts']=performance.now()-t;const s=performance.now();save();metrics['sauvegarde impacts']=performance.now()-s;const u=performance.now();refresh();metrics['interface impacts']=performance.now()-u;
  }
- if(result.destructive)toast((result.destructive>1?result.destructive+' impacts · ':'')+result.count+' bloc(s) ou couches de sol retirés · '+result.protectedCount+' protégé(s) · '+result.resistedCount+' résistant(s)'+(result.limited?' · limite de 512 éléments par impact':''));
+ if(result.destructive)toast((result.destructive>1?result.destructive+' impacts · ':'')+(result.count-result.changes.treesCut.length-result.changes.treesRemoved.length)+' bloc(s) ou couches de sol retirés'+(result.changes.treesCut.length?' · '+result.changes.treesCut.length+' arbre(s) sectionné(s)':'')+(result.changes.treesRemoved.length?' · '+result.changes.treesRemoved.length+' arbre(s) détruit(s)':'')+' · '+result.protectedCount+' protégé(s) · '+result.resistedCount+' résistant(s)'+(result.limited?' · limite de 512 éléments par impact':''));
 }
 function creativePointerDown(e){
  if(inventoryOpen)return true;if(document.pointerLockElement!==canvas){e.preventDefault?.();captureCreative();return true}const item=heldItem();if(e.button===1){sampleCreative();return true}

@@ -46,22 +46,19 @@ function smoothSamples(points,isRoot=false){
    const t=j/steps,t2=t*t,t3=t2*t;
    const p=add(add(mul(a.p,2*t3-3*t2+1),mul(m0,t3-2*t2+t)),add(mul(b.p,-2*t3+3*t2),mul(m1,t3-t2)));
    const v=add(add(mul(a.p,6*t2-6*t),mul(m0,3*t2-4*t+1)),add(mul(b.p,-6*t2+6*t),mul(m1,3*t2-2*t)));
-   out.push({p,t:unit(v),r:a.r+(b.r-a.r)*t,node:j===0?a.node:null});
+   out.push({p,t:unit(v),r:a.r+(b.r-a.r)*t,node:j===0?a.node:null,edge:b.node??a.node,progress:b.node==null?1:t,endProgress:b.node==null?1:(j+1)/steps});
   }
  }
  const last=points.at(-1);out.push({p:last.p,t:tangent(points.length-1),r:last.r,node:last.node});return out;
 }
-export function unifiedTreeGeometry(T,graph){
+// The renderer and damage system share the exact same curved centerlines.
+const pathCache=new WeakMap(),spanCache=new WeakMap();
+function treePaths(graph){
+ if(pathCache.has(graph))return pathCache.get(graph);
  if(!validTreeGraph(graph))throw Error('Structure végétale invalide.');
+ const paths=[];
  const nodes=graph.map((n,i)=>({i,p:[n[0],n[2],n[1]],r:n[3],parent:n[4],tip:n[5],root:n[6]==='root',children:[]}));
  for(const n of nodes.slice(1))nodes[n.parent].children.push(n);
- const pos=[],normal=[],uv=[],side=[],caps=[],distAt=new Map(),starts=[];
- const vertex=(p,n,u,v)=>{const i=pos.length/3;pos.push(...p);normal.push(...n);uv.push(u,v);return i};
- function cap(sample,u,v,sides,reverse,indices=caps){
-  const n=mul(sample.t,reverse?-1:1),c=vertex(sample.p,n,0,0),ring=[];
-  for(let j=0;j<sides;j++){const a=j*Math.PI*2/sides,x=Math.cos(a)*sample.r,y=Math.sin(a)*sample.r;ring.push(vertex(add(sample.p,add(mul(u,x),mul(v,y))),n,x,y))}
-  for(let j=0;j<sides;j++){const k=(j+1)%sides;if(reverse)indices.push(c,ring[k],ring[j]);else indices.push(c,ring[j],ring[k])}
- }
  function continuation(n){
   if(!n.children.length)return null;
   const incoming=n.parent<0?[0,1,0]:unit(sub(n.p,nodes[n.parent].p));
@@ -82,6 +79,36 @@ export function unifiedTreeGeometry(T,graph){
    if(len(sub(end,last.p))>EPS)points.push({p:end,r:tip.radius,node:null});
   }
   const rootPath=first.root,samples=smoothSamples(points,rootPath),maxR=Math.max(...points.map(p=>p.r)),sides=maxR>.22?12:maxR>.07?10:6,circumference=Math.PI*2*maxR;
+  paths.push({parent,n,samples,maxR,rootPath,sides,circumference});
+  for(const [c,p]of forks)buildPath(c,p);
+ }
+ buildPath(nodes[0]);pathCache.set(graph,paths);return paths;
+}
+export function treeDamageSpans(graph){
+ if(spanCache.has(graph))return spanCache.get(graph);
+ const spans=[],local=p=>[p[0],p[2],p[1]],standing=graph[0][5]!=='broken';
+ for(const path of treePaths(graph)){
+  const samples=path.samples;
+  for(let i=0;i<samples.length-1;i++){
+   const a=samples[i],b=samples[i+1],edge=a.edge;
+   if(!Number.isInteger(edge))continue;
+   const node=graph[edge],parent=graph[node[4]];
+   const root=edge===0||standing&&(node[6]==='root'||node[4]===0&&Math.abs(node[2]-graph[0][2])<=.22&&Math.hypot(node[0]-graph[0][0],node[1]-graph[0][1])>.2);
+   spans.push({edge,a:local(a.p),b:local(b.p),r0:a.r,r1:b.r,t0:a.progress,t1:a.endProgress,root,base:standing&&node[4]===0&&!root});
+  }
+ }
+ spanCache.set(graph,spans);return spans;
+}
+export function unifiedTreeGeometry(T,graph){
+ if(!validTreeGraph(graph))throw Error('Structure végétale invalide.');
+ const pos=[],normal=[],uv=[],side=[],caps=[],distAt=new Map(),starts=[];
+ const vertex=(p,n,u,v)=>{const i=pos.length/3;pos.push(...p);normal.push(...n);uv.push(u,v);return i};
+ function cap(sample,u,v,sides,reverse,indices=caps){
+  const n=mul(sample.t,reverse?-1:1),c=vertex(sample.p,n,0,0),ring=[];
+  for(let j=0;j<sides;j++){const a=j*Math.PI*2/sides,x=Math.cos(a)*sample.r,y=Math.sin(a)*sample.r;ring.push(vertex(add(sample.p,add(mul(u,x),mul(v,y))),n,x,y))}
+  for(let j=0;j<sides;j++){const k=(j+1)%sides;if(reverse)indices.push(c,ring[k],ring[j]);else indices.push(c,ring[j],ring[k])}
+ }
+ for(const {parent,n,samples,rootPath,sides,circumference} of treePaths(graph)){
   let distance=parent?(distAt.get(parent.i)||0):0,u=basis(samples[0].t),v=cross(samples[0].t,u),previousRing=null;
   for(let k=0;k<samples.length;k++){
    const q=samples[k],prior=samples[k-1],next=samples[Math.min(samples.length-1,k+1)];
@@ -98,8 +125,6 @@ export function unifiedTreeGeometry(T,graph){
    if(k===samples.length-1)cap(q,u,v,sides,false,n.tip==='broken'?caps:side);
    previousRing=ring;
   }
-  for(const [c,p]of forks)buildPath(c,p);
  }
- buildPath(nodes[0]);
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex([...side,...caps]);g.addGroup(0,side.length,0);if(caps.length)g.addGroup(side.length,caps.length,1);g.computeBoundingBox();g.computeBoundingSphere();return g;
 }

@@ -2,6 +2,7 @@
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
+import {damageableTree,treeImpactHits,cutTreeGraph,resizeDamagedTree} from './tree-damage.mjs';
 export const PRESETS=RECIPE_PRESETS;
 export const FLIGHT_STYLES=Object.freeze([['orb','Orbe et traînée'],['ribbon','Traînée lumineuse continue'],['beads','Chapelet de boules'],['bare','Boule seule']]);
 export const MAX_RADIUS=6,MAX_REMOVALS=512,IMPACT_MS=3000;
@@ -71,7 +72,7 @@ function impactIndex(map,W){
  if(locks.size)for(const [key,id]of Object.entries(map.blockGroups||{}))if(locks.has(id)){const end=key.lastIndexOf(',');if(end>0)protectedColumns.add(key.slice(0,end))}
  let order=0;
  for(const o of map.objects||[]){
-  if(o.type!=='block')continue;
+  if(o.type!=='block'&&!damageableTree(o))continue;
   const b=W.bounds(o);if(![b.x,b.y,b.w,b.h].every(Number.isFinite))continue;
   const entry={o,b,order:order++};
   for(let y=Math.max(0,Math.floor(b.y/BIN));y<=Math.min(Math.ceil(map.height/BIN)-1,Math.floor((b.y+b.h)/BIN));y++)
@@ -87,7 +88,7 @@ function impactIndex(map,W){
  function groundLocked(x,y){
   if(protectedColumns.has(x+','+y))return true;
   const point={x:x+.5,y:y+.5,z:0};
-  return query(point.x,point.y,point.x,point.y).some(({o})=>locked(o)&&distanceToBox(point,o.x,o.y,0,o.w??1,o.d??1,1,o.facing||0)===0);
+  return query(point.x,point.y,point.x,point.y).some(({o})=>o.type==='block'&&locked(o)&&distanceToBox(point,o.x,o.y,0,o.w??1,o.d??1,1,o.facing||0)===0);
  }
  return {locks,removed,query,locked,groundLocked};
 }
@@ -150,25 +151,26 @@ function createImpactSampler(map,point,W,index,placed,contact){
  return {records,shielded};
 }
 export function planImpact(map,point,item,W,shared=null){
- const cfg=throwConfig(item),plan={voxels:[],objects:[],ground:[],protectedCount:0,resistedCount:0,limited:false};
+ const cfg=throwConfig(item),plan={voxels:[],objects:[],ground:[],trees:[],protectedCount:0,resistedCount:0,limited:false};
  if(!cfg.destroy||!validImpact(map,point,W))return plan;
  const index=shared||impactIndex(map,W),candidates=[],r=cfg.radius,shape=cfg.damageShape,contact=item?.contact;
  const groundHit=contact?.kind==='ground'&&Array.isArray(contact.cell)&&contact.cell.length===2&&contact.cell.every(Number.isInteger)&&W.activeCell(map,...contact.cell);
  const hitGround=groundHit?W.groundAt(map,...contact.cell):null,lateralGround=groundHit&&point.z<hitGround-EPS;
  const xmin=Math.max(0,Math.floor(point.x-r)),xmax=Math.min(map.width-1,Math.floor(point.x+r)),ymin=Math.max(0,Math.floor(point.y-r)),ymax=Math.min(map.height-1,Math.floor(point.y+r));
- const placed=[];
+ const placed=[],trees=[];
  for(const {o,b:bounds}of index.query(xmin,ymin,xmax+1,ymax+1)){
+  if(damageableTree(o)){trees.push(o);continue}
   const w=o.w??1,d=o.d??1,h=o.height??1,z=W.elevation(o,map);
   if(![o.x,o.y,z,w,d,h].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
   const b=boxInfo(point,o.x,o.y,z,w,d,h,o.facing||0);
   placed.push({o,id:o.id,b,bounds,locked:index.locked(o),source:b.qx<=EPS&&b.qy<=EPS&&b.qz<=EPS&&!(contact?.kind==='object'&&contact.id===o.id),solid:W.BLOCKS[o.material]?.solid!==false,loss:materialHardness(o.material)*.35});
  }
  const sampler=createImpactSampler(map,point,W,index,placed,contact);
- function candidate(entry,material,distance,locked,tx,ty,tz,direct=false){
+ function candidate(entry,material,distance,locked,tx,ty,tz,direct=false,resistance=materialHardness(material)){
   if(direct)distance=0; // direct contact is eligible even for a hollow shape
   if(distance>r)return;
   if(locked){plan.protectedCount++;return}
-  const remaining=cfg.power-distance-materialHardness(material);
+  const remaining=cfg.power-distance-resistance;
   if(remaining<0){plan.resistedCount++;return}
   candidates.push({...entry,distance,remaining,tx,ty,tz,direct});
  }
@@ -212,13 +214,20 @@ export function planImpact(map,point,item,W,shared=null){
   const px=clamp(b.lx,-b.w/2+Math.min(.0001,b.w/4),b.w/2-Math.min(.0001,b.w/4)),py=clamp(b.ly,-b.d/2+Math.min(.0001,b.d/4),b.d/2-Math.min(.0001,b.d/4));
   candidate({kind:'object',id:o.id,objectId:o.id},o.material,distance,v.locked,b.cx+px*b.c-py*b.s,b.cy+px*b.s+py*b.c,clamp(point.z,b.z+Math.min(.0001,b.h/4),b.z+b.h-Math.min(.0001,b.h/4)),direct);
  }
+ for(const o of trees){
+  const z=W.elevation(o,map),direct=contact?.kind==='object'&&contact.id===o.id;
+  for(const h of treeImpactHits(o,z,point,shape,r,impactVolumeDistance,direct)){
+   const resistance=materialHardness(o.material||'oak')*clamp(.35+2*h.radius,.35,1.35);
+   candidate({kind:'tree',id:o.id,objectId:o.id,edge:h.edge,t:h.t,vital:h.vital},o.material||'oak',h.distance,index.locked(o),h.tx,h.ty,h.tz,!!h.direct,resistance);
+  }
+ }
  candidates.sort((a,b)=>Number(!!b.direct)-Number(!!a.direct)||a.distance-b.distance||(b.z??0)-(a.z??0));
  let accepted=0;
  for(const b of candidates){
   if(!b.direct&&b.kind!=='ground'&&sampler.shielded(b,b.remaining)){plan.resistedCount++;continue}
   if(accepted===MAX_REMOVALS){plan.limited=true;break}
   accepted++;const {remaining,tx,ty,tz,voxelId,objectId,direct,...hit}=b;
-  (b.kind==='voxel'?plan.voxels:b.kind==='ground'?plan.ground:plan.objects).push(hit);
+  (b.kind==='voxel'?plan.voxels:b.kind==='ground'?plan.ground:b.kind==='tree'?plan.trees:plan.objects).push(hit);
  }
  return plan;
 }
@@ -266,16 +275,32 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
  }
  const ids=new Set(plan.objects.map(o=>o.id));
  if(ids.size){const before=map.objects.length;map.objects=map.objects.filter(o=>{const keep=!ids.has(o.id)||o.type!=='block'||o.locked||o.protected||locks.has(o.group);if(!keep){changes?.objects.push(o.id);shared?.removed.add(o.id)}return keep});count+=before-map.objects.length}
+ // Work on the stored graph, not the generation recipe: damage persists.
+ const byTree=new Map();
+ for(const hit of plan.trees||[]){if(!byTree.has(hit.id))byTree.set(hit.id,[]);byTree.get(hit.id).push(hit)}
+ if(byTree.size){
+  const removedTrees=new Set();
+  for(const o of map.objects){
+   const hits=byTree.get(o.id);
+   if(!hits||!damageableTree(o)||o.locked||o.protected||locks.has(o.group))continue;
+   const graph=cutTreeGraph(o.treeGraph,hits);
+   if(graph===o.treeGraph)continue;
+   count++;
+   if(!graph){removedTrees.add(o.id);shared?.removed.add(o.id);if(changes){changes.objects.push(o.id);(changes.treesRemoved??=[]).push(o.id)}}
+   else{resizeDamagedTree(o,graph);if(changes)(changes.treesCut??=[]).push(o.id)}
+  }
+  if(removedTrees.size)map.objects=map.objects.filter(o=>!removedTrees.has(o.id));
+ }
  return count;
 }
 // Preserve impact order and the per-impact removal/protection rules while
 // letting the editor commit one transaction for simultaneous hits.
 export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null){
- let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[]};let index=null;
+ let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[],treesCut:[],treesRemoved:[]};let index=null;
  for(const {point,item} of impacts){
   if(item.destroy===false)continue;
   destructive++;const t=metrics?performance.now():0;index??=impactIndex(map,W);const plan=planImpact(map,point,item,W,index);if(metrics)metrics['calcul dégâts']=(metrics['calcul dégâts']||0)+performance.now()-t;
-  if(plan.voxels.length||plan.objects.length||plan.ground.length){
+  if(plan.voxels.length||plan.objects.length||plan.ground.length||plan.trees.length){
    if(!changed){beforeChange();changed=true}
    const t=metrics?performance.now():0;count+=applyImpact(map,plan,W,changes,index);if(metrics)metrics['coupe blocs']=(metrics['coupe blocs']||0)+performance.now()-t;
   }

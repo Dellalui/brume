@@ -2,6 +2,7 @@
 // A segment traverses only crossed XY columns and nearby static colliders;
 // no dependency on visible chunks, rendered geometry, or the camera.
 import {hasBlockForm,shapeRayEntry} from './block-forms.mjs';
+import {damageableTree,treeRayEntry} from './tree-damage.mjs';
 const EPS=1e-8,BIN=4,indices=new WeakMap();
 function interval(p,d,min,max,lo,hi){
  if(Math.abs(d)<EPS)return p>=min&&p<=max?[lo,hi]:null;
@@ -29,7 +30,7 @@ function colliderIndex(map,W){
  const bins=new Map();
  for(const o of map.objects){
   if(W.character(o))continue;
-  const b=W.collisionBounds(o);if(![b.x,b.y,b.w,b.h].every(Number.isFinite))continue;
+  const b=damageableTree(o)?W.bounds(o):W.collisionBounds(o);if(![b.x,b.y,b.w,b.h].every(Number.isFinite))continue;
   for(let y=Math.max(0,Math.floor(b.y/BIN));y<=Math.min(Math.ceil(map.height/BIN)-1,Math.floor((b.y+b.h)/BIN));y++)
    for(let x=Math.max(0,Math.floor(b.x/BIN));x<=Math.min(Math.ceil(map.width/BIN)-1,Math.floor((b.x+b.w)/BIN));x++){const k=x+','+y;let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(o)}
  }
@@ -46,6 +47,7 @@ function verticalEntry(z,d,min,max,lo,hi){
 function objectEntry(o,map,W,from,d,max){
  if(o.visible===false||W.isDoor(o)&&o.open)return Infinity;
  if(o.type==='block'?!W.BLOCKS[o.material||'stone']?.solid:!(o.blocking||o.blocksSight))return Infinity;
+ if(damageableTree(o))return treeRayEntry(o,W.elevation(o,map),from,d,max);
  if(hasBlockForm(o))return shapeRayEntry(o,from,d,max,W.elevation(o,map));
  const center=W.center(o),z=W.elevation(o,map),h=(o.height||1)*(o.scale||1);
  let w=o.w||1,depth=o.d||1,angle=o.facing||0;
