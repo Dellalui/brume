@@ -61,20 +61,25 @@ export function createReliefSectorPlans(){
   let order=0;for(const o of scope.visibleObjects){const k=sector(o.x+o.w/2,o.y+o.d/2);objectSectors.set(o.id,k);objectOrder.set(o.id,order++);collect(k,'objects',o)}
   for(const e of scope.earth){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'earth',e)}
   const large=true;
-  const pending=[];let reused=0;
+  const pending=[],wholeNatural=new Set();let reused=0;
   for(const [k,src]of sources){
    const token=scope.earthTokens?.get(k);
    if(token&&!useLocal&&!src.columns.length&&!src.objects.length)earthTokens.set(k,token);
-   const naturalOnly=token&&earthTokens.has(k)&&state?.map===map&&state.context===context&&state.earthTokens?.get(k)===token;
+   // A fully included natural-only sector has no view-dependent faces:
+   // its earth token captures the same ground and neighbor samples.
+   // Reuse it across streaming windows, not just identical region keys.
+   const wholeSector=(()=>{const [cx,cy]=k.split(',').map(Number);return cx*16>=origin.x&&cy*16>=origin.y&&(cx+1)*16<=origin.x+size.x&&(cy+1)*16<=origin.y+size.y})();
+   if(wholeSector&&earthTokens.has(k))wholeNatural.add(k);
+   const naturalOnly=token&&earthTokens.has(k)&&state?.map===map&&(state.context===context||wholeSector&&state.wholeNatural?.has(k))&&state.earthTokens?.get(k)===token;
    const prior=(useLocal&&!dirty.has(k)||naturalOnly)?state?.entries.get(k):null;
    if(prior){entries.set(k,prior);reused++;continue}
    entries.set(k,null);pending.push({key:k,src});
   }
-  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,images:opts.images,groupsById}};
+  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,images:opts.images,groupsById}};
  }
  function finish(job,results){
   if(job.base!==state||results.length!==job.pending.length)throw Error('Outdated relief sector result');
-  const {map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,objectOrder,large}=job;
+  const {map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large}=job;
   const {occ,cut}=job.args,objects=new Map(map.objects.map(o=>[o.id,o]));
   for(let i=0;i<results.length;i++){
    const {key,entry}=results[i];if(key!==job.pending[i].key)throw Error('Unexpected relief sector');
@@ -99,7 +104,7 @@ export function createReliefSectorPlans(){
    }
    for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false))plans.push({...plan,signature:reliefSignature(plan.cells)});
   }
-  state={map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,specialGroups};
+  state={map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,specialGroups};
   return {groups:new Map(specialGroups),plans,earth:new Map([...entries].filter(([,e])=>e.earth.length).map(([k,e])=>[k,e.earth]))};
  }
  function buildPrepared(job){return finish(job,job.pending.map(({key,src})=>({key,entry:buildReliefSector(src,job.args)})))}
