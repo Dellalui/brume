@@ -1,9 +1,10 @@
 import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
+import {normalizeWorldTime} from './world-clock.mjs';
 export const MAX_MOONS=4;
 export const DEFAULT_MOONS=[{name:'Sélène',color:'#dae8ff',size:1.25,phase:.86,orbitOffset:0,ring:false,ringWidth:.65,ringTilt:24,ringColor:'#c3ae91'}];
-export const ENV_DEFAULTS={enabled:false,hour:14,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,wind:.25,quality:'balanced',weather:'clear',intensity:.55,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
-export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
+export const ENV_DEFAULTS={enabled:false,hour:14,day:1,clockRunning:false,clockRate:60,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,wind:.25,quality:'balanced',weather:'clear',intensity:.55,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
+export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,...normalizeWorldTime(map.environment),moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
 export function environmentLight(e){const altitude=Math.sin((e.hour-6)/12*Math.PI),day=Math.max(0,altitude),dawn=Math.max(0,1-Math.abs(altitude)*5),wet=e.weather==='rain'?.65:1;return{day,sun:Math.max(0,(altitude-.07)/.93)*wet,ambient:(.10+day*.45)*(1-e.clouds*.15),color:new T.Color(day<.30?'#ffb47a':'#fff2d8'),angle:(e.hour-6)/12*Math.PI,dawn};}
 export function seasonColor(color,season){const c=new T.Color(color);if(season==='winter')c.lerp(new T.Color('#dce6e5'),.72);if(season==='autumn')c.lerp(new T.Color('#a7763d'),.35);if(season==='spring')c.lerp(new T.Color('#67944c'),.2);return c}
 // Split the advected noise origin in CPU double precision. The lattice

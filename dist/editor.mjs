@@ -41,7 +41,8 @@ import {mountSettings} from './canvas-settings.mjs';
 import {renderer} from './scene.mjs';
 import {rememberInspector,organizeInspector} from './interface.mjs';
 import {mountWorkspace,syncDockState,organizeSceneSettings,applyGraphicsProfile,cameraSnapshot,normalizeSearch} from './workspace-ui.mjs';
-import {environmentLight} from './environment.mjs';
+import {environmentLight,environmentSettings} from './environment.mjs';
+import {createWorldClock,weatherAction,formatWorldHour} from './world-clock.mjs';
 var workspaceUI,canvasHUD;
 let inventoryOpen=false,inventoryQuery='',inventoryFamily='all',contextState=null;
 function closeContext(){if(contextState){contextState=null;canvasHUD?.schedule()}}
@@ -62,6 +63,7 @@ let world=loaded.world;
 if(!world.playerVisionRevision){for(const m of world.maps)for(const o of m.objects)if(W.character(o)){o.vision??={range:12,dark:2};if(o.vision.angle==null||o.vision.angle===150)o.vision.angle=180;if(o.vision.far==null||o.vision.far===(o.vision.range||12)+6)o.vision.far=64}world.playerVisionRevision=1}
 C.initBuilder(world);expireEffects(world);W.upgradePhysics(world);W.upgradePresentation(world);W.upgradeBlockWorld(world);for(const m of world.maps)rebuildConnections(m);const recoverySnapshot=capture(world),recoveredActors=W.repairEmbeddedActors(world),recoveredTrees=world.maps.reduce((n,m)=>n+removeUnsupportedTrees(m,W).length,0);
 const map=()=>world.maps.find(m=>m.id===world.active)||world.maps[0];
+const worldClock=createWorldClock();let clockSavedAt=0,clockVisionMap=null,clockVisionAmbient=null;
 let selection=map().objects.find(W.character)?.id||null,lastActor=selection,mode='play',tool='select',adding=null,viewMode='mj',group='decor',drag=null,aim=null,hover=null,drawBrush=null,route=[],routeFor=null,moving=null,dirty=true,lights=null,vision=new Set(),lightCache=new Map(),pendingDraw=false,panelZ=25,notesTimer,nextEffectClockCheck=0,addingVariant='oak',placementYaw=0,paletteDrag=null,terrainEpoch=0,visionEpoch=0,visibilityKey='',previewTimer=null,previewCell=null,heldArrows=new Set(),sight=new Map(),sightDisplay=new Map(),sightAllowed=new Set(),sightContext='',sightTime=0;
 const images=new Map(),imageLoading=new Map(),undo=[],redo=[],explorations=new Map(),collapsed=new Set();if(recoveredActors||recoveredTrees)undo.push(recoverySnapshot);for(let g of map().groups)if((map().objects.filter(o=>o.group===g.id).length+Object.values(map().blockGroups||{}).filter(id=>id===g.id).length)>12)collapsed.add(g.id);
 const selected=()=>map().objects.find(o=>o.id===selection),actor=()=>{let a=selected();return a&&W.character(a)?a:map().objects.find(o=>o.id===lastActor&&W.character(o))};
@@ -338,6 +340,36 @@ function renderResourceBars(o,form){let section=document.createElement('details'
 function focusObject(o){if(map().camera.mode==='fly'){recenterPlayer(o);schedule();return}if(['first','third'].includes(map().camera.mode)){map().camera.followId=o.id;schedule();return}if(map().camera.mode==='fly'){let p=W.center(o);map().camera.fly={x:p.x+4,y:W.elevation(o,map())+5,z:p.y+4};schedule();return}let p=W.center(o),screen=scene.screen(p.x,p.y,W.elevation(o,map()));map().camera.panX+=canvas.clientWidth/2-screen.x;map().camera.panY+=canvas.clientHeight/2-screen.y;schedule()}
 function deleteObject(o){if(locked(o)){toast('Déverrouillez l’élément ou son groupe avant de le supprimer.');return}change(()=>{const m=map();m.objects=m.objects.filter(a=>a.id!==o.id);if(o.type==='block')removeUnsupportedTrees(m,W,{columns:new Set(),areas:[W.bounds(o)]});selection=null});toast('Élément supprimé · Ctrl+Z pour restaurer.')}
 function duplicate(o){let copy=structuredClone(o);copy.id=uid();copy.name+=' · copie';copy.locked=false;copy.x+=1;copy.y+=1;if(W.isSegment(copy)){copy.x2+=1;copy.y2+=1}if(copy.surface){copy.surface.block.x+=1;copy.surface.block.y+=1;if(!W.blockAt(map(),copy.surface.block.x,copy.surface.block.y,copy.surface.block.z)){toast('Aucun bloc pour soutenir le cadre copié.');return}}let error=W.placementError(map(),copy);if(error){toast(error);return}change(()=>{map().objects.push(copy);selection=copy.id})}
+// Environment-only changes must not invalidate terrain, paths or geometry.
+function syncClockLighting(m,force=false){
+ const e=environmentSettings(m);
+ if(!e.enabled||!e.syncLight)return;
+ const l=environmentLight(e);
+ Object.assign(m.lighting,{ambient:l.ambient,sunAngle:l.angle,sunPower:l.sun*.65});
+ if(force||clockVisionMap!==m||Math.abs(l.ambient-(clockVisionAmbient??-1))>=.025){
+  clockVisionMap=m;clockVisionAmbient=l.ambient;
+  if(lights)lights={...lights,samples:new Map()};
+  lightCache.clear();visibilityKey='';dirty=true;
+ }
+}
+function editWeather(action,value){
+ if(viewMode!=='mj')return;
+ const m=map(),next=environmentSettings(m);
+ if(!weatherAction(next,action,value))return;
+ remember();m.environment=next;worldClock.reset();syncClockLighting(m,true);
+ // The season participates in the existing terrain and horizon cache keys.
+ // No global terrain revision is needed for weather or clock controls.
+ save();renderLighting();canvasHUD?.schedule();schedule();
+}
+function tickWorldClock(){
+ const m=map(),now=performance.now();
+ if(!worldClock.tick(m,now,!document.hidden))return;
+ syncClockLighting(m);
+ const field=$('#env-hour');if(field&&document.activeElement!==field)setValue(field,m.environment.hour);
+ const label=$('#env-clockReadout');if(label)setText(label,formatWorldHour(m.environment.hour));
+ canvasHUD?.schedule();schedule();
+ if(now-clockSavedAt>=10000){clockSavedAt=now;save()}
+}
 function renderLighting(){syncEnvironmentUI(map(),change);organizeSceneSettings(document);let l=map().lighting;$('#ambient').value=l.ambient;$('#ambientLabel').textContent=Math.round(l.ambient*100)+' %';$('#sunAngle').value=l.sunAngle*180/Math.PI;$('#sunPower').value=l.sunPower;$('#shadows').checked=l.shadows;$('#bounce').checked=l.bounce}
 function renderRoster(){$('.encounter').hidden=!map().combat?.active;let list=combatants();world.turn=W.mod(world.turn||0,Math.max(1,list.length));$('#roster').replaceChildren();for(let[o,i]of list.map((o,i)=>[o,i])){let b=document.createElement('button');b.textContent=o.name+' · '+o.hp+' PV';b.classList.toggle('turn',i===world.turn);b.onclick=()=>selectObject(o.id);$('#roster').append(b)}$('#roundLabel').textContent=map().combat?.active?'COMBAT · TOUR '+world.round:'HORS COMBAT';$('#nextTurn').disabled=!map().combat?.active;$('#combatMode').textContent=map().combat?.active?'⚔ Participants':'⚔ Combat'}
 function renderJournal(){$('#notes').value=map().notes||'';$('#log').replaceChildren();for(let e of world.log.slice(0,30)){let d=document.createElement('div');d.className='entry';d.textContent=e.text;let s=document.createElement('small');s.textContent=e.time;d.append(s);$('#log').append(d)}}
@@ -524,9 +556,9 @@ function editingTarget(target){return !!target&&(['INPUT','SELECT','TEXTAREA','B
 function clearNavigationInput(){stopCreativeStroke();heldArrows.clear();flyKeys.clear();pressedActions.clear();flyTime=0;}
 document.addEventListener('keydown',keyDown);document.addEventListener('keyup',keyUp);
 document.addEventListener('focusin',e=>{if(editingTarget(e.target))clearNavigationInput()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();save()}});
+document.addEventListener('visibilitychange',()=>{worldClock.reset();if(document.hidden){gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();save()}});
 window.addEventListener('blur',()=>{clearNavigationInput();endDrag(true)});
-window.addEventListener('resize',()=>{if(innerWidth<=1120){const open=Array.from(document.querySelectorAll('.panel:not([hidden]):not(.legacy-build-data)'));for(const p of open.slice(1))p.hidden=true}syncPanels();schedule()});window.addEventListener('pagehide',()=>{gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();stopMovement();save()});new ResizeObserver(schedule).observe(canvas);preload();save();refresh();if(loaded.recovered)toast(loaded.canSave?'Sauvegarde illisible : copie de récupération conservée, monde de démonstration chargé.':'Sauvegarde illisible ou inaccessible : écriture suspendue pour préserver vos données.');else if(recoveredActors||recoveredTrees)toast([recoveredActors?recoveredActors+' personnage(s) replacé(s)':'',recoveredTrees?recoveredTrees+' arbre(s) sans appui retiré(s)':''].filter(Boolean).join(' · ')+' · Annuler disponible.');
+window.addEventListener('resize',()=>{if(innerWidth<=1120){const open=Array.from(document.querySelectorAll('.panel:not([hidden]):not(.legacy-build-data)'));for(const p of open.slice(1))p.hidden=true}syncPanels();schedule()});window.addEventListener('pagehide',()=>{gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();stopMovement();save()});new ResizeObserver(schedule).observe(canvas);preload();save();refresh();window.setInterval(tickWorldClock,1000);if(loaded.recovered)toast(loaded.canSave?'Sauvegarde illisible : copie de récupération conservée, monde de démonstration chargé.':'Sauvegarde illisible ou inaccessible : écriture suspendue pour préserver vos données.');else if(recoveredActors||recoveredTrees)toast([recoveredActors?recoveredActors+' personnage(s) replacé(s)':'',recoveredTrees?recoveredTrees+' arbre(s) sans appui retiré(s)':''].filter(Boolean).join(' · ')+' · Annuler disponible.');
 
 function effectConfig(){return{kind:$('#castKind').value,color:$('#castColor').value,size:Number($('#castSize').value),speed:Number($('#castSpeed').value),density:Number($('#castDensity').value),duration:Number($('#castDuration').value),permanent:$('#castPermanent').checked}}
 function castAt(point){const config=effectConfig();if(!config.permanent&&(!Number.isFinite(config.duration)||config.duration<1||config.duration>300)){toast('Durée attendue : 1 à 300 secondes.');return false}let candidate={...map(),effects:[...(map().effects||[])]},result=launchEffect(candidate,config,point,uid());if(result.error){toast(result.error);return false}change(()=>{map().effects=candidate.effects;map().effectsVisible=true});setTool('select');showPanel('effectsPanel');ensureEffectClock();toast(W.FX[config.kind].name+(config.permanent?' · persistant':' · '+config.duration+' secondes'));return true}
@@ -833,7 +865,8 @@ workspaceUI=mountWorkspace(document,{
 if(innerWidth<=1120)$('#inspectorPanel').hidden=true;
 syncPanels();
 canvasHUD=mountCanvasHUD(document,{
- state:()=>({building:mode==='build'&&viewMode==='mj',player:playerHudData(),interaction:interactionHint,monitor:monitoredActors(),propertiesOpen:viewMode==='mj'&&!$('#inspectorPanel').hidden&&!document.body.classList.contains('workspace-focus'),propertiesId:inspectedVoxel?.map===map()?activationKey(inspectedVoxel.ref):selection,camera:{mode:map().camera.mode,keyboard:$('#keyboardLayout').value||'auto',locked:document.pointerLockElement===canvas,angle:Math.round(W.mod(map().camera.angle,W.TAU)*180/Math.PI)},open:viewMode==='mj'&&inventoryOpen,category:creativeCategory,query:inventoryQuery,family:inventoryFamily,families:W.BLOCK_CATEGORIES,items:inventoryOpen&&!['zone','settings','trees'].includes(creativeCategory)?filteredInventory():[],slots:viewMode==='mj'?C.initBuilder(world).slots.map(canvasItem):[],active:C.initBuilder(world).active,canControl:!!actor(),selection:viewMode==='mj'&&mode==='play'&&!document.body.classList.contains('workspace-focus')&&selected()?{name:selected().name,meta:W.character(selected())?(W.TYPES[selected().type]+' · '+(selected().hp??0)+' PV'):(W.TYPES[selected().type]||selected().type),character:W.character(selected()),id:selected().id,pinned:monitorConfig(map()).ids.includes(selected().id),bars:W.character(selected())?W.displayBars({...selected(),showHealth:true}):[],body:bodyCondition(selected())}:null,context:contextState}),
+ state:()=>({building:mode==='build'&&viewMode==='mj',weather:viewMode==='mj'?environmentSettings(map()):null,player:playerHudData(),interaction:interactionHint,monitor:monitoredActors(),propertiesOpen:viewMode==='mj'&&!$('#inspectorPanel').hidden&&!document.body.classList.contains('workspace-focus'),propertiesId:inspectedVoxel?.map===map()?activationKey(inspectedVoxel.ref):selection,camera:{mode:map().camera.mode,keyboard:$('#keyboardLayout').value||'auto',locked:document.pointerLockElement===canvas,angle:Math.round(W.mod(map().camera.angle,W.TAU)*180/Math.PI)},open:viewMode==='mj'&&inventoryOpen,category:creativeCategory,query:inventoryQuery,family:inventoryFamily,families:W.BLOCK_CATEGORIES,items:inventoryOpen&&!['zone','settings','trees'].includes(creativeCategory)?filteredInventory():[],slots:viewMode==='mj'?C.initBuilder(world).slots.map(canvasItem):[],active:C.initBuilder(world).active,canControl:!!actor(),selection:viewMode==='mj'&&mode==='play'&&!document.body.classList.contains('workspace-focus')&&selected()?{name:selected().name,meta:W.character(selected())?(W.TYPES[selected().type]+' · '+(selected().hp??0)+' PV'):(W.TYPES[selected().type]||selected().type),character:W.character(selected()),id:selected().id,pinned:monitorConfig(map()).ids.includes(selected().id),bars:W.character(selected())?W.displayBars({...selected(),showHealth:true}):[],body:bodyCondition(selected())}:null,context:contextState}),
+ weatherAction:editWeather,weatherAdvanced:()=>{if(viewMode!=='mj')return;openWorkspacePanel('lightPanel');$('#scene-tab-weather')?.click()},
  closeProperties:()=>closePanel('inspectorPanel'),toggleMonitor,moveMonitor,collapseMonitor,selectMonitored:id=>{if(viewMode==='mj')selectObject(id)},portrait:id=>images.get(id),rotatePortrait:delta=>{if(viewMode==='mj'&&selected())turnPortrait(portraitAngle+delta)},
  cameraAction:id=>{if(id==='keyboard'){const e=$('#keyboardLayout'),m=['auto','azerty','qwerty'];e.value=m[(m.indexOf(e.value)+1)%3];e.onchange()}else if(id==='light')cyclePlayerLight();else if(id==='captureCamera'&&document.pointerLockElement===canvas)document.exitPointerLock?.();else if(['captureCamera','rotateLeft','rotateRight','zoomIn','zoomOut','fit','focus'].includes(id))$('#'+id).click();canvasHUD?.schedule()},
  toggle:()=>toggleInventory(),close:()=>toggleInventory(false),category:id=>{creativeCategory=id;inventoryQuery='';inventoryKey='';renderInventory()},search:q=>{inventoryQuery=q;renderInventory()},family:id=>{inventoryFamily=id;renderInventory()},equip:(item,index)=>assignSlot(item,index),slot:equipSlot,settings:openCreativeSettings,zone:equipZone,
