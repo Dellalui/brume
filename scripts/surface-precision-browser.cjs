@@ -189,7 +189,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const cam=new T.PerspectiveCamera(35,1,.05,2000);cam.position.set(s.x+140,75,s.y+80);cam.lookAt(s.x+140,0,s.y+120);
     gpu.render(gs,cam);const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);
     let colored=0;for(let i=0;i<pixels.length;i+=4)if(!(pixels[i]>220&&pixels[i+1]<30&&pixels[i+2]>220))colored++;
-    generationMetrics={heights:heights.size,smooth:genLayer.stats().horizonSmoothTriangles,seams:genLayer.stats().horizonSeamTriangles,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
+    generationMetrics={oceanDepth:genLayer.group.children.find(m=>m.userData.naturalWater)?.geometry.attributes.oceanDepth?.count||0,heights:heights.size,smooth:genLayer.stats().horizonSmoothTriangles,seams:genLayer.stats().horizonSeamTriangles,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
     genLayer.dispose();fm.dispose();wm.dispose();water.dispose();
    }
    const workerPlan=await new Promise((resolve,reject)=>{
@@ -213,7 +213,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
-  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
+  assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{

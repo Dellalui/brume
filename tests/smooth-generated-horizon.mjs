@@ -14,7 +14,7 @@ for(let i=-20;i<=20;i++)for(let j=-20;j<=20;j++)assert.equal(sampleGeneratedTerr
 const cam=new T.PerspectiveCamera();cam.position.set(x,15,y);
 const region=createRenderRegion(cam,map),plan=horizonPlan(map,region,512,indexGroundEdits(map));
 const p=plan.smooth,edges=new Map();
-assert(p.indices.length>1000&&p.seamPositions.length>0&&p.waterPositions.length>0);assert(p.waterPositions.length/9<=plan.tiles.length*2);
+assert(p.indices.length>1000&&p.seamPositions.length>0&&p.waterPositions.length>0);assert(p.waterPositions.length/9<=p.indices.length/3+plan.tiles.length*2);assert.equal(p.waterDepths.length,p.waterPositions.length/3);assert(p.waterDepths.some(d=>d>4)&&p.waterDepths.some(d=>d<1));
 assert(p.positions.every(Number.isFinite));assert(p.positions.some((v,i)=>i%3===1&&Math.abs(v*2-Math.round(v*2))>.01));
 let slopes=0;
 for(let i=0;i<p.indices.length;i+=3){
@@ -45,6 +45,6 @@ assert(mesh.geometry.attributes.liquidColorA&&mesh.geometry.attributes.liquidCol
 map.camera.mode='fly';map.camera.fly={x,y:15,z:y};
 const {r}=fixture();r.render({map,mode:'mj',building:true,selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'32',lod:'1'}});
 const smooth=r.debug().horizon.children.find(m=>m.userData.horizonSmooth),sea=r.debug().horizon.children.find(m=>m.userData.naturalWater);
-assert(smooth?.geometry.index.count>0);assert(sea?.material.customProgramCacheKey().includes('brumes-ocean-opaque-v1')&&!sea.material.transparent&&sea.material.depthWrite);
+assert(smooth?.geometry.index.count>0);assert(sea?.material.customProgramCacheKey().includes('brumes-ocean-fresnel-v2')&&!sea.material.transparent&&sea.material.depthWrite);
 assert(r.stats().horizonSmoothTriangles>0);r.dispose();
 console.log('PASS: continuous terrain, shared LOD edges, clipped water, unchanged voxel heights and shared water block material.');

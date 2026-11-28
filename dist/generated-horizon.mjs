@@ -10,7 +10,7 @@ function cachedHeight(g,x,y){let c=smoothCache.get(g);if(!c){c=new Map();smoothC
 export function terrainLodStep(size,quality='1'){
  // Powers of two keep adjacent grids aligned; even the coarsest tile
  // retains eight subdivisions per side at normal quality.
- const high=quality==='2'||quality==='3'||quality==='max';return Math.max(1,size*(size>=8?(high?2:4):(quality==='0.5'?4:high?1:2)));
+ const high=quality==='2'||quality==='3'||quality==='max';return Math.max(1,size*(quality==='0.5'?4:high?1:quality==='1.5'&&size<=4?1:2));
 }
 export function clipWaterTriangle(triangle,level=0){
  const poly=[];
@@ -31,7 +31,7 @@ export function clipWaterTriangle(triangle,level=0){
 // its edge at the fine grid's vertices (no T-junctions or overlapping skirts).
 export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
  const rects=[],walls=[],owners=new Map(),winter=map.environment?.season==='winter';
- const positions=[],indices=[],types=[],colors=[],seamPositions=[],waterPositions=[],vertices=new Map();
+ const positions=[],indices=[],types=[],colors=[],seamPositions=[],waterPositions=[],waterDepths=[],vertices=new Map();
  const ox=region.origin.x,oy=region.origin.y;
  for(const t of tiles){
   const x=t.x*16,y=t.y*16,w=Math.min(t.size*16,map.width-x),d=Math.min(t.size*16,map.height-y);
@@ -53,8 +53,12 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
  };
  const point=i=>positions.slice(i*3,i*3+3);
  function triangle(a,b,c){indices.push(a,b,c);}
- // Opaque sea-level cover is clipped by actual terrain depth.
- function waterCover(x,y,w,d){const a=x-ox,b=y-oy,c=a+w,e=b+d,h=.002;waterPositions.push(a,h,b,a,h,e,c,h,e,a,h,b,c,h,e,c,h,b);}
+ function waterTriangle(a,b,c){
+  for(const i of [a,b,c]){const p=point(i);waterPositions.push(p[0],.002,p[2]);waterDepths.push(-p[1]);}
+ }
+ // Fully deep tiles retain a single quad. Coastal cells carry the
+ // actual piecewise-linear bathymetry so shallow colors follow the shore.
+ function waterCover(x,y,w,d){const a=x-ox,b=y-oy,c=a+w,e=b+d,h=.002;waterPositions.push(a,h,b,a,h,e,c,h,e,a,h,b,c,h,e,c,h,b);waterDepths.push(8,8,8,8,8,8);}
  // For exact surfaces, the old lower-cell ownership remains unchanged.
  // The only exception is a smooth neighbor: its edge builds the seam.
  for(const r of rects)for(const [dx,dy]of dirs){
@@ -102,16 +106,17 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
  for(const tile of new Set(owners.values())){
   if(tile.exact)continue;
   const {x,y,w,d,step}=tile;
-  let wet=false;
+  let wet=false,deep=true;const wetTriangles=[];
   for(let j=y;j<y+d;j+=step)for(let i=x;i<x+w;i+=step){
    const a=Math.min(i+step,x+w),b=Math.min(j+step,y+d),center=vertex((i+a)/2,(j+b)/2);
    const ring=[...edge(tile,i,j,i,b,-1,0,i===x).slice(0,-1),...edge(tile,i,b,a,b,0,1,b===y+d).slice(0,-1),...edge(tile,a,b,a,j,1,0,a===x+w).slice(0,-1),...edge(tile,a,j,i,j,0,-1,j===y).slice(0,-1)];
    const planar=ring.length===4&&Math.abs(positions[center*3+1]-(positions[ring[0]*3+1]+positions[ring[1]*3+1]+positions[ring[2]*3+1]+positions[ring[3]*3+1])/4)<.14;
-   if(planar){triangle(ring[0],ring[1],ring[2]);triangle(ring[0],ring[2],ring[3]);}
-   else for(let k=0;k<ring.length;k++)triangle(center,ring[k],ring[(k+1)%ring.length]);
-   wet||=ring.some(i=>positions[i*3+1]<0)||positions[center*3+1]<0;
+   function face(u,v,w){triangle(u,v,w);const h=Math.min(positions[u*3+1],positions[v*3+1],positions[w*3+1]);if(h<0){wet=true;wetTriangles.push(u,v,w);}}
+   if(planar){face(ring[0],ring[1],ring[2]);face(ring[0],ring[2],ring[3]);}
+   else for(let k=0;k<ring.length;k++)face(center,ring[k],ring[(k+1)%ring.length]);
+   deep&&=ring.every(i=>positions[i*3+1]<=-4)&&positions[center*3+1]<=-4;
   }
-  if(wet)waterCover(x,y,w,d);
+  if(wet){if(deep)waterCover(x,y,w,d);else for(let i=0;i<wetTriangles.length;i+=3)waterTriangle(wetTriangles[i],wetTriangles[i+1],wetTriangles[i+2]);}
  }
- return {rects,tiles,walls,chunks,smooth:{positions,indices,types,colors,seamPositions,waterPositions}};
+ return {rects,tiles,walls,chunks,smooth:{positions,indices,types,colors,seamPositions,waterPositions,waterDepths}};
 }
