@@ -161,7 +161,7 @@ void main(){
  const weatherUniforms={time:{value:0},snow:{value:0},strength:{value:.5},origin:{value:new T.Vector3()},wind:{value:.25}};
  const rainMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:weatherUniforms,vertexShader:`attribute float seed,floorHeight;uniform float time,snow,strength,wind;uniform vec3 origin;varying float vVisible;void main(){vec3 p=position+origin;p.y=origin.y+18.-mod(position.y+time*mix(13.,1.2,snow),18.);p.x+=sin(time*.7+seed*20.)*snow*(.25+wind*.55)+wind*.4;vVisible=step(floorHeight+.08,p.y)*step(seed,strength);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(mix(110.,75.,snow)/max(1.,-mv.z),mix(2.,3.,snow),mix(10.,7.,snow));}`,fragmentShader:`uniform float snow,wind;varying float vVisible;void main(){vec2 p=gl_PointCoord-.5;p.x-=p.y*wind*.32*(1.-snow);float a=snow>.5?1.-smoothstep(.18,.48,length(p)):(1.-smoothstep(.03,.13,abs(p.x)))*(1.-smoothstep(.2,.5,abs(p.y)));gl_FragColor=vec4(mix(vec3(.62,.78,.9),vec3(.95,.98,1.),snow),a*vVisible*.6);}`});
  const weather=new T.Points(geo,rainMat);weather.frustumCulled=false;weather.name='Météo locale GPU';scene.add(weather);let weatherKey='';
- return{sky,weather,uniforms,update(map,camera,time){
+ return{sky,weather,uniforms,update(map,camera,time,horizonDistance=0){
  const e=environmentSettings(map),l=environmentLight(e);
  sky.visible=e.enabled;sky.position.copy(camera.position);
  const wet=e.weather==='clear'?0:Math.max(0,Math.min(1,e.intensity)),overcast=Math.max(0,(e.clouds-.55)/.45),darkness=Math.min(.78,wet*.42+overcast*.26);
@@ -171,8 +171,9 @@ void main(){
  const haze=e.enabled?e.weatherFog:0;
  fogTint.copy(uniforms.horizon.value).multiplyScalar(.18+.82*l.day);
  uniforms.weatherFog.value=haze;
- atmosphericFog.color.copy(fogTint);atmosphericFog.density=haze*haze*.065;
- if(haze>0)scene.fog=atmosphericFog;else if(scene.fog===atmosphericFog)scene.fog=null;
+ const aerialHaze=e.enabled&&horizonDistance>0?Math.min(.003,1.05/Math.max(320,horizonDistance)):0;
+ atmosphericFog.color.copy(fogTint);atmosphericFog.density=Math.max(aerialHaze,haze*haze*.065);
+ if(haze>0||aerialHaze>0)scene.fog=atmosphericFog;else if(scene.fog===atmosphericFog)scene.fog=null;
  uniforms.time.value=time;uniforms.coverage.value=e.quality==='off'?0:e.clouds;
  uniforms.steps.value=e.quality==='high'?24:e.quality==='low'?8:12;
  uniforms.cloudHeight.value=e.cloudHeight;uniforms.wind.value=e.wind;uniforms.day.value=l.day;

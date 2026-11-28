@@ -25,6 +25,7 @@ function ancestors(keys,max){
 // is never an extra plane underneath the detailed ground or inactive chunks.
 export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
  if(!region||radius<=0)return {rects:[],tiles:[],walls:[],chunks:0};
+ region=region.terrainView||region;
  const nx=Math.ceil(map.width/CHUNK),ny=Math.ceil(map.height/CHUNK),max=2**Math.ceil(Math.log2(Math.max(nx,ny,1)));
  const ox=region.origin.x,oy=region.origin.y;
  const left=Math.max(0,Math.floor((ox-radius)/CHUNK)),top=Math.max(0,Math.floor((oy-radius)/CHUNK)),right=Math.min(nx,Math.ceil((ox+radius)/CHUNK)),bottom=Math.min(ny,Math.ceil((oy+radius)/CHUNK));
@@ -181,7 +182,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
     const m=new T.Mesh(g,wallMaterial);m.position.copy(group.children.find(m=>m.userData.horizonSmooth).position);m.castShadow=m.receiveShadow=true;m.userData.horizonSeam=true;m.raycast=()=>{};group.add(m);
    }
   }
-  if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial,plan.smooth?.waterPositions);if(water)group.add(water);}
+  if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial,plan.smooth?.waterPositions,plan.smooth?.waterDepths,(x,y)=>-W.groundAt(map,x-.001,y-.001));if(water)group.add(water);}
   const wallBins=new Map();
   for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
   for(const [k,list]of wallBins){

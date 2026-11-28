@@ -39,8 +39,8 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   }
   if(region!==current.region&&!pending){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region};
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:region.origin,chunks:[...region.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
+   pending={id:++serial,region};const visual=region.terrainView||region;
+   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null};}
   }
   return {region:current.region,plan};
