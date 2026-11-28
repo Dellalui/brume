@@ -35,7 +35,7 @@ assert.deepEqual(nearLeaves.attributes.position.array,low.attributes.position.ar
 assert(mid.index.count<nearLeaves.index.count&&far.index.count<mid.index.count);
 const posSet=new Set(Array.from({length:nearLeaves.attributes.position.count},(_,i)=>[nearLeaves.attributes.position.getX(i),nearLeaves.attributes.position.getY(i),nearLeaves.attributes.position.getZ(i)].join(',')));
 for(let i=0;i<far.attributes.position.count;i++)assert(posSet.has([far.attributes.position.getX(i),far.attributes.position.getY(i),far.attributes.position.getZ(i)].join(',')),'retained card coordinates are identical');
-assert.equal(horizonFoliageQuality(100,bands),'horizon-low');assert.equal(horizonFoliageQuality(800,bands),'horizon-far');
+assert.equal(horizonFoliageQuality(100,bands),'horizon-low');assert.equal(horizonFoliageQuality(263,bands),'horizon-low');assert.equal(horizonFoliageQuality(800,bands),'horizon-far');
 assert(horizonFoliageBands(tree,'3',80).mid>bands.mid);
 for(const g of [low,nearLeaves,mid,far])g.dispose();
 const foliage=r.debug().horizon.children.find(m=>m.userData.horizonFoliage);

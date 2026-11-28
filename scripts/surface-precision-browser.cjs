@@ -101,8 +101,31 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    lib.setQuality('detail');
    const photoSeams=[0,.003,.021].map(offset=>({offset,...compare(oblique(131100,131100,offset),oblique(131100,131100,offset,16))}));
    og.dispose();om.dispose();terrain.dispose();dirt.dispose();
+   // Render the real foliage atlas at progressively smaller pixel footprints.
+   // Compare the custom mip chain against uncorrected hardware downsampling.
+   const {foliageTexture,FOLIAGE_ALPHA_TEST}=await import('/dist/foliage-cards.mjs');
+   const atlasScene=new T.Scene(),atlasGeo=new T.PlaneGeometry(1,1),atlasCamera=new T.OrthographicCamera(-1,1,1,-1,.1,10);
+   atlasCamera.position.z=3;
+   const atlasMetrics=[];
+   for(const key of ['oak','birch','fir','willow']){
+    const map=foliageTexture(T,{key}),raw=new T.DataTexture(map.image.data,map.image.width,map.image.height,T.RGBAFormat);
+    raw.colorSpace=T.SRGBColorSpace;raw.magFilter=T.LinearFilter;raw.minFilter=T.LinearMipmapLinearFilter;raw.generateMipmaps=true;raw.needsUpdate=true;
+    const mat=new T.MeshBasicMaterial({map,alphaTest:FOLIAGE_ALPHA_TEST,side:T.DoubleSide}),mesh=new T.Mesh(atlasGeo,mat);atlasScene.add(mesh);
+    function coverage(texture,size){
+     mat.map=texture;mesh.scale.setScalar(size/128);let count=0;
+     // Average four subpixel offsets to avoid a lucky pixel alignment.
+     for(const shift of [[0,0],[.25,0],[0,.25],[.5,.5]]){
+      mesh.position.set(shift[0]/128,shift[1]/128,0);gpu.render(atlasScene,atlasCamera);
+      const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);
+      for(let i=0;i<data.length;i+=4)if(data[i]+data[i+1]+data[i+2]>15)count++;
+     }return count/(4*size*size);
+    }
+    for(const size of [32,16,8,4])atlasMetrics.push({key,size,coverage:coverage(map,size),uncorrected:coverage(raw,size)});
+    atlasScene.remove(mesh);mat.dispose();raw.dispose();
+   }
+   atlasGeo.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -110,6 +133,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
   for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
+  for(const m of metrics.atlasMetrics){assert(m.coverage>0,JSON.stringify(m));assert(m.coverage+.05>=m.uncorrected,JSON.stringify(m));}
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
