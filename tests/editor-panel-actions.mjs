@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {parseHTML} from 'linkedom';
 import {syncDockState} from '../dist/workspace-ui.mjs';
+import {isInfiniteMap} from '../dist/chunk-index.mjs';
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
 const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 const {document}=parseHTML(html);
 const lines=source.split('\n');
 const fn=name=>{const line=lines.find(l=>l.startsWith('function '+name+'('));assert(line,name+' missing');return line};
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
-const scheduled=[],camera={mode:'fly',angle:0,tilt:.45,fly:{x:4,y:5,z:6}};
-const c=vm.createContext({document,$,$$,syncDockState,playerCameraMode:()=> 'first',cameraFromHeading:a=>-a-Math.PI/4,canvasHUD:{schedule(){}},inventoryOpen:false,innerWidth:1600,viewMode:'mj',mode:'play',creativeReady:true,workspaceUI:{setFocus(){},refresh(){}},renderEffectLayer(){},schedule(){scheduled.push(1)},toggleInventory(){},localStorage:{removeItem(){}},toast(){},selected:()=>({id:'actor'}),actor:()=>({id:'actor',facing:0}),map:()=>({width:32,height:32,camera}),canvas:$('#map'),stopCreativeStroke(){},stopMovement(){},clearNavigationInput(){},recenterPlayer(){},renderCreative(){},refresh(){},setTool(){},setBuildTab(){},buildTab:'catalog',tool:'select',adding:null,drawBrush:null,dirty:false,W:{FX:{},TYPES:{}},structuredClone});
+let worldType='limited';const scheduled=[],camera={mode:'fly',angle:0,tilt:.45,fly:{x:4,y:5,z:6}};
+const c=vm.createContext({document,$,$$,syncDockState,playerCameraMode:()=> 'first',cameraFromHeading:a=>-a-Math.PI/4,canvasHUD:{schedule(){}},inventoryOpen:false,innerWidth:1600,viewMode:'mj',mode:'play',creativeReady:true,workspaceUI:{setFocus(){},refresh(){}},renderEffectLayer(){},schedule(){scheduled.push(1)},toggleInventory(){},localStorage:{removeItem(){}},toast(){},selected:()=>({id:'actor'}),actor:()=>({id:'actor',facing:0}),map:()=>({width:32,height:32,camera,worldType}),canvas:$('#map'),stopCreativeStroke(){},stopMovement(){},clearNavigationInput(){},recenterPlayer(){},renderCreative(){},refresh(){},setTool(){},setBuildTab(){},buildTab:'catalog',tool:'select',adding:null,drawBrush:null,dirty:false,W:{FX:{},TYPES:{},isInfiniteMap},structuredClone});
 vm.runInContext(['syncPanels','showPanel','closePanel','resetLayout','syncWorkspace','setView','setMode'].map(fn).join('\n'),c);
 const run=s=>vm.runInContext(s,c);
 const panel=id=>document.getElementById(id);
@@ -48,6 +49,11 @@ run("syncWorkspace();showPanel('lightPanel')");assert(!open('lightPanel'),'MJ pa
 run("setView('mj');setMode('build');syncWorkspace()");assert.equal(c.mode,'build');assert.equal(camera.mode,'fly');
 run("setMode('play');syncWorkspace()");assert.equal(c.mode,'play');
 assert(scheduled.length>0);
+const extensionButtons=[...document.querySelectorAll('[data-tool="extend"]')];assert(extensionButtons.length);
+worldType='infinite';run("tool='extend';syncWorkspace()");
+assert(extensionButtons.every(b=>b.hidden&&b.disabled));assert.equal(c.tool,'select');
+worldType='limited';run('syncWorkspace()');
+assert(extensionButtons.every(b=>!b.hidden&&!b.disabled));
 assert(!/\bof\s+(?<!\$)\$\((?:'[^']*'|"[^"]*")\)\s*\)/.test(source),'querySelector must not be iterated directly');
 // Deselect must also clear the remembered actor, otherwise player controls
 // can still target that actor even when the selection card disappears.

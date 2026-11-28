@@ -58,8 +58,8 @@ export function voxelRayClear(map,a,b,z0,z1){
 }
 export function* voxelPath(map,actor,destination,legal,Heap){
  if(![actor.x,actor.y,destination.x,destination.y].every(Number.isFinite)||destination.z!==undefined&&!Number.isFinite(destination.z))return [];
- const active=new Set(map.chunks),surfaceCache=new Map(),edgeCache=new Map();
- const levels=(x,y)=>{const k=key(x,y);if(!surfaceCache.has(k))surfaceCache.set(k,x<0||y<0||x>=map.width||y>=map.height||!active.has(Math.floor(x/16)+','+Math.floor(y/16))?[]:surfaces(map,x,y,actor.bodyHeight||1.6));return surfaceCache.get(k)};
+ const surfaceCache=new Map(),edgeCache=new Map();
+ const levels=(x,y)=>{const k=key(x,y);if(!surfaceCache.has(k))surfaceCache.set(k,!activeCell(map,x,y)?[]:surfaces(map,x,y,actor.bodyHeight||1.6));return surfaceCache.get(k)};
  const encode=p=>p.x+','+p.y+','+p.z;
  const canStep=(a,b)=>{const k=encode(a)+':'+encode(b);if(!edgeCache.has(k))edgeCache.set(k,legal(a,b));return edgeCache.get(k)};
  const start={x:Math.floor(actor.x),y:Math.floor(actor.y),z:surfaceNear(map,actor.x,actor.y,actor.voxelZ??blockHeight(map,actor.x,actor.y),Infinity,actor.bodyHeight||1.6)};
