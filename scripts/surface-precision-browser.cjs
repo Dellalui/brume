@@ -134,7 +134,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const streamingCamera=new T.PerspectiveCamera();streamingCamera.position.set(spawn.x,8,spawn.y);
    const hr=createRenderRegion(streamingCamera,craterMap);
    horizonLayer.update({map:craterMap,mode:'mj',terrainEpoch:1},hr,512,indexGroundEdits(craterMap),streamingCamera);
-   const hc=new T.PerspectiveCamera(35,1,.05,3000);hc.position.set(px+4,2.8,pz-12);hc.lookAt(px+4,-.4,pz+4);
+   // Keep the full frame below the true horizon, so any sky pixel is a leak.
+   const hc=new T.PerspectiveCamera(18,1,.05,3000);hc.position.set(px+4,2.8,pz-12);hc.lookAt(px+4,-.4,pz+4);
    function skyPixels(wallsVisible){
     for(const m of horizonLayer.group.children)if(m.userData.horizonWall)m.visible=wallsVisible;
     gpu.render(hs,hc);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);

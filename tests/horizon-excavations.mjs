@@ -30,7 +30,7 @@ r.render(opts);
 const meshes=r.debug().horizon.children.filter(m=>m.userData.horizonWall);
 assert(meshes.length===4);
 assert(meshes.every(m=>m.material.depthWrite&&!m.material.transparent&&m.castShadow&&m.receiveShadow));
-const mat=new T.Matrix4(),p=new T.Vector3(),ray=new T.Raycaster(new T.Vector3(cx+3,-.5,cy+2),new T.Vector3(1,0,0));
+const mat=new T.Matrix4(),p=new T.Vector3(),ray=new T.Raycaster(new T.Vector3(cx+3,-.5,cy+2.25),new T.Vector3(1,0,0));
 let hits=0;
 for(const m of meshes){
  const old=m.raycast;m.raycast=T.InstancedMesh.prototype.raycast;
