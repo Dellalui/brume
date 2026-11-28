@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {foliageConfig,foliageClusters,foliageGeometry,foliageShadowClusters,foliageLOD,treeFoliage,fitFoliage} from '../dist/tree-foliage.mjs';
-import {treeTypeConfig} from '../dist/tree-types.mjs';
+import {treeTypeConfig,treeVariant} from '../dist/tree-types.mjs';
+import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
 import {foliagePixels,foliageTextureKind,foliageMaterial,foliageAlphaHit} from '../dist/foliage-cards.mjs';
 import {cutTreeGraph} from '../dist/tree-damage.mjs';
 const graph=[[0,0,.5,.3,-1,'round'],[0,0,3,.2,0,'round'],[2,0,4,.09,1,'round'],[3,0,5,.04,2,'taper'],[-2,0,4,.05,1,'taper']];
@@ -47,4 +48,28 @@ assert.equal(foliageLOD(36,'auto','high'),'low');assert.equal(foliageLOD(32,'aut
 assert.equal(fitFoliage(clusters,()=>true).length,0);
 const tree={treeGraph:graph,treeConfig:config,treeVariantSeed:42,foliageMask:clusters.map(c=>[c.seed,1])};
 const damaged=cutTreeGraph(graph,[{edge:2,t:.5,vital:false}]);assert(damaged);assert(treeFoliage({...tree,treeGraph:damaged}).every(c=>c.x<2));
-console.log('PASS: deterministic foliage, species, LOD, shadow budget and branch damage');
+for(const profile of TREE_GENERATOR_PROFILES){
+ const c=treeTypeConfig(profile);
+ assert.equal(c.foliageLayout,2);
+ for(const seq of [0,1,9]){
+  const {graph:g,seed}=treeVariant(c,seq),cs=foliageClusters(g,c,seed);
+  assert(cs.length<=48,profile.key);
+  assert.deepEqual(cs,foliageClusters(g,c,seed));
+  if(foliageConfig(c).resolved==='none'){assert.equal(cs.length,0);continue;}
+  const o={treeGraph:g,treeConfig:c,treeVariantSeed:seed,foliageMask:cs.map(q=>[q.seed,.58])};
+  const rendered=treeFoliage(o),map=new Map(cs.map(q=>[q.seed,q]));
+  assert.equal(rendered.length,cs.length);
+  for(const q of rendered){const old=map.get(q.seed);assert.equal(q.rx,old.rx*.58);assert.equal(q.x,old.x);assert.notEqual(g[q.node][6],'root');}
+  const geo=foliageGeometry(T,rendered,c,'high');assert(geo.index.count<=48*14*12);assert(geo.attributes.position.array.every(Number.isFinite));geo.dispose();
+  assert.deepEqual(treeFoliage(JSON.parse(JSON.stringify(o))),rendered);
+  const cut=g.findIndex((n,i)=>i>0&&n[6]!=='root'&&n[3]<.10&&n[2]>2);
+  if(cut>0){const next=cutTreeGraph(g,[{edge:cut,t:.5,vital:false}]);if(next){
+   const before=new Map(rendered.map(q=>[q.seed,q]));
+   for(const q of treeFoliage({...o,treeGraph:next})){const old=before.get(q.seed);assert(old);for(const k of ['x','y','z','rx','ry','rz'])assert.equal(q[k],old[k],profile.key+' '+k);}
+  }}
+ }
+}
+const legacy={...config};delete legacy.foliageLayout;
+const oldClusters=foliageClusters(graph,legacy,42);
+assert.deepEqual(treeFoliage({treeGraph:graph,treeConfig:legacy,treeVariantSeed:42,foliageMask:oldClusters.map(q=>[q.seed,1])}),oldClusters);
+console.log('PASS: deterministic foliage, species, LOD, shadow budget, legacy masks and stable branch damage');
