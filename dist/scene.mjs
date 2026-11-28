@@ -28,7 +28,7 @@ import {createEffects} from './effects.mjs';
 import {createThrowVisuals} from './throw-visuals.mjs';
 import {blockCutAlpha,blockCutShader} from './block-visibility.mjs';
 import {isLiquid,deriveLiquids,liquidMeshData,createLiquidCache} from './liquid-flow.mjs';
-import {earthWallGeometry,localSurfacePositions} from './local-surface-geometry.mjs';
+import {earthWallGeometry,localSurfacePositions,reliefBatchOrigin} from './local-surface-geometry.mjs';
 import {normalizeLiquidStyle} from './liquid-style.mjs';
 import {liquidVertexHeader,liquidFragmentHeader,liquidVertexAssign,liquidColorShader,liquidEmissionShader} from './liquid-shader.mjs';
 import {createGroundMarkers} from './ground-markers.mjs';
@@ -117,7 +117,8 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
    const {mesh,fade}=entry;entry.lastUsed=frame;if(mesh.parent!==reliefGroup){reliefGroup.add(mesh);if(fade)reliefGroup.add(fade);markReliefShadow(mesh)}mesh.userData.blocks=cells;if(fade)fade.userData.blocks=cells;
    if(entry.signature===signature)return;
    if(entry.signature!==null)markReliefShadow(mesh);
-   mesh.count=cells.length;if(plan.matrices){mesh.instanceMatrix.array.set(plan.matrices);mesh.boundingSphere=new T.Sphere(new T.Vector3(...plan.sphere.slice(0,3)),plan.sphere[3])}else{for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x+.5,b.z+b.h/2,b.y+.5);dummy.scale.set(b.w||1,b.h,b.d||1);dummy.rotation.y=-(b.angle||0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
+   const anchor=reliefBatchOrigin(key,cells);mesh.position.fromArray(anchor);if(fade)fade.position.copy(mesh.position);
+   mesh.count=cells.length;if(plan.matrices){mesh.instanceMatrix.array.set(plan.matrices);mesh.boundingSphere=new T.Sphere(new T.Vector3(...plan.sphere.slice(0,3)),plan.sphere[3])}else{for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x+.5-anchor[0],b.z+b.h/2,b.y+.5-anchor[2]);dummy.scale.set(b.w||1,b.h,b.d||1);dummy.rotation.y=-(b.angle||0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
    mesh.computeBoundingSphere()}mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;if(fade){fade.count=mesh.count;fade.boundingSphere=mesh.boundingSphere}
    entry.signature=signature;markReliefShadow(mesh);
   dummy.scale.set(1,1,1);dummy.rotation.set(0,0,0);
@@ -475,7 +476,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   for(const id of terrainChunks.keys()){if(terrainChunks.size<=Math.max(128,wanted.size))break;if(!wanted.has(id))terrainChunks.delete(id)}
   // One instanced draw for the visible ground, with one rectangle for each
   // untouched chunk. World-space texture projection preserves texel density.
-  const signature=signatures.join(';');
+  const anchorX=x0,anchorY=y0,signature=anchorX+','+anchorY+'|'+signatures.join(';');
   if(groundBatchKey!==signature||!groundBatch){
    groundBatchKey=signature;const capacity=Math.max(1,2**Math.ceil(Math.log2(Math.max(1,rects.length))));
    if(!groundBatch||groundBatch.instanceMatrix.count<rects.length){
@@ -483,8 +484,8 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
     const geo=terrainGeo.clone();geo.setAttribute('surfaceGroundType',new T.InstancedBufferAttribute(new Float32Array(capacity),1));
     groundBatch=accelerateInstancePicking(new T.InstancedMesh(geo,floorMaterial,capacity));groundBatch.userData.groundChunk=true;groundBatch.receiveShadow=true;groundBatch.castShadow=false;terrainGroup.add(groundBatch);
    }
-   groundBatch.count=rects.length;const types=groundBatch.geometry.attributes.surfaceGroundType,white=seasonColor('#ffffff',map.environment?.season),plain=new T.Color('#ffffff');
-   for(let i=0;i<rects.length;i++){const p=rects[i];dummy.position.set(p.x+p.w/2,p.height,p.y+p.d/2);dummy.scale.set(p.w,1,p.d);dummy.rotation.set(0,0,0);dummy.updateMatrix();groundBatch.setMatrixAt(i,dummy.matrix);groundBatch.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?plain:white);types.setX(i,p.type)}
+   groundBatch.position.set(anchorX,0,anchorY);groundBatch.count=rects.length;const types=groundBatch.geometry.attributes.surfaceGroundType,white=seasonColor('#ffffff',map.environment?.season),plain=new T.Color('#ffffff');
+   for(let i=0;i<rects.length;i++){const p=rects[i];dummy.position.set(p.x+p.w/2-anchorX,p.height,p.y+p.d/2-anchorY);dummy.scale.set(p.w,1,p.d);dummy.rotation.set(0,0,0);dummy.updateMatrix();groundBatch.setMatrixAt(i,dummy.matrix);groundBatch.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?plain:white);types.setX(i,p.type)}
    dummy.scale.set(1,1,1);types.needsUpdate=true;groundBatch.instanceMatrix.needsUpdate=true;if(groundBatch.instanceColor)groundBatch.instanceColor.needsUpdate=true;groundBatch.computeBoundingSphere();groundBatch.visible=rects.length>0;
   }
   terrain=terrainGroup;terrain.count=logicalCells;groundPlanes=rects.length;warmGround(map,renderRegion,windowKey);

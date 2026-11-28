@@ -21,3 +21,9 @@ export function localSurfacePositions(positions){
  const origin=positions.length?[(minX+maxX)/2,(minY+maxY)/2,(minZ+maxZ)/2]:[0,0,0];
  return {origin,positions:Float32Array.from(positions,(v,i)=>v-origin[i%3])};
 }
+
+export function reliefBatchOrigin(key,cells){
+ const coords=key.split('|')[1]?.split(',').map(Number);
+ if(coords?.length===2&&coords.every(Number.isFinite))return [coords[0]*16,0,coords[1]*16];
+ const first=cells[0];return first?[Math.floor((first.x+.5)/16)*16,0,Math.floor((first.y+.5)/16)*16]:[0,0,0];
+}
