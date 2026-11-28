@@ -318,7 +318,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
   if(spec.terrain){uniforms.brumesGroundStone={value:texture('stone')};uniforms.brumesGroundDirt={value:texture('dirt')};uniforms.brumesGroundSnow={value:texture('snow')};uniforms.brumesGroundSand={value:texture('sand')};}
   const assets=new Set([def.asset]);
   if(spec.grassCap)assets.add('grass');
-  if(spec.terrain){assets.add('stone');assets.add('dirt');assets.add('snow');}
+  if(spec.terrain){assets.add('stone');assets.add('dirt');assets.add('snow');assets.add('sand');}
   const record={before,originalKey,uniforms,spec,assets,
    bind(){
     material.map=entries.get(def.asset).texture;
