@@ -2,7 +2,7 @@ import {TREE_GENERATOR_PROFILES,normalizeTreeConfig,generateLeaflessTree} from '
 import {treeTypeConfig} from './tree-types.mjs';
 import {packTreeGraph} from './unified-trees.mjs';
 import {foliageClusters,foliageConfig,foliageGeometry} from './tree-foliage.mjs';
-import {foliagePixels,foliageTextureKind,FOLIAGE_ALPHA_TEST} from './foliage-cards.mjs';
+import {foliagePixels,foliageTextureKind,FOLIAGE_ALPHA_TEST,FOLIAGE_TEXTURE_SIZE} from './foliage-cards.mjs';
 import * as T from './vendor/three.module.min.js';
 export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[]}){
  const select=root.querySelector('#treeProfile'),material=root.querySelector('#treeMaterial'),canvas=root.querySelector('#treePreview'),status=root.querySelector('#treeReport');
@@ -19,7 +19,7 @@ export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[
   if(!clusters.length)return previewCache={key,clusters,positions:[],image:null};
   const geometry=foliageGeometry(T,clusters,c,c.foliageDetail==='low'?'low':'high'),positions=geometry.attributes.position.array.slice();
   geometry.dispose();
-  const image=document.createElement('canvas'),size=128;image.width=image.height=size;
+  const image=document.createElement('canvas'),size=FOLIAGE_TEXTURE_SIZE;image.width=image.height=size;
   const context=image.getContext('2d'),data=context.createImageData(size,size),pixels=foliagePixels(foliageTextureKind({...c,...foliageConfig(c)}),size);
   const rgb=[1,3,5].map(i=>parseInt(c.foliageColor.slice(i,i+2),16));
   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
