@@ -32,3 +32,9 @@ Exécuter npm test et npm run release. Les tests couvrent les essences, variante
 - Les ombres sont invalidées lors d'un changement de LOD, et une mise à jour différée est terminée même si la caméra s'arrête. Les cartes ne sont pas régénérées en continu.
 - La valeur sauvegardée `simple` correspond maintenant aux ombres adaptatives ; `off` désactive uniquement le feuillage. Le tronc, les racines et les autres objets conservent leur comportement.
 - Le rendu dépend toujours de la résolution et du filtrage existants des shadow maps ; qualité visuelle et coût GPU à vérifier en situation réelle.
+
+## Révision 5 : réglages de détail et aperçu de plantation
+- Paramètres > Vidéo > Distance des LOD automatiques : 50 %, 100 % (défaut), 150 %, 200 %, 300 %, ou sans réduction automatique. Facteur local et persistant, appliqué au feuillage, à ses ombres et à la résolution adaptative des ombres ponctuelles. Les réglages de détail forcés par arbre, la distance d'affichage et la résolution globale des ombres restent indépendants.
+- Aperçu de plantation : léger par défaut (LOD bas du feuillage, sections de bois moins nombreuses en périphérie), ou comme le rendu final. Pas de projection ni réception d'ombre dans l'aperçu des arbres ; transparence du feuillage en un seul passage. La géométrie finale et les collisions sont inchangées.
+- Visée de plantation : ne lance plus la sélection des autres objets et de leurs feuilles ; seuls les supports de terrain sont nécessaires. Cache borné de huit cibles de plantation par carte, recette, variante et révision du terrain. Le clic de pose effectif conserve la validation complète.
+- Les gains de FPS et la fluidité ressentie doivent être vérifiés en jeu ; les tests vérifient la réutilisation du maillage et des plans de prévisualisation.

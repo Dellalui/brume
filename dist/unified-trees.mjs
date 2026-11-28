@@ -99,7 +99,7 @@ export function treeDamageSpans(graph){
  }
  spanCache.set(graph,spans);return spans;
 }
-export function unifiedTreeGeometry(T,graph){
+export function unifiedTreeGeometry(T,graph,quality='high'){
  if(!validTreeGraph(graph))throw Error('Structure végétale invalide.');
  const pos=[],normal=[],uv=[],side=[],caps=[],distAt=new Map(),starts=[];
  const vertex=(p,n,u,v)=>{const i=pos.length/3;pos.push(...p);normal.push(...n);uv.push(u,v);return i};
@@ -108,7 +108,8 @@ export function unifiedTreeGeometry(T,graph){
   for(let j=0;j<sides;j++){const a=j*Math.PI*2/sides,x=Math.cos(a)*sample.r,y=Math.sin(a)*sample.r;ring.push(vertex(add(sample.p,add(mul(u,x),mul(v,y))),n,x,y))}
   for(let j=0;j<sides;j++){const k=(j+1)%sides;if(reverse)indices.push(c,ring[k],ring[j]);else indices.push(c,ring[j],ring[k])}
  }
- for(const {parent,n,samples,rootPath,sides,circumference} of treePaths(graph)){
+ for(const {parent,n,samples,rootPath,sides:fullSides,circumference} of treePaths(graph)){
+  const sides=quality==='low'?Math.max(4,Math.ceil(fullSides*.5)):fullSides;
   let distance=parent?(distAt.get(parent.i)||0):0,u=basis(samples[0].t),v=cross(samples[0].t,u),previousRing=null;
   for(let k=0;k<samples.length;k++){
    const q=samples[k],prior=samples[k-1],next=samples[Math.min(samples.length-1,k+1)];

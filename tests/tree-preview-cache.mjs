@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {createTreePreviewCache} from '../dist/tree-preview-cache.mjs';
+import {lodDistance,normalizeLOD} from '../dist/render-detail.mjs';
+import {foliageLOD} from '../dist/tree-foliage.mjs';
+assert.equal(lodDistance(60,'2'),30);assert.equal(lodDistance(60,'0.5'),120);assert.equal(lodDistance(600,'max'),0);assert.equal(normalizeLOD('invalid'),'1');
+assert.equal(foliageLOD(lodDistance(60,'2'),'auto','high'),'high');assert.equal(foliageLOD(lodDistance(60,'1'),'auto','high'),'low');
+assert.equal(foliageLOD(lodDistance(60,'max'),'low'),'low');
+const map={objects:[],buildRevision:0,blockRevision:0},world={builder:{treePlantSequence:0}},item={kind:'treeType',treeConfig:{key:'oak',foliageDensity:1}};
+const cache=createTreePreviewCache(2);let calls=0;
+const at=(x,y,z=0,normal={z:1},epoch=1)=>cache.get(map,world,item,{x,y,z,normal,ground:true},epoch,()=>({n:++calls}));
+const a=at(2.1,3.1);assert.equal(at(2.8,3.9,1e-9),a);assert.equal(calls,1);
+const b=at(3.1,3.1);assert.notEqual(a,b);assert.equal(at(2.3,3.4),a);
+assert.notEqual(at(2.3,3.4,1),a);assert.notEqual(at(2.3,3.4,0,{z:0}),a);
+const before=at(2.3,3.4);map.buildRevision++;assert.notEqual(at(2.3,3.4),before);
+const prior=at(2.3,3.4);world.builder.treePlantSequence++;assert.notEqual(at(2.3,3.4),prior);
+const old=at(2.3,3.4);item.treeConfig.foliageDensity=.4;assert.notEqual(at(2.3,3.4),old);
+const last=at(2.3,3.4);assert.notEqual(at(2.3,3.4,0,{z:1},2),last);
+console.log('PASS: global LOD scaling and bounded tree preview cache with edit/recipe/sequence invalidation');
