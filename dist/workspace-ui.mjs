@@ -37,7 +37,7 @@ export function organizeSceneSettings(doc){
  target='sky';
  for(const node of [...env.children]){
   if(node.tagName==='H3'&&normalizeSearch(node.textContent).includes('distance de rendu'))target='graphics';
-  const weather=['env-season','env-weather','env-intensity','env-syncLight'].some(id=>node.id===id||node.querySelector?.('#'+id));
+  const weather=['env-season','env-weather','env-intensity','env-syncLight','env-preset','env-weatherFog'].some(id=>node.id===id||node.querySelector?.('#'+id));
   if(weather)pages.weather.append(node);
   else if(['env-quality','env-cloudShadows','env-cloudShadowStrength'].some(id=>node.id===id||node.querySelector?.('#'+id)))pages.graphics.append(node);
   else pages[target].append(node);

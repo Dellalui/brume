@@ -24,7 +24,7 @@ assert(!c.tick(map,120000));weatherAction(e,'toggleClock');const paused=e.hour;a
 const world={version:4,active:map.id,maps:[map,other]};assert.deepEqual(assemble([...partition(world).values()]).maps[0].environment,e);
 for(const w of [250,320,640,900,1280,1920]){
  const a=weatherHudLayout(w,800,true,true);assert(a.panel.x>=0&&a.panel.x+a.panel.w<=w);assert.equal(a.panel.x,(w-a.panel.w)/2);assert(a.open);
- for(const k of ['clock','weather','wind','toggle','expand','sky','clear','rain','snow','season','rate','sync','advanced','hour','back','forward','clouds','windSlider','intensity']){
+ for(const k of ['clock','weather','wind','toggle','expand','sky','clear','rain','snow','season','rate','sync','advanced','hour','back','forward','clouds','windSlider','intensity','fog','presetTab','manualTab']){
   const r=a[k];assert(r.w>0&&r.x>=a.panel.x&&r.x+r.w<=a.panel.x+a.panel.w+1e-8&&r.y+r.h<=a.panel.y+a.panel.h);
  }
  assert.equal(weatherSliderValue(a.windSlider,a.windSlider.x,2,.05),0);assert.equal(weatherSliderValue(a.windSlider,a.windSlider.x+a.windSlider.w,2,.05),2);

@@ -3,9 +3,9 @@ import * as W from './world.mjs';
 import {normalizeWorldTime} from './world-clock.mjs';
 export const MAX_MOONS=4;
 export const DEFAULT_MOONS=[{name:'Sélène',color:'#dae8ff',size:1.25,phase:.86,orbitOffset:0,ring:false,ringWidth:.65,ringTilt:24,ringColor:'#c3ae91'}];
-export const ENV_DEFAULTS={enabled:false,hour:14,day:1,clockRunning:false,clockRate:60,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,wind:.25,quality:'balanced',weather:'clear',intensity:.55,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
-export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,...normalizeWorldTime(map.environment),moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
-export function environmentLight(e){const altitude=Math.sin((e.hour-6)/12*Math.PI),day=Math.max(0,altitude),dawn=Math.max(0,1-Math.abs(altitude)*5),wet=e.weather==='rain'?.65:1;return{day,sun:Math.max(0,(altitude-.07)/.93)*wet,ambient:(.10+day*.45)*(1-e.clouds*.15),color:new T.Color(day<.30?'#ffb47a':'#fff2d8'),angle:(e.hour-6)/12*Math.PI,dawn};}
+export const ENV_DEFAULTS={enabled:false,hour:14,day:1,clockRunning:false,clockRate:60,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,wind:.25,quality:'balanced',weather:'clear',intensity:.55,weatherFog:0,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
+export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,...normalizeWorldTime(map.environment),weatherFog:Math.max(0,Math.min(1,Number(map.environment?.weatherFog)||0)),moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
+export function environmentLight(e){const altitude=Math.sin((e.hour-6)/12*Math.PI),day=Math.max(0,altitude),dawn=Math.max(0,1-Math.abs(altitude)*5),wet=e.weather==='clear'?1:1-(e.weather==='rain'?.50:.32)*Math.max(0,Math.min(1,e.intensity??.55)),overcast=Math.max(0,Math.min(1,((e.clouds??.45)-.55)/.45)),haze=e.weatherFog||0;return{day,sun:Math.max(0,(altitude-.07)/.93)*wet*(1-overcast*.55)*(1-haze*.55),ambient:(.10+day*.45)*(1-(e.clouds??.45)*.15)*(1-overcast*.16),color:new T.Color(day<.30?'#ffb47a':'#fff2d8'),angle:(e.hour-6)/12*Math.PI,dawn};}
 export function seasonColor(color,season){const c=new T.Color(color);if(season==='winter')c.lerp(new T.Color('#dce6e5'),.72);if(season==='autumn')c.lerp(new T.Color('#a7763d'),.35);if(season==='spring')c.lerp(new T.Color('#67944c'),.2);return c}
 // Split the advected noise origin in CPU double precision. The lattice
 // identity stays global; only small fractional coordinates reach filtering.
@@ -16,10 +16,12 @@ export function cloudSamplingOrigin(position,time,wind){
 }
 export function createEnvironment(scene){
  const moonDirs=Array.from({length:MAX_MOONS},()=>new T.Vector3(0,-1,0)),moonColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonRingColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonParams=Array.from({length:MAX_MOONS},()=>new T.Vector4());
- const uniforms={zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},cloudOriginCell:{value:new T.Vector3()},cloudOriginFraction:{value:new T.Vector3()},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
+ const atmosphericFog=new T.FogExp2('#b5c4c5',0),fogTint=new T.Color(),stormTint=new T.Color('#687887');
+ const uniforms={weatherFog:{value:0},fogTint:{value:fogTint},zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},cloudOriginCell:{value:new T.Vector3()},cloudOriginFraction:{value:new T.Vector3()},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
  const material=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms,vertexShader:`varying vec3 vDirection;void main(){vDirection=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,fragmentShader:`precision highp float;
 varying vec3 vDirection;
-uniform vec3 zenith,horizon,cloudColor,sunDirection;
+uniform vec3 zenith,horizon,cloudColor,sunDirection,fogTint;
+uniform float weatherFog;
 uniform vec3 moonDirections[4],moonColors[4],moonRingColors[4];
 uniform vec4 moonParams[4];
 uniform float time,coverage,cloudHeight,day,night,wind,starDensity,starEnabled;
@@ -145,6 +147,10 @@ void main(){
    col=col*(1.-cloudOpacity)+cloud;
   }
  }
+ // Match the distant terrain fog to the lower sky and obscure celestial
+ // objects naturally in thick haze, without changing the custom sky colors.
+ float hazeMix=weatherFog*mix(.98,.32,smoothstep(.0,.9,up));
+ col=mix(col,fogTint,hazeMix);
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -153,12 +159,20 @@ void main(){
  const count=900,geo=new T.BufferGeometry(),positions=new Float32Array(count*3),seeds=new Float32Array(count),floors=new Float32Array(count);let seed=991;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};for(let i=0;i<count;i++){positions[i*3]=(random()-.5)*36;positions[i*3+1]=random()*18;positions[i*3+2]=(random()-.5)*36;seeds[i]=random()}
  geo.setAttribute('position',new T.BufferAttribute(positions,3));geo.setAttribute('seed',new T.BufferAttribute(seeds,1));geo.setAttribute('floorHeight',new T.BufferAttribute(floors,1));
  const weatherUniforms={time:{value:0},snow:{value:0},strength:{value:.5},origin:{value:new T.Vector3()},wind:{value:.25}};
- const rainMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:weatherUniforms,vertexShader:`attribute float seed,floorHeight;uniform float time,snow,strength,wind;uniform vec3 origin;varying float vVisible;void main(){vec3 p=position+origin;p.y=origin.y+18.-mod(position.y+time*mix(13.,1.2,snow),18.);p.x+=sin(time*.7+seed*20.)*snow*.5+wind*.4;vVisible=step(floorHeight+.08,p.y)*step(seed,strength);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(mix(110.,75.,snow)/max(1.,-mv.z),mix(2.,3.,snow),mix(10.,7.,snow));}`,fragmentShader:`uniform float snow;varying float vVisible;void main(){vec2 p=gl_PointCoord-.5;float a=snow>.5?1.-smoothstep(.18,.48,length(p)):(1.-smoothstep(.03,.13,abs(p.x)))*(1.-smoothstep(.2,.5,abs(p.y)));gl_FragColor=vec4(mix(vec3(.62,.78,.9),vec3(.95,.98,1.),snow),a*vVisible*.6);}`});
+ const rainMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:weatherUniforms,vertexShader:`attribute float seed,floorHeight;uniform float time,snow,strength,wind;uniform vec3 origin;varying float vVisible;void main(){vec3 p=position+origin;p.y=origin.y+18.-mod(position.y+time*mix(13.,1.2,snow),18.);p.x+=sin(time*.7+seed*20.)*snow*(.25+wind*.55)+wind*.4;vVisible=step(floorHeight+.08,p.y)*step(seed,strength);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(mix(110.,75.,snow)/max(1.,-mv.z),mix(2.,3.,snow),mix(10.,7.,snow));}`,fragmentShader:`uniform float snow,wind;varying float vVisible;void main(){vec2 p=gl_PointCoord-.5;p.x-=p.y*wind*.32*(1.-snow);float a=snow>.5?1.-smoothstep(.18,.48,length(p)):(1.-smoothstep(.03,.13,abs(p.x)))*(1.-smoothstep(.2,.5,abs(p.y)));gl_FragColor=vec4(mix(vec3(.62,.78,.9),vec3(.95,.98,1.),snow),a*vVisible*.6);}`});
  const weather=new T.Points(geo,rainMat);weather.frustumCulled=false;weather.name='Météo locale GPU';scene.add(weather);let weatherKey='';
  return{sky,weather,uniforms,update(map,camera,time){
  const e=environmentSettings(map),l=environmentLight(e);
  sky.visible=e.enabled;sky.position.copy(camera.position);
- uniforms.zenith.value.set(e.zenith);uniforms.horizon.value.set(e.horizon);uniforms.cloudColor.value.set(e.cloudColor);
+ const wet=e.weather==='clear'?0:Math.max(0,Math.min(1,e.intensity)),overcast=Math.max(0,(e.clouds-.55)/.45),darkness=Math.min(.78,wet*.42+overcast*.26);
+ uniforms.zenith.value.set(e.zenith).lerp(stormTint,darkness*.65);
+ uniforms.horizon.value.set(e.horizon).lerp(stormTint,darkness*.48);
+ uniforms.cloudColor.value.set(e.cloudColor).lerp(stormTint,darkness);
+ const haze=e.enabled?e.weatherFog:0;
+ fogTint.copy(uniforms.horizon.value).multiplyScalar(.18+.82*l.day);
+ uniforms.weatherFog.value=haze;
+ atmosphericFog.color.copy(fogTint);atmosphericFog.density=haze*haze*.065;
+ if(haze>0)scene.fog=atmosphericFog;else if(scene.fog===atmosphericFog)scene.fog=null;
  uniforms.time.value=time;uniforms.coverage.value=e.quality==='off'?0:e.clouds;
  uniforms.steps.value=e.quality==='high'?24:e.quality==='low'?8:12;
  uniforms.cloudHeight.value=e.cloudHeight;uniforms.wind.value=e.wind;uniforms.day.value=l.day;
@@ -180,5 +194,5 @@ void main(){
  weather.visible=e.enabled&&e.weather!=='clear'&&e.intensity>0;
  if(weather.visible){geo.setDrawRange(0,map.renderSettings?.effects==='low'?300:map.renderSettings?.effects==='high'?900:600);let x=Math.floor(camera.position.x/8)*8,z=Math.floor(camera.position.z/8)*8,y=Math.floor(camera.position.y/4)*4-4;weatherUniforms.origin.value.set(x,y,z);weatherUniforms.time.value=time;weatherUniforms.snow.value=e.weather==='snow'?1:0;weatherUniforms.strength.value=e.intensity;weatherUniforms.wind.value=e.wind;let key=[map.id,x,y,z,map.blockRevision,map.buildRevision].join('|');if(key!==weatherKey){weatherKey=key;for(let i=0;i<count;i++){let px=x+positions[i*3],py=z+positions[i*3+2];floors[i]=W.activeCell(map,px,py)?W.terrainHeight(map,px,py):-100;}geo.attributes.floorHeight.needsUpdate=true;}}
  return e.enabled&&(e.clouds>0&&e.wind>0&&e.quality!=='off'||weather.visible||e.stars!==false&&uniforms.night.value>.02);
- },dispose(){scene.remove(sky,weather);sky.geometry.dispose();material.dispose();geo.dispose();rainMat.dispose()}};
+ },dispose(){if(scene.fog===atmosphericFog)scene.fog=null;scene.remove(sky,weather);sky.geometry.dispose();material.dispose();geo.dispose();rainMat.dispose()}};
 }
