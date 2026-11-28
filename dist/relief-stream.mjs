@@ -35,7 +35,7 @@ export function createReliefStream(){
     const [x,y]=k.split(',').map(Number),id=chunk(x,y);
     if(!ground.has(id))ground.set(id,[]);ground.get(id).push([k,low]);
    }
-   index={map,key,epoch,chunks:map.chunks,blocks:map.blocks,ground:map.ground,objects:map.objects,columns,earth:ground,placed:map.objects.filter(o=>o.type==='block')};scope=null;
+   index={map,key,epoch,chunks:map.chunks,blocks:map.blocks,ground:map.ground,objects:map.objects,columns,earth:ground,naturalEarth:new Map(),placed:map.objects.filter(o=>o.type==='block')};scope=null;
   }
   const [x0,y0,x1,y1]=window,windowKey=window.join(',');
   if(scope?.region===region&&scope.windowKey===windowKey&&scope.liquids===liquids)return scope;
@@ -55,11 +55,17 @@ export function createReliefStream(){
    // Only resident columns are visited. Natural walls are not saved edits.
    for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++){
     if(region&&!region.chunks.has(cx+','+cy))continue;
-    for(let y=Math.max(y0,cy*16);y<Math.min(y1,(cy+1)*16);y++)for(let x=Math.max(x0,cx*16);x<Math.min(x1,(cx+1)*16);x++){
-     if(!W.activeCell(map,x,y))continue;
-     const low=W.groundAt(map,x,y);
-     if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))earth.push([x+','+y,low]);
+    const k=cx+','+cy;let list=index.naturalEarth.get(k);
+    if(!list){
+     list=[];for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
+      if(!W.activeCell(map,x,y))continue;
+      const low=W.groundAt(map,x,y);
+      if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))list.push([x+','+y,low]);
+     }
+     index.naturalEarth.set(k,list);if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value);
     }
+    if(cx*16>=x0&&cy*16>=y0&&(cx+1)*16<=x1&&(cy+1)*16<=y1)earth.push(...list);
+    else for(const e of list){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y))earth.push(e);}
    }
   }else for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++)for(const e of index.earth.get(cx+','+cy)||[]){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y)&&(!region||region.cell(x,y)))earth.push(e)}
   // Liquid profiles use the complete source result, but only included cells

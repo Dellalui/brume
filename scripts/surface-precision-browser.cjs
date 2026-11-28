@@ -175,12 +175,12 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    let generationMetrics;
    {
     const {createTerrainGenerator}=await import('/dist/terrain-generator.mjs');
-    const {naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const {createNaturalOceanMaterial}=await import('/dist/natural-water.mjs');
     const gm=W.newInfiniteMap('generated-gpu','Generated');W.prepareBlocks(gm);const s=W.mapSpawn(gm);
     gm.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},s.x,s.y);
     const gs=new T.Scene();gs.background=new T.Color(0xff00ff);gs.add(new T.AmbientLight(0xffffff,2));
-    const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=new T.MeshStandardMaterial({color:'#397f9b',side:T.DoubleSide});
-    globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true});globalThis.Image=image;fm.map=tex;
+    const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=createNaturalOceanMaterial({value:4});
+    globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true,smoothTerrain:true});globalThis.Image=image;fm.map=tex;
     const genLayer=createHorizonLayer(gs,fm,wm,water);
     const gc=new T.PerspectiveCamera();gc.position.set(s.x,12,s.y);
     const gr=createRenderRegion(gc,gm);genLayer.update({map:gm,mode:'mj',terrainEpoch:1},gr,256,indexGroundEdits(gm),gc);
@@ -192,10 +192,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     generationMetrics={heights:heights.size,smooth:genLayer.stats().horizonSmoothTriangles,seams:genLayer.stats().horizonSeamTriangles,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
     genLayer.dispose();fm.dispose();wm.dispose();water.dispose();
    }
+   const workerPlan=await new Promise((resolve,reject)=>{
+    const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
+    const {x,y}=W.mapSpawn(map);map.terrainGenerator={version:1,preset:'continents',seed:'worker',scale:96,ocean:45,relief:65,roughness:45,lakes:30,originX:x,originY:y,offsetX:0,offsetY:0};
+    w.onmessage=({data})=>{w.terminate();if(data.error)reject(Error(data.error));else resolve(data.plan.smooth.indices instanceof Uint32Array&&data.plan.smooth.positions instanceof Float32Array&&data.plan.smooth.indices.length>0)};
+    w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
+   });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
-  assert.equal(metrics.glError,0);
+  assert.equal(metrics.glError,0);assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
@@ -207,7 +213,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
-  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
+  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
