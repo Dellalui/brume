@@ -192,10 +192,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     generationMetrics={heights:heights.size,smooth:genLayer.stats().horizonSmoothTriangles,seams:genLayer.stats().horizonSeamTriangles,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
     genLayer.dispose();fm.dispose();wm.dispose();water.dispose();
    }
+   const workerPlan=await new Promise((resolve,reject)=>{
+    const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
+    const {x,y}=W.mapSpawn(map);map.terrainGenerator={version:1,preset:'continents',seed:'worker',scale:96,ocean:45,relief:65,roughness:45,lakes:30,originX:x,originY:y,offsetX:0,offsetY:0};
+    w.onmessage=({data})=>{w.terminate();if(data.error)reject(Error(data.error));else resolve(data.plan.smooth.indices instanceof Uint32Array&&data.plan.smooth.positions instanceof Float32Array&&data.plan.smooth.indices.length>0)};
+    w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
+   });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
-  assert.equal(metrics.glError,0);
+  assert.equal(metrics.glError,0);assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
