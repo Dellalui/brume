@@ -50,7 +50,7 @@ export function createReliefStream(){
   const visibleColumns=columns.filter(([k])=>{const [x,y]=k.split(',').map(Number);return inWindow(x,y)});
   const visibleObjects=objects.filter(o=>{const b=W.bounds(o);return !(b.x+b.w<x0||b.y+b.h<y0||b.x>x1||b.y>y1)});
   const earth=[];
-  for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++)for(const e of index.earth.get(cx+','+cy)||[]){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y))earth.push(e)}
+  for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++)for(const e of index.earth.get(cx+','+cy)||[]){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y)&&(!region||region.cell(x,y)))earth.push(e)}
   // Liquid profiles use the complete source result, but only included cells
   // are meshed. An empty sector changing residency cannot affect that mesh.
   const includeLiquid=b=>b.object?(!region||region.object(b.object)):(!region||region.cell(b.x,b.y))&&inWindow(b.x,b.y);

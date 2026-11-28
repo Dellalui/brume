@@ -124,8 +124,27 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     atlasScene.remove(mesh);mat.dispose();raw.dispose();
    }
    atlasGeo.dispose();
+   const W=await import('/dist/world.mjs'),{createHorizonLayer}=await import('/dist/horizon-lod.mjs'),{indexGroundEdits}=await import('/dist/ground-rectangles.mjs'),{createRenderRegion}=await import('/dist/render-region.mjs');
+   const craterMap=W.newInfiniteMap('browser-crater','Crater');W.prepareBlocks(craterMap);const spawn=W.mapSpawn(craterMap);
+   const px=spawn.x+160,pz=spawn.y;
+   for(let i=0;i<8;i++)for(let j=0;j<8;j++){W.digGround(craterMap,px+i,pz+j);W.digGround(craterMap,px+i,pz+j);}
+   const hs=new T.Scene();hs.background=new T.Color(0xff00ff);hs.add(new T.AmbientLight(0xffffff,2));
+   const hg=new T.MeshStandardMaterial({color:0x728046,roughness:1}),hw=new T.MeshStandardMaterial({color:0x795b37,roughness:1});
+   const horizonLayer=createHorizonLayer(hs,hg,hw);
+   const streamingCamera=new T.PerspectiveCamera();streamingCamera.position.set(spawn.x,8,spawn.y);
+   const hr=createRenderRegion(streamingCamera,craterMap);
+   horizonLayer.update({map:craterMap,mode:'mj',terrainEpoch:1},hr,512,indexGroundEdits(craterMap),streamingCamera);
+   // Keep the full frame below the true horizon, so any sky pixel is a leak.
+   const hc=new T.PerspectiveCamera(18,1,.05,3000);hc.position.set(px+4,2.8,pz-12);hc.lookAt(px+4,-.4,pz+4);
+   function skyPixels(wallsVisible){
+    for(const m of horizonLayer.group.children)if(m.userData.horizonWall)m.visible=wallsVisible;
+    gpu.render(hs,hc);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);
+    let n=0;for(let y=8;y<248;y++)for(let x=8;x<248;x++){const i=(y*256+x)*4;if(data[i]>220&&data[i+1]<30&&data[i+2]>220)n++;}return n;
+   }
+   const craterPixels={open:skyPixels(false),closed:skyPixels(true)};
+   horizonLayer.dispose();hg.dispose();hw.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -134,6 +153,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
   for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
   for(const m of metrics.atlasMetrics){assert(m.coverage>0,JSON.stringify(m));assert(m.coverage+.05>=m.uncorrected,JSON.stringify(m));}
+  assert(metrics.craterPixels.open>100&&metrics.craterPixels.closed<metrics.craterPixels.open*.05,JSON.stringify(metrics.craterPixels));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
