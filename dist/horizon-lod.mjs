@@ -50,7 +50,7 @@ export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
   if(s===1&&(region.chunks.has(id(x,y))||!W.activeCell(map,x*16,y*16)))return;
   const w=Math.min(s*16,map.width-x*16),d=Math.min(s*16,map.height-y*16);
   if(w<=0||d<=0)return;
-  if(generated){tiles.push({x,y,size:s,exact:s===1&&needsEdit});chunks+=s*s;if(s===1&&needsEdit&&!mandatory)editRects+=256;return;}
+  if(generated){const exact=s===1&&edited.has(k)&&(mandatory||needsEdit);tiles.push({x,y,size:s,exact,transition:s===1&&mandatory&&!exact});chunks+=s*s;if(exact&&!mandatory)editRects+=256;return;}
   const descriptor=s===1&&needsEdit?groundChunkDescriptor(map,x,y,edits):null;
   const base={x:x*16,y:y*16,w,d,height:0,paint:'',type:map.environment?.season==='winter'?3:0};
   if(descriptor&&(mandatory||editRects+descriptor.rects.length<=MAX_EDIT_RECTS)){
@@ -143,7 +143,7 @@ function farShapes(map,region,radius,opts){
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
-export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null){
+export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null,smoothMaterial=floorMaterial){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
@@ -152,13 +152,14 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.()}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
  }
- function update(opts,region,radius,edits,camera){
+ function update(opts,region,radius,edits,camera,preparedPlan=null){
   const map=opts.map;
   if(!radius||!region){if(!state)return false;clear();state=null;return true;}
   const signature=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.chunks.length,map.objects.length,map.environment?.season,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible])]);
   if(state?.map===map&&state.signature===signature&&state.chunks===map.chunks&&state.blocks===map.blocks&&state.objects===map.objects)return foliage.updateViewer(camera);
   clear();state={map,signature,chunks:map.chunks,blocks:map.blocks,objects:map.objects};counts.horizonBuilds++;
-  const plan=horizonPlan(map,region,radius,edits,opts.localVideo?.lod);
+  const plan=preparedPlan||horizonPlan(map,region,radius,edits,opts.localVideo?.lod);
+  if(smoothMaterial.userData.terrainWinter)smoothMaterial.userData.terrainWinter.value=map.environment?.season==='winter'?1:0;
   const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
   if(plan.rects.length){
    const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
@@ -173,8 +174,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    // The terrain shader also expects a UV attribute, even though it
    // projects the textures in world coordinates.
    g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(p.types.length*2),2));
-   g.setIndex(p.indices);g.computeVertexNormals();g.computeBoundingSphere();
-   const m=new T.Mesh(g,floorMaterial);m.position.set(region.origin.x,0,region.origin.y);m.castShadow=m.receiveShadow=true;m.userData.horizonSmooth=true;m.raycast=()=>{};group.add(m);
+   g.setIndex(ArrayBuffer.isView(p.indices)?new T.BufferAttribute(p.indices,1):p.indices);g.computeVertexNormals();g.computeBoundingSphere();
+   const m=new T.Mesh(g,smoothMaterial);m.position.set(region.origin.x,0,region.origin.y);m.castShadow=m.receiveShadow=true;m.userData.horizonSmooth=true;m.raycast=()=>{};group.add(m);
    if(p.seamPositions.length){
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p.seamPositions,3));g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(p.seamPositions.length/3*2),2));g.computeVertexNormals();g.computeBoundingSphere();
     const m=new T.Mesh(g,wallMaterial);m.position.copy(group.children.find(m=>m.userData.horizonSmooth).position);m.castShadow=m.receiveShadow=true;m.userData.horizonSeam=true;m.raycast=()=>{};group.add(m);

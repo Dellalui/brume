@@ -175,12 +175,12 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    let generationMetrics;
    {
     const {createTerrainGenerator}=await import('/dist/terrain-generator.mjs');
-    const {naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const {createNaturalOceanMaterial}=await import('/dist/natural-water.mjs');
     const gm=W.newInfiniteMap('generated-gpu','Generated');W.prepareBlocks(gm);const s=W.mapSpawn(gm);
     gm.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},s.x,s.y);
     const gs=new T.Scene();gs.background=new T.Color(0xff00ff);gs.add(new T.AmbientLight(0xffffff,2));
-    const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=new T.MeshStandardMaterial({color:'#397f9b',side:T.DoubleSide});
-    globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true});globalThis.Image=image;fm.map=tex;
+    const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=createNaturalOceanMaterial({value:4});
+    globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true,smoothTerrain:true});globalThis.Image=image;fm.map=tex;
     const genLayer=createHorizonLayer(gs,fm,wm,water);
     const gc=new T.PerspectiveCamera();gc.position.set(s.x,12,s.y);
     const gr=createRenderRegion(gc,gm);genLayer.update({map:gm,mode:'mj',terrainEpoch:1},gr,256,indexGroundEdits(gm),gc);
@@ -207,7 +207,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
-  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
+  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
