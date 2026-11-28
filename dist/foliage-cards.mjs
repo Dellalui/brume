@@ -22,48 +22,73 @@ function segmentDistance(x,y,a,b){
  const dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);
  return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);
 }
-// Original procedural sprites: a twig carrying foliage, not an opaque polygon.
-// RGBA is generated offline in memory, bottom row first (DataTexture.flipY=false).
+// Small branching sprays instead of an oversized symmetric feather.
+// Shapes are rasterized only over their own bounds. The atlas is shared.
+export const FOLIAGE_TEXTURE_SIZE=256;
+export const MAX_FOLIAGE_CARDS=64;
 export function foliagePixels(kind,size=128){
  const data=new Uint8Array(size*size*4),needle=['needle','spruce','pine','scale'].includes(kind),willow=kind==='willow',fine=kind==='fine';
- const leaves=[],lines=[{a:[.5,.04],b:[.5,.93],w:needle?.014:.011}];
- if(needle){
-  const count=kind==='pine'?11:kind==='scale'?18:17;
-  for(let i=0;i<count;i++)for(const sign of [-1,1]){
-   const y=.10+i*.76/count,len=(kind==='scale'?.27:kind==='pine'?.43:.40)*(1-i/count*.58);
-   const rise=kind==='pine'?.25:kind==='spruce'?.20:kind==='scale'?.11:.13;
-   lines.push({a:[.5,y],b:[.5+sign*len,y+rise*(1-i/count*.55)],w:kind==='scale'?.029:kind==='pine'?.013:.018-i/count*.006});
-   if(kind==='pine')lines.push({a:[.5,y+.015],b:[.5+sign*len*.87,y+rise*.75],w:.0095});
-   if(kind==='scale')lines.push({a:[.5+sign*len*.42,y+.045],b:[.5+sign*len*.88,y+.17],w:.021});
+ const random=rng(0xace412^kind.split('').reduce((h,x)=>Math.imul(h^x.charCodeAt(0),16777619),2166136261)),aa=1.05/size;
+ function stamp(x0,y0,x1,y1,sample){
+  for(let j=Math.max(0,Math.floor((y0-aa)*size));j<Math.min(size,Math.ceil((y1+aa)*size));j++)for(let i=Math.max(0,Math.floor((x0-aa)*size));i<Math.min(size,Math.ceil((x1+aa)*size));i++){
+   const x=(i+.5)/size,y=(j+.5)/size,[distance,shade]=sample(x,y);
+   const alpha=Math.round(clamp(distance/aa+.5,0,1)*255),k=(j*size+i)*4;
+   if(alpha===0||alpha<data[k+3])continue;
+   const value=Math.round(clamp(shade,0,1)*255);data[k]=data[k+1]=data[k+2]=value;data[k+3]=alpha;
   }
-  lines.push({a:[.5,.83],b:[.5,.98],w:.016});
- }else{
-  const count=willow?9:fine?8:6;
-  for(let i=0;i<count;i++)for(const sign of [-1,1]){
-   const y=.12+i*.72/count,len=(willow?.40:fine?.32:.40)*(1-i*.045),width=(willow?.042:fine?.083:.128)*(1-i*.038);
-   const a=[.5,y],dx=sign*(willow?.58:.83),dy=willow?.815:.56;
-   const b=[a[0]+dx*len,a[1]+dy*len];
-   leaves.push({x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,dx,dy,l:len*.54,w:width,phase:i+sign});
-   lines.push({a,b,w:.005});
-  }
-  leaves.push({x:.5,y:.84,dx:0,dy:1,l:.13,w:willow?.028:.069,phase:0});
  }
- const aa=1.1/size;
- for(let j=0;j<size;j++)for(let i=0;i<size;i++){
-  const x=(i+.5)/size,y=(j+.5)/size;let alpha=0,shade=.76;
-  for(const line of lines){
-   const a=clamp((line.w-segmentDistance(x,y,line.a,line.b))/aa+.5,0,1);
-   if(a>alpha){alpha=a;shade=needle?.91:.78;}
+ function stem(a,b,w,shade=.75){
+  stamp(Math.min(a[0],b[0])-w,Math.min(a[1],b[1])-w,Math.max(a[0],b[0])+w,Math.max(a[1],b[1])+w,(x,y)=>[w-segmentDistance(x,y,a,b),shade]);
+ }
+ function leaf(x,y,angle,l,w){
+  const dx=Math.cos(angle),dy=Math.sin(angle),tint=.78+random()*.20,phase=random()*6.28;
+  const radius=l+w;
+  stamp(x-radius,y-radius,x+radius,y+radius,(px,py)=>{
+   const u=((px-x)*dx+(py-y)*dy)/l,v=(-(px-x)*dy+(py-y)*dx)/w;
+   const edge=kind==='oak'?1+.15*Math.cos(u*12+phase):kind==='fine'?1+.07*Math.sin(u*22):1;
+   const shape=Math.abs(u)<1?Math.pow(Math.max(0,1-u*u),.72)*edge:0;
+   const d=Math.min((1-Math.abs(u))*l,(shape-Math.abs(v))*w);
+   const veins=Math.abs(v)<.055?.92:1;
+   const shade=tint*veins*(.91+.09*(1-Math.min(1,Math.abs(v))))+.025*Math.sin(u*18+v*8+phase);
+   return [d,shade];
+  });
+ }
+ if(needle){
+  const fans=kind==='pine'?5:kind==='scale'?8:7;
+  for(let f=0;f<fans;f++){
+   const side=f%2?1:-1,y=.12+f*.105+random()*.025,reach=.23+random()*.12,tip=[.5+side*reach,y+.16+random()*.09],a=[.5,y];
+   stem(a,tip,.006,.72);
+   const count=kind==='scale'?9:kind==='pine'?7:11;
+   for(let j=0;j<count;j++){
+    const t=(j+.4)/count,x=a[0]+(tip[0]-a[0])*t,z=a[1]+(tip[1]-a[1])*t;
+    for(const sign of [-1,1]){
+     const angle=Math.atan2(tip[1]-a[1],tip[0]-a[0])+sign*(.48+random()*.62),len=(kind==='pine'?.125:kind==='scale'?.075:.105)*(1-t*.36);
+     const end=[x+Math.cos(angle)*len,z+Math.sin(angle)*len];
+     stem([x,z],end,kind==='scale'?.011:.0055+random()*.0025,.76+random()*.21);
+    }
+   }
   }
-  for(const leaf of leaves){
-   const px=x-leaf.x,py=y-leaf.y,u=px*leaf.dx+py*leaf.dy,v=-px*leaf.dy+py*leaf.dx;
-   const w=leaf.w*(kind==='oak'?1+.14*Math.cos(u/leaf.l*12):1);
-   const d=(1-Math.hypot(u/leaf.l,v/w))*Math.min(w,leaf.l);
-   const a=clamp(d/aa+.5,0,1);
-   if(a>=alpha&&a>0){alpha=a;shade=.86+.13*(1-clamp(Math.abs(v)/w,0,1))+.025*Math.sin(i*.71+j*.49+leaf.phase);if(Math.abs(v)<.004)shade*=.86;}
+  stem([.5,.035],[.52,.90],.007,.72);
+  for(let j=0;j<9;j++){const y=.71+j*.025;for(const sign of [-1,1])stem([.51,y],[.51+sign*(.09-j*.005),y+.08],.006,.86+random()*.12);}
+ }else{
+  const branches=willow?5:6;
+  stem([.49,.035],[.52,.86],.0055,.70);
+  for(let b=0;b<branches;b++){
+   const side=b%2?1:-1,y=.12+b*.115+(random()-.5)*.05,a=[.5+(random()-.5)*.025,y];
+   const spread=willow?.23:.30;
+   const end=[a[0]+side*(spread+random()*.045),Math.min(.91,y+(willow?.22:.15)+random()*.09)];
+   stem(a,end,.0035,.70);
+   const count=willow?7:fine?6:5;
+   for(let j=0;j<count;j++){
+    const t=(j+.55)/count,x=a[0]+(end[0]-a[0])*t,z=a[1]+(end[1]-a[1])*t;
+    const tangent=Math.atan2(end[1]-a[1],end[0]-a[0]);
+    const angle=tangent+(j%2?1:-1)*(.60+random()*.80);
+    const length=(willow?.098:fine?.054:.072)*(.72+random()*.55),width=length*(willow?.19:fine?.43:kind==='oak'?.57:.51);
+    const cx=x+Math.cos(angle)*length*.78,cy=z+Math.sin(angle)*length*.78;
+    stem([x,z],[cx,cy],.0028,.72);leaf(cx,cy,angle,length,width);
+   }
   }
-  const k=(j*size+i)*4,value=Math.round(clamp(shade,0,1)*255);
-  data[k]=data[k+1]=data[k+2]=value;data[k+3]=Math.round(alpha*255);
+  for(let j=0;j<3;j++)leaf(.52+(j-1)*.047,.86+j%2*.06,Math.PI/2+(j-1)*.55,willow?.088:.057,willow?.015:.031);
  }
  return data;
 }
@@ -71,12 +96,22 @@ const textures=new WeakMap();
 export function foliageTexture(T,config={}){
  let cache=textures.get(T);if(!cache){cache=new Map();textures.set(T,cache);}
  const kind=foliageTextureKind(config);if(cache.has(kind))return cache.get(kind);
- const size=128,tex=new T.DataTexture(foliagePixels(kind,size),size,size,T.RGBAFormat);
+ const size=FOLIAGE_TEXTURE_SIZE,tex=new T.DataTexture(foliagePixels(kind,size),size,size,T.RGBAFormat);
  tex.name='Brume foliage '+kind;tex.colorSpace=T.SRGBColorSpace;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;cache.set(kind,tex);return tex;
 }
 export const FOLIAGE_ALPHA_TEST=.26;
 export function foliageMaterial(T,config={}){
- return new T.MeshStandardMaterial({map:foliageTexture(T,config),vertexColors:true,roughness:.96,color:'#ffffff',side:T.DoubleSide,alphaTest:FOLIAGE_ALPHA_TEST,transparent:false,depthWrite:true});
+ const m=new T.MeshStandardMaterial({map:foliageTexture(T,config),vertexColors:true,roughness:1,color:'#ffffff',side:T.DoubleSide,alphaTest:FOLIAGE_ALPHA_TEST,transparent:false,depthWrite:true});
+ // Crown normals represent the foliage volume, not a flat quad. Three's
+ // double-sided face flip would otherwise reverse them when seen from behind.
+ // Keep the normal identical from either face, including for spatial lamps.
+ m.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+ #ifdef DOUBLE_SIDED
+  normal *= faceDirection;
+ #endif
+ `);};
+ m.customProgramCacheKey=()=> 'brume-foliage-rounded-v1';
+ return m;
 }
 export function foliageAlphaHit(texture,uv,threshold=FOLIAGE_ALPHA_TEST){
  const {data,width,height}=texture.image;if(!uv||!data)return true;
@@ -92,37 +127,45 @@ export function installFoliagePicking(mesh){
 // anchor. Cards use its local frame and never exceed its unrotated bounds.
 // Low detail samples the same deterministic sequence (no crown popping from RNG).
 export function foliageCardGeometry(T,clusters,config,quality='high'){
- const pos=[],col=[],uv=[],indices=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low';
+ const pos=[],col=[],uv=[],norm=[],indices=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low';
+ // Respect the configured hue, but lift very dark greens just enough for
+ // the shadowed canopy. The lighting itself remains controlled by the scene.
+ base.lerp(new T.Color('#a2b67a'),.13);
  for(const c of clusters){
-  const random=rng(c.seed),co=Math.cos(c.angle),si=Math.sin(c.angle);
-  const count=needle?14:config.resolved==='light'?10:14;
+  const random=rng(c.seed),co=Math.cos(c.angle),si=Math.sin(c.angle),extent=Math.max(c.rx,c.ry,c.rz);
+  const count=Math.round(clamp(22+extent*19,24,MAX_FOLIAGE_CARDS)*(config.resolved==='light'?.78:1));
   const point=q=>{const a=q[0]*c.rx,b=q[2]*c.ry;return [c.x+a*co-b*si,c.z+q[1]*c.rz,c.y+a*si+b*co]};
   for(let i=0;i<count;i++){
-   const az=i*2.39996323+(random()-.5)*config.foliageIrregularity,rad=.46*Math.cbrt(random()),elev=2*(i+.5)/count-1,h=Math.sqrt(1-elev*elev);
+   const az=i*2.39996323+(random()-.5)*config.foliageIrregularity*.8;
+   const rad=.82*Math.cbrt(.25+random()*.75),elev=2*((i*.61803398875+random()*.19)%1)-1,h=Math.sqrt(1-elev*elev);
    const center=[rad*h*Math.cos(az),rad*elev,rad*h*Math.sin(az)];
-   const angle=needle&&kind!=='scale'?(random()-.5)*1.65:az+(random()-.5)*1.1;
-   const lift=kind==='scale'?1.1+random()*.7:needle?-.30+random()*.66:drooping?-1.5-random()*.6:(random()-.5)*1.9;
-   const v=unit([Math.cos(angle),lift,Math.sin(angle)]);
-   const across=unit(cross([0,1,0],v)),perp=unit(cross(v,across));
-   const roll=needle?(random()-.5)*.9:random()*Math.PI*2;
+   const angle=needle&&kind!=='scale'?(random()-.5)*2.8:az+(random()-.5)*2.0;
+   const lift=kind==='scale'?.55+random()*1.5:needle?-.62+random()*1.18:drooping?-.95-random()*1.9:(random()-.5)*2.6;
+   const v=unit([Math.cos(angle),lift,Math.sin(angle)]),across=unit(cross([0,1,0],v)),perp=unit(cross(v,across));
+   const roll=needle?(random()-.5)*2.1:random()*Math.PI*2;
    const u=unit(across.map((a,j)=>a*Math.cos(roll)+perp[j]*Math.sin(roll)));
-   const u2=unit(cross(v,u));
-   const hw=(needle?.44:.48)+random()*.10,hl=.53+random()*.10;
-   const tint=c.shade*(.88+random()*.22);
-   if(low&&i%2)continue;
-   const add=axis=>{
-    const offset=pos.length/3,scale=low?1.18:1;
-    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+axis[j]*x*hw*scale+v[j]*y*hl*scale));
-    // Uniform contraction preserves planar cards and the horizontal
-    // collision disk, including when the tree rotates.
-    const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));
-    for(const q of corners){
-     pos.push(...point(q.map(a=>a/fit)));col.push(base.r*tint,base.g*tint,base.b*tint);
-    }
-    uv.push(0,0,1,0,1,1,0,1);indices.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
-   };
-   add(u);if(!low)add(u2);
+   // Limits are in world units, so a large oak cannot acquire metre-long
+   // individual leaves simply because its crown volume is large.
+   const physical=a=>Math.hypot(a[0]*c.rx,a[1]*c.rz,a[2]*c.ry);
+   const w=(needle?.36:drooping?.29:.38)*(.74+random()*.58);
+   const l=(needle?.49:drooping?.63:.48)*(.74+random()*.58);
+   const hw=Math.min(.38,w/Math.max(.001,physical(u))),hl=Math.min(.48,l/Math.max(.001,physical(v)));
+   const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=low?1.55:1;
+   // Keep exactly the same random sequence in both LODs.
+   if(low&&i%4)continue;
+   const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+u[j]*x*hw*scale+v[j]*y*hl*scale));
+   // Preserve a planar parallelogram and fitted collision bounds.
+   const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));
+   for(const q of corners){
+    const local=q.map(a=>a/fit),p=point(local);
+    pos.push(...p);col.push(base.r*tint,base.g*tint,base.b*tint);
+    // Up-biased radial normals give the canopy a soft continuous appearance,
+    // without altering the true position or making the leaf emissive.
+    const x=local[0]*co-local[2]*si,z=local[0]*si+local[2]*co;
+    const n=unit([x*.82,Math.max(-.22,local[1]*.65+.72),z*.82]);norm.push(...n);
+   }
+   uv.push(0,0,1,0,1,1,0,1);indices.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
   }
  }
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();return g;
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));g.setIndex(indices);g.computeBoundingBox();g.computeBoundingSphere();return g;
 }

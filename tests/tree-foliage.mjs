@@ -3,7 +3,7 @@ import * as T from '../dist/vendor/three.module.min.js';
 import {foliageConfig,foliageClusters,foliageGeometry,foliageShadowClusters,foliageLOD,treeFoliage,fitFoliage} from '../dist/tree-foliage.mjs';
 import {treeTypeConfig,treeVariant} from '../dist/tree-types.mjs';
 import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
-import {foliagePixels,foliageTextureKind,foliageMaterial,foliageAlphaHit} from '../dist/foliage-cards.mjs';
+import {foliagePixels,foliageTextureKind,foliageMaterial,foliageAlphaHit,MAX_FOLIAGE_CARDS,FOLIAGE_TEXTURE_SIZE} from '../dist/foliage-cards.mjs';
 import {cutTreeGraph} from '../dist/tree-damage.mjs';
 const graph=[[0,0,.5,.3,-1,'round'],[0,0,3,.2,0,'round'],[2,0,4,.09,1,'round'],[3,0,5,.04,2,'taper'],[-2,0,4,.05,1,'taper']];
 const config=treeTypeConfig({key:'oak',foliageDensity:1});
@@ -18,7 +18,9 @@ const hi=foliageGeometry(T,clusters,config,'high'),lo=foliageGeometry(T,clusters
 assert(hi.index.count>lo.index.count);assert(sh.index.count<=240);assert(hi.attributes.position.array.every(Number.isFinite));assert(hi.attributes.color.array.every(Number.isFinite));
 assert.equal(hi.attributes.uv.count,hi.attributes.position.count);
 assert(hi.attributes.normal.array.every(Number.isFinite));
-assert(hi.index.count<=48*14*12);
+assert(lo.index.count<=48*Math.ceil(MAX_FOLIAGE_CARDS/4)*6);
+for(let i=0;i<hi.attributes.normal.count;i++){const n=hi.attributes.normal;assert(Math.abs(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))-1)<1e-5);}
+assert(hi.index.count<=48*MAX_FOLIAGE_CARDS*6);
 const duplicate=foliageGeometry(T,clusters,config,'high');
 assert.deepEqual(hi.attributes.position.array,duplicate.attributes.position.array);
 duplicate.dispose();
@@ -32,10 +34,12 @@ assert.equal(foliageTextureKind(treeTypeConfig({key:'scots-pine'})),'pine');
 assert.equal(foliageTextureKind(treeTypeConfig({key:'cypress'})),'scale');
 assert.equal(foliageTextureKind(treeTypeConfig({key:'spruce'})),'spruce');
 const leaf=foliageMaterial(T,config),leaf2=foliageMaterial(T,config);
-assert.equal(leaf.map,leaf2.map);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
+assert.equal(leaf.map,leaf2.map);assert.equal(leaf.map.image.width,FOLIAGE_TEXTURE_SIZE);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
 assert.equal(foliageAlphaHit(leaf.map,{x:0,y:0}),false);
+const shader={fragmentShader:'#include <normal_fragment_begin>'};leaf.onBeforeCompile(shader);assert(shader.fragmentShader.includes('normal *= faceDirection'));
 for(const c of clusters){
  const g=foliageGeometry(T,[c],config,'high'),p=g.attributes.position,co=Math.cos(c.angle),si=Math.sin(c.angle);
+ for(let i=0;i<p.count;i+=4){const len=(a,b)=>Math.hypot(p.getX(a)-p.getX(b),p.getY(a)-p.getY(b),p.getZ(a)-p.getZ(b));assert(len(i,i+1)<1.1&&len(i+1,i+2)<1.4,'individual spray size capped in world units');}
  for(let i=0;i<p.count;i++){
   const x=p.getX(i)-c.x,z=p.getZ(i)-c.y;
   assert(Math.abs(x*co+z*si)<=c.rx+1e-5);
@@ -63,7 +67,7 @@ for(const profile of TREE_GENERATOR_PROFILES){
   const rendered=treeFoliage(o),map=new Map(cs.map(q=>[q.seed,q]));
   assert.equal(rendered.length,cs.length);
   for(const q of rendered){const old=map.get(q.seed);assert.equal(q.rx,old.rx*.58);assert.equal(q.x,old.x);assert.notEqual(g[q.node][6],'root');}
-  const geo=foliageGeometry(T,rendered,c,'high');assert(geo.index.count<=48*14*12);assert(geo.attributes.position.array.every(Number.isFinite));geo.dispose();
+  const geo=foliageGeometry(T,rendered,c,'high');assert(geo.index.count<=48*MAX_FOLIAGE_CARDS*6);assert(geo.attributes.position.array.every(Number.isFinite));geo.dispose();
   assert.deepEqual(treeFoliage(JSON.parse(JSON.stringify(o))),rendered);
   const cut=g.findIndex((n,i)=>i>0&&n[6]!=='root'&&n[3]<.10&&n[2]>2);
   if(cut>0){const next=cutTreeGraph(g,[{edge:cut,t:.5,vital:false}]);if(next){
