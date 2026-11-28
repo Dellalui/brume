@@ -1,0 +1,142 @@
+import * as T from './vendor/three.module.min.js';
+import * as W from './world.mjs';
+import {groundChunkDescriptor} from './ground-rectangles.mjs';
+import {seasonColor} from './environment.mjs';
+import {treeFoliage,foliageShadowClusters} from './tree-foliage.mjs';
+import {validTreeGraph} from './unified-trees.mjs';
+const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
+const id=(x,y)=>x+','+y;
+const key=(x,y,s)=>s+':'+x+','+y;
+function ancestors(keys,max){
+ const result=new Map();
+ for(const k of keys){
+  const [x,y]=k.split(',').map(Number);
+  for(let s=1;s<=max;s*=2){const a=key(Math.floor(x/s)*s,Math.floor(y/s)*s,s);result.set(a,(result.get(a)||0)+1)}
+ }
+ return result;
+}
+// The far layer represents only non-resident chunks. Aligned quadtree tiles
+// merge complete virgin areas and split near the detailed boundary. There
+// is never an extra plane underneath the detailed ground or inactive chunks.
+export function horizonPlan(map,region,radius,edits=new Map()){
+ if(!region||radius<=0)return {rects:[],tiles:[],chunks:0};
+ const nx=Math.ceil(map.width/CHUNK),ny=Math.ceil(map.height/CHUNK),max=2**Math.ceil(Math.log2(Math.max(nx,ny,1)));
+ const ox=region.origin.x,oy=region.origin.y;
+ const left=Math.max(0,Math.floor((ox-radius)/CHUNK)),top=Math.max(0,Math.floor((oy-radius)/CHUNK)),right=Math.min(nx,Math.ceil((ox+radius)/CHUNK)),bottom=Math.min(ny,Math.ceil((oy+radius)/CHUNK));
+ const infinite=W.isInfiniteMap(map),active=infinite?null:ancestors(new Set(map.chunks),max),near=ancestors(region.chunks,max),edited=ancestors(edits.keys(),max);
+ const rects=[],tiles=[];let chunks=0,editRects=0;
+ function visit(x,y,s){
+  if(x>=right||y>=bottom||x+s<=left||y+s<=top)return;
+  const k=key(x,y,s),count=infinite?s*s:active.get(k)||0,occupied=near.get(k)||0;
+  if(!count||occupied===s*s)return;
+  const inside=x>=left&&y>=top&&x+s<=right&&y+s<=bottom&&x+s<=nx&&y+s<=ny;
+  const distance=Math.hypot(Math.max(x*16-ox,ox-(x+s)*16,0),Math.max(y*16-oy,oy-(y+s)*16,0));
+  const step=distance<160?2:distance<320?4:distance<640?8:16;
+  const needsEdit=edited.has(k)&&distance<320&&editRects<MAX_EDIT_RECTS;
+  if(s>1&&(!inside||count!==s*s||occupied>0||s>step||needsEdit)){
+   const h=s/2;visit(x,y,h);visit(x+h,y,h);visit(x,y+h,h);visit(x+h,y+h,h);return;
+  }
+  if(s===1&&(region.chunks.has(id(x,y))||!W.activeCell(map,x*16,y*16)))return;
+  const w=Math.min(s*16,map.width-x*16),d=Math.min(s*16,map.height-y*16);
+  if(w<=0||d<=0)return;
+  const descriptor=s===1&&needsEdit?groundChunkDescriptor(map,x,y,edits):null;
+  const base={x:x*16,y:y*16,w,d,height:0,paint:'',type:map.environment?.season==='winter'?3:0};
+  if(descriptor&&editRects+descriptor.rects.length<=MAX_EDIT_RECTS){rects.push(...descriptor.rects);editRects+=descriptor.rects.length}else rects.push(base);
+  tiles.push({x,y,size:s});chunks+=s*s;
+ }
+ visit(0,0,max);return {rects,tiles,chunks};
+}
+const boxGeometry=new T.BoxGeometry(1,1,1),crownGeometry=new T.IcosahedronGeometry(1,1),woodGeometry=new T.CylinderGeometry(.76,1,1,5);
+const up=new T.Vector3(0,1,0);
+function farShapes(map,region,radius,opts){
+ const ox=region.origin.x,oy=region.origin.y,groups=new Map(map.groups.map(g=>[g.id,g.visible])),fog=new Set(map.fog||[]),slice=opts.blockSlice??32;
+ const inRange=(x,y)=>Math.abs(x-ox)<=radius&&Math.abs(y-oy)<=radius;
+ const visible=o=>o.visible!==false&&!o.secret&&(o.opacity??1)>.55&&groups.get(o.group)!==false&&W.levelOf(o)<=Math.max(map.editLevel||0,map.transitionLevel||0)&&!fog.has(W.cellKey(W.center(o).x,W.center(o).y));
+ const bins=new Map(),shapes=[],trees=[];
+ const addBox=(x,y,z,w,d,h,kind,casts=true,angle=0)=>{
+  if(h<=0||w<=0||d<=0)return;const def=W.BLOCKS[kind]||W.BLOCKS.stone;
+  shapes.push({kind:'box',x,y,z,w,d,h,color:def.side,casts:casts&&def.opaque,angle,dist:Math.hypot(x-ox,y-oy)});
+ };
+ for(const [cell,column]of Object.entries(map.blocks||{})){
+  const [x,y]=cell.split(',').map(Number);if(!inRange(x+.5,y+.5)||region.cell(x,y)||!W.activeCell(map,x,y)||fog.has(cell))continue;
+  let low=Infinity,high=-Infinity,material='';
+  for(const [k,kind]of Object.entries(column)){
+   const z=Number(k),def=W.BLOCKS[kind];if(!def||z>=slice||groups.get(map.blockGroups?.[cell+','+k])===false)continue;
+   const end=Math.min(slice,z+W.blockSize(map,x,y,z));if(end>high){high=end;material=kind}low=Math.min(low,z);
+  }
+  if(high<=low)continue;
+  const dist=Math.hypot(x-ox,y-oy),step=dist<128?1:dist<256?2:dist<512?4:dist<1024?8:16;
+  const k=step+':'+Math.floor(x/step)+','+Math.floor(y/step)+':'+material;
+  const b=bins.get(k);
+  if(b){b.x0=Math.min(b.x0,x);b.y0=Math.min(b.y0,y);b.x1=Math.max(b.x1,x+1);b.y1=Math.max(b.y1,y+1);b.low=Math.min(b.low,low);b.high=Math.max(b.high,high)}
+  else bins.set(k,{x0:x,y0:y,x1:x+1,y1:y+1,low,high,material});
+ }
+ for(const b of bins.values())addBox((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.low+b.high)/2,b.x1-b.x0,b.y1-b.y0,b.high-b.low,b.material);
+ for(const o of map.objects){
+  if(!['tree','block'].includes(o.type)||!visible(o)||region.object(o))continue;
+  const p=W.center(o);if(!inRange(p.x,p.y)||!W.activeCell(map,p.x,p.y))continue;
+  const z=W.elevation(o,map),dist=Math.hypot(p.x-ox,p.y-oy);
+  if(o.type==='block'&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0));}
+  if(o.type==='tree')trees.push({o,p,z,dist});
+ }
+ shapes.sort((a,b)=>a.dist-b.dist);shapes.length=Math.min(shapes.length,MAX_BOXES);
+ trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
+ for(const {o,p,z,dist}of trees.slice(0,MAX_TREES)){
+  const c=Math.cos(o.facing||0),s=Math.sin(o.facing||0),world=(x,y,h)=>new T.Vector3(p.x+x*c-y*s,z+h,p.y+x*s+y*c);
+  const color=W.BLOCKS[o.material]?.side||'#69503a',casts=o.shadow!==false;
+  function wood(a,b,r){
+   const d=b.clone().sub(a),h=d.length();if(h<.05)return;
+   const mid=a.clone().add(b).multiplyScalar(.5);
+   shapes.push({kind:'wood',x:mid.x,y:mid.z,z:mid.y,w:r,d:r,h,color,casts,rotation:new T.Quaternion().setFromUnitVectors(up,d.normalize())});
+  }
+  if(validTreeGraph(o.treeGraph)){
+   const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,dist<256?12:6);
+   for(const {n}of edges){const a=graph[n[4]];wood(world(a[0],a[1],a[2]),world(n[0],n[1],n[2]),Math.max(.035,(a[3]+n[3])*.5))}
+   for(const q of foliageShadowClusters(treeFoliage(o))){
+    const at=world(q.x,q.y,q.z);
+    shapes.push({kind:'crown',x:at.x,y:at.z,z:at.y,w:q.rx,d:q.ry,h:q.rz,color:o.treeConfig?.foliageColor||'#536d39',casts});
+   }
+  }else{
+   const h=o.height||4,r=Math.max(.12,o.trunkRadius||.16),w=Math.max(.5,(o.canopy||o.w||1.5)*.5);
+   wood(world(0,0,0),world(0,0,h*.85),r);
+   shapes.push({kind:'crown',x:p.x,y:p.y,z:z+h*.72,w,d:w,h:h*.35,color:'#58743c',casts});
+  }
+ }
+ return shapes;
+}
+// Renderer-owned instance buffers; shared geometries/materials are never
+// registered in the gameplay raycast, collision, navigation or save systems.
+export function createHorizonLayer(scene,floorMaterial){
+ const group=new T.Group();group.name='Horizon LOD';scene.add(group);
+ const material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
+ let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0,horizonBuilds:0};
+ function clear(){
+  for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround)m.geometry.dispose();m.dispose()}
+  counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0};
+ }
+ function update(opts,region,radius,edits){
+  const map=opts.map;
+  if(!radius||!region){if(!state)return false;clear();state=null;return true;}
+  const signature=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.chunks.length,map.objects.length,map.environment?.season,map.editLevel,map.transitionLevel,opts.blockSlice,map.fog,map.groups.map(g=>[g.id,g.visible])]);
+  if(state?.map===map&&state.signature===signature&&state.chunks===map.chunks&&state.blocks===map.blocks&&state.objects===map.objects)return false;
+  clear();state={map,signature,chunks:map.chunks,blocks:map.blocks,objects:map.objects};counts.horizonBuilds++;
+  const plan=horizonPlan(map,region,radius,edits);
+  const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
+  if(plan.rects.length){
+   const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
+   const types=new T.InstancedBufferAttribute(new Float32Array(plan.rects.length),1);geo.setAttribute('surfaceGroundType',types);
+   const mesh=new T.InstancedMesh(geo,floorMaterial,plan.rects.length);
+   for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2,p.height,p.y+p.d/2);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?white:season);types.setX(i,p.type)}
+   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
+  }
+  const bins=new Map(),shapes=farShapes(map,region,radius,opts);
+  for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
+  for(const list of bins.values()){
+   const m=new T.InstancedMesh(geometries[list[0].kind],material,list.length);m.castShadow=list[0].casts;m.receiveShadow=true;m.userData.horizonProxy=true;m.raycast=()=>{};
+   for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x,s.z,s.y);dummy.scale.set(s.w,s.h,s.d);if(s.rotation)dummy.quaternion.copy(s.rotation);else dummy.rotation.set(0,s.angle||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.setColorAt(i,new T.Color(s.color));}
+   m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();group.add(m);
+  }
+  Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonInstances:shapes.length});return true;
+ }
+ return {group,update,stats:()=>({...counts}),dispose(){clear();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();state=null}};
+}
