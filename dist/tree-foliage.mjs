@@ -1,0 +1,80 @@
+// Opaque, deterministic crown clusters. All clusters are merged into one
+// indexed mesh; the shadow pass uses a separate, deliberately coarse mesh.
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d,a,b)=>v!==''&&v!=null&&Number.isFinite(+v)?clamp(+v,a,b):d;
+const styles=['auto','none','dense','light','conifer','drooping'];
+export function foliageConfig(input={}){
+ const key=input.key||'',arch=input.architecture||'broadleaf';
+ const dead=['dead','cut','log'].includes(arch)||['small','tall','stump','crown','lean'].includes(key);
+ const auto=dead?'none':key==='willow'?'drooping':arch==='conifer'||key==='cypress'?'conifer':['birch','fork','poplar','olive','young'].includes(key)?'light':'dense';
+ const style=styles.includes(input.foliageStyle)?input.foliageStyle:'auto';
+ const resolved=style==='auto'?auto:style;
+ const palette={oak:'#496b32',beech:'#65833d',birch:'#779b42',maple:'#668a38',olive:'#718364',willow:'#748e42',fir:'#315b3e',spruce:'#365d45',larch:'#597e40',cedar:'#466b51',cypress:'#36583a',pine:'#416b43','scots-pine':'#496f40'};
+ return {foliageStyle:style,resolved,foliageDensity:num(input.foliageDensity,resolved==='light'?.48:.78,0,1),foliageSize:num(input.foliageSize,1,.35,1.6),foliageIrregularity:num(input.foliageIrregularity,.65,0,1),foliageStart:num(input.foliageStart,.32,0,.85),foliageColor:/^#[0-9a-f]{6}$/i.test(input.foliageColor||'')?input.foliageColor:palette[key]||(resolved==='conifer'?'#365b40':'#52763a'),foliageDetail:['auto','low','high'].includes(input.foliageDetail)?input.foliageDetail:'auto',foliageShadow:['simple','off'].includes(input.foliageShadow)?input.foliageShadow:'simple'};
+}
+function rng(seed){let s=seed>>>0;return()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}}
+function hash(n){let h=2166136261;for(const v of n.slice(0,3)){h=Math.imul(h^Math.round(v*1000),16777619)}return h>>>0}
+export function foliageClusters(graph,input={},seed=0){
+ if(!Array.isArray(graph)||graph.length<2)return [];
+ const c=foliageConfig(input);if(c.resolved==='none'||c.foliageDensity<=0||graph[0][5]==='broken')return [];
+ const maxZ=Math.max(...graph.filter(n=>n[6]!=='root').map(n=>n[2])),children=new Map();
+ for(let i=1;i<graph.length;i++){const n=graph[i];if(!children.has(n[4]))children.set(n[4],[]);children.get(n[4]).push(i)}
+ const roots=new Set(),eligible=[];
+ for(let i=1;i<graph.length;i++){const n=graph[i],p=graph[n[4]];if(n[6]==='root'||roots.has(n[4])||n[4]===0&&Math.abs(n[2]-p[2])<=.22&&Math.hypot(n[0]-p[0],n[1]-p[1])>.2){roots.add(i);continue}
+ if(n[5]==='broken'||n[2]<Math.max(.6,maxZ*c.foliageStart))continue;
+ const terminal=!(children.get(i)||[]).some(j=>!roots.has(j));
+ const r=rng(hash(n)^seed);if(!terminal&&r()>c.foliageDensity*(c.resolved==='conifer'?.72:.35))continue;
+ if(terminal&&r()>Math.min(1,c.foliageDensity+.25))continue;
+ const d=Math.hypot(n[0]-p[0],n[1]-p[1],n[2]-p[2]),scale=clamp((.48+d*.36+maxZ*.045)*c.foliageSize,.25,1.9),conifer=c.resolved==='conifer',droop=c.resolved==='drooping',light=c.resolved==='light';
+ const size=scale*(light?.78:1),a=Math.atan2(n[1]-p[1],n[0]-p[0]),offset=terminal?.12:0;
+ eligible.push({node:i,x:n[0]+Math.cos(a)*offset,y:n[1]+Math.sin(a)*offset,z:n[2]+(droop?-.27:.10),rx:size*(conifer?1.05:1.15),ry:size*(conifer?1.05:.94),rz:size*(droop?1.3:conifer?.67:.8),angle:a,seed:hash(n)^seed,kind:conifer?'cone':'oval',priority:terminal?2:1,shade:.84+r()*.32});
+ }
+ // Stable priority order, with a hard cap on crown complexity.
+ return eligible.sort((a,b)=>b.priority-a.priority||a.seed-b.seed).slice(0,Math.max(1,Math.round(12+c.foliageDensity*36)));
+}
+export function fitFoliage(clusters,blocked){
+ const out=[];
+ for(const c of clusters){for(const scale of [1,.8,.58,.38]){const q={...c,rx:c.rx*scale,ry:c.ry*scale,rz:c.rz*scale};if(!blocked(q)){out.push(q);break}}}
+ return out;
+}
+export function treeFoliage(o){
+ // Old planted trees are intentionally left bare. Recipes acquire the
+ // defaults when equipped again. Stored masks only shrink foliage.
+ if(!o.treeConfig?.foliageStyle)return [];
+ const clusters=foliageClusters(o.treeGraph,o.treeConfig,o.treeVariantSeed??o.treeConfig.seed??0);
+ const mask=o.foliageMask;
+ return Array.isArray(mask)?clusters.flatMap(c=>{const m=mask.find(v=>v[0]===c.seed);return m?[{...c,rx:c.rx*m[1],ry:c.ry*m[1],rz:c.rz*m[1]}]:[]}):clusters;
+}
+export function foliageShadowClusters(clusters){
+ if(!clusters.length)return [];
+ // At most four occupied vertical bands. No single-leaf shadows.
+ const lo=Math.min(...clusters.map(c=>c.z-c.rz)),hi=Math.max(...clusters.map(c=>c.z+c.rz)),bands=new Map();
+ for(const c of clusters){const k=Math.min(3,Math.floor(4*(c.z-lo)/Math.max(.001,hi-lo)));if(!bands.has(k))bands.set(k,[]);bands.get(k).push(c)}
+ return [...bands.values()].map(cs=>{
+ const x0=Math.min(...cs.map(c=>c.x-Math.max(c.rx,c.ry))),x1=Math.max(...cs.map(c=>c.x+Math.max(c.rx,c.ry))),y0=Math.min(...cs.map(c=>c.y-Math.max(c.rx,c.ry))),y1=Math.max(...cs.map(c=>c.y+Math.max(c.rx,c.ry))),z0=Math.min(...cs.map(c=>c.z-c.rz)),z1=Math.max(...cs.map(c=>c.z+c.rz));
+ return {x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2,rx:(x1-x0)*.43,ry:(y1-y0)*.43,rz:(z1-z0)*.43,angle:0,kind:'oval',seed:0,shade:1};
+ });
+}
+export function foliageGeometry(T,clusters,input={},quality='high'){
+ const c=foliageConfig(input),pos=[],col=[],indices=[],base=new T.Color(c.foliageColor);
+ for(const cluster of clusters){
+  const random=rng(cluster.seed),co=Math.cos(cluster.angle),si=Math.sin(cluster.angle);
+  const geo=cluster.kind==='cone'?new T.CylinderGeometry(.12,1,2,quality==='high'?8:6,1):new T.IcosahedronGeometry(1,quality==='high'?1:0);
+  const p=geo.attributes.position,idx=geo.index,offset=pos.length/3,noise=new Map();
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i),key=[x,y,z].map(v=>Math.round(v*10000)).join(',');
+   if(!noise.has(key))noise.set(key,random());
+   const v=noise.get(key),rough=quality==='shadow'?1:1+(v-.5)*.24*c.foliageIrregularity;
+   const a=x*cluster.rx*rough,b=z*cluster.ry*rough;
+   pos.push(cluster.x+a*co-b*si,cluster.z+y*cluster.rz*rough,cluster.y+a*si+b*co);
+   const tint=cluster.shade*(.87+.17*(y+1)/2+.12*v);
+   col.push(base.r*tint,base.g*tint,base.b*tint);
+  }
+  if(idx)for(let i=0;i<idx.count;i++)indices.push(offset+idx.getX(i));else for(let i=0;i<p.count;i++)indices.push(offset+i);
+  geo.dispose();
+ }
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(indices);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();return g;
+}
+export function foliageLOD(distance,detail='auto',previous='high'){
+ if(detail==='low')return 'low';if(detail==='high')return 'high';
+ return distance>(previous==='high'?35:29)?'low':'high';
+}

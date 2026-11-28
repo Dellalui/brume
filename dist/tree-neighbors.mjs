@@ -1,6 +1,7 @@
 // Deterministic local growth steering. Existing scenery is never mutated
 // by a preview or by planting a new tree.
 import * as W from './world.mjs';
+import {foliageClusters,fitFoliage} from './tree-foliage.mjs';
 import {splitTreeRoots,fitTreeRoots} from './tree-roots.mjs';
 import {validTreeGraph,treeExtent,treeTipEnd} from './unified-trees.mjs';
 import {treeConstructionBoxes,boxIntersects} from './tree-construction-collision.mjs';
@@ -150,7 +151,14 @@ export function planTreePlanting(map,o){
  const c=W.center(o),key=[map.buildRevision||0,map.blockRevision||0,c.x,c.y,o.baseZ,o.facing,o.treeConfig?.adaptCrowns!==false].join(','),prev=lastPlan.get(map);
  let plan=prev?.key===key&&prev.graph===o.treeGraph&&prev.objects===map.objects?prev.plan:null;
  if(!plan){plan=solveWithRoots(map,o);lastPlan.set(map,{key,graph:o.treeGraph,objects:map.objects,plan})}
- const tree={...o,...plan.tree,id:o.id};plans.set(tree,{replacements:plan.replacements,error:plan.error,rootValidated:!!plan.rootValidated,adapted:plan.tree.treeGraph!==o.treeGraph});return tree;
+ const tree={...o,...plan.tree,id:o.id};
+ if(!plan.error&&tree.treeConfig?.foliageStyle){
+  const clusters=foliageClusters(tree.treeGraph,tree.treeConfig,tree.treeVariantSeed??tree.treeConfig.seed??0),query=obstacleQuery(map,tree),p=W.center(tree),z=W.elevation(tree,map),a=tree.facing||0,co=Math.cos(a),si=Math.sin(a);
+  // Foliage is non-solid. Only its visible crown is trimmed near obstacles.
+  const fitted=fitFoliage(clusters,q=>{const x=p.x+q.x*co-q.y*si,y=p.y+q.x*si+q.y*co,r=Math.max(q.rx,q.ry);return query.blocked({x:x-r,y:y-r,w:2*r,d:2*r,baseZ:z+q.z-q.rz,height:2*q.rz})});
+  tree.foliageMask=fitted.map(q=>[q.seed,q.rx/clusters.find(c=>c.seed===q.seed).rx]);
+ }
+ plans.set(tree,{replacements:plan.replacements,error:plan.error,rootValidated:!!plan.rootValidated,adapted:plan.tree.treeGraph!==o.treeGraph});return tree;
 }
 export const treePlantingPlan=o=>plans.get(o);
 export function applyTreePlanting(map,objects){/* Existing trees remain unchanged. */}

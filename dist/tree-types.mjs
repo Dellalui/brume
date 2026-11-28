@@ -3,10 +3,11 @@
 // No random state is consumed by previews, failed placements or rendering.
 import {normalizeTreeConfig,generateLeaflessTree} from './organic-trees.mjs';
 import {packTreeGraph,validTreeGraph,treeExtent} from './unified-trees.mjs';
+import {foliageConfig} from './tree-foliage.mjs';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),round=x=>Math.round(x*10000)/10000;
 export function treeTypeConfig(input={}){
  const n=Number(input.variation??12),variation=Number.isFinite(n)?Math.round(clamp(n,0,30)):12;
- return {...normalizeTreeConfig(input),variation,adaptCrowns:input.adaptCrowns!==false};
+ const config=normalizeTreeConfig(input);const {resolved,...foliage}=foliageConfig({...config,...input});return {...config,...foliage,variation,adaptCrowns:input.adaptCrowns!==false};
 }
 export function ensureTreeTypes(world){
  if(!Array.isArray(world.treeTypes)){

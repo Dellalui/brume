@@ -32,7 +32,7 @@ export function createBlockTreeSchema(input,id){
  return {id,name:config.name,w:Math.max(...objects.map(o=>o.x))+1,d:Math.max(...objects.map(o=>o.y))+1,h:Math.max(...objects.map(o=>o.baseZ))+1,objects,treeConfig:config,createdAt:Date.now()};
 }
 export function createTreeSchema(input,id){
- const config=normalizeTreeConfig(input);
+ const config=treeTypeConfig(input);
  if(!W.BLOCKS[config.material]||W.BLOCKS[config.material].solid===false||['water','lava','air'].includes(config.material))throw Error('Choisissez un matériau solide.');
  const treeGraph=packTreeGraph(generateLeaflessTree(config)),extent=treeExtent(treeGraph);
  const o={...W.newObject('tree',0,0,id+'-tree'),...extent,name:config.name,material:config.material,treeGraph,treeConfig:config,canopy:0,group:null,baseZ:0,blocking:true,blocksSight:!!W.BLOCKS[config.material].opaque};

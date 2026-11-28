@@ -1,8 +1,10 @@
 import {TREE_GENERATOR_PROFILES,normalizeTreeConfig,generateLeaflessTree} from './organic-trees.mjs';
 import {treeTypeConfig} from './tree-types.mjs';
+import {packTreeGraph} from './unified-trees.mjs';
+import {foliageClusters,foliageConfig} from './tree-foliage.mjs';
 export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[]}){
  const select=root.querySelector('#treeProfile'),material=root.querySelector('#treeMaterial'),canvas=root.querySelector('#treePreview'),status=root.querySelector('#treeReport');
- const fields=['name','seed','height','radius','branches','reach','depth','spread','roots','budget','lean','curvature','taper','droop','tipStyle','variation','twigDensity','dominance','asymmetry','irregularity','flexibility','rootFlare'];
+ const fields=['name','seed','height','radius','branches','reach','depth','spread','roots','budget','lean','curvature','taper','droop','tipStyle','variation','twigDensity','dominance','asymmetry','irregularity','flexibility','rootFlare','foliageStyle','foliageDensity','foliageSize','foliageIrregularity','foliageStart','foliageColor','foliageDetail','foliageShadow'];
  const field=k=>root.querySelector('#tree-'+k),adapt=root.querySelector('#treeAdaptCrowns');
  for(const p of TREE_GENERATOR_PROFILES){const o=document.createElement('option');o.value=p.key;o.textContent=p.name;select.append(o)}
  for(const [id,b] of Object.entries(materials)){if(['water','lava','air'].includes(id)||b.solid===false)continue;const o=document.createElement('option');o.value=id;o.textContent=b.name||id;material.append(o)}
@@ -15,7 +17,8 @@ export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#12211d';ctx.fillRect(0,0,w,h);ctx.lineCap='round';
   const color=materials[c.material]?.side||materials[c.material]?.top||'#92724d';
   for(const n of nodes){const a=p(n);for(const child of n.children){const b=p(child);ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,(n.radius+child.radius)*s);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}ctx.fillStyle=color;ctx.beginPath();ctx.arc(...a,Math.max(.6,n.radius*s),0,Math.PI*2);ctx.fill();if(n.root){ctx.strokeStyle=color;ctx.lineWidth=n.radius*2*s;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(a[0],a[1]+s*.5);ctx.stroke()}}
-  status.textContent='1 objet · '+nodes.length+' points de croissance · graine '+c.seed+' · aperçu simplifié sans feuilles';
+  const leaves=foliageClusters(packTreeGraph(nodes),c,c.seed),origin=nodes[0].pos.map((v,i)=>v+nodes[0].offset[i]);for(const q of leaves){const a=p({pos:[q.x+origin[0],q.y+origin[1],q.z-.5],offset:[0,0,0]});ctx.fillStyle=c.foliageColor;ctx.globalAlpha=.88;ctx.beginPath();ctx.ellipse(a[0],a[1],Math.max(1,q.rx*s),Math.max(1,q.rz*s),0,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+  status.textContent='1 objet · '+nodes.length+' points de croissance · '+leaves.length+' amas de feuillage · graine '+c.seed;
  }
  function load(){const p=TREE_GENERATOR_PROFILES.find(p=>p.key===select.value)||TREE_GENERATOR_PROFILES[0],c=treeTypeConfig(p);material.value=c.material;for(const k of fields)field(k).value=c[k];adapt.checked=c.adaptCrowns;draw()}
  select.addEventListener('change',load);material.addEventListener('change',draw);for(const k of fields)field(k).addEventListener('input',draw);adapt.addEventListener('change',draw);
@@ -30,7 +33,7 @@ export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[
  function renderCatalog(){
   list.replaceChildren();
   const entries=family.value==='saved'?getSaved().map(p=>p.config):TREE_GENERATOR_PROFILES.filter(p=>{const a=normalizeTreeConfig(p).architecture;return family.value==='all'||(family.value==='dead'?['cut','log','dead'].includes(a):family.value==='conifer'?p.material==='pinewood'&&!['cut','log','dead'].includes(a):p.material!=='pinewood'&&!['cut','log','dead'].includes(a))});
-  for(const p of entries){const c=treeTypeConfig(p),row=document.createElement('div'),name=document.createElement('strong'),info=document.createElement('small'),equip=document.createElement('button'),edit=document.createElement('button');row.className='tree-catalog-card';name.textContent=c.name;info.textContent=c.architecture==='log'?'Bois au sol':c.height+' unités · '+(c.architecture==='conifer'?'conifère sans aiguilles':'sans feuilles');equip.textContent=c.architecture==='log'?'Poser':'Planter';equip.addEventListener('click',()=>onEquip(c));edit.textContent='Personnaliser';edit.addEventListener('click',()=>{select.value=c.key;material.value=c.material;for(const k of fields)field(k).value=c[k];adapt.checked=c.adaptCrowns;saved.value='';update.disabled=true;show(true);draw()});row.append(name,info,equip,edit);list.append(row)}
+  for(const p of entries){const c=treeTypeConfig(p),row=document.createElement('div'),name=document.createElement('strong'),info=document.createElement('small'),equip=document.createElement('button'),edit=document.createElement('button');row.className='tree-catalog-card';name.textContent=c.name;info.textContent=c.architecture==='log'?'Bois au sol':c.height+' unités · '+(foliageConfig(c).resolved==='none'?'sans feuilles':foliageConfig(c).resolved==='conifer'?'conifère':'avec feuillage');equip.textContent=c.architecture==='log'?'Poser':'Planter';equip.addEventListener('click',()=>onEquip(c));edit.textContent='Personnaliser';edit.addEventListener('click',()=>{select.value=c.key;material.value=c.material;for(const k of fields)field(k).value=c[k];adapt.checked=c.adaptCrowns;saved.value='';update.disabled=true;show(true);draw()});row.append(name,info,equip,edit);list.append(row)}
   if(!entries.length)list.textContent='Aucun type personnalisé enregistré.';
  }
  ct.addEventListener('click',()=>show(false));ut.addEventListener('click',()=>{refreshSaved();show(true)});family.addEventListener('change',renderCatalog);
