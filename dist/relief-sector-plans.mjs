@@ -52,7 +52,7 @@ export function createReliefSectorPlans(){
    for(const id of edit.changes.objects){const k=state.objectSectors.get(id);if(k!==undefined)dirty.add(k)}
    for(const col of edit.changes.groundColumns||[]){const [x,y]=col.split(',').map(Number);for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]])dirty.add(sector(x+dx,y+dy))}
   }
-  const entries=new Map(),sources=new Map(),objectSectors=new Map(),objectOrder=new Map(),groupsById=new Map(map.groups.map(g=>[g.id,g]));
+  const entries=new Map(),sources=new Map(),earthTokens=new Map(),objectSectors=new Map(),objectOrder=new Map(),groupsById=new Map(map.groups.map(g=>[g.id,g]));
   function source(k){
    let src=sources.get(k);if(!src){src={columns:[],objects:[],earth:[]};sources.set(k,src)}return src;
   }
@@ -63,15 +63,18 @@ export function createReliefSectorPlans(){
   const large=true;
   const pending=[];let reused=0;
   for(const [k,src]of sources){
-   const prior=useLocal&&!dirty.has(k)?state.entries.get(k):null;
+   const token=scope.earthTokens?.get(k);
+   if(token&&!useLocal&&!src.columns.length&&!src.objects.length)earthTokens.set(k,token);
+   const naturalOnly=token&&earthTokens.has(k)&&state?.map===map&&state.context===context&&state.earthTokens?.get(k)===token;
+   const prior=(useLocal&&!dirty.has(k)||naturalOnly)?state?.entries.get(k):null;
    if(prior){entries.set(k,prior);reused++;continue}
    entries.set(k,null);pending.push({key:k,src});
   }
-  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,images:opts.images,groupsById}};
+  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,images:opts.images,groupsById}};
  }
  function finish(job,results){
   if(job.base!==state||results.length!==job.pending.length)throw Error('Outdated relief sector result');
-  const {map,epoch,blockRevision,buildRevision,context,entries,objectSectors,objectOrder,large}=job;
+  const {map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,objectOrder,large}=job;
   const {occ,cut}=job.args,objects=new Map(map.objects.map(o=>[o.id,o]));
   for(let i=0;i<results.length;i++){
    const {key,entry}=results[i];if(key!==job.pending[i].key)throw Error('Unexpected relief sector');
@@ -96,7 +99,7 @@ export function createReliefSectorPlans(){
    }
    for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false))plans.push({...plan,signature:reliefSignature(plan.cells)});
   }
-  state={map,epoch,blockRevision,buildRevision,context,entries,objectSectors,specialGroups};
+  state={map,epoch,blockRevision,buildRevision,context,entries,earthTokens,objectSectors,specialGroups};
   return {groups:new Map(specialGroups),plans,earth:new Map([...entries].filter(([,e])=>e.earth.length).map(([k,e])=>[k,e.earth]))};
  }
  function buildPrepared(job){return finish(job,job.pending.map(({key,src})=>({key,entry:buildReliefSector(src,job.args)})))}

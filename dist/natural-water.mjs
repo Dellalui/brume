@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js';
-import {liquidVertexStyle,normalizeLiquidStyle} from './liquid-style.mjs';
+import {liquidVertexStyle} from './liquid-style.mjs';
 // Natural water shares the editable water block's shader and vertex style.
 // Oceans are implicit surfaces rather than millions of flowing sources.
 export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clippedDepths=[],depthAt=null){
@@ -28,50 +28,57 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
  return mesh;
 }
 
-/** Opaque ocean: physical-inspired Fresnel sky reflection, animated normal
- * slopes and depth-dependent absorption. No transparent seabed overdraw,
- * reflection render target or additional scene pass. */
+// A small periodic normal texture, generated once, not a world-size
+// repeating color pattern. Two moving scales break up the repetition.
+export function oceanNormalTexture(){
+ const n=64,data=new Uint8Array(n*n*4),waves=[[2,3,.8],[-3,1,1],[5,-2,.65],[1,7,.45],[-6,5,.36],[9,4,.23],[4,-11,.16],[-13,7,.11],[17,-3,.07]];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  let sx=0,sy=0;
+  for(let k=0;k<waves.length;k++){const [a,b,w]=waves[k],c=Math.cos((a*x+b*y)*Math.PI*2/n+k*2.39996)*w*.017;sx+=a*c;sy+=b*c;}
+  const l=Math.hypot(sx,sy,1),i=(y*n+x)*4;data[i]=Math.round(127.5*(1+sx/l));data[i+1]=Math.round(127.5*(1+sy/l));data[i+2]=Math.round(127.5*(1+1/l));data[i+3]=255;
+ }
+ const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
+}
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
- const style=normalizeLiquidStyle('water'),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.26,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#163d53')},oceanShallow:{value:new T.Color('#64aca1')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1}};
- m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;
+ const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.34,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#254d60')},oceanShallow:{value:new T.Color('#4e8483')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanNormals:{value:normalTexture}};
+ m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
+ m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
   tactical?.(shader,false);Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal; flat varying vec2 oceanAnchor;\n'+shader.vertexShader;
+  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
-   oceanAnchor=floor(modelMatrix[3].xz/1000.)*1000.;
-   oceanLocal=(modelMatrix[3].xz-oceanAnchor)+(mat3(modelMatrix)*transformed).xz;
+   vec2 anchor=floor(modelMatrix[3].xz/1000.)*1000.;
+   oceanLocal=(modelMatrix[3].xz-anchor)+(mat3(modelMatrix)*transformed).xz;
    oceanBathymetry=oceanDepth;
   `);
-  shader.fragmentShader=`varying vec2 oceanLocal; flat varying vec2 oceanAnchor; varying float oceanBathymetry;
-   uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanZenith,oceanHorizon;
-   vec2 oceanSlope(vec2 k,float speed,float amplitude,float footprint){
-    float phase=dot(oceanLocal,k)+mod(dot(oceanAnchor,k),6.28318530718)+oceanTime*speed;
-    float oceanAttenuation=1.-smoothstep(.45,1.8,length(k)*footprint);
-    return k*amplitude*cos(phase)*oceanAttenuation;
-   }
+  shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry;
+   uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
+   diffuseColor.rgb=mix(oceanShallow,oceanDeep,smoothstep(0.,3.5,oceanD));
    float footprint=max(length(dFdx(oceanLocal)),length(dFdy(oceanLocal)));
-   float windFactor=.55+clamp(oceanWind,0.,1.)*1.3;
-   vec2 slope=windFactor*(oceanSlope(vec2(.83,.29),1.15,.048,footprint)+oceanSlope(vec2(-.64,1.12),-1.47,.038,footprint)+oceanSlope(vec2(2.31,-1.37),2.07,.022,footprint)+oceanSlope(vec2(-3.7,-2.41),-2.79,.010,footprint)+oceanSlope(vec2(7.8,4.3),3.9,.0038,footprint));
-   float absorption=1.-exp(-oceanD*.60);
-   diffuseColor.rgb=mix(oceanShallow,oceanDeep,absorption);
+   float w=.3+clamp(oceanWind,0.,2.)*.35;
+   vec2 slope=vec2(0.);
+   if(footprint<3.){
+    vec2 n1=texture2D(oceanNormals,oceanLocal*.19+vec2(.021,.009)*oceanTime*w).xy*2.-1.;
+    vec2 n2=texture2D(oceanNormals,oceanLocal*.37+vec2(-.016,.027)*oceanTime*w).yx*2.-1.;
+    slope=(n1+n2*.6)*(.38*w)*(1.-smoothstep(.35,3.,footprint));
+   }
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
    normal=normalize(mat3(viewMatrix)*normalize(vec3(-slope.x,1.,-slope.y)))*faceDirection;
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 oceanView=normalize(vViewPosition);
-   float oceanFresnel=.025+.90*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.);
+   float oceanFresnel=.025+.62*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
-   vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)));
-   reflectedSky*=.12+.88*oceanDay;
+   vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.12+.88*oceanDay);
    outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel);
    #include <opaque_fragment>
   `);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-fresnel-v2';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v3';return m;
 }
