@@ -4,6 +4,7 @@ import {TREE_PROFILES,generateLeaflessTree,treeForm,normalizeTreeConfig} from '.
 import {packTreeGraph,validTreeGraph,treeExtent,isUnifiedTree} from './unified-trees.mjs';
 import {ensureTreeTypes,treeVariant,plantSequence,treeTypeConfig,makeTreeItem} from './tree-types.mjs';
 import {planTreePlanting,treePlantingPlan} from './tree-neighbors.mjs';
+import {treeFootSupported} from './tree-support.mjs';
 import {previewConnectionData,rebuildConnections} from './connected-blocks.mjs';
 import {formAllowed,isForm,orientForm,formInfo,hasBlockForm,formsOverlap,connectionEligible,isConnectedForm,isSpatialForm} from './block-forms.mjs';
 import * as V from './blocks.mjs';
@@ -127,6 +128,7 @@ export function placementError(map,objects){
    const voxel=blockObject(material,x,y,+base,1,1,W.blockSize(map,x,y,+base),0,'voxel');if(checkedTreeBoxes?checkedTreeBoxes.some(b=>boxIntersects(b,voxel)):overlap(o,voxel,map))return'Un bloc occupe ce volume.';
   }
  }
+ for(const o of objects)if(!treeFootSupported(map,o,W,objects))return'Le pied de l’arbre doit reposer sur un sol ou un bloc solide.';
  // Validate characters carried by a schematic against its own newly placed structure.
  const combined={...map,objects:[...map.objects,...objects]};for(const o of objects.filter(W.character))if(!W.cellFree(combined,o.x,o.y,o))return'Le schéma placerait un personnage dans un obstacle.';
  return'';

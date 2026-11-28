@@ -3,6 +3,7 @@ import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-rec
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {damageableTree,treeImpactHits,cutTreeGraph,resizeDamagedTree} from './tree-damage.mjs';
+import {removeUnsupportedTrees} from './tree-support.mjs';
 export const PRESETS=RECIPE_PRESETS;
 export const FLIGHT_STYLES=Object.freeze([['orb','Orbe et traînée'],['ribbon','Traînée lumineuse continue'],['beads','Chapelet de boules'],['bare','Boule seule']]);
 export const MAX_RADIUS=6,MAX_REMOVALS=512,IMPACT_MS=3000;
@@ -247,6 +248,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
  }
  for(const [key,active]of touched)if(active&&map.blocks[key]&&!Object.keys(map.blocks[key]).length)delete map.blocks[key];
  if(count)map.blockRevision=(map.blockRevision||0)+count;
+ const supportColumns=new Set(touched.keys()),supportAreas=[],cutIds=new Set();
  const index=shared||(plan.ground?.length?impactIndex(map,W):null),groundByColumn=new Map();
  for(const b of plan.ground||[]){const k=b.x+','+b.y;if(!groundByColumn.has(k))groundByColumn.set(k,[]);groundByColumn.get(k).push(b)}
  for(const [key,items]of groundByColumn){
@@ -271,10 +273,10 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
     }
    }
   }else for(const b of items.sort((a,b)=>b.z-a.z))if(b.z===z&&z>-16){z=Math.max(-16,z-.5);n++}
-  if(n){map.ground??={};map.ground[key]=z;map.blockRevision=(map.blockRevision||0)+n;count+=n;if(changes){changes.ground+=n;for(let i=0;i<n;i++)changes.groundColumns?.push(key)}}
+  if(n){supportColumns.add(key);map.ground??={};map.ground[key]=z;map.blockRevision=(map.blockRevision||0)+n;count+=n;if(changes){changes.ground+=n;for(let i=0;i<n;i++)changes.groundColumns?.push(key)}}
  }
  const ids=new Set(plan.objects.map(o=>o.id));
- if(ids.size){const before=map.objects.length;map.objects=map.objects.filter(o=>{const keep=!ids.has(o.id)||o.type!=='block'||o.locked||o.protected||locks.has(o.group);if(!keep){changes?.objects.push(o.id);shared?.removed.add(o.id)}return keep});count+=before-map.objects.length}
+ if(ids.size){const before=map.objects.length;map.objects=map.objects.filter(o=>{const keep=!ids.has(o.id)||o.type!=='block'||o.locked||o.protected||locks.has(o.group);if(!keep){supportAreas.push(W.bounds(o));changes?.objects.push(o.id);shared?.removed.add(o.id)}return keep});count+=before-map.objects.length}
  // Work on the stored graph, not the generation recipe: damage persists.
  const byTree=new Map();
  for(const hit of plan.trees||[]){if(!byTree.has(hit.id))byTree.set(hit.id,[]);byTree.get(hit.id).push(hit)}
@@ -287,9 +289,20 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
    if(graph===o.treeGraph)continue;
    count++;
    if(!graph){removedTrees.add(o.id);shared?.removed.add(o.id);if(changes){changes.objects.push(o.id);(changes.treesRemoved??=[]).push(o.id)}}
-   else{resizeDamagedTree(o,graph);if(changes)(changes.treesCut??=[]).push(o.id)}
+   else{resizeDamagedTree(o,graph);cutIds.add(o.id);if(changes)(changes.treesCut??=[]).push(o.id)}
   }
   if(removedTrees.size)map.objects=map.objects.filter(o=>!removedTrees.has(o.id));
+ }
+ // The impact may destroy the ground without directly hitting wood.
+ // Resolve support after both terrain and graph damage, in the same undo
+ // transaction and incremental removal list as the rest of the explosion.
+ for(const id of removeUnsupportedTrees(map,W,{columns:supportColumns,areas:supportAreas})){
+  shared?.removed.add(id);
+  if(!cutIds.has(id))count++;
+  if(changes){
+   if(cutIds.has(id)){const i=changes.treesCut?.lastIndexOf(id)??-1;if(i>=0)changes.treesCut.splice(i,1)}
+   changes.objects.push(id);(changes.treesRemoved??=[]).push(id);
+  }
  }
  return count;
 }
