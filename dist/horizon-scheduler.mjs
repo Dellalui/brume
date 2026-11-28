@@ -4,6 +4,18 @@ import {horizonTerrainKey} from './horizon-revisions.mjs';
 // and movement keep the last coherent horizon until a worker result arrives.
 // Cooperative work: one indivisible chunk may exceed the soft budget, but
 // never start another one after the deadline or the per-frame chunk limit.
+// Prefer the next chunk in front of the camera, then expand in Manhattan
+// rings (four-connected waves). A missing player chunk always comes first.
+export function orderChunkWaves(ids,x,y,fx=0,fy=0){
+ if(ids.length<2)return ids.slice();
+ const length=Math.hypot(fx,fy),dx=length>.001?fx/length:0,dy=length>.001?fy/length:0;
+ const px=Math.floor(x/16),py=Math.floor(y/16),tx=Math.floor((x+16*dx)/16),ty=Math.floor((y+16*dy)/16);
+ const cells=ids.map(id=>{const [cx,cy]=id.split(',').map(Number);return {id,cx,cy,player:cx===px&&cy===py,forward:(cx-px)*dx+(cy-py)*dy,dist:Math.abs(cx-tx)+Math.abs(cy-ty)}});
+ const tie=(a,b)=>b.forward-a.forward||a.dist-b.dist||a.cy-b.cy||a.cx-b.cx;
+ const seed=cells.filter(c=>!c.player).sort((a,b)=>a.dist-b.dist||tie(a,b))[0]||cells[0];
+ const ring=c=>Math.abs(c.cx-seed.cx)+Math.abs(c.cy-seed.cy);
+ return cells.sort((a,b)=>Number(b.player)-Number(a.player)||ring(a)-ring(b)||tie(a,b)).map(c=>c.id);
+}
 export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),budgetMs=2,maxChunks=2){
  const start=clock();let count=0;
  while(job.cursor<job.ids.length&&count<maxChunks&&(count===0||clock()-start<budgetMs)){
@@ -28,16 +40,16 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   };
   return worker;
  }
- function select(opts,region,radius,beforePublish=()=>true){
+ function select(opts,region,radius,beforePublish=()=>true,preparePending=()=>{}){
   const m=opts.map;
   if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();return {region,plan:null,terrainKey:null};}
   const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
   if(current?.map!==m||current.radius!==radius){reset();current=capture();return {region,plan:null,terrainKey:key};}
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
-  let plan=null;
+  let plan=null,preparing=false;
   if(ready){
    if(ready.key!==horizonTerrainKey(opts,ready.region,radius))ready=null;
-   else if(beforePublish(ready.region,ready.plan,ready.key)){
+   else if((preparing=true,beforePublish(ready.region,ready.plan,ready.key))){
     current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;ready=null;
    }
   }
@@ -50,6 +62,9 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
    try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
+  // Start warming incoming chunks immediately, concurrently with the worker.
+  // Never run both preparation callbacks in the same frame.
+  if(pending&&!preparing)preparePending(pending.region,pending.key);
   return {region:current.region,plan,terrainKey:current.key};
  }
  return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready}),dispose:reset};

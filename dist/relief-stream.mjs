@@ -2,10 +2,25 @@ import {hasGeneratedTerrain} from './terrain-generator.mjs';
 // CPU-only descriptors for sparse 16-cell sectors. A camera turn should not
 // scan the entire world or invalidate a mesh merely because empty sectors enter.
 const chunk=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
+const indexKey=(map,epoch)=>JSON.stringify([map.blockRevision,map.buildRevision,epoch,map.width,map.height,map.chunks.length]);
 export function createReliefStream(){
  let index=null,scope=null;
- return (map,region,epoch,window,W,liquids,edit=null)=>{
-  const key=JSON.stringify([map.blockRevision,map.buildRevision,epoch,map.width,map.height,map.chunks.length]);
+ function naturalSector(map,k,W){
+  let list=index.naturalEarth.get(k);
+  if(list)return list;
+  const [cx,cy]=k.split(',').map(Number);
+  list=[];
+  for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
+   if(!W.activeCell(map,x,y))continue;
+   const low=W.groundAt(map,x,y);
+   if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))list.push([x+','+y,low]);
+  }
+  index.naturalEarth.set(k,list);
+  if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value);
+  return list;
+ }
+ const stream=(map,region,epoch,window,W,liquids,edit=null)=>{
+  const key=indexKey(map,epoch);
   if(index&&edit?.placementOnly&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground&&index.objects===map.objects){
    index.key=key;index.epoch=epoch;index.placed.push(...edit.addedObjects);scope=null;
   }
@@ -65,15 +80,7 @@ export function createReliefStream(){
    // Only resident columns are visited. Natural walls are not saved edits.
    for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++){
     if(region&&!region.chunks.has(cx+','+cy))continue;
-    const k=cx+','+cy;let list=index.naturalEarth.get(k);
-    if(!list){
-     list=[];for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
-      if(!W.activeCell(map,x,y))continue;
-      const low=W.groundAt(map,x,y);
-      if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))list.push([x+','+y,low]);
-     }
-     index.naturalEarth.set(k,list);if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value);
-    }
+    const k=cx+','+cy,list=naturalSector(map,k,W);
     earthTokens.set(k,list);
     if(cx*16>=x0&&cy*16>=y0&&(cx+1)*16<=x1&&(cy+1)*16<=y1)earth.push(...list);
     else for(const e of list){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y))earth.push(e);}
@@ -88,4 +95,11 @@ export function createReliefStream(){
   const reliefKey=JSON.stringify([visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>hasGeneratedTerrain(map)?e:e[0]),liquidIds]);
   return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,earthTokens,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey};
  };
+ // Only populate the live cache when its edit revision and references match.
+ // The usual stream path invalidates touched chunks and their neighbors.
+ stream.prewarm=(map,epoch,k,W)=>{
+  if(!hasGeneratedTerrain(map)||index?.map!==map||index.key!==indexKey(map,epoch)||index.chunks!==map.chunks||index.ground!==map.ground||index.generator!==map.terrainGenerator)return null;
+  return naturalSector(map,k,W);
+ };
+ return stream;
 }
