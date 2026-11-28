@@ -1,5 +1,7 @@
-// Opaque, deterministic crown clusters. All clusters are merged into one
-// indexed mesh; the shadow pass uses a separate, deliberately coarse mesh.
+// Deterministic crown volumes for placement and damage; cutout cards for rendering.
+// The shadow pass still uses the original, deliberately coarse mesh.
+import {foliageCardGeometry} from './foliage-cards.mjs';
+export {foliageMaterial,installFoliagePicking} from './foliage-cards.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d,a,b)=>v!==''&&v!=null&&Number.isFinite(+v)?clamp(+v,a,b):d;
 const styles=['auto','none','dense','light','conifer','drooping'];
 export function foliageConfig(input={}){
@@ -55,6 +57,7 @@ export function foliageShadowClusters(clusters){
  });
 }
 export function foliageGeometry(T,clusters,input={},quality='high'){
+ if(quality!=='shadow')return foliageCardGeometry(T,clusters,{...input,...foliageConfig(input)},quality);
  const c=foliageConfig(input),pos=[],col=[],indices=[],base=new T.Color(c.foliageColor);
  for(const cluster of clusters){
   const random=rng(cluster.seed),co=Math.cos(cluster.angle),si=Math.sin(cluster.angle);

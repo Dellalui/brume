@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {foliageConfig,foliageClusters,foliageGeometry,foliageShadowClusters,foliageLOD,treeFoliage,fitFoliage} from '../dist/tree-foliage.mjs';
 import {treeTypeConfig} from '../dist/tree-types.mjs';
+import {foliagePixels,foliageTextureKind,foliageMaterial,foliageAlphaHit} from '../dist/foliage-cards.mjs';
 import {cutTreeGraph} from '../dist/tree-damage.mjs';
 const graph=[[0,0,.5,.3,-1,'round'],[0,0,3,.2,0,'round'],[2,0,4,.09,1,'round'],[3,0,5,.04,2,'taper'],[-2,0,4,.05,1,'taper']];
 const config=treeTypeConfig({key:'oak',foliageDensity:1});
@@ -14,6 +15,33 @@ assert.equal(foliageConfig(treeTypeConfig({key:'fir'})).resolved,'conifer');
 assert.equal(treeFoliage({treeGraph:graph,treeConfig:{key:'oak'}}).length,0);
 const hi=foliageGeometry(T,clusters,config,'high'),lo=foliageGeometry(T,clusters,config,'low'),sh=foliageGeometry(T,foliageShadowClusters(clusters),config,'shadow');
 assert(hi.index.count>lo.index.count);assert(sh.index.count<=240);assert(hi.attributes.position.array.every(Number.isFinite));assert(hi.attributes.color.array.every(Number.isFinite));
+assert.equal(hi.attributes.uv.count,hi.attributes.position.count);
+assert(hi.attributes.normal.array.every(Number.isFinite));
+assert(hi.index.count<=48*14*12);
+const duplicate=foliageGeometry(T,clusters,config,'high');
+assert.deepEqual(hi.attributes.position.array,duplicate.attributes.position.array);
+duplicate.dispose();
+for(const kind of ['oak','broad','fine','needle','willow']){
+ const pixels=foliagePixels(kind);
+ assert.equal(pixels.length,128*128*4);
+ const alpha=pixels.filter((_,i)=>i%4===3);
+ assert(alpha.some(a=>a===0)&&alpha.some(a=>a===255));
+}
+assert.equal(foliageTextureKind(treeTypeConfig({key:'scots-pine'})),'needle');
+const leaf=foliageMaterial(T,config),leaf2=foliageMaterial(T,config);
+assert.equal(leaf.map,leaf2.map);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
+assert.equal(foliageAlphaHit(leaf.map,{x:0,y:0}),false);
+for(const c of clusters){
+ const g=foliageGeometry(T,[c],config,'high'),p=g.attributes.position,co=Math.cos(c.angle),si=Math.sin(c.angle);
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i)-c.x,z=p.getZ(i)-c.y;
+  assert(Math.abs(x*co+z*si)<=c.rx+1e-5);
+  assert(Math.abs(-x*si+z*co)<=c.ry+1e-5);
+  assert(Math.abs(p.getY(i)-c.z)<=c.rz+1e-5);
+ }
+ g.dispose();
+}
+leaf.dispose();leaf2.dispose();
 hi.dispose();lo.dispose();sh.dispose();
 assert.equal(foliageLOD(36,'auto','high'),'low');assert.equal(foliageLOD(32,'auto','low'),'low');assert.equal(foliageLOD(28,'auto','low'),'high');
 assert.equal(fitFoliage(clusters,()=>true).length,0);
