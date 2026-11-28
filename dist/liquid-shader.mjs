@@ -25,15 +25,18 @@ export function liquidColorShader(water){
  return `
 float surfaceFacing=smoothstep(.15,.82,abs(normalize(tacticalFaceNormal).y));
 float liquidT=liquidTime*vLiquidParams.y;
-vec2 horizontal=tacticalWorld-vec2(.21,.12)*liquidT;
-vec2 vertical=vec2(tacticalWorld.x*.83+tacticalWorld.y*.67,liquidY+liquidT*.8);
+vec2 horizontal=tacticalPatternLocal-vec2(.21,.12)*liquidT;
+vec2 vertical=vec2(tacticalPatternLocal.x*.83+tacticalPatternLocal.y*.67,liquidY+liquidT*.8);
 vec2 liquidUV=mix(vertical,horizontal,surfaceFacing);
-vec2 liquidWarp=vec2(sin(liquidUV.y*2.1+liquidUV.x*.8),cos(liquidUV.x*1.8-liquidUV.y*.7))*.23;
-float liquidBroad=tacticalNoise((liquidUV+liquidWarp)*1.1);
-float liquidDetail=tacticalNoise(liquidUV*3.1+vec2(liquidBroad*2.5,liquidBroad*1.8));
+vec2 verticalAnchor=vec2(dot(tacticalPatternAnchor,vec2(.83,.67)),0.0);
+vec2 liquidAnchor=mix(verticalAnchor,tacticalPatternAnchor,surfaceFacing);
+const float liquidTau=6.28318530718;
+vec2 liquidWarp=vec2(sin(dot(liquidUV,vec2(.8,2.1))+mod(dot(liquidAnchor,vec2(.8,2.1)),liquidTau)),cos(dot(liquidUV,vec2(1.8,-.7))+mod(dot(liquidAnchor,vec2(1.8,-.7)),liquidTau)))*.23;
+float liquidBroad=tacticalNoiseAnchored((liquidUV+liquidWarp)*1.1,liquidAnchor*1.1);
+float liquidDetail=tacticalNoiseAnchored(liquidUV*3.1+vec2(liquidBroad*2.5,liquidBroad*1.8),liquidAnchor*3.1);
 float liquidPattern=.68*liquidBroad+.32*liquidDetail;
 ${water?`
- float ripple=sin(liquidUV.x*9.0+liquidUV.y*6.3+liquidDetail*6.0);
+ float ripple=sin(dot(liquidUV,vec2(9.0,6.3))+mod(dot(liquidAnchor,vec2(9.0,6.3)),liquidTau)+liquidDetail*6.0);
  float crest=smoothstep(.76,.98,ripple);
  diffuseColor.rgb=mix(vLiquidB,vLiquidA,smoothstep(.13,.85,liquidPattern));
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.0),crest*.10);

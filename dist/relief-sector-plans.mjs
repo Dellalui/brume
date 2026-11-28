@@ -43,7 +43,7 @@ export function createReliefSectorPlans(){
   // New and legacy maps may omit revision counters. Impact tokens use zero
   // for missing counters, so compare and store the same canonical values.
   const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0;
-  const context=JSON.stringify([region?.key??null,origin.x,origin.y,size.x,size.y,cut,slice,opts.mode,map.width,map.height,imageKey,map.groups.map(g=>[g.id,g.visible])]);
+  const context=JSON.stringify([region?.key??null,origin.x,origin.y,size.x,size.y,cut,slice,opts.mode,map.width,map.height,map.worldType,imageKey,map.groups.map(g=>[g.id,g.visible])]);
   const useLocal=state&&state.map===map&&state.context===context&&edit?.map===map&&edit.from===state.epoch&&edit.to===epoch&&edit.blockRevision===blockRevision&&edit.buildRevision===buildRevision&&edit.previousBlockRevision===state.blockRevision&&edit.previousBuildRevision===state.buildRevision;
   const dirty=new Set(useLocal?edit.sectors:[]);
   if(useLocal){
@@ -105,7 +105,7 @@ export function createReliefSectorPlans(){
  // and local ground samples. Never clone the whole world or global unit set.
  function workerPayload(job,sectorResults){
   const {map,occ,region,origin,size,cut,slice,mode,large,images}=job.args;
-  const snapshot={width:map.width,height:map.height,chunks:map.chunks,groups:map.groups.map(g=>({id:g.id,visible:g.visible})),ground:{},blockHeights:{},blockGroups:{}};
+  const snapshot={width:map.width,height:map.height,worldType:map.worldType||'limited',chunks:map.chunks,groups:map.groups.map(g=>({id:g.id,visible:g.visible})),ground:{},blockHeights:{},blockGroups:{}};
   const imageIds=new Set(),tasks=[];
   for(const {key,src} of job.pending){
    for(const [column,values]of src.columns)for(const base of Object.keys(values)){
