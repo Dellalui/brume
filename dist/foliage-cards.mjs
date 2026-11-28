@@ -101,7 +101,7 @@ export function foliageTexture(T,config={}){
 }
 export const FOLIAGE_ALPHA_TEST=.26;
 export function foliageMaterial(T,config={}){
- const m=new T.MeshStandardMaterial({map:foliageTexture(T,config),vertexColors:true,roughness:1,color:'#ffffff',side:T.DoubleSide,alphaTest:FOLIAGE_ALPHA_TEST,transparent:false,depthWrite:true});
+ const m=new T.MeshStandardMaterial({map:foliageTexture(T,config),vertexColors:true,roughness:1,color:'#ffffff',side:T.DoubleSide,shadowSide:T.DoubleSide,alphaTest:FOLIAGE_ALPHA_TEST,transparent:false,depthWrite:true});
  // Crown normals represent the foliage volume, not a flat quad. Three's
  // double-sided face flip would otherwise reverse them when seen from behind.
  // Keep the normal identical from either face, including for spatial lamps.

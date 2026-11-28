@@ -1,5 +1,5 @@
 // Deterministic crown volumes for placement and damage; cutout cards for rendering.
-// The shadow pass still uses the original, deliberately coarse mesh.
+// The scene casts alpha-cutout shadows directly from the visible LOD.
 import {foliageCardGeometry,foliageMaterial as makeFoliageMaterial} from './foliage-cards.mjs';
 export {installFoliagePicking} from './foliage-cards.mjs';
 export function foliageMaterial(T,input={}){return makeFoliageMaterial(T,{...input,...foliageConfig(input)})}
@@ -112,7 +112,7 @@ export function treeFoliage(o){
 }
 export function foliageShadowClusters(clusters){
  if(!clusters.length)return [];
- // At most four occupied vertical bands. No single-leaf shadows.
+ // Legacy proxy helper retained for compatibility; not used for scene shadows.
  const lo=Math.min(...clusters.map(c=>c.z-c.rz)),hi=Math.max(...clusters.map(c=>c.z+c.rz)),bands=new Map();
  for(const c of clusters){const k=Math.min(3,Math.floor(4*(c.z-lo)/Math.max(.001,hi-lo)));if(!bands.has(k))bands.set(k,[]);bands.get(k).push(c)}
  return [...bands.values()].map(cs=>{
