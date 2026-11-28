@@ -201,7 +201,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
    return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
-  assert.equal(metrics.glError,0);assert.equal(metrics.workerPlan,true);
+  assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));

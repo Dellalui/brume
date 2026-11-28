@@ -47,8 +47,8 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanZenith,oceanHorizon;
    vec2 oceanSlope(vec2 k,float speed,float amplitude,float footprint){
     float phase=dot(oceanLocal,k)+mod(dot(oceanAnchor,k),6.28318530718)+oceanTime*speed;
-    float filter=1.-smoothstep(.45,1.8,length(k)*footprint);
-    return k*amplitude*cos(phase)*filter;
+    float oceanAttenuation=1.-smoothstep(.45,1.8,length(k)*footprint);
+    return k*amplitude*cos(phase)*oceanAttenuation;
    }
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
