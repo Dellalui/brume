@@ -71,10 +71,16 @@ export function surfaceFaceScale(width=1,height=1,depth=1,axis='y'){
  return axis==='x'?[Math.abs(depth),Math.abs(height)]:axis==='z'?[Math.abs(width),Math.abs(height)]:[Math.abs(width),Math.abs(depth)];
 }
 
+// All projected texture frequencies are hundredths of a repeat per unit.
+ // A 100-unit anchor therefore removes an integer number of texture repeats.
+ // Keep the repeat identity for the integer hash, but interpolate only local
+ // coordinates: at x=131072 a float32 world position has ~1/64-unit steps.
+export const SURFACE_ORIGIN_STEP=100;
 const VERTEX_DECLARATIONS=`
 varying vec3 brumesSurfacePosition;
 varying vec3 brumesSurfaceNormal;
 varying vec3 brumesSurfaceWorld;
+flat varying vec3 brumesSurfaceOrigin;
 varying vec3 brumesSurfaceRelative;
 varying vec2 brumesSurfaceUv;
 varying float brumesSurfaceFaceV;
@@ -88,8 +94,10 @@ mat4 brumesSurfaceMatrix=modelMatrix;
 #endif
 vec3 brumesSurfaceScale=vec3(length(brumesSurfaceMatrix[0].xyz),length(brumesSurfaceMatrix[1].xyz),length(brumesSurfaceMatrix[2].xyz));
 brumesSurfaceRelative=transformed*brumesSurfaceScale;
-brumesSurfacePosition=brumesSurfaceRelative+brumesSurfaceMatrix[3].xyz;
-brumesSurfaceWorld=(brumesSurfaceMatrix*vec4(transformed,1.0)).xyz;
+brumesSurfaceOrigin=floor(brumesSurfaceMatrix[3].xyz/${SURFACE_ORIGIN_STEP.toFixed(1)})*${SURFACE_ORIGIN_STEP.toFixed(1)};
+vec3 brumesSurfaceLocalTranslation=brumesSurfaceMatrix[3].xyz-brumesSurfaceOrigin;
+brumesSurfacePosition=brumesSurfaceRelative+brumesSurfaceLocalTranslation;
+brumesSurfaceWorld=mat3(brumesSurfaceMatrix)*transformed+brumesSurfaceLocalTranslation;
 brumesSurfaceNormal=normal;
 brumesSurfaceUv=uv;
 brumesSurfaceFaceV=uv.y;
@@ -100,6 +108,7 @@ const FRAGMENT_LIBRARY=`
 varying vec3 brumesSurfacePosition;
 varying vec3 brumesSurfaceNormal;
 varying vec3 brumesSurfaceWorld;
+flat varying vec3 brumesSurfaceOrigin;
 varying vec3 brumesSurfaceRelative;
 varying vec2 brumesSurfaceUv;
 varying float brumesSurfaceFaceV;
@@ -125,13 +134,15 @@ vec2 brumesQuarterTurn(vec2 p,uint turn){
 vec4 brumesTileSample(sampler2D image,vec2 uv,ivec2 cell,vec2 dx,vec2 dy){
  uint h=brumesSurfaceHash(cell),turn=h&3u;
  vec2 offset=vec2(float((h>>2u)&1023u),float((h>>12u)&1023u))/1024.0;
- return textureGrad(image,brumesQuarterTurn(uv,turn)+offset,brumesQuarterTurn(dx,turn),brumesQuarterTurn(dy,turn));
+ // Repeat wrapping makes the integer part unnecessary for sampling. Keep
+ // the original local derivatives for mip and anisotropic filtering.
+ return textureGrad(image,brumesQuarterTurn(fract(uv),turn)+offset,brumesQuarterTurn(dx,turn),brumesQuarterTurn(dy,turn));
 }
-vec4 brumesSurfaceSample(sampler2D image,vec2 uv,float natural){
+vec4 brumesSurfaceSample(sampler2D image,vec2 uv,float natural,ivec2 tileOrigin){
  if(natural<0.5||brumesSurfaceQuality<0.5)return texture2D(image,uv);
  // Neighboring patches share the same samples at each boundary. Rotations
  // therefore never introduce the hard square seams of per-cell UV rotation.
- ivec2 cell=ivec2(floor(uv));
+ ivec2 cell=tileOrigin+ivec2(floor(uv));
  vec2 f=fract(uv),w=f*f*(3.0-2.0*f),dx=dFdx(uv),dy=dFdy(uv);
  vec4 a=brumesTileSample(image,uv,cell,dx,dy);
  vec4 b=brumesTileSample(image,uv,cell+ivec2(1,0),dx,dy);
@@ -145,6 +156,17 @@ vec2 brumesProjectedUv(){
  if(n.x>=n.z)return brumesSurfacePosition.zy;
  return brumesSurfacePosition.xy;
 }
+vec2 brumesProjectedOrigin(){
+ vec3 n=abs(brumesSurfaceNormal);
+ if(n.y>=n.x&&n.y>=n.z)return brumesSurfaceOrigin.xz;
+ if(n.x>=n.z)return brumesSurfaceOrigin.zy;
+ return brumesSurfaceOrigin.xy;
+}
+ivec2 brumesTileOrigin(vec2 origin,float scale){
+ // The anchor is a multiple of 100 and each supported scale has at most
+ // two decimals. Round away multiplication error, never the local UV.
+ return ivec2(round(origin*scale));
+}
 float brumesDetail(vec3 color){
  float luminance=dot(color,vec3(0.2126,0.7152,0.0722));
  return clamp(0.79+luminance*0.62,0.79,1.14);
@@ -155,17 +177,19 @@ function shaderMapBody(spec){
  let body=`
 #ifdef USE_MAP
  vec2 brumesUV=${spec.projection==='ground'?'brumesSurfaceWorld.xz':spec.projection==='uv'?'brumesSurfaceUv':'brumesProjectedUv()'}*brumesSurfaceScale;
+ vec2 brumesUVAnchor=${spec.projection==='ground'?'brumesSurfaceOrigin.xz':spec.projection==='uv'?'vec2(0.0)':'brumesProjectedOrigin()'};
+ ivec2 brumesUVTile=brumesTileOrigin(brumesUVAnchor,brumesSurfaceScale);
  vec4 brumesColor;
  float brumesDetailMode=brumesSurfaceDetail;
 `;
  if(spec.terrain){
   body+=`
- if(brumesGroundType>2.5){brumesColor=brumesSurfaceSample(brumesGroundSnow,brumesSurfaceWorld.xz*0.5,1.0);brumesDetailMode=0.0;}
- else if(brumesGroundType>1.5){brumesColor=brumesSurfaceSample(brumesGroundDirt,brumesSurfaceWorld.xz*0.7,1.0);brumesDetailMode=0.0;}
- else if(brumesGroundType>0.5){brumesColor=brumesSurfaceSample(brumesGroundStone,brumesSurfaceWorld.xz*0.6,1.0);brumesDetailMode=1.0;}
- else brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural);
+ if(brumesGroundType>2.5){brumesColor=brumesSurfaceSample(brumesGroundSnow,brumesSurfaceWorld.xz*0.5,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.5));brumesDetailMode=0.0;}
+ else if(brumesGroundType>1.5){brumesColor=brumesSurfaceSample(brumesGroundDirt,brumesSurfaceWorld.xz*0.7,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.7));brumesDetailMode=0.0;}
+ else if(brumesGroundType>0.5){brumesColor=brumesSurfaceSample(brumesGroundStone,brumesSurfaceWorld.xz*0.6,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.6));brumesDetailMode=1.0;}
+ else brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural,brumesUVTile);
 `;
- }else body+='brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural);\n';
+ }else body+='brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural,brumesUVTile);\n';
  if(spec.endGrain)body+=`
  float brumesRadius=length(${spec.projection==='uv'?'brumesSurfaceUv':'brumesSurfaceRelative.xz'}+vec2(0.07,-0.05));
  float brumesRing=0.5+0.5*sin(brumesRadius*91.0+sin(brumesSurfaceRelative.x*18.0)*0.7);
@@ -173,7 +197,7 @@ function shaderMapBody(spec){
 `;
  if(spec.birch)body+=`
  vec2 brumesBirchGrid=vec2(brumesUV.x*6.0,brumesUV.y*23.0);
- uint brumesBirchHash=brumesSurfaceHash(ivec2(floor(brumesBirchGrid)));
+ uint brumesBirchHash=brumesSurfaceHash(ivec2(floor(brumesBirchGrid))+brumesUVTile*ivec2(6,23));
  vec2 brumesBirchCell=fract(brumesBirchGrid);
  float brumesLenticel=step(0.81,float(brumesBirchHash&1023u)/1024.0)*(1.0-smoothstep(0.1,0.26,abs(brumesBirchCell.y-0.5)))*(1.0-smoothstep(0.25,0.48,abs(brumesBirchCell.x-0.5)));
  brumesColor.rgb*=1.0-brumesLenticel*0.6;
@@ -184,7 +208,7 @@ function shaderMapBody(spec){
 `;
  if(spec.ore)body+=`
  vec2 brumesOreGrid=brumesUV*11.0;
- ivec2 brumesOreCell=ivec2(floor(brumesOreGrid));
+ ivec2 brumesOreCell=ivec2(floor(brumesOreGrid))+brumesUVTile*11;
  float brumesOreSeed=float(brumesSurfaceHash(brumesOreCell)&1023u)/1024.0;
  vec2 brumesOrePoint=fract(brumesOreGrid)-0.5;
  float brumesOreMask=step(0.77,brumesOreSeed)*(1.0-smoothstep(0.12,0.36,abs(brumesOrePoint.x)+abs(brumesOrePoint.y)));
@@ -194,10 +218,12 @@ function shaderMapBody(spec){
 `;
  if(spec.ore)body+='brumesAlbedo=mix(brumesAlbedo,brumesOreAccent*1.35,brumesOreMask*0.8);\n';
  if(spec.grassCap)body+=`
- float brumesEdgeNoise=sin(brumesSurfacePosition.x*17.0+brumesSurfacePosition.z*13.0)*0.014+sin(brumesSurfacePosition.x*31.0-brumesSurfacePosition.z*23.0)*0.009;
+ // Integer cycles per 100 units make the edge pattern invariant when
+ // neighboring instances choose different anchors.
+ float brumesEdgeNoise=sin(6.28318530718*(brumesSurfacePosition.x*2.7+brumesSurfacePosition.z*2.1))*0.014+sin(6.28318530718*(brumesSurfacePosition.x*4.9-brumesSurfacePosition.z*3.7))*0.009;
  float brumesTopDistance=(1.0-brumesSurfaceFaceV)*max(brumesSurfaceHeight,0.1);
  float brumesCap=1.0-smoothstep(0.10+brumesEdgeNoise,0.18+brumesEdgeNoise,brumesTopDistance);
- vec3 brumesGrass=brumesSurfaceSample(brumesGrassTexture,brumesUV*0.8,1.0).rgb;
+ vec3 brumesGrass=brumesSurfaceSample(brumesGrassTexture,brumesUV*0.8,1.0,brumesTileOrigin(brumesUVAnchor,brumesSurfaceScale*0.8)).rgb;
  brumesAlbedo=mix(brumesAlbedo,brumesGrass,brumesCap);
 `;
  body+=`
@@ -307,7 +333,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v1:'+shaderFlags;
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v2:'+shaderFlags;
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;
