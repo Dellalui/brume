@@ -310,7 +310,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
  function apply(material,options={}){
   if(disposed)throw Error('Surface library has been disposed');
   const kind=options.kind||'stone',face=options.face||((options.projection==='ground'||options.terrain)?'ground':'side'),def=surfaceDefinition(kind,face);
-  const spec={...def,projection:options.projection||'box',terrain:!!options.terrain,smoothTerrain:!!options.smoothTerrain,
+  const spec={...def,projection:options.projection||'box',terrain:!!options.terrain,smoothTerrain:!!options.smoothTerrain,farTexture:!!options.farTexture,
    detailOnly:options.detailOnly??def.detailOnly,grassCap:options.grassCap??def.grassCap};
   const previous=records.get(material);
   const before=previous?.before||material.onBeforeCompile;
@@ -349,11 +349,12 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    if(spec.grassCap)fragmentDeclarations+='uniform sampler2D brumesGrassTexture;\n';
    shader.vertexShader=vertexDeclarations+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+vertexBody);
+   if(spec.farTexture)fragmentDeclarations=fragmentDeclarations.replace('if(natural<0.5||brumesSurfaceQuality<0.5)return texture2D(image,uv);','return texture2D(image,uv,2.5);');
    shader.fragmentShader=fragmentDeclarations+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'');
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'')+(spec.farTexture?'|far-mip-bias-v1':'');
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;

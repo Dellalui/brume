@@ -1,6 +1,7 @@
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
-// Keep a coherent near/far region on screen while its successor is computed.
-// No stale LOD overlaps the near chunks; only one request is in flight.
+import {horizonTerrainKey} from './horizon-revisions.mjs';
+// Initial load and teleports have a synchronous fallback. Ordinary edits
+// and movement keep the last coherent horizon until a worker result arrives.
 export function createHorizonScheduler(factory,onReady=()=>{}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0;
  function reset(){current=pending=ready=null;worker?.terminate();worker=null;}
@@ -18,32 +19,27 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   };
   return worker;
  }
- function revision(opts,radius){
-  const m=opts.map;
-  return JSON.stringify([radius,opts.terrainEpoch,m.blockRevision,m.buildRevision,m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,m.terrainGenerator]);
- }
  function select(opts,region,radius){
   const m=opts.map;
-  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();return {region,plan:null};}
-  const rev=revision(opts,radius);
-  const capture=()=>({map:m,rev,region,chunks:m.chunks,ground:m.ground,floor:m.floor});
-  if(current?.map!==m||current.rev!==rev||current.chunks!==m.chunks||current.ground!==m.ground||current.floor!==m.floor){
-   if(pending||ready)reset();
-   current=capture();return {region,plan:null};
-  }
-  if(!ensure()){current.region=region;return {region,plan:null};}
+  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();return {region,plan:null,terrainKey:null};}
+  const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
+  if(current?.map!==m||current.radius!==radius){reset();current=capture();return {region,plan:null,terrainKey:key};}
+  if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null;
-  if(ready){current.region=ready.region;plan=ready.plan;ready=null;}
+  if(ready){
+   if(ready.key===horizonTerrainKey(opts,ready.region,radius)){current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;}
+   ready=null;
+  }
   if(Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>Math.max(64,(m.renderSettings?.far??80)*.8)){
-   reset();fallbacks++;current=capture();return {region,plan:null};
+   reset();fallbacks++;current=capture();return {region,plan:null,terrainKey:key};
   }
-  if(region!==current.region&&!pending){
+  if(key!==current.key&&!pending){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region};const visual=region.terrainView||region;
+   pending={id:++serial,region,key};const visual=region.terrainView||region;
    try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
-   catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null};}
+   catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
-  return {region:current.region,plan};
+  return {region:current.region,plan,terrainKey:current.key};
  }
  return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending}),dispose:reset};
 }

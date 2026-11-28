@@ -40,8 +40,8 @@ assert.deepEqual(restored.terrainGenerator,g);assert.equal(W.groundAt(restored,x
 map.environment.zenith='#abcdef';assert.equal(W.groundAt(map,x+23,y+31),W.groundAt(restored,x+23,y+31));
 const camera=new T.PerspectiveCamera();camera.position.set(x,30,y);
 const region=createRenderRegion(camera,map),plan=horizonPlan(map,region,512,indexGroundEdits(map));
-assert(plan.chunks>3000&&plan.smooth.indices.length>0&&plan.smooth.seamPositions.length>0);
-assert(new Set(plan.smooth.positions.filter((v,i)=>i%3===1)).size>3);assert(plan.smooth.waterPositions.length>0||plan.rects.some(r=>r.water!==null&&r.water>r.height));
+assert(plan.chunks>3000&&plan.rects.length>0&&plan.walls.length>0);
+assert(new Set(plan.rects.map(r=>r.height)).size>3);assert(plan.rects.some(r=>r.water!==null&&r.water>r.height));
 for(const r of plan.rects)assert(!region.cell(r.x,r.y),'horizon never overlays the resident terrain');
 // The exact outer ring must agree at every adjacent resident boundary.
 const tileKeys=new Set(plan.tiles.filter(t=>t.exact||t.transition).map(t=>t.x+','+t.y));
@@ -50,6 +50,6 @@ const {r}=fixture(),opts={map,mode:'mj',building:true,selection:null,images:new 
 r.render(opts);const near=r.debug().groundBatch,mat=new T.Matrix4(),p=new T.Vector3();
 assert(near.count>20);assert(near.castShadow);let hit=false;
 for(let i=0;i<near.count;i++){near.getMatrixAt(i,mat);p.setFromMatrixPosition(mat).applyMatrix4(near.matrixWorld);const sx=mat.elements[0],sz=mat.elements[10];if(x>=p.x-sx/2&&x<p.x+sx/2&&y>=p.z-sz/2&&y<p.z+sz/2){assert.equal(p.y,old-.5);hit=true;}}
-assert(hit);assert(r.debug().reliefGroup.children.some(m=>m.userData.earth));assert(r.stats().horizonSeamTriangles>0);
+assert(hit);assert(r.debug().reliefGroup.children.some(m=>m.userData.earth));assert(r.stats().horizonWalls>0);
 r.dispose();
 console.log('PASS: deterministic seeded terrain, natural surface edits, sparse persistence, collision worker, horizon ring and real renderer instances.');

@@ -1,0 +1,29 @@
+import {hasGeneratedTerrain} from './terrain-generator.mjs';
+const cache=new WeakMap(),dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+// The terrain plan depends on sparse surface changes, not on block/object
+// revisions. Only edits in the far region or touching its near seam matter.
+export function horizonTerrainKey(opts,region,radius){
+ const m=opts.map,v=region.terrainView||region;
+ const stamp=JSON.stringify([opts.terrainEpoch,m.blockRevision,m.buildRevision,m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,radius,m.terrainGenerator]);
+ const old=cache.get(region);
+ if(old?.map===m&&old.stamp===stamp&&old.ground===m.ground&&old.floor===m.floor&&old.chunks===m.chunks)return old.key;
+ const entries=[];
+ const relevant=(x,y,ground)=>Math.abs(x-v.origin.x)<=radius+16&&Math.abs(y-v.origin.y)<=radius+16&&(!v.cell(x,y)||ground&&dirs.some(([dx,dy])=>!v.cell(x+dx,y+dy)));
+ for(const [label,dict]of [['height',m.ground],['paint',m.floor]])for(const [k,value]of Object.entries(dict||{})){
+  const [x,y]=k.split(',').map(Number);
+  if(relevant(x,y,label==='height'))entries.push([label,k,value]);
+ }
+ entries.sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
+ const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,m.terrainGenerator,entries]);
+ cache.set(region,{map:m,stamp,ground:m.ground,floor:m.floor,chunks:m.chunks,key});return key;
+}
+export function horizonProxyKey(opts,region,radius,terrainKey){
+ const m=opts.map,inRange=(x,y)=>Math.abs(x-region.origin.x)<=radius&&Math.abs(y-region.origin.y)<=radius;
+ const columns=[];
+ for(const [k,c]of Object.entries(m.blocks||{})){
+  const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||!inRange(x+.5,y+.5))continue;
+  columns.push([k,c,Object.keys(c).map(z=>[m.blockHeights?.[k+','+z],m.blockGroups?.[k+','+z]])]);
+ }
+ const objects=m.objects.filter(o=>['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2));
+ return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
+}

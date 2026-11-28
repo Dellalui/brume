@@ -35,7 +35,17 @@ export function createReliefStream(){
     const [x,y]=k.split(',').map(Number),id=chunk(x,y);
     if(!ground.has(id))ground.set(id,[]);ground.get(id).push([k,low]);
    }
-   index={map,key,epoch,chunks:map.chunks,blocks:map.blocks,ground:map.ground,objects:map.objects,columns,earth:ground,naturalEarth:new Map(),placed:map.objects.filter(o=>o.type==='block')};scope=null;
+   const snapshot=new Map(Object.entries(map.ground||{}));
+   const retain=index?.map===map&&index.chunks===map.chunks&&index.generator===map.terrainGenerator&&index.width===map.width&&index.height===map.height;
+   const naturalEarth=retain?index.naturalEarth:new Map();
+   if(retain){
+    const keys=new Set([...index.groundSnapshot.keys(),...snapshot.keys()]);
+    for(const k of keys)if(index.groundSnapshot.get(k)!==snapshot.get(k)){
+     const [x,y]=k.split(',').map(Number);
+     for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]])naturalEarth.delete(chunk(x+dx,y+dy));
+    }
+   }
+   index={map,key,epoch,chunks:map.chunks,blocks:map.blocks,ground:map.ground,objects:map.objects,columns,earth:ground,naturalEarth,groundSnapshot:snapshot,generator:map.terrainGenerator,width:map.width,height:map.height,placed:map.objects.filter(o=>o.type==='block')};scope=null;
   }
   const [x0,y0,x1,y1]=window,windowKey=window.join(',');
   if(scope?.region===region&&scope.windowKey===windowKey&&scope.liquids===liquids)return scope;
@@ -50,7 +60,7 @@ export function createReliefStream(){
   const objects=index.placed.filter(blockInRegion);
   const visibleColumns=columns.filter(([k])=>{const [x,y]=k.split(',').map(Number);return inWindow(x,y)});
   const visibleObjects=objects.filter(o=>{const b=W.bounds(o);return !(b.x+b.w<x0||b.y+b.h<y0||b.x>x1||b.y>y1)});
-  const earth=[];
+  const earth=[],earthTokens=new Map();
   if(hasGeneratedTerrain(map)){
    // Only resident columns are visited. Natural walls are not saved edits.
    for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++){
@@ -64,6 +74,7 @@ export function createReliefStream(){
      }
      index.naturalEarth.set(k,list);if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value);
     }
+    earthTokens.set(k,list);
     if(cx*16>=x0&&cy*16>=y0&&(cx+1)*16<=x1&&(cy+1)*16<=y1)earth.push(...list);
     else for(const e of list){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y))earth.push(e);}
    }
@@ -75,6 +86,6 @@ export function createReliefStream(){
   if(liquids){let i=0;for(const b of liquids.cells){if(includeLiquid(b))liquidIds.push(i);i++}for(const b of liquids.irregular||[]){if(includeLiquid(b))liquidIds.push(i);i++}}
   const occlusionKey=JSON.stringify([sectorIds,objects.map(o=>o.id)]);
   const reliefKey=JSON.stringify([visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>hasGeneratedTerrain(map)?e:e[0]),liquidIds]);
-  return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey};
+  return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,earthTokens,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey};
  };
 }

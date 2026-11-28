@@ -8,6 +8,7 @@ import {earthWallGeometry} from './local-surface-geometry.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {generatedHorizonPlan} from './generated-horizon.mjs';
 import {naturalWaterMesh} from './natural-water.mjs';
+import {horizonTerrainKey,horizonProxyKey} from './horizon-revisions.mjs';
 const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
 const id=(x,y)=>x+','+y;
@@ -148,41 +149,34 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
- let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
- function clear(){
-  foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.()}
-  counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
+ let state=null,proxyState=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
+ function clearTerrain(){
+  for(const m of [...group.children])if(!m.userData.horizonProxy){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.();}
+  counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
  }
- function update(opts,region,radius,edits,camera,preparedPlan=null){
+ function clearProxies(){
+  foliage.clear();for(const m of [...group.children])if(m.userData.horizonProxy){group.remove(m);m.dispose?.();}counts.horizonInstances=0;proxyState=null;
+ }
+ function clear(){clearTerrain();clearProxies();state=null;}
+ function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null){
   const map=opts.map;
-  if(!radius||!region){if(!state)return false;clear();state=null;return true;}
-  const signature=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.chunks.length,map.objects.length,map.environment?.season,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible])]);
-  if(state?.map===map&&state.signature===signature&&state.chunks===map.chunks&&state.blocks===map.blocks&&state.objects===map.objects)return foliage.updateViewer(camera);
-  clear();state={map,signature,chunks:map.chunks,blocks:map.blocks,objects:map.objects};counts.horizonBuilds++;
-  const plan=preparedPlan||horizonPlan(map,region,radius,edits,opts.localVideo?.lod);
-  if(smoothMaterial.userData.terrainWinter)smoothMaterial.userData.terrainWinter.value=map.environment?.season==='winter'?1:0;
+  if(!radius||!region){if(!state)return false;clear();return true;}
+  if(state&&state.map!==map)clear();
+  const signature=preparedKey??horizonTerrainKey(opts,region,radius);
+  const terrainChanged=!state||state.signature!==signature;
+  let changed=false;
   const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
+  if(terrainChanged){
+   clearTerrain();state={map,signature};counts.horizonBuilds++;changed=true;
+   const plan=preparedPlan||horizonPlan(map,region,radius,edits,opts.localVideo?.lod);
   if(plan.rects.length){
    const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
    const types=new T.InstancedBufferAttribute(new Float32Array(plan.rects.length),1);geo.setAttribute('surfaceGroundType',types);
-   const mesh=new T.InstancedMesh(geo,floorMaterial,plan.rects.length);mesh.position.set(region.origin.x,0,region.origin.y);
+   const mesh=new T.InstancedMesh(geo,smoothMaterial,plan.rects.length);mesh.position.set(region.origin.x,0,region.origin.y);
    for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type>=2?white:season);types.setX(i,p.type)}
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=hasGeneratedTerrain(map);mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
-  if(plan.smooth?.indices.length){
-   const p=plan.smooth,g=new T.BufferGeometry();
-   g.setAttribute('position',new T.Float32BufferAttribute(p.positions,3));g.setAttribute('surfaceGroundType',new T.Float32BufferAttribute(p.types,1));g.setAttribute('color',new T.Float32BufferAttribute(p.colors,3));
-   // The terrain shader also expects a UV attribute, even though it
-   // projects the textures in world coordinates.
-   g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(p.types.length*2),2));
-   g.setIndex(ArrayBuffer.isView(p.indices)?new T.BufferAttribute(p.indices,1):p.indices);g.computeVertexNormals();g.computeBoundingSphere();
-   const m=new T.Mesh(g,smoothMaterial);m.position.set(region.origin.x,0,region.origin.y);m.castShadow=m.receiveShadow=true;m.userData.horizonSmooth=true;m.raycast=()=>{};group.add(m);
-   if(p.seamPositions.length){
-    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p.seamPositions,3));g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(p.seamPositions.length/3*2),2));g.computeVertexNormals();g.computeBoundingSphere();
-    const m=new T.Mesh(g,wallMaterial);m.position.copy(group.children.find(m=>m.userData.horizonSmooth).position);m.castShadow=m.receiveShadow=true;m.userData.horizonSeam=true;m.raycast=()=>{};group.add(m);
-   }
-  }
-  if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial,plan.smooth?.waterPositions,plan.smooth?.waterDepths,(x,y)=>-W.groundAt(map,x-.001,y-.001));if(water)group.add(water);}
+  if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial);if(water)group.add(water);}
   const wallBins=new Map();
   for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
   for(const [k,list]of wallBins){
@@ -193,14 +187,25 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    for(let i=0;i<list.length;i++){const p=list[i];dummy.position.set(p.x-region.origin.x,p.z,p.y-region.origin.y);dummy.scale.set(p.dy?p.w:1,p.h,p.dx?p.w:1);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);}
    m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();group.add(m);
   }
-  const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);foliage.updateViewer(camera);
+  Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
+  }
+  const proxyStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.objects.length,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
+  if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
+   const key=horizonProxyKey(opts,region,radius,signature)+'|'+opts.localVideo?.lod;
+   if(!proxyState||proxyState.key!==key){
+   clearProxies();changed=true;
+   const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);
   for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
   for(const list of bins.values()){
    const m=new T.InstancedMesh(geometries[list[0].kind],material,list.length);m.position.set(region.origin.x,0,region.origin.y);m.castShadow=list[0].casts;m.receiveShadow=true;m.userData.horizonProxy=true;m.raycast=()=>{};
    for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-region.origin.x,s.z,s.y-region.origin.y);dummy.scale.set(s.w,s.h,s.d);if(s.rotation)dummy.quaternion.copy(s.rotation);else dummy.rotation.set(0,s.angle||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.setColorAt(i,new T.Color(s.color));}
    m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();group.add(m);
   }
-  Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonInstances:shapes.length,horizonSmoothTriangles:(plan.smooth?.indices.length||0)/3,horizonSeamTriangles:(plan.smooth?.seamPositions.length||0)/9});return true;
+   counts.horizonInstances=shapes.length;
+   }
+   proxyState={stamp:proxyStamp,key,objects:map.objects,blocks:map.blocks};
+  }
+  const viewerChanged=foliage.updateViewer(camera);return changed||viewerChanged;
  }
  return {group,update,stats:()=>({...counts,...foliage.stats()}),dispose(){clear();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }
