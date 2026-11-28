@@ -80,14 +80,36 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const foliageFade={near:leafPixels(0),far:leafPixels(200)};
    leaf.material=leafDepth;gpu.render(leafScene,lc);
    leafGeo.dispose();leafMat.dispose();leafDepth.dispose();
+   // Test the actual photographic dirt at a grazing angle, using the
+   // horizon's far clip and the same local instancing as the renderer.
+   const dirt=await new T.TextureLoader().loadAsync('/dist/assets/materials/dirt.jpg');
+   dirt.wrapS=dirt.wrapT=T.RepeatWrapping;dirt.colorSpace=T.SRGBColorSpace;dirt.minFilter=T.LinearMipmapLinearFilter;dirt.magFilter=T.LinearFilter;dirt.anisotropy=Math.max(1,Math.min(8,gpu.capabilities.getMaxAnisotropy()));dirt.needsUpdate=true;
+   lib.setQuality('fast');const obliqueScene=new T.Scene();obliqueScene.add(new T.AmbientLight(0xffffff,2));
+   const og=new T.PlaneGeometry(1,1);og.rotateX(-Math.PI/2);og.setAttribute('surfaceGroundType',new T.InstancedBufferAttribute(new Float32Array(16).fill(2),1));
+   const om=new T.MeshStandardMaterial({roughness:1});globalThis.Image=undefined;lib.apply(om,{kind:'grass',face:'ground',projection:'ground',terrain:true});globalThis.Image=image;
+   om.map=dirt;const hook=om.onBeforeCompile;om.onBeforeCompile=function(s,r){hook.call(this,s,r);s.uniforms.brumesGroundDirt.value=dirt};
+   const terrain=new T.InstancedMesh(og,om,16);terrain.frustumCulled=false;obliqueScene.add(terrain);
+   const oc=new T.PerspectiveCamera(75,1,.05,3000);
+   function oblique(x,z,offset,anchorOffset=0){
+    terrain.position.set(x+anchorOffset,0,z+anchorOffset);
+    for(let i=0;i<16;i++){dummy.position.set((i%4-1.5)*16-anchorOffset,0,(Math.floor(i/4)-1.5)*16-anchorOffset);dummy.scale.set(16,1,16);dummy.updateMatrix();terrain.setMatrixAt(i,dummy.matrix);}
+    terrain.instanceMatrix.needsUpdate=true;
+    oc.position.set(x+.173+offset,1.15,z+.437);oc.lookAt(x+7.123+offset,0,z-9.719);oc.updateMatrixWorld(true);
+    gpu.render(obliqueScene,oc);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return data;
+   }
+   const photoMetrics=[0,.003,.021].map(offset=>({offset,...compare(oblique(100,100,offset),oblique(131100,131100,offset))}));
+   lib.setQuality('detail');
+   const photoSeams=[0,.003,.021].map(offset=>({offset,...compare(oblique(131100,131100,offset),oblique(131100,131100,offset,16))}));
+   og.dispose();om.dispose();terrain.dispose();dirt.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
+  for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
