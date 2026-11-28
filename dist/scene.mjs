@@ -26,6 +26,7 @@ import {createEffects} from './effects.mjs';
 import {createThrowVisuals} from './throw-visuals.mjs';
 import {blockCutAlpha,blockCutShader} from './block-visibility.mjs';
 import {isLiquid,deriveLiquids,liquidMeshData,createLiquidCache} from './liquid-flow.mjs';
+import {earthWallGeometry,localSurfacePositions} from './local-surface-geometry.mjs';
 import {normalizeLiquidStyle} from './liquid-style.mjs';
 import {liquidVertexHeader,liquidFragmentHeader,liquidVertexAssign,liquidColorShader,liquidEmissionShader} from './liquid-shader.mjs';
 import {createGroundMarkers} from './ground-markers.mjs';
@@ -56,7 +57,7 @@ export function renderer(canvas,{createRenderer=p=>new T.WebGLRenderer(p),create
  const localShadows=createLocalShadowQueue(),changedShadowBounds=[];let localShadowPass=false,publishedReliefThisFrame=false;let lastShadowRefresh=0;let sightTexture=null,sightData=null,terrain=null,terrainKey='',terrainEpoch=-1,terrainMap=null,dimensions='',view,camera,width=1,height=1,last={},ghost=null,ghostKey='',frame=0,lightKey='',shadowDirty=true,shadowUpdates=0,terrainGeneration=0,terrainBuilds=0,terrainReuses=0,groundEditIndex=null,terrainChunksRef=null,groundDataKey='',groundBatch=null,groundBatchKey='',groundPlanes=0,terrainPreloads=0,groundWarmHandle=null;
  const surfaces=createSurfaceLibrary({createCanvas,anisotropy:Math.min(8,gpu.capabilities?.getMaxAnisotropy?.()||4),onReady:()=>{shadowDirty=true;last.onAssetReady?.()}});
  const fogUniforms={tacticalSight:{value:null},tacticalSize:{value:new T.Vector2(1,1)},tacticalOrigin:{value:new T.Vector2(0,0)},tacticalMode:{value:0},tacticalGrid:{value:1},cloudShadowEnabled:{value:0},cloudShadowStrength:{value:0},cloudCoverage:{value:0},cloudTime:{value:0},cloudWind:{value:.25},cloudDirection:{value:new T.Vector2(.9,.4)}};
- const applyTacticalFog=(shader,block=false)=>{Object.assign(shader.uniforms,fogUniforms);shader.vertexShader='varying vec2 tacticalWorld;\nvarying vec2 tacticalLocal;\nuniform vec2 tacticalOrigin;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
+ const applyTacticalFog=(shader,block=false)=>{Object.assign(shader.uniforms,fogUniforms);shader.vertexShader='varying vec2 tacticalWorld;\nvarying vec2 tacticalLocal;\nvarying vec2 tacticalPatternLocal;\nflat varying vec2 tacticalPatternAnchor;\nuniform vec2 tacticalOrigin;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
 vec4 tacticalP=vec4(transformed,1.0);
 #ifdef USE_INSTANCING
  tacticalP=instanceMatrix*tacticalP;
@@ -66,7 +67,9 @@ vec4 tacticalP=vec4(transformed,1.0);
  tacticalMatrix=modelMatrix*instanceMatrix;
 #endif
 tacticalLocal=(tacticalMatrix[3].xz-tacticalOrigin)+(mat3(tacticalMatrix)*transformed).xz;
-tacticalWorld=(modelMatrix*tacticalP).xz;`);shader.fragmentShader='varying vec2 tacticalWorld;\nvarying vec2 tacticalLocal;\nuniform sampler2D tacticalSight;\nuniform vec2 tacticalSize;\nuniform vec2 tacticalOrigin;\nuniform float tacticalMode;\nuniform float tacticalGrid;\nuniform float cloudShadowEnabled;\nuniform float cloudShadowStrength;\nuniform float cloudCoverage;\nuniform float cloudTime;\nuniform float cloudWind;\nuniform vec2 cloudDirection;\nfloat tacticalHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat tacticalNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(tacticalHash(i),tacticalHash(i+vec2(1.0,0.0)),f.x),mix(tacticalHash(i+vec2(0.0,1.0)),tacticalHash(i+vec2(1.0,1.0)),f.x),f.y);}\nfloat tacticalFbm(vec2 p){float n=0.0,a=0.55;for(int i=0;i<4;i++){n+=tacticalNoise(p)*a;p=p*2.03+vec2(17.3,9.1);a*=0.5;}return n;}\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`#include <opaque_fragment>
+tacticalPatternAnchor=floor(tacticalMatrix[3].xz/1000.0)*1000.0;
+tacticalPatternLocal=(tacticalMatrix[3].xz-tacticalPatternAnchor)+(mat3(tacticalMatrix)*transformed).xz;
+tacticalWorld=(modelMatrix*tacticalP).xz;`);shader.fragmentShader='varying vec2 tacticalWorld;\nvarying vec2 tacticalLocal;\nvarying vec2 tacticalPatternLocal;\nflat varying vec2 tacticalPatternAnchor;\nuniform sampler2D tacticalSight;\nuniform vec2 tacticalSize;\nuniform vec2 tacticalOrigin;\nuniform float tacticalMode;\nuniform float tacticalGrid;\nuniform float cloudShadowEnabled;\nuniform float cloudShadowStrength;\nuniform float cloudCoverage;\nuniform float cloudTime;\nuniform float cloudWind;\nuniform vec2 cloudDirection;\nfloat tacticalHash(vec2 p){ivec2 q=ivec2(p);uint h=uint(q.x)*0x8da6b343u^uint(q.y)*0xd8163841u^0xcb1ab31fu;h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;return float((h^(h>>16u))&65535u)/65535.0;}\nfloat tacticalNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(tacticalHash(i),tacticalHash(i+vec2(1.0,0.0)),f.x),mix(tacticalHash(i+vec2(0.0,1.0)),tacticalHash(i+vec2(1.0,1.0)),f.x),f.y);}\nfloat tacticalNoiseSplit(vec2 p,vec2 anchor){vec2 f=fract(p),i=floor(p)+anchor;f=f*f*(3.0-2.0*f);return mix(mix(tacticalHash(i),tacticalHash(i+vec2(1.0,0.0)),f.x),mix(tacticalHash(i+vec2(0.0,1.0)),tacticalHash(i+vec2(1.0,1.0)),f.x),f.y);}\nfloat tacticalNoiseAnchored(vec2 p,vec2 a){vec2 i=floor(a);return tacticalNoiseSplit(p+(a-i),i);}\nfloat tacticalFbm(vec2 p){float n=0.0,a=0.55;for(int i=0;i<4;i++){n+=tacticalNoise(p)*a;p=p*2.03+vec2(17.3,9.1);a*=0.5;}return n;}\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`#include <opaque_fragment>
 vec4 tacticalSample=texture2D(tacticalSight,tacticalLocal/tacticalSize);
 float manualFog=texture2D(tacticalSight,(floor(tacticalLocal)+0.5)/tacticalSize).g;
 float visibility=tacticalMode>1.5?mix(1.0,0.035,manualFog):tacticalMode>0.5?mix(1.0,0.16,manualFog):tacticalSample.r*(1.0-manualFog);
@@ -75,18 +78,19 @@ vec2 gridFootprint=fwidth(tacticalLocal);
 vec2 gridLines=(1.0-smoothstep(vec2(0.0),max(vec2(0.025),gridFootprint*0.65),cellEdge))*(1.0-smoothstep(vec2(0.18),vec2(0.7),gridFootprint));
 float gridLine=max(gridLines.x,gridLines.y);
 gl_FragColor.rgb=mix(gl_FragColor.rgb,gl_FragColor.rgb*1.28,gridLine*tacticalGrid*0.35);
-if(cloudShadowEnabled>0.5&&cloudShadowStrength>0.001&&cloudCoverage>0.05){vec2 cloudUv=(tacticalWorld+cloudDirection*28.0)*0.035+cloudDirection*(cloudTime*cloudWind*0.03);float cloud=tacticalFbm(cloudUv);float shadow=smoothstep(.52-cloudCoverage*.23,.62-cloudCoverage*.18,cloud)*cloudShadowStrength;gl_FragColor.rgb*=1.0-shadow;}
+if(cloudShadowEnabled>0.5&&cloudShadowStrength>0.001&&cloudCoverage>0.05){vec2 cloudUv=(tacticalPatternLocal+cloudDirection*28.0)*0.035+cloudDirection*(cloudTime*cloudWind*0.03);vec2 cloudAnchor=tacticalPatternAnchor*0.035;float cloud=0.0,cloudAmp=0.55;for(int i=0;i<4;i++){cloud+=tacticalNoiseAnchored(cloudUv,cloudAnchor)*cloudAmp;cloudUv=cloudUv*2.0+vec2(17.3,9.1);cloudAnchor*=2.0;cloudAmp*=0.5;}float shadow=smoothstep(.52-cloudCoverage*.23,.62-cloudCoverage*.18,cloud)*cloudShadowStrength;gl_FragColor.rgb*=1.0-shadow;}
 gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);if(block===true){shader.vertexShader='varying vec3 tacticalFaceNormal;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('tacticalWorld=(modelMatrix*tacticalP).xz;',`tacticalWorld=(modelMatrix*tacticalP).xz;\nvec3 tacticalN=normal;\n#ifdef USE_INSTANCING\n tacticalN=mat3(instanceMatrix)*tacticalN;\n#endif\n tacticalFaceNormal=normalize(mat3(modelMatrix)*tacticalN);`);shader.fragmentShader='varying vec3 tacticalFaceNormal;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('vec4 tacticalSample=texture2D(tacticalSight,tacticalLocal/tacticalSize);',`vec2 tacticalOutside=floor(tacticalLocal+normalize(tacticalFaceNormal).xz*.035);\nvec2 tacticalInside=floor(tacticalLocal-normalize(tacticalFaceNormal).xz*.035);\nvec4 tacticalSample=texture2D(tacticalSight,(tacticalOutside+.5)/tacticalSize);`);shader.fragmentShader=shader.fragmentShader.replace('float manualFog=texture2D(tacticalSight,(floor(tacticalLocal)+0.5)/tacticalSize).g;',`float manualFog=max(tacticalSample.g,texture2D(tacticalSight,(tacticalInside+.5)/tacticalSize).g);`);}};
  floorMaterial.onBeforeCompile=applyTacticalFog;surfaces.apply(floorMaterial,{kind:'grass',face:'ground',projection:'ground',terrain:true,grassCap:false});spatialLights.apply(floorMaterial);
- const reliefGroup=new T.Group();reliefGroup.name='Relief en blocs';scene.add(reliefGroup);let reliefKey='',reliefMap=null;const blockGeo=new T.BoxGeometry(1,1,1),reliefBatches=new Map(),faceGeometries=new Map(),transparentBatches=new Map(),earthBatches=new Map(),crystalPlans=new Map();const blockMaterials=new Map(),liquidMaterials=new Map(),liquidPickMaterial=new T.MeshBasicMaterial({visible:false}),liquidCache=createLiquidCache();
+ const reliefGroup=new T.Group();reliefGroup.name='Relief en blocs';scene.add(reliefGroup);let reliefKey='',reliefMap=null;const blockGeo=new T.BoxGeometry(1,1,1),reliefBatches=new Map(),faceGeometries=new Map(),earthWallGeometries=new Map(),transparentBatches=new Map(),earthBatches=new Map(),crystalPlans=new Map();const blockMaterials=new Map(),liquidMaterials=new Map(),liquidPickMaterial=new T.MeshBasicMaterial({visible:false}),liquidCache=createLiquidCache();
  let liquidCount=0,liquidBuilds=0,liquidResult=null,liquidRenderKey='',reliefBuilds=0,occlusionBuilds=0,reliefScope=null,phaseMs={};const reliefStream=createReliefStream(),chunkOcclusion=createChunkOcclusionCache(),sectorPlans=createReliefSectorPlans();let localReliefEdit=null,asyncRelief=null,pendingReliefUploads=[],reliefUploadSectors=0,reliefWorkerFallbacks=0;const reliefWorker=createReliefWorkerClient(reliefWorkerFactory);
  function markReliefShadow(mesh){
   if(!localShadowPass){shadowDirty=true;return}
   if(!mesh.castShadow)return;
   if(!mesh.boundingSphere)mesh.computeBoundingSphere?.();
   if(!mesh.boundingSphere||!Number.isFinite(mesh.boundingSphere.radius)){shadowDirty=true;return}
-  // Relief batches have world-space instance transforms and identity roots.
-  changedShadowBounds.push(mesh.boundingSphere.clone());
+  // Sector-local meshes may have a translated root. The lighting queue
+  // always consumes world-space bounds, even before the next scene traversal.
+  mesh.updateWorldMatrix(true,false);changedShadowBounds.push(mesh.boundingSphere.clone().applyMatrix4(mesh.matrixWorld));
  }
  function removeReliefMesh(m){if(localShadowPass&&m.parent===reliefGroup&&m.castShadow)markReliefShadow(m);reliefGroup.remove(m);if(m.userData.liquidSurface||m.userData.transparentShell)m.geometry.dispose();else m.dispose()}
  function clearRelief(){localShadows.clear();changedShadowBounds.length=0;liquidCount=0;liquidResult=null;liquidRenderKey='';for(const [key,entry]of reliefBatches)dropBatch(key,entry);for(let m of [...reliefGroup.children])removeReliefMesh(m);transparentBatches.clear();earthBatches.clear();crystalPlans.clear();sectorPlans.reset();localReliefEdit=null;asyncRelief=null;pendingReliefUploads=[];reliefWorker.cancel()}
@@ -179,8 +183,8 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   const include=b=>b.object?(!renderRegion||renderRegion.object(b.object)):(!renderRegion||renderRegion.cell(b.x,b.y))&&b.x>=origin.x&&b.y>=origin.y&&b.x<origin.x+size.x&&b.y<origin.y+size.y;
   for(const batch of liquidMeshData(result,include,slice)){
    if(!batch.positions.length)continue;
-   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(batch.positions,3));geo.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));geo.setAttribute('liquidColorA',new T.Float32BufferAttribute(batch.colorA,3));geo.setAttribute('liquidColorB',new T.Float32BufferAttribute(batch.colorB,3));geo.setAttribute('liquidStyleParams',new T.Float32BufferAttribute(batch.styleParams,3));geo.computeBoundingSphere();
-   const mesh=new T.Mesh(geo,liquidMaterial(batch.kind));mesh.userData.liquidSurface=true;mesh.userData.liquidKind=batch.kind;mesh.castShadow=false;mesh.receiveShadow=true;mesh.raycast=()=>{};reliefGroup.add(mesh);liquidCount++;
+   const local=localSurfacePositions(batch.positions),geo=new T.BufferGeometry();geo.setAttribute('position',new T.BufferAttribute(local.positions,3));geo.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));geo.setAttribute('liquidColorA',new T.Float32BufferAttribute(batch.colorA,3));geo.setAttribute('liquidColorB',new T.Float32BufferAttribute(batch.colorB,3));geo.setAttribute('liquidStyleParams',new T.Float32BufferAttribute(batch.styleParams,3));geo.computeBoundingSphere();
+   const mesh=new T.Mesh(geo,liquidMaterial(batch.kind));mesh.position.fromArray(local.origin);mesh.userData.liquidSurface=true;mesh.userData.liquidKind=batch.kind;mesh.castShadow=false;mesh.receiveShadow=true;mesh.raycast=()=>{};reliefGroup.add(mesh);liquidCount++;
   }
   // Picking retains only the original editable source volume. Flow meshes
   // cannot be mined, selected or stored as thousands of extra blocks.
@@ -205,8 +209,8 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
    shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
    if(!glass)shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     // Subtle world-space density variation in solid ice, no tiled image.
-    vec2 iceP=tacticalWorld+vec2(.37,-.29)*crystalY;
-    float frost=.72*tacticalNoise(iceP*2.3)+.28*tacticalNoise(iceP*7.0+vec2(13.0,5.0));
+    vec2 iceP=tacticalPatternLocal+vec2(.37,-.29)*crystalY;
+    float frost=.72*tacticalNoiseAnchored(iceP*2.3,round(tacticalPatternAnchor*2.3))+.28*tacticalNoiseAnchored(iceP*7.0+vec2(13.0,5.0),tacticalPatternAnchor*7.0);
     diffuseColor.rgb*=.86+.20*frost;
    `);
    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -231,13 +235,12 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
     const unchanged=entry&&(entry.positions===batch.positions||entry.positions.length===batch.positions.length&&entry.positions.every((v,i)=>v===batch.positions[i]));
     if(!unchanged){
      if(entry)removeReliefMesh(entry.mesh);
-     const geo=new T.BufferGeometry();
-     geo.setAttribute('position',new T.Float32BufferAttribute(batch.positions,3));
+     const local=localSurfacePositions(batch.positions),geo=new T.BufferGeometry();
+     geo.setAttribute('position',new T.BufferAttribute(local.positions,3));
      geo.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));
      geo.computeBoundingSphere();
-     // A real spatial center keeps Three's transparent ordering local.
-     const center=geo.boundingSphere.center.clone();geo.translate(-center.x,-center.y,-center.z);
-     const mesh=new T.Mesh(geo,blockMaterial(kind).side);mesh.position.copy(center);
+     // Center before Float32 packing, not after precision has been lost.
+     const mesh=new T.Mesh(geo,blockMaterial(kind).side);mesh.position.fromArray(local.origin);
      mesh.userData.transparentShell=true;mesh.userData.crystalKind=kind;
      mesh.castShadow=false;mesh.receiveShadow=true;
      const raycast=mesh.raycast;
@@ -256,7 +259,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
 ${blockCutShader}
 `);shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>',`#include <dithering_fragment>
 if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'block-view-'+isTop+'-'+pass;surfaces.apply(m,{kind,face,projection:'box',grassCap:kind==='grass'&&face==='side'});spatialLights.apply(m);return m};let side=make(tex),top=make(topTex,true),fadeSide=make(tex,false,1),fadeTop=make(topTex,true,1),bottom=kind==='grass'?make(surfaces.texture('dirt'),false,0,'bottom'):side,fadeBottom=kind==='grass'?make(surfaces.texture('dirt'),false,1,'bottom'):fadeSide,mats=[side,side,top,bottom,side,side],fadeMats=[fadeSide,fadeSide,fadeTop,fadeBottom,fadeSide,fadeSide];blockMaterials.set(kind,{mats,fadeMats,tex,topTex,side,top,bottom,fadeSide,fadeTop,fadeBottom});return blockMaterials.get(kind)}
- function addBlockFade(mesh,kind){if(!cutUniforms.blockCutEnabled.value)return null;let fade=new T.InstancedMesh(blockGeo,blockMaterial(kind).fadeMats,mesh.instanceMatrix.count);fade.count=mesh.count;fade.instanceMatrix=mesh.instanceMatrix;fade.boundingSphere=mesh.boundingSphere;fade.userData={...mesh.userData,cutOverlay:true};fade.raycast=()=>{};fade.receiveShadow=true;fade.renderOrder=2;reliefGroup.add(fade);return fade}
+ function addBlockFade(mesh,kind){if(!cutUniforms.blockCutEnabled.value)return null;let fade=new T.InstancedMesh(mesh.geometry,Array.isArray(mesh.material)?blockMaterial(kind).fadeMats:blockMaterial(kind).fadeSide,mesh.instanceMatrix.count);fade.position.copy(mesh.position);fade.quaternion.copy(mesh.quaternion);fade.scale.copy(mesh.scale);fade.count=mesh.count;fade.instanceMatrix=mesh.instanceMatrix;fade.boundingSphere=mesh.boundingSphere;fade.userData={...mesh.userData,cutOverlay:true};fade.raycast=()=>{};fade.receiveShadow=true;fade.renderOrder=2;reliefGroup.add(fade);return fade}
  let occlusion={hiddenObjects:new Set(),hiddenVoxels:new Set(),candidates:0},occlusionKey='',occlusionMap=null;
  function updateOcclusion(opts,phase){
  const m=opts.map,origin=fogUniforms.tacticalOrigin.value,size=fogUniforms.tacticalSize.value;
@@ -269,17 +272,21 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  }
  function syncEarthBatches(earth,cut){
   const wanted=new Set();
-  for(const [sector,cells]of earth){
-   const key=sector+'|'+Number(cut);wanted.add(key);let entry=earthBatches.get(key);
-   if(entry?.cells===cells)continue;
-   const signature=JSON.stringify(cells.map(b=>[b.x,b.y,b.z,b.h,b.dx,b.dy]));
-   if(entry?.signature===signature){entry.cells=cells;continue}
-   if(entry){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade)}
-   const mesh=new T.InstancedMesh(blockGeo,blockMaterial('dirt').mats,cells.length);mesh.userData.earth=true;
-   dummy.rotation.set(0,0,0);
-   for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x,b.z,b.y);dummy.scale.set(b.dx?.015:1,b.h,b.dy?.015:1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
-   dummy.scale.set(1,1,1);mesh.receiveShadow=true;mesh.castShadow=true;mesh.computeBoundingSphere();reliefGroup.add(mesh);
-   const fade=addBlockFade(mesh,'dirt');earthBatches.set(key,{cells,signature,mesh,fade});markReliefShadow(mesh);
+  for(const [sector,all]of earth){
+   const [cx,cy]=sector.split(',').map(Number),ox=cx*16,oy=cy*16;
+   const directions=new Map();for(const cell of all){const dir=cell.dx+','+cell.dy;if(!directions.has(dir))directions.set(dir,[]);directions.get(dir).push(cell)}
+   for(const [dir,cells]of directions){
+    const key=sector+'|'+Number(cut)+'|'+dir;wanted.add(key);let entry=earthBatches.get(key);
+    const signature=JSON.stringify(cells.map(b=>[b.x,b.y,b.z,b.h]));
+    if(entry?.signature===signature)continue;
+    if(entry){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade)}
+    let geometry=earthWallGeometries.get(dir);if(!geometry){geometry=earthWallGeometry(cells[0].dx,cells[0].dy);earthWallGeometries.set(dir,geometry)}
+    const mesh=accelerateInstancePicking(new T.InstancedMesh(geometry,blockMaterial('dirt').side,cells.length));mesh.userData.earth=true;mesh.position.set(ox,0,oy);
+    dummy.rotation.set(0,0,0);
+    for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x-ox,b.z,b.y-oy);dummy.scale.set(1,b.h,1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
+    dummy.scale.set(1,1,1);mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;mesh.castShadow=true;mesh.computeBoundingSphere();reliefGroup.add(mesh);
+    const fade=addBlockFade(mesh,'dirt');earthBatches.set(key,{signature,mesh,fade});markReliefShadow(mesh);
+   }
   }
   for(const [key,entry]of earthBatches)if(!wanted.has(key)){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade);earthBatches.delete(key);if(!localShadowPass)shadowDirty=true}
  }
@@ -661,5 +668,5 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   if(localReliefEdit||asyncRelief||pendingReliefUploads.length){localReliefEdit=null;return false}
   if(!token)return false;
   return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{localReliefEdit={map,from:token.epoch,to:epoch,sectors,manualRemoval:true,changes,previousBlockRevision:token.blockRevision,previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})
- },finishImpactEdit:(map,epoch,token,changes)=>{const previous=localReliefEdit;localReliefEdit=null;pendingReliefUploads=[];return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{const chain=previous?.map===map&&previous.to===token.epoch&&previous.blockRevision===token.blockRevision&&previous.buildRevision===token.buildRevision;localReliefEdit={map,from:chain?previous.from:token.epoch,to:epoch,sectors:chain?new Set([...previous.sectors,...sectors]):sectors,changes:chain?{voxels:[...previous.changes.voxels,...changes.voxels],objects:[...previous.changes.objects,...changes.objects],ground:previous.changes.ground+changes.ground,groundColumns:[...previous.changes.groundColumns,...changes.groundColumns]}:changes,previousBlockRevision:chain?previous.previousBlockRevision:token.blockRevision,previousBuildRevision:chain?previous.previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})},stats:()=>({triangles:gpu.info?.render?.triangles??0,calls:gpu.info?.render?.calls??0,shadowUpdates,...localShadows.stats(),pointIllumination:pointLights.filter(l=>l.visible).length,...spatialLights.stats(),pointShadows:pointLights.filter(l=>l.castShadow).length,...bufferSizer.stats(),...spriteResidency.stats(),terrainBuilds,terrainReuses,terrainPreloads,reliefBuilds,...sectorPlans.stats(),...reliefWorker.stats(),reliefWorkerFallbacks,reliefUploadSectors,reliefUploadPending:pendingReliefUploads.length,occlusionBuilds,...chunkOcclusion.stats(),liquidBuilds,phaseMs,parkedReliefBatches:[...reliefBatches.values()].filter(e=>e.mesh.parent!==reliefGroup).length,terrainChunks:terrainChunks.size,residentChunks:renderRegion?.chunks.size??0,groundPlanes,groundCells:terrain?.count||0}),clipFlyMovement:(map,from,to)=>sweepCameraMotion(map,from,to,liquidCache(map,W,'mj')),hasAnimation:()=>animations||shadowDirty||pendingReliefUploads.length>0||localShadows.size>0,view:()=>view,debug:()=>({scene,camera,environment,renderRegion,terrainChunks,groundBatch,occlusion,assetLibrary,cache,groundMarkers,fxCache,effectsLayer,thrownVisuals,reliefGroup,overlays,ghost,gpu,terrain,sightTexture,cutUniforms,pointLights,surfaces,liquidCount}),dispose(){cameraShake.clear();spatialLights.dispose();emitterShadows.dispose();reliefWorker.dispose();chunkOcclusion.reset();cancelGroundWarm();spriteResidency.dispose();environment.dispose();assetLibrary.dispose();groundMarkers.dispose();proxyGeometry.dispose();contactTexture.dispose();clearRelief();liquidPickMaterial.dispose();for(const m of liquidMaterials.values())m.dispose();blockGeo.dispose();for(const g of faceGeometries.values())g.dispose();for(let m of blockMaterials.values())for(let material of new Set([...m.mats,...m.fadeMats]))material.dispose();surfaces.dispose();for(let entry of fxCache.values()){entry.fx.dispose()}thrownVisuals.dispose();fxFactory.dispose();for(let {root}of cache.values())disposeModel(root);if(ghost)disposeModel(ghost);for(let entry of ghostExtras.values())disposeModel(entry.root);clearOverlays();clearSightOutline();sightTexture?.dispose();floorGeo.dispose();terrainGeo.dispose();floorMaterial.dispose();for(let t of tokenTextures.values())t.dispose();for(let t of textures.values())t.dispose();if(groundBatch){groundBatch.geometry.dispose();groundBatch.dispose()}terrainChunks.clear();gpu.dispose();overlayCanvas.remove?.()}};
+ },finishImpactEdit:(map,epoch,token,changes)=>{const previous=localReliefEdit;localReliefEdit=null;pendingReliefUploads=[];return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{const chain=previous?.map===map&&previous.to===token.epoch&&previous.blockRevision===token.blockRevision&&previous.buildRevision===token.buildRevision;localReliefEdit={map,from:chain?previous.from:token.epoch,to:epoch,sectors:chain?new Set([...previous.sectors,...sectors]):sectors,changes:chain?{voxels:[...previous.changes.voxels,...changes.voxels],objects:[...previous.changes.objects,...changes.objects],ground:previous.changes.ground+changes.ground,groundColumns:[...previous.changes.groundColumns,...changes.groundColumns]}:changes,previousBlockRevision:chain?previous.previousBlockRevision:token.blockRevision,previousBuildRevision:chain?previous.previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})},stats:()=>({triangles:gpu.info?.render?.triangles??0,calls:gpu.info?.render?.calls??0,shadowUpdates,...localShadows.stats(),pointIllumination:pointLights.filter(l=>l.visible).length,...spatialLights.stats(),pointShadows:pointLights.filter(l=>l.castShadow).length,...bufferSizer.stats(),...spriteResidency.stats(),terrainBuilds,terrainReuses,terrainPreloads,reliefBuilds,...sectorPlans.stats(),...reliefWorker.stats(),reliefWorkerFallbacks,reliefUploadSectors,reliefUploadPending:pendingReliefUploads.length,occlusionBuilds,...chunkOcclusion.stats(),liquidBuilds,phaseMs,parkedReliefBatches:[...reliefBatches.values()].filter(e=>e.mesh.parent!==reliefGroup).length,terrainChunks:terrainChunks.size,residentChunks:renderRegion?.chunks.size??0,groundPlanes,groundCells:terrain?.count||0}),clipFlyMovement:(map,from,to)=>sweepCameraMotion(map,from,to,liquidCache(map,W,'mj')),hasAnimation:()=>animations||shadowDirty||pendingReliefUploads.length>0||localShadows.size>0,view:()=>view,debug:()=>({scene,camera,environment,renderRegion,terrainChunks,groundBatch,occlusion,assetLibrary,cache,groundMarkers,fxCache,effectsLayer,thrownVisuals,reliefGroup,overlays,ghost,gpu,terrain,sightTexture,cutUniforms,pointLights,surfaces,liquidCount}),dispose(){cameraShake.clear();spatialLights.dispose();emitterShadows.dispose();reliefWorker.dispose();chunkOcclusion.reset();cancelGroundWarm();spriteResidency.dispose();environment.dispose();assetLibrary.dispose();groundMarkers.dispose();proxyGeometry.dispose();contactTexture.dispose();clearRelief();liquidPickMaterial.dispose();for(const m of liquidMaterials.values())m.dispose();blockGeo.dispose();for(const g of faceGeometries.values())g.dispose();for(const g of earthWallGeometries.values())g.dispose();for(let m of blockMaterials.values())for(let material of new Set([...m.mats,...m.fadeMats]))material.dispose();surfaces.dispose();for(let entry of fxCache.values()){entry.fx.dispose()}thrownVisuals.dispose();fxFactory.dispose();for(let {root}of cache.values())disposeModel(root);if(ghost)disposeModel(ghost);for(let entry of ghostExtras.values())disposeModel(entry.root);clearOverlays();clearSightOutline();sightTexture?.dispose();floorGeo.dispose();terrainGeo.dispose();floorMaterial.dispose();for(let t of tokenTextures.values())t.dispose();for(let t of textures.values())t.dispose();if(groundBatch){groundBatch.geometry.dispose();groundBatch.dispose()}terrainChunks.clear();gpu.dispose();overlayCanvas.remove?.()}};
 }

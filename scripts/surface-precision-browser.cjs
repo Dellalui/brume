@@ -41,11 +41,20 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    // Different rectangle centers straddle a 100-unit anchor boundary.
    // Natural randomization must still address exactly the same global tiles.
    for(const type of [0,1,2,3])seams.push({type,...compare(render(131100,131100,type),render(131100,131100,type,true))});
+   const {earthWallGeometry}=await import('/dist/local-surface-geometry.mjs');
+   const wallMat=new T.MeshStandardMaterial({roughness:1});globalThis.Image=undefined;lib.apply(wallMat,{kind:'dirt',face:'side',projection:'box'});globalThis.Image=image;wallMat.map=tex;
+   const walls=[];lib.setQuality('fast');
+   function wall(x,z,dx,dy){
+    const g=earthWallGeometry(dx,dy),m=new T.InstancedMesh(g,wallMat,1);m.position.set(x,0,z);dummy.position.set(0,0,0);dummy.scale.set(4,4,4);dummy.updateMatrix();m.setMatrixAt(0,dummy.matrix);m.frustumCulled=false;scene.add(m);camera.up.set(0,1,0);camera.position.set(x-dx*8,0,z-dy*8);camera.lookAt(x,0,z);camera.updateMatrixWorld(true);gpu.render(scene,camera);const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);scene.remove(m);m.dispose();g.dispose();return pixels;
+   }
+   for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const near=wall(100,100,dx,dy),far=wall(131100,131100,dx,dy);let lit=0;for(let i=0;i<far.length;i+=4)if(far[i]+far[i+1]+far[i+2]>15)lit++;walls.push({dx,dy,lit,...compare(near,far)});}
+   wallMat.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,glError};
+   return {repeated,seams,walls,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
+  for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
