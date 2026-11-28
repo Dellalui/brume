@@ -7,8 +7,14 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const unit=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l)};
 const needleKeys=new Set(['pine','scots-pine','fir','spruce','larch','cedar','cypress']);
 export function foliageTextureKind(config={}){
- if(config.resolved==='conifer'||config.foliageStyle==='conifer'||needleKeys.has(config.key))return 'needle';
- if(config.resolved==='drooping'||config.foliageStyle==='drooping'||config.key==='willow')return 'willow';
+ const style=config.resolved||config.foliageStyle||'auto';
+ if(style==='drooping'||style==='auto'&&config.key==='willow')return 'willow';
+ if(style==='conifer'||needleKeys.has(config.key)){
+  if(config.key==='cypress')return 'scale';
+  if(config.key==='spruce'||config.key==='larch')return 'spruce';
+  if(config.key==='pine'||config.key==='scots-pine')return 'pine';
+  return 'needle';
+ }
  if(['birch','fork','poplar','olive','young','ash-tree'].includes(config.key))return 'fine';
  return config.key==='oak'?'oak':'broad';
 }
@@ -19,18 +25,22 @@ function segmentDistance(x,y,a,b){
 // Original procedural sprites: a twig carrying foliage, not an opaque polygon.
 // RGBA is generated offline in memory, bottom row first (DataTexture.flipY=false).
 export function foliagePixels(kind,size=128){
- const data=new Uint8Array(size*size*4),needle=kind==='needle',willow=kind==='willow',fine=kind==='fine';
+ const data=new Uint8Array(size*size*4),needle=['needle','spruce','pine','scale'].includes(kind),willow=kind==='willow',fine=kind==='fine';
  const leaves=[],lines=[{a:[.5,.04],b:[.5,.93],w:needle?.014:.011}];
  if(needle){
-  for(let i=0;i<12;i++)for(const sign of [-1,1]){
-   const y=.15+i*.061,len=.40*(1-i*.047);
-   lines.push({a:[.5,y],b:[.5+sign*len,y+.13-i*.003],w:.0145-i*.00038});
-  }
-  lines.push({a:[.5,.83],b:[.5,.98],w:.011});
- }else{
-  const count=willow?7:fine?6:4;
+  const count=kind==='pine'?11:kind==='scale'?18:17;
   for(let i=0;i<count;i++)for(const sign of [-1,1]){
-   const y=.17+i*.68/count,len=(willow?.32:fine?.23:.32)*(1-i*.085),width=(willow?.035:fine?.063:.105)*(1-i*.065);
+   const y=.10+i*.76/count,len=(kind==='scale'?.27:kind==='pine'?.43:.40)*(1-i/count*.58);
+   const rise=kind==='pine'?.25:kind==='spruce'?.20:kind==='scale'?.11:.13;
+   lines.push({a:[.5,y],b:[.5+sign*len,y+rise*(1-i/count*.55)],w:kind==='scale'?.029:kind==='pine'?.013:.018-i/count*.006});
+   if(kind==='pine')lines.push({a:[.5,y+.015],b:[.5+sign*len*.87,y+rise*.75],w:.0095});
+   if(kind==='scale')lines.push({a:[.5+sign*len*.42,y+.045],b:[.5+sign*len*.88,y+.17],w:.021});
+  }
+  lines.push({a:[.5,.83],b:[.5,.98],w:.016});
+ }else{
+  const count=willow?9:fine?8:6;
+  for(let i=0;i<count;i++)for(const sign of [-1,1]){
+   const y=.12+i*.72/count,len=(willow?.40:fine?.32:.40)*(1-i*.045),width=(willow?.042:fine?.083:.128)*(1-i*.038);
    const a=[.5,y],dx=sign*(willow?.58:.83),dy=willow?.815:.56;
    const b=[a[0]+dx*len,a[1]+dy*len];
    leaves.push({x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,dx,dy,l:len*.54,w:width,phase:i+sign});
@@ -43,14 +53,14 @@ export function foliagePixels(kind,size=128){
   const x=(i+.5)/size,y=(j+.5)/size;let alpha=0,shade=.76;
   for(const line of lines){
    const a=clamp((line.w-segmentDistance(x,y,line.a,line.b))/aa+.5,0,1);
-   if(a>alpha){alpha=a;shade=needle?.72:.60;}
+   if(a>alpha){alpha=a;shade=needle?.91:.78;}
   }
   for(const leaf of leaves){
    const px=x-leaf.x,py=y-leaf.y,u=px*leaf.dx+py*leaf.dy,v=-px*leaf.dy+py*leaf.dx;
    const w=leaf.w*(kind==='oak'?1+.14*Math.cos(u/leaf.l*12):1);
    const d=(1-Math.hypot(u/leaf.l,v/w))*Math.min(w,leaf.l);
    const a=clamp(d/aa+.5,0,1);
-   if(a>=alpha&&a>0){alpha=a;shade=.77+.20*(1-clamp(Math.abs(v)/w,0,1))+.025*Math.sin(i*.71+j*.49+leaf.phase);if(Math.abs(v)<.004)shade*=.86;}
+   if(a>=alpha&&a>0){alpha=a;shade=.86+.13*(1-clamp(Math.abs(v)/w,0,1))+.025*Math.sin(i*.71+j*.49+leaf.phase);if(Math.abs(v)<.004)shade*=.86;}
   }
   const k=(j*size+i)*4,value=Math.round(clamp(shade,0,1)*255);
   data[k]=data[k+1]=data[k+2]=value;data[k+3]=Math.round(alpha*255);
@@ -64,7 +74,7 @@ export function foliageTexture(T,config={}){
  const size=128,tex=new T.DataTexture(foliagePixels(kind,size),size,size,T.RGBAFormat);
  tex.name='Brume foliage '+kind;tex.colorSpace=T.SRGBColorSpace;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;cache.set(kind,tex);return tex;
 }
-export const FOLIAGE_ALPHA_TEST=.34;
+export const FOLIAGE_ALPHA_TEST=.26;
 export function foliageMaterial(T,config={}){
  return new T.MeshStandardMaterial({map:foliageTexture(T,config),vertexColors:true,roughness:.96,color:'#ffffff',side:T.DoubleSide,alphaTest:FOLIAGE_ALPHA_TEST,transparent:false,depthWrite:true});
 }
@@ -82,29 +92,32 @@ export function installFoliagePicking(mesh){
 // anchor. Cards use its local frame and never exceed its unrotated bounds.
 // Low detail samples the same deterministic sequence (no crown popping from RNG).
 export function foliageCardGeometry(T,clusters,config,quality='high'){
- const pos=[],col=[],uv=[],indices=[],base=new T.Color(config.foliageColor),needle=foliageTextureKind(config)==='needle',drooping=config.resolved==='drooping',low=quality==='low';
+ const pos=[],col=[],uv=[],indices=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low';
  for(const c of clusters){
   const random=rng(c.seed),co=Math.cos(c.angle),si=Math.sin(c.angle);
   const count=needle?14:config.resolved==='light'?10:14;
   const point=q=>{const a=q[0]*c.rx,b=q[2]*c.ry;return [c.x+a*co-b*si,c.z+q[1]*c.rz,c.y+a*si+b*co]};
   for(let i=0;i<count;i++){
-   const az=random()*Math.PI*2,rad=.32*Math.cbrt(random()),elev=random()*2-1,h=Math.sqrt(1-elev*elev);
+   const az=i*2.39996323+(random()-.5)*config.foliageIrregularity,rad=.46*Math.cbrt(random()),elev=2*(i+.5)/count-1,h=Math.sqrt(1-elev*elev);
    const center=[rad*h*Math.cos(az),rad*elev,rad*h*Math.sin(az)];
-   const angle=needle?(random()-.5)*1.5:random()*Math.PI*2;
-   const lift=needle?-.16+random()*.48:drooping?-.82+random()*.52:(random()-.5)*1.5;
+   const angle=needle&&kind!=='scale'?(random()-.5)*1.65:az+(random()-.5)*1.1;
+   const lift=kind==='scale'?1.1+random()*.7:needle?-.30+random()*.66:drooping?-1.5-random()*.6:(random()-.5)*1.9;
    const v=unit([Math.cos(angle),lift,Math.sin(angle)]);
    const across=unit(cross([0,1,0],v)),perp=unit(cross(v,across));
    const roll=needle?(random()-.5)*.9:random()*Math.PI*2;
    const u=unit(across.map((a,j)=>a*Math.cos(roll)+perp[j]*Math.sin(roll)));
    const u2=unit(cross(v,u));
-   const hw=.35+random()*.09,hl=.43+random()*.09;
+   const hw=(needle?.44:.48)+random()*.10,hl=.53+random()*.10;
    const tint=c.shade*(.88+random()*.22);
    if(low&&i%2)continue;
    const add=axis=>{
-    const offset=pos.length/3,scale=low?1.08:1;
-    for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-     const p=point(center.map((a,j)=>clamp(a+axis[j]*x*hw*scale+v[j]*y*hl*scale,-1,1)));
-     pos.push(...p);col.push(base.r*tint,base.g*tint,base.b*tint);
+    const offset=pos.length/3,scale=low?1.18:1;
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+axis[j]*x*hw*scale+v[j]*y*hl*scale));
+    // Uniform contraction preserves planar cards and the horizontal
+    // collision disk, including when the tree rotates.
+    const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));
+    for(const q of corners){
+     pos.push(...point(q.map(a=>a/fit)));col.push(base.r*tint,base.g*tint,base.b*tint);
     }
     uv.push(0,0,1,0,1,1,0,1);indices.push(offset,offset+1,offset+2,offset,offset+2,offset+3);
    };

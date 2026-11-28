@@ -22,13 +22,15 @@ assert(hi.index.count<=48*14*12);
 const duplicate=foliageGeometry(T,clusters,config,'high');
 assert.deepEqual(hi.attributes.position.array,duplicate.attributes.position.array);
 duplicate.dispose();
-for(const kind of ['oak','broad','fine','needle','willow']){
+for(const kind of ['oak','broad','fine','needle','willow','spruce','pine','scale']){
  const pixels=foliagePixels(kind);
  assert.equal(pixels.length,128*128*4);
  const alpha=pixels.filter((_,i)=>i%4===3);
  assert(alpha.some(a=>a===0)&&alpha.some(a=>a===255));
 }
-assert.equal(foliageTextureKind(treeTypeConfig({key:'scots-pine'})),'needle');
+assert.equal(foliageTextureKind(treeTypeConfig({key:'scots-pine'})),'pine');
+assert.equal(foliageTextureKind(treeTypeConfig({key:'cypress'})),'scale');
+assert.equal(foliageTextureKind(treeTypeConfig({key:'spruce'})),'spruce');
 const leaf=foliageMaterial(T,config),leaf2=foliageMaterial(T,config);
 assert.equal(leaf.map,leaf2.map);assert(leaf.alphaTest>0);assert.equal(leaf.transparent,false);assert.equal(leaf.side,T.DoubleSide);
 assert.equal(foliageAlphaHit(leaf.map,{x:0,y:0}),false);
@@ -39,6 +41,7 @@ for(const c of clusters){
   assert(Math.abs(x*co+z*si)<=c.rx+1e-5);
   assert(Math.abs(-x*si+z*co)<=c.ry+1e-5);
   assert(Math.abs(p.getY(i)-c.z)<=c.rz+1e-5);
+  assert(Math.hypot(x,z)<=Math.max(c.rx,c.ry)+1e-5,'within collision disk');
  }
  g.dispose();
 }
