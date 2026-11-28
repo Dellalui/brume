@@ -1,3 +1,4 @@
+import {applyWeatherPreset} from './weather-presets.mjs';
 // Game time is stored with each world's environment, never as a real-world
 // timestamp. A clock does not catch up while its world/tab is inactive.
 export const CLOCK_RATES=Object.freeze([1,10,60,300,900]);
@@ -22,6 +23,7 @@ export function advanceWorldTime(e,elapsedMs){
 export function weatherAction(e,action,value){
  const t=normalizeWorldTime(e);
  switch(action){
+  case 'preset':return applyWeatherPreset(e,value);
   case 'toggleClock':Object.assign(e,t,{clockRunning:!t.clockRunning});break;
   case 'rate':if(!CLOCK_RATES.includes(value))return false;e.clockRate=value;break;
   case 'hour':if(!Number.isFinite(value))return false;e.hour=wrapHour(value);break;
@@ -30,7 +32,7 @@ export function weatherAction(e,action,value){
   case 'syncLight':e.syncLight=e.syncLight===false;break;
   case 'weather':if(!WEATHER_TYPES.includes(value))return false;e.weather=value;break;
   case 'season':if(!SEASONS.includes(value))return false;e.season=value;break;
-  case 'clouds':case 'intensity':case 'wind':
+  case 'clouds':case 'intensity':case 'wind':case 'weatherFog':
    if(!Number.isFinite(value))return false;
    e[action]=Math.round(clamp(value,0,action==='wind'?2:1)*20)/20;break;
   default:return false;

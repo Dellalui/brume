@@ -163,9 +163,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const reanchor=compare(highCloud,cloudFrame());
    const aboveClear=cloudPose(70,-.55,'off'),aboveCloud=cloudPose(70,-.55,'balanced');
    const cloudMetrics={low:compare(clearSky,lowCloud),balanced:compare(clearSky,balancedCloud),high:compare(clearSky,highCloud),stationary,reanchor,above:compare(aboveClear,aboveCloud)};
+   const {applyWeatherPreset}=await import('/dist/weather-presets.mjs');
+   applyWeatherPreset(cloudMap.environment,'sunny');cloudMap.environment.quality='balanced';cloudEnv.update(cloudMap,cloudCam,120.25);const sunnyFrame=cloudFrame();
+   applyWeatherPreset(cloudMap.environment,'storm');cloudEnv.update(cloudMap,cloudCam,120.25);const stormFrame=cloudFrame();const stormVisible=cloudEnv.weather.visible;
+   applyWeatherPreset(cloudMap.environment,'blizzard');cloudEnv.update(cloudMap,cloudCam,120.25);const snowVisible=cloudEnv.weather.visible&&cloudEnv.weather.material.uniforms.snow.value===1;
+   applyWeatherPreset(cloudMap.environment,'fog');cloudEnv.update(cloudMap,cloudCam,120.25);const fogFrame=cloudFrame(),fogDensity=cloudScene.fog.density;
+   const presetMetrics={storm:compare(sunnyFrame,stormFrame),fog:compare(sunnyFrame,fogFrame),stormVisible,snowVisible,fogDensity};
+   applyWeatherPreset(cloudMap.environment,'sunny');cloudEnv.update(cloudMap,cloudCam,120.25);presetMetrics.fogCleared=cloudScene.fog===null&&!cloudEnv.weather.visible;
    cloudEnv.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -178,6 +185,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   for(const m of [metrics.cloudMetrics.low,metrics.cloudMetrics.balanced,metrics.cloudMetrics.high,metrics.cloudMetrics.above])assert(m.mean>1&&m.large>.01,JSON.stringify(m));
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
+  assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
@@ -189,7 +197,10 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   });
   const clickWeather=async key=>{const r=await page.evaluate(k=>window.weatherFixture.layout()[k],key);await page.mouse.click(r.x+r.w/2,r.y+r.h/2);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
   await clickWeather('toggle');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),true);
-  await clickWeather('expand');await clickWeather('rain');assert.equal(await page.evaluate(()=>window.weatherFixture.e.weather),'rain');
+  await clickWeather('expand');
+  const presetRect=await page.evaluate(()=>window.weatherFixture.layout().presets.blizzard);await page.mouse.click(presetRect.x+presetRect.w/2,presetRect.y+presetRect.h/2);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  assert.equal(await page.evaluate(()=>window.weatherFixture.e.weather),'snow');assert.equal(await page.evaluate(()=>window.weatherFixture.e.wind),2);assert.equal(await page.evaluate(()=>window.weatherFixture.e.hour),14);assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),true);
+  await clickWeather('manualTab');await clickWeather('rain');assert.equal(await page.evaluate(()=>window.weatherFixture.e.weather),'rain');
   await clickWeather('rate');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRate),300);
   await clickWeather('forward');assert.equal(await page.evaluate(()=>window.weatherFixture.e.hour),15);
   await clickWeather('windSlider');assert.equal(await page.evaluate(()=>window.weatherFixture.e.wind),1);

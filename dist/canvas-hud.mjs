@@ -68,7 +68,7 @@ export function mountCanvasHUD(doc,api){
  if(!viewport||!world||!ctx)return null;
  layer.id='canvasInterface';layer.setAttribute('aria-label','Inventaire, météo, horloge et menus de construction');viewport.append(layer);doc.body.classList.add('native-canvas-ui');doc.body.classList.add('canvas-camera-dock','canvas-inspector');
  const colors=ARCANE;
- let weatherExpanded=false,frame=0,regions=[],cursor={x:-1,y:-1},scroll=0,maxScroll=0,grid=null,lastCategory='',lastQuery='',lastFamily='',searching=false,familyOpen=false,down=null,drag=null,active=true,origin=null,layout=null,bodyExpanded=null,resourcePage=0,playerId=null,walletOpen=false,walletPage=0,monitorPage=0,monitorDrag=null;const monitorBars=new Map();
+ let weatherExpanded=false,weatherPage='presets',frame=0,regions=[],cursor={x:-1,y:-1},scroll=0,maxScroll=0,grid=null,lastCategory='',lastQuery='',lastFamily='',searching=false,familyOpen=false,down=null,drag=null,active=true,origin=null,layout=null,bodyExpanded=null,resourcePage=0,playerId=null,walletOpen=false,walletPage=0,monitorPage=0,monitorDrag=null;const monitorBars=new Map();
  const images=new Map(),listeners=[];
  function on(el,name,fn,opts){el.addEventListener(name,fn,opts);listeners.push(()=>el.removeEventListener(name,fn,opts))}
  function schedule(){if(active&&!frame)frame=win.requestAnimationFrame(draw)}
@@ -223,8 +223,8 @@ export function mountCanvasHUD(doc,api){
  function draw(){frame=0;if(!active)return;origin=viewport.getBoundingClientRect();const w=origin.width,h=origin.height;if(w<1||h<1)return;const dpr=Math.min(2,win.devicePixelRatio||1),bw=Math.max(1,Math.round(w*dpr)),bh=Math.max(1,Math.round(h*dpr));if(layer.width!==bw||layer.height!==bh){layer.width=bw;layer.height=bh}ctx.setTransform(bw/w,0,0,bh/h,0,0);ctx.clearRect(0,0,w,h);regions=[];grid=null;maxScroll=0;
   const s=api.state();layer.style.pointerEvents=s.open?'auto':'none';layout=hudLayout(w,h);const forms=doc.getElementById('creativeForms');if(forms&&s.open&&['settings','zone','trees'].includes(s.category)){const r=inventoryLayout(layout.panel,s.category).forms;Object.assign(forms.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',bottom:'auto',transform:'none'});}if(s.category!==lastCategory||s.query!==lastQuery||s.family!==lastFamily){scroll=0;lastCategory=s.category;lastQuery=s.query;lastFamily=s.family}if(!s.open){searching=false;familyOpen=false;drag=null}
   if(s.building)drawBar(s,layout,w);else if(s.player)drawPlayerBar(s,w,h);if(s.open)drawInventory(s,layout);else drawSelection(s,w,h);drawCameraDock(s,w,h);drawInteraction(s,w,h);if(!s.open&&!s.player)drawMonitor(s,w,h);properties.draw(s,w,h);
-  if(!s.weather)weatherExpanded=false;
-  drawWeatherHud(ctx,s,w,h,weatherExpanded,{panel,region,button,text,box,toggle:()=>{weatherExpanded=!weatherExpanded},act:(id,value)=>api.weatherAction?.(id,value),advanced:()=>api.weatherAdvanced?.(),cursor:()=>cursor});
+  if(!s.weather){weatherExpanded=false;weatherPage='presets';}
+  drawWeatherHud(ctx,s,w,h,weatherExpanded,{panel,region,button,text,box,toggle:()=>{weatherExpanded=!weatherExpanded},act:(id,value)=>api.weatherAction?.(id,value),advanced:()=>api.weatherAdvanced?.(),cursor:()=>cursor,page:weatherPage,setPage:p=>{weatherPage=p}});
   drawContext(s,w,h);
   if(drag){ctx.globalAlpha=.9;box({x:cursor.x-30,y:cursor.y-30,w:60,h:60},colors.card,colors.gold);icon(drag,cursor.x,cursor.y,36);ctx.globalAlpha=1}
  }
