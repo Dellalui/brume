@@ -1,4 +1,5 @@
 import {activeCell} from './chunk-index.mjs';
+import {hasGeneratedTerrain,naturalTerrainAt} from './terrain-generator.mjs';
 import {blockTops,placedBodyClear,placedRayClear} from './placed-geometry.mjs';
 // Sparse voxel columns. Heights are block coordinates, not scene floors.
 export const MAX_BLOCK_HEIGHT=32;
@@ -14,7 +15,11 @@ const rows=[
 export const BLOCKS=Object.fromEntries(rows.map(([id,name,category,top,side,pattern,accent])=>[id,{name,category,top,side,pattern,accent,solid:!['water','lava'].includes(id),opaque:!['water','lava','glass','ice','leaves','darkleaves'].includes(id),opacity:id==='glass'?.32:id==='ice'?.65:['water','lava'].includes(id)?.8:1,emissive:['lava','magma','glowstone'].includes(id)}]));
 export const key=(x,y)=>Math.floor(x)+','+Math.floor(y);
 export function prepareBlocks(map){if(map.blocks)return;map.blocks={};for(let[k,b]of Object.entries(map.terrain||{})){let h=Math.max(0,Math.min(12,Math.round(b.height)||0));if(h){let c={};for(let z=0;z<h;z++)c[z]=BLOCKS[b.material]?b.material:'grass';map.blocks[k]=c}}map.blockRevision=0;}
-export const groundAt=(map,x,y)=>Math.max(MIN_BLOCK_HEIGHT,Math.min(0,map.ground?.[key(x,y)]??0));
+export function groundAt(map,x,y){
+ const edit=map.ground?.[key(x,y)];
+ if(!hasGeneratedTerrain(map))return Math.max(MIN_BLOCK_HEIGHT,Math.min(0,edit??0));
+ return Number.isFinite(edit)?Math.max(MIN_BLOCK_HEIGHT,Math.min(24,edit)):naturalTerrainAt(map,x,y).height;
+}
 export const blockSize=(map,x,y,z)=>map.blockHeights?.[key(x,y)+','+z]===.5?.5:1;
 export function blockBase(map,x,y,z){let c=map.blocks?.[key(x,y)];if(!c)return null;for(let base of [Math.floor(z*2)/2,Math.floor(z*2)/2-.5])if(c[base]&&z>=base&&z<base+blockSize(map,x,y,base)-.00001)return base;return null}
 export const blockAt=(map,x,y,z)=>{let base=blockBase(map,x,y,z);return base===null?null:map.blocks[key(x,y)][base]};

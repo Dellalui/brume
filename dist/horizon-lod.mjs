@@ -5,6 +5,9 @@ import {seasonColor} from './environment.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
+import {hasGeneratedTerrain} from './terrain-generator.mjs';
+import {generatedHorizonPlan} from './generated-horizon.mjs';
+import {naturalWaterMesh} from './natural-water.mjs';
 const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
 const id=(x,y)=>x+','+y;
@@ -25,12 +28,12 @@ export function horizonPlan(map,region,radius,edits=new Map()){
  const nx=Math.ceil(map.width/CHUNK),ny=Math.ceil(map.height/CHUNK),max=2**Math.ceil(Math.log2(Math.max(nx,ny,1)));
  const ox=region.origin.x,oy=region.origin.y;
  const left=Math.max(0,Math.floor((ox-radius)/CHUNK)),top=Math.max(0,Math.floor((oy-radius)/CHUNK)),right=Math.min(nx,Math.ceil((ox+radius)/CHUNK)),bottom=Math.min(ny,Math.ceil((oy+radius)/CHUNK));
- const infinite=W.isInfiniteMap(map),active=infinite?null:ancestors(new Set(map.chunks),max),near=ancestors(region.chunks,max),edited=ancestors(edits.keys(),max);
+ const generated=hasGeneratedTerrain(map),infinite=W.isInfiniteMap(map),active=infinite?null:ancestors(new Set(map.chunks),max),near=ancestors(region.chunks,max),edited=ancestors(edits.keys(),max);
  // The immediate boundary of the resident region must use exact ground
  // heights on both sides. Reserve its edited chunks before applying the
  // optional distant detail budget, so a seam cannot open at a LOD change.
  const border=new Set();
- for(const k of region.chunks){const [x,y]=k.split(',').map(Number);for(const [dx,dy]of DIRECTIONS){const n=id(x+dx,y+dy);if(edits.has(n)&&!region.chunks.has(n))border.add(n)}}
+ for(const k of region.chunks){const [x,y]=k.split(',').map(Number);for(const [dx,dy]of DIRECTIONS){const n=id(x+dx,y+dy);if((generated||edits.has(n))&&!region.chunks.has(n))border.add(n)}}
  const borderNodes=ancestors(border,max),exact=new Set(),excavations=[];
  const rects=[],tiles=[];let chunks=0,editRects=0;
  function visit(x,y,s){
@@ -47,6 +50,7 @@ export function horizonPlan(map,region,radius,edits=new Map()){
   if(s===1&&(region.chunks.has(id(x,y))||!W.activeCell(map,x*16,y*16)))return;
   const w=Math.min(s*16,map.width-x*16),d=Math.min(s*16,map.height-y*16);
   if(w<=0||d<=0)return;
+  if(generated){tiles.push({x,y,size:s,exact:s===1&&needsEdit});chunks+=s*s;if(s===1&&needsEdit&&!mandatory)editRects+=256;return;}
   const descriptor=s===1&&needsEdit?groundChunkDescriptor(map,x,y,edits):null;
   const base={x:x*16,y:y*16,w,d,height:0,paint:'',type:map.environment?.season==='winter'?3:0};
   if(descriptor&&(mandatory||editRects+descriptor.rects.length<=MAX_EDIT_RECTS)){
@@ -57,6 +61,7 @@ export function horizonPlan(map,region,radius,edits=new Map()){
   tiles.push({x,y,size:s});chunks+=s*s;
  }
  visit(0,0,max);
+ if(generated)return generatedHorizonPlan(map,region,tiles,edits,chunks);
  // Only the lower rendered cell owns a wall. Compare against the actual
  // displayed neighbor height, not a hidden excavation in a coarser tile.
  // Merge equal-height segments along rectangle edges to keep draw cost low.
@@ -138,13 +143,13 @@ function farShapes(map,region,radius,opts){
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
-export function createHorizonLayer(scene,floorMaterial,wallMaterial){
+export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
  let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
  function clear(){
-  foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround)m.geometry.dispose();m.dispose()}
+  foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater)m.geometry.dispose();m.dispose()}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0};
  }
  function update(opts,region,radius,edits,camera){
@@ -159,9 +164,10 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial){
    const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
    const types=new T.InstancedBufferAttribute(new Float32Array(plan.rects.length),1);geo.setAttribute('surfaceGroundType',types);
    const mesh=new T.InstancedMesh(geo,floorMaterial,plan.rects.length);mesh.position.set(region.origin.x,0,region.origin.y);
-   for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?white:season);types.setX(i,p.type)}
-   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
+   for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type>=2?white:season);types.setX(i,p.type)}
+   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=hasGeneratedTerrain(map);mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
+  if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial);if(water)group.add(water);}
   const wallBins=new Map();
   for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
   for(const [k,list]of wallBins){

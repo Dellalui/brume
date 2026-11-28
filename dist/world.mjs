@@ -7,6 +7,7 @@ import {blockLightSources,lightSpace,exposedLightPosition} from './block-tools.m
 import * as V from './blocks.mjs';
 import {hasBlockForm,shapeGridBlocked,shapeGridStepBlocked,shapeRayEntry} from './block-forms.mjs';
 import {activeCell,chunkMembership,isInfiniteMap,INFINITE_MAP_SIZE} from './chunk-index.mjs';
+import {hasGeneratedTerrain,normalizeGeneration} from './terrain-generator.mjs';
 export {activeCell,isInfiniteMap,INFINITE_MAP_SIZE} from './chunk-index.mjs';
 export {BLOCKS,BLOCK_CATEGORIES,MAX_BLOCK_HEIGHT,MIN_BLOCK_HEIGHT,groundAt,digGround,blockSize,blockBase,prepareBlocks,blockAt,setBlock,blockHeight,surfaceNear,clearBody} from './blocks.mjs';
 export const TAU=Math.PI*2,CHUNK=16;
@@ -85,8 +86,8 @@ export function newInfiniteMap(id,name){
  map.camera={...map.camera,mode:'fly',tilt:.6,fly:{x:center,y:12,z:center}};
  return map;
 }
-export function mapSpawn(map){const v=isInfiniteMap(map)?INFINITE_MAP_SIZE/2:1;return {x:v,y:v}}
-export function homeCamera(map){const p=isInfiniteMap(map)?mapSpawn(map):{x:map.width/2,y:map.height/2};return {x:p.x,y:12,z:p.y}}
+export function mapSpawn(map){if(hasGeneratedTerrain(map))return {x:Math.max(0,Math.min(map.width-1,map.terrainGenerator.originX)),y:Math.max(0,Math.min(map.height-1,map.terrainGenerator.originY))};const v=isInfiniteMap(map)?INFINITE_MAP_SIZE/2:1;return {x:v,y:v}}
+export function homeCamera(map){const generated=hasGeneratedTerrain(map),p=isInfiniteMap(map)||generated?mapSpawn(map):{x:map.width/2,y:map.height/2};return {x:p.x,y:12+(generated?Math.max(0,V.groundAt(map,p.x,p.y)):0),z:p.y}}
 export function defaultWorld(){let m=newMap('ruins','Le sanctuaire oublié',32,24),forest=newMap('forest','La clairière',32,24),counter=0;const add=(map,type,x,y,extra={})=>{let o={...applyProp(newObject(type,x,y,'seed-'+counter++)),...extra};map.objects.push(o);return o};const rooms=[{x:5,y:12,w:8,h:7},{x:9,y:6,w:12,h:6},{x:11,y:2,w:8,h:4},{x:21,y:8,w:6,h:7}];let tiles=new Set();for(let room of rooms)for(let x=room.x;x<room.x+room.w;x++)for(let y=room.y;y<room.y+room.h;y++){tiles.add(cellKey(x,y));m.floor[cellKey(x,y)]='#74816a'}
  for(let key of tiles){let [x,y]=key.split(',').map(Number);for(let [dx,dy,a,b]of [[0,-1,[x,y],[x+1,y]],[0,1,[x,y+1],[x+1,y+1]],[-1,0,[x,y],[x,y+1]],[1,0,[x+1,y],[x+1,y+1]]])if(!tiles.has(cellKey(x+dx,y+dy))){if(y===18&&x===8&&dy===1)continue;add(m,'wall',...a,{x2:b[0],y2:b[1],locked:true})}}
  for(let [x,y]of [[10,7],[18,7],[10,10],[18,10]])add(m,'column',x,y,{w:.7,d:.7,height:2,locked:true});for(let[x,y]of [[6,13],[12,13],[12,3],[19,9],[24,10]])add(m,'light',x,y);for(let[x,y]of [[2,4],[4,9],[3,19],[15,20],[26,19],[29,6]])add(m,'tree',x,y,{locked:true});
@@ -210,6 +211,7 @@ export function readSavedWorld(storage){
    for(const key of ['chunks','groups','fog']){if(m[key]===undefined)m[key]=defaults[key];if(!Array.isArray(m[key]))throw Error('Liste de carte invalide')}
    if(m.groups.some(g=>!record(g)||typeof g.id!=='string')||m.chunks.some(k=>typeof k!=='string')||m.fog.some(k=>typeof k!=='string'))throw Error('Calques invalides');
    for(const key of ['floor','lighting','camera']){if(m[key]===undefined)m[key]=defaults[key];if(!record(m[key]))throw Error('Paramètres de carte invalides')}
+   if(m.terrainGenerator!==undefined){if(!record(m.terrainGenerator)||!hasGeneratedTerrain(m))throw Error('Version de génération inconnue');m.terrainGenerator=normalizeGeneration(m.terrainGenerator);}
    if(isInfiniteMap(m)){m.chunks=[];m.extensions=[];}
    m.camera={...defaults.camera,...m.camera};m.lighting={...defaults.lighting,...m.lighting};
    for(const key of ['angle','tilt','zoom','panX','panY'])if(!Number.isFinite(m.camera[key]))m.camera[key]=defaults.camera[key];

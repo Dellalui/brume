@@ -1,4 +1,5 @@
 import * as W from './world.mjs';
+import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {hasBlockForm} from './block-forms.mjs';
 import {reliefPlan,reliefSignature} from './relief-batches.mjs';
 import {isLiquid} from './liquid-flow.mjs';
@@ -14,7 +15,7 @@ export function buildReliefSector(src,args){
    for(const [key,low]of src.earth){
     const [x,y]=key.split(',').map(Number);
     if(!W.activeCell(map,x,y)||!inWindow(x,y)||(region&&!region.cell(x,y)))continue;
-    for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const high=W.groundAt(map,x+dx,y+dy);if(high>low)earth.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy})}
+    for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){if(hasGeneratedTerrain(map)&&!W.activeCell(map,x+dx,y+dy))continue;const high=W.groundAt(map,x+dx,y+dy);if(high>low)earth.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy})}
    }
    for(const [key,column]of src.columns){
     const [x,y]=key.split(',').map(Number);if(region&&!region.cell(x,y)||!inWindow(x,y)||!W.activeCell(map,x,y))continue;
@@ -105,7 +106,7 @@ export function createReliefSectorPlans(){
  // and local ground samples. Never clone the whole world or global unit set.
  function workerPayload(job,sectorResults){
   const {map,occ,region,origin,size,cut,slice,mode,large,images}=job.args;
-  const snapshot={width:map.width,height:map.height,worldType:map.worldType||'limited',chunks:map.chunks,groups:map.groups.map(g=>({id:g.id,visible:g.visible})),ground:{},blockHeights:{},blockGroups:{}};
+  const snapshot={width:map.width,height:map.height,worldType:map.worldType||'limited',terrainGenerator:map.terrainGenerator,chunks:map.chunks,groups:map.groups.map(g=>({id:g.id,visible:g.visible})),ground:{},blockHeights:{},blockGroups:{}};
   const imageIds=new Set(),tasks=[];
   for(const {key,src} of job.pending){
    for(const [column,values]of src.columns)for(const base of Object.keys(values)){

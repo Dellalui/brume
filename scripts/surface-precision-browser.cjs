@@ -171,8 +171,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const presetMetrics={storm:compare(sunnyFrame,stormFrame),fog:compare(sunnyFrame,fogFrame),stormVisible,snowVisible,fogDensity};
    applyWeatherPreset(cloudMap.environment,'sunny');cloudEnv.update(cloudMap,cloudCam,120.25);presetMetrics.fogCleared=cloudScene.fog===null&&!cloudEnv.weather.visible;
    cloudEnv.dispose();
+   // Real generated LOD, including coast and sand shader, at large coords.
+   let generationMetrics;
+   {
+    const {createTerrainGenerator}=await import('/dist/terrain-generator.mjs');
+    const {naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const gm=W.newInfiniteMap('generated-gpu','Generated');W.prepareBlocks(gm);const s=W.mapSpawn(gm);
+    gm.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},s.x,s.y);
+    const gs=new T.Scene();gs.background=new T.Color(0xff00ff);gs.add(new T.AmbientLight(0xffffff,2));
+    const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=new T.MeshStandardMaterial({color:'#397f9b',side:T.DoubleSide});
+    globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true});globalThis.Image=image;fm.map=tex;
+    const genLayer=createHorizonLayer(gs,fm,wm,water);
+    const gc=new T.PerspectiveCamera();gc.position.set(s.x,12,s.y);
+    const gr=createRenderRegion(gc,gm);genLayer.update({map:gm,mode:'mj',terrainEpoch:1},gr,256,indexGroundEdits(gm),gc);
+    const ground=genLayer.group.children.find(m=>m.userData.horizonGround),mat=new T.Matrix4(),heights=new Set();
+    for(let i=0;i<ground.count;i++){ground.getMatrixAt(i,mat);heights.add(mat.elements[13]);}
+    const cam=new T.PerspectiveCamera(35,1,.05,2000);cam.position.set(s.x+140,75,s.y+80);cam.lookAt(s.x+140,0,s.y+120);
+    gpu.render(gs,cam);const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);
+    let colored=0;for(let i=0;i<pixels.length;i+=4)if(!(pixels[i]>220&&pixels[i+1]<30&&pixels[i+2]>220))colored++;
+    generationMetrics={heights:heights.size,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
+    genLayer.dispose();fm.dispose();wm.dispose();water.dispose();
+   }
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -186,6 +207,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
+  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.water&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
@@ -209,6 +231,24 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await page.evaluate(()=>{window.weatherFixture.hide()});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await clickWeather('toggle');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),false);
   await page.evaluate(()=>window.weatherFixture.dispose());
+  // Mount the actual new-world dialog from the shipped HTML without
+  // running the full editor bootstrap in this isolated WebGL fixture.
+  const creation=await page.evaluate(async()=>{
+   const {mountWorldCreator}=await import('/dist/world-creator.mjs'),W=await import('/dist/world.mjs');
+   const html=await (await fetch('/dist/index.html')).text();
+   const dialog=new DOMParser().parseFromString(html,'text/html').getElementById('newWorldDialog');
+   document.body.append(document.importNode(dialog,true));const get=id=>document.getElementById(id),creator=mountWorldCreator(document);
+   creator.reset();get('newWorldType').value='infinite';get('newWorldTerrain').value='generated';get('newWorldTerrain').dispatchEvent(new Event('change'));
+   get('newWorldPreset').value='mountains';get('newWorldPreset').dispatchEvent(new Event('change'));
+   get('newWorldRelief').value='82';get('newWorldRelief').dispatchEvent(new Event('input'));
+   get('newWorldZenith').value='#123456';get('newWorldZenith').dispatchEvent(new Event('input'));
+   get('newWorldWeather').value='rain';get('newWorldSeed').value='browser-seed';creator.refresh();
+   const m=creator.apply(W.newInfiniteMap('preview','Preview'));
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   const result={preset:m.terrainGenerator.preset,relief:m.terrainGenerator.relief,seed:m.terrainGenerator.seed,sky:m.environment.zenith,weather:m.environment.weather,preview:get('newWorldPreviewInfo').textContent,skyCustom:get('newWorldSkyPreset').value};
+   get('newWorldDialog').remove();return result;
+  });
+  assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
   assert.deepEqual(errors,[]);console.log('PASS: real Canvas2D MJ weather controls and player isolation');
   console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}

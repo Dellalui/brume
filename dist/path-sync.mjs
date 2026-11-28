@@ -16,7 +16,7 @@ export function createPathSync(){
   const key=encode([map.blockRevision,map.buildRevision,map.width,map.height,map.editLevel,map.levelHeight,map.worldType,map.chunks.length]);
   if(map!==mapRef||key!==staticKey||chunksRef!==map.chunks||!staticFields){
    chunksRef=map.chunks;
-   staticFields=structuredClone({id:map.id,width:map.width,height:map.height,worldType:map.worldType||'limited',editLevel:map.editLevel,levelHeight:map.levelHeight,chunks:map.chunks,blockRevision:map.blockRevision,buildRevision:map.buildRevision,...Object.fromEntries(DICTS.filter(k=>map[k]!==undefined).map(k=>[k,map[k]]))});
+   staticFields=structuredClone({id:map.id,width:map.width,height:map.height,worldType:map.worldType||'limited',terrainGenerator:map.terrainGenerator,editLevel:map.editLevel,levelHeight:map.levelHeight,chunks:map.chunks,blockRevision:map.blockRevision,buildRevision:map.buildRevision,...Object.fromEntries(DICTS.filter(k=>map[k]!==undefined).map(k=>[k,map[k]]))});
    staticObjects=map.objects.filter(o=>!W.character(o)).map(collisionObject).filter(o=>o.blocking||o.type==='block'||o.type==='platform'||o.type==='balcony');
    staticKey=key;
   }
