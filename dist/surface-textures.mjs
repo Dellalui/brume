@@ -191,7 +191,8 @@ function shaderMapBody(spec){
 `;
  if(spec.terrain){
   body+=`
- if(brumesGroundType>2.5){brumesColor=brumesSurfaceSample(brumesGroundSnow,brumesSurfaceWorld.xz*0.5,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.5));brumesDetailMode=0.0;}
+ if(brumesGroundType>3.5){brumesColor=brumesSurfaceSample(brumesGroundSand,brumesSurfaceWorld.xz*0.65,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.65));brumesDetailMode=0.0;}
+ else if(brumesGroundType>2.5){brumesColor=brumesSurfaceSample(brumesGroundSnow,brumesSurfaceWorld.xz*0.5,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.5));brumesDetailMode=0.0;}
  else if(brumesGroundType>1.5){brumesColor=brumesSurfaceSample(brumesGroundDirt,brumesSurfaceWorld.xz*0.7,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.7));brumesDetailMode=0.0;}
  else if(brumesGroundType>0.5){brumesColor=brumesSurfaceSample(brumesGroundStone,brumesSurfaceWorld.xz*0.6,1.0,brumesTileOrigin(brumesSurfaceOrigin.xz,0.6));brumesDetailMode=1.0;}
  else brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural,brumesUVTile);
@@ -314,7 +315,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    brumesSurfaceDetail:{value:spec.detailOnly?1:0},brumesOreAccent:{value:new T.Color(def.ore||'#ffffff')}
   };
   if(spec.grassCap)uniforms.brumesGrassTexture={value:texture('grass')};
-  if(spec.terrain){uniforms.brumesGroundStone={value:texture('stone')};uniforms.brumesGroundDirt={value:texture('dirt')};uniforms.brumesGroundSnow={value:texture('snow')};}
+  if(spec.terrain){uniforms.brumesGroundStone={value:texture('stone')};uniforms.brumesGroundDirt={value:texture('dirt')};uniforms.brumesGroundSnow={value:texture('snow')};uniforms.brumesGroundSand={value:texture('sand')};}
   const assets=new Set([def.asset]);
   if(spec.grassCap)assets.add('grass');
   if(spec.terrain){assets.add('stone');assets.add('dirt');assets.add('snow');}
@@ -322,7 +323,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    bind(){
     material.map=entries.get(def.asset).texture;
     if(spec.grassCap)uniforms.brumesGrassTexture.value=entries.get('grass').texture;
-    if(spec.terrain){uniforms.brumesGroundStone.value=entries.get('stone').texture;uniforms.brumesGroundDirt.value=entries.get('dirt').texture;uniforms.brumesGroundSnow.value=entries.get('snow').texture;}
+    if(spec.terrain){uniforms.brumesGroundStone.value=entries.get('stone').texture;uniforms.brumesGroundDirt.value=entries.get('dirt').texture;uniforms.brumesGroundSnow.value=entries.get('snow').texture;uniforms.brumesGroundSand.value=entries.get('sand').texture;}
     material.needsUpdate=true;
    },
    release(){records.delete(material);material.removeEventListener('dispose',record.release);}
@@ -332,7 +333,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    before.call(this,shader,renderer);
    Object.assign(shader.uniforms,uniforms);
    let vertexDeclarations=VERTEX_DECLARATIONS,vertexBody=VERTEX_BODY,fragmentDeclarations=FRAGMENT_LIBRARY;
-   if(spec.terrain){vertexDeclarations+='attribute float surfaceGroundType;\nflat varying float brumesGroundType;\n';vertexBody+='brumesGroundType=surfaceGroundType;\n';fragmentDeclarations+='flat varying float brumesGroundType;\nuniform sampler2D brumesGroundStone;\nuniform sampler2D brumesGroundDirt;\nuniform sampler2D brumesGroundSnow;\n';}
+   if(spec.terrain){vertexDeclarations+='attribute float surfaceGroundType;\nflat varying float brumesGroundType;\n';vertexBody+='brumesGroundType=surfaceGroundType;\n';fragmentDeclarations+='flat varying float brumesGroundType;\nuniform sampler2D brumesGroundStone;\nuniform sampler2D brumesGroundDirt;\nuniform sampler2D brumesGroundSnow;\nuniform sampler2D brumesGroundSand;\n';}
    if(spec.grassCap)fragmentDeclarations+='uniform sampler2D brumesGrassTexture;\n';
    shader.vertexShader=vertexDeclarations+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+vertexBody);
@@ -340,7 +341,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags;
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'');
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;

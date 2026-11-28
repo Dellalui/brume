@@ -1,3 +1,4 @@
+import {hasGeneratedTerrain} from './terrain-generator.mjs';
 // CPU-only descriptors for sparse 16-cell sectors. A camera turn should not
 // scan the entire world or invalidate a mesh merely because empty sectors enter.
 const chunk=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
@@ -50,14 +51,24 @@ export function createReliefStream(){
   const visibleColumns=columns.filter(([k])=>{const [x,y]=k.split(',').map(Number);return inWindow(x,y)});
   const visibleObjects=objects.filter(o=>{const b=W.bounds(o);return !(b.x+b.w<x0||b.y+b.h<y0||b.x>x1||b.y>y1)});
   const earth=[];
-  for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++)for(const e of index.earth.get(cx+','+cy)||[]){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y)&&(!region||region.cell(x,y)))earth.push(e)}
+  if(hasGeneratedTerrain(map)){
+   // Only resident columns are visited. Natural walls are not saved edits.
+   for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++){
+    if(region&&!region.chunks.has(cx+','+cy))continue;
+    for(let y=Math.max(y0,cy*16);y<Math.min(y1,(cy+1)*16);y++)for(let x=Math.max(x0,cx*16);x<Math.min(x1,(cx+1)*16);x++){
+     if(!W.activeCell(map,x,y))continue;
+     const low=W.groundAt(map,x,y);
+     if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))earth.push([x+','+y,low]);
+    }
+   }
+  }else for(let cy=Math.floor(y0/16);cy<Math.ceil(y1/16);cy++)for(let cx=Math.floor(x0/16);cx<Math.ceil(x1/16);cx++)for(const e of index.earth.get(cx+','+cy)||[]){const [x,y]=e[0].split(',').map(Number);if(inWindow(x,y)&&(!region||region.cell(x,y)))earth.push(e)}
   // Liquid profiles use the complete source result, but only included cells
   // are meshed. An empty sector changing residency cannot affect that mesh.
   const includeLiquid=b=>b.object?(!region||region.object(b.object)):(!region||region.cell(b.x,b.y))&&inWindow(b.x,b.y);
   const liquidIds=[];
   if(liquids){let i=0;for(const b of liquids.cells){if(includeLiquid(b))liquidIds.push(i);i++}for(const b of liquids.irregular||[]){if(includeLiquid(b))liquidIds.push(i);i++}}
   const occlusionKey=JSON.stringify([sectorIds,objects.map(o=>o.id)]);
-  const reliefKey=JSON.stringify([visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>e[0]),liquidIds]);
+  const reliefKey=JSON.stringify([visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>hasGeneratedTerrain(map)?e:e[0]),liquidIds]);
   return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey};
  };
 }
