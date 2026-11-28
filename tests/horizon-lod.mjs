@@ -43,8 +43,8 @@ assert(foliage&&foliage.material.map&&foliage.material.alphaTest>0&&foliage.cast
 assert(foliage.customDepthMaterial.map===foliage.material.map&&foliage.customDistanceMaterial.map===foliage.material.map);
 assert(r.stats().horizonFoliageTriangles>0&&r.stats().horizonFoliageTriangles<=700000);
 assert(!r.debug().horizon.children.some(m=>m.geometry.type==='IcosahedronGeometry'),'no opaque procedural crowns');
-const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <alphatest_fragment>'};
-foliage.customDepthMaterial.onBeforeCompile(shader);assert(shader.vertexShader.includes('horizonOpacity'));assert(shader.fragmentShader.includes('diffuseColor.a *= horizonOpacity'));
+const fadeShader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <alphatest_fragment>'};
+foliage.customDepthMaterial.onBeforeCompile(fadeShader);assert(fadeShader.vertexShader.includes('horizonOpacity'));assert(fadeShader.fragmentShader.includes('diffuseColor.a *= horizonOpacity'));
 assert(r.stats().residentChunks<200);assert(r.debug().farSun.castShadow);assert(r.debug().farSun.intensity===0);
 assert(r.debug().farSun.shadow.camera.right>512);assert(r.debug().camera.far>512);
 assert(!r.debug().cache.has('far-tree'));assert(r.debug().horizon.children.some(m=>m.userData.horizonProxy&&m.castShadow));
