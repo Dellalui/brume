@@ -6,9 +6,16 @@ export const ENV_DEFAULTS={enabled:false,hour:14,zenith:'#5286b5',horizon:'#d9e3
 export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
 export function environmentLight(e){const altitude=Math.sin((e.hour-6)/12*Math.PI),day=Math.max(0,altitude),dawn=Math.max(0,1-Math.abs(altitude)*5),wet=e.weather==='rain'?.65:1;return{day,sun:Math.max(0,(altitude-.07)/.93)*wet,ambient:(.10+day*.45)*(1-e.clouds*.15),color:new T.Color(day<.30?'#ffb47a':'#fff2d8'),angle:(e.hour-6)/12*Math.PI,dawn};}
 export function seasonColor(color,season){const c=new T.Color(color);if(season==='winter')c.lerp(new T.Color('#dce6e5'),.72);if(season==='autumn')c.lerp(new T.Color('#a7763d'),.35);if(season==='spring')c.lerp(new T.Color('#67944c'),.2);return c}
+// Split the advected noise origin in CPU double precision. The lattice
+// identity stays global; only small fractional coordinates reach filtering.
+export const CLOUD_NOISE_SCALE=.065,CLOUD_LAYER_THICKNESS=14,CLOUD_MAX_DISTANCE=480;
+export function cloudSamplingOrigin(position,time,wind){
+ const q=[position.x*CLOUD_NOISE_SCALE+time*wind*.015,position.y*CLOUD_NOISE_SCALE,position.z*CLOUD_NOISE_SCALE+time*wind*.007];
+ const cell=q.map(Math.floor);return {cell,fraction:q.map((v,i)=>v-cell[i])};
+}
 export function createEnvironment(scene){
  const moonDirs=Array.from({length:MAX_MOONS},()=>new T.Vector3(0,-1,0)),moonColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonRingColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonParams=Array.from({length:MAX_MOONS},()=>new T.Vector4());
- const uniforms={zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
+ const uniforms={zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},cloudOriginCell:{value:new T.Vector3()},cloudOriginFraction:{value:new T.Vector3()},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
  const material=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms,vertexShader:`varying vec3 vDirection;void main(){vDirection=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,fragmentShader:`precision highp float;
 varying vec3 vDirection;
 uniform vec3 zenith,horizon,cloudColor,sunDirection;
@@ -16,9 +23,42 @@ uniform vec3 moonDirections[4],moonColors[4],moonRingColors[4];
 uniform vec4 moonParams[4];
 uniform float time,coverage,cloudHeight,day,night,wind,starDensity,starEnabled;
 uniform int steps,moonCount;
+uniform vec3 cloudOriginCell,cloudOriginFraction;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1)),f.x),f.y),f.z);}
-float density(vec3 p){float edge=smoothstep(cloudHeight,cloudHeight+3.,p.y)*(1.-smoothstep(cloudHeight+8.,cloudHeight+14.,p.y));vec3 q=p*.065+vec3(time*wind*.015,0.,time*wind*.007);float n=noise(q)*.65+noise(q*2.03)*.25+noise(q*4.1)*.1;return smoothstep(.56-coverage*.42,.65-coverage*.40,n)*edge;}
+// Integer hashing avoids the loss of entropy of fract(sin(largeDot)*K).
+// The existing celestial noise is left unchanged for stars and moons.
+const float cloudScale=${CLOUD_NOISE_SCALE.toFixed(3)};
+const float cloudThickness=${CLOUD_LAYER_THICKNESS.toFixed(1)};
+const float cloudMaxDistance=${CLOUD_MAX_DISTANCE.toFixed(1)};
+float cloudHash(ivec3 p){
+ uint h=uint(p.x)*0x8da6b343u^uint(p.y)*0xd8163841u^uint(p.z)*0xcb1ab31fu^0x9e3779b9u;
+ h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;
+ return float((h^(h>>16u))&65535u)/65535.0;
+}
+float cloudNoise(vec3 local,int frequency,vec3 shift){
+ vec3 q=local*float(frequency)+shift;
+ ivec3 i=ivec3(cloudOriginCell)*frequency+ivec3(floor(q));
+ vec3 f=fract(q);
+ // Quintic interpolation has continuous second derivatives.
+ f=f*f*f*(f*(f*6.-15.)+10.);
+ return mix(mix(mix(cloudHash(i),cloudHash(i+ivec3(1,0,0)),f.x),mix(cloudHash(i+ivec3(0,1,0)),cloudHash(i+ivec3(1,1,0)),f.x),f.y),mix(mix(cloudHash(i+ivec3(0,0,1)),cloudHash(i+ivec3(1,0,1)),f.x),mix(cloudHash(i+ivec3(0,1,1)),cloudHash(i+ivec3(1)),f.x),f.y),f.z);
+}
+float cloudDensity(vec3 offset,float footprint){
+ float y=cameraPosition.y+offset.y;
+ float edge=smoothstep(cloudHeight,cloudHeight+3.,y)*(1.-smoothstep(cloudHeight+8.,cloudHeight+cloudThickness,y));
+ vec3 q=cloudOriginFraction+offset*cloudScale;
+ // Suppress frequencies smaller than the ray segment/pixel footprint.
+ // Attenuated octaves converge to their mean instead of adding dark stripes.
+ float w0=1.-smoothstep(.4,1.5,footprint);
+ float w1=1.-smoothstep(.24,.9,footprint*2.);
+ float w2=1.-smoothstep(.24,.9,footprint*4.);
+ float n=.5;
+ if(w0>.001)n+=.65*w0*(cloudNoise(q,1,vec3(0.))-.5);
+ if(w1>.001)n+=.25*w1*(cloudNoise(q,2,vec3(17.,9.,23.))-.5);
+ if(w2>.001)n+=.1*w2*(cloudNoise(q,4,vec3(41.,29.,13.))-.5);
+ return smoothstep(.56-coverage*.42,.65-coverage*.40,n)*edge;
+}
 void main(){
  vec3 d=normalize(vDirection);float up=clamp(d.y,0.,1.);
  float h=pow(up,.48);
@@ -70,22 +110,39 @@ void main(){
    col=mix(col,moonRingColors[i],ring*celestialGate*(.37+.37*front)*(1.-inDisc*.65));
   }
  }
- float cloudOpacity=0.;
- if(d.y>.025&&coverage>.01){
-  float a=max(0.,(cloudHeight-cameraPosition.y)/d.y),b=max(0.,(cloudHeight+14.-cameraPosition.y)/d.y);
-  b=min(b,300.);
-  float stepSize=max(0.,b-a)/float(steps);
-  vec3 cloud=vec3(0.);
-  for(int i=0;i<24;i++){
-   if(i>=steps||cloudOpacity>.97)break;
-   vec3 p=cameraPosition+d*(a+(float(i)+.5)*stepSize);
-   float den=density(p);
-   float alpha=1.-exp(-den*stepSize*.16);
-   float lit=.58+.42*smoothstep(cloudHeight,cloudHeight+12.,p.y);
-   cloud+=(1.-cloudOpacity)*alpha*cloudColor*lit*(.14+day*.86);
-   cloudOpacity+=(1.-cloudOpacity)*alpha;
+ // Derivatives are evaluated before divergent ray traversal.
+ float angularFootprint=max(length(dFdx(d)),length(dFdy(d)));
+ if(coverage>.01){
+  // Slab intersection works below, within and above the cloud layer.
+  float a=0.,b=cloudMaxDistance;
+  if(abs(d.y)<.00001){
+   if(cameraPosition.y<cloudHeight||cameraPosition.y>cloudHeight+cloudThickness)b=0.;
+  }else{
+   float t0=(cloudHeight-cameraPosition.y)/d.y,t1=(cloudHeight+cloudThickness-cameraPosition.y)/d.y;
+   a=max(0.,min(t0,t1));b=min(cloudMaxDistance,max(t0,t1));
   }
-  col=mix(col,col*(1.-cloudOpacity)+cloud,smoothstep(.025,.12,d.y));
+  if(b>a){
+   float span=b-a;
+   // Extra steps only for long oblique rays, bounded by the quality preset.
+   int samples=int(clamp(ceil(span*float(steps)/28.),float(steps),float(steps*2)));
+   float stepSize=span/float(samples);
+   // Stable interleaved gradient noise: decorrelate the sampling planes
+   // without introducing a different random pattern on each frame.
+   float jitter=.12+.76*fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+   vec3 cloud=vec3(0.);float cloudOpacity=0.;
+   for(int i=0;i<48;i++){
+    if(i>=samples||cloudOpacity>.985)break;
+    float t=a+(float(i)+jitter)*stepSize;
+    vec3 offset=d*t;
+    float footprint=max(stepSize,angularFootprint*t)*cloudScale;
+    float den=cloudDensity(offset,footprint)*(1.-smoothstep(300.,cloudMaxDistance,t));
+    float alpha=1.-exp(-den*stepSize*.16);
+    float lit=.58+.42*smoothstep(cloudHeight,cloudHeight+12.,cameraPosition.y+offset.y);
+    cloud+=(1.-cloudOpacity)*alpha*cloudColor*lit*(.14+day*.86);
+    cloudOpacity+=(1.-cloudOpacity)*alpha;
+   }
+   col=col*(1.-cloudOpacity)+cloud;
+  }
  }
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
@@ -104,6 +161,8 @@ void main(){
  uniforms.time.value=time;uniforms.coverage.value=e.quality==='off'?0:e.clouds;
  uniforms.steps.value=e.quality==='high'?24:e.quality==='low'?8:12;
  uniforms.cloudHeight.value=e.cloudHeight;uniforms.wind.value=e.wind;uniforms.day.value=l.day;
+ const cloudOrigin=cloudSamplingOrigin(camera.position,time,e.wind);
+ uniforms.cloudOriginCell.value.fromArray(cloudOrigin.cell);uniforms.cloudOriginFraction.value.fromArray(cloudOrigin.fraction);
  uniforms.night.value=1-T.MathUtils.smoothstep(l.day,.02,.23);
  uniforms.starEnabled.value=e.stars===false?0:1;uniforms.starDensity.value=T.MathUtils.clamp(Number(e.starDensity)||0,.0,1.);
  const solarAngle=(e.hour-6)/12*Math.PI;

@@ -143,8 +143,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    }
    const craterPixels={open:skyPixels(false),closed:skyPixels(true)};
    horizonLayer.dispose();hg.dispose();hw.dispose();
+   // Exercise the actual volumetric sky, not a substitute noise shader.
+   const {createEnvironment}=await import('/dist/environment.mjs');
+   const cloudScene=new T.Scene(),cloudEnv=createEnvironment(cloudScene);
+   const cloudMap=W.newInfiniteMap('cloud-browser','Clouds');
+   cloudMap.environment={enabled:true,hour:12,clouds:.68,cloudHeight:42,wind:.5,quality:'balanced',weather:'clear',stars:false,moons:[]};
+   const cloudCam=new T.PerspectiveCamera(20,1,.05,3000);
+   const cloudFrame=()=>{gpu.render(cloudScene,cloudCam);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return data};
+   function cloudPose(y,dy,quality){
+    cloudMap.environment.quality=quality;cloudCam.position.set(131072.125,y,131072.375);
+    cloudCam.lookAt(131072.125+12,y+dy*12,131072.375+3);
+    cloudEnv.update(cloudMap,cloudCam,120.25);
+    return cloudFrame();
+   }
+   const clearSky=cloudPose(4,.28,'off'),lowCloud=cloudPose(4,.28,'low'),balancedCloud=cloudPose(4,.28,'balanced'),highCloud=cloudPose(4,.28,'high');
+   const stationary=compare(highCloud,cloudFrame());
+   const shift=new T.Vector3(3,-2,5);
+   cloudEnv.uniforms.cloudOriginCell.value.add(shift);cloudEnv.uniforms.cloudOriginFraction.value.sub(shift);
+   const reanchor=compare(highCloud,cloudFrame());
+   const aboveClear=cloudPose(70,-.55,'off'),aboveCloud=cloudPose(70,-.55,'balanced');
+   const cloudMetrics={low:compare(clearSky,lowCloud),balanced:compare(clearSky,balancedCloud),high:compare(clearSky,highCloud),stationary,reanchor,above:compare(aboveClear,aboveCloud)};
+   cloudEnv.dispose();
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,glError};
+   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -154,6 +175,9 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
   for(const m of metrics.atlasMetrics){assert(m.coverage>0,JSON.stringify(m));assert(m.coverage+.05>=m.uncorrected,JSON.stringify(m));}
   assert(metrics.craterPixels.open>100&&metrics.craterPixels.closed<metrics.craterPixels.open*.05,JSON.stringify(metrics.craterPixels));
+  for(const m of [metrics.cloudMetrics.low,metrics.cloudMetrics.balanced,metrics.cloudMetrics.high,metrics.cloudMetrics.above])assert(m.mean>1&&m.large>.01,JSON.stringify(m));
+  assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
+  assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
