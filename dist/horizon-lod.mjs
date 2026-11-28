@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
-import {treeFoliage,foliageShadowClusters} from './tree-foliage.mjs';
+import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
 const id=(x,y)=>x+','+y;
@@ -52,7 +52,7 @@ function farShapes(map,region,radius,opts){
  const ox=region.origin.x,oy=region.origin.y,groups=new Map(map.groups.map(g=>[g.id,g.visible])),fog=new Set(map.fog||[]),slice=opts.blockSlice??32;
  const inRange=(x,y)=>Math.abs(x-ox)<=radius&&Math.abs(y-oy)<=radius;
  const visible=o=>o.visible!==false&&!o.secret&&(o.opacity??1)>.55&&groups.get(o.group)!==false&&W.levelOf(o)<=Math.max(map.editLevel||0,map.transitionLevel||0)&&!fog.has(W.cellKey(W.center(o).x,W.center(o).y));
- const bins=new Map(),shapes=[],trees=[];
+ const bins=new Map(),shapes=[],trees=[],foliageTrees=[];
  const addBox=(x,y,z,w,d,h,kind,casts=true,angle=0)=>{
   if(h<=0||w<=0||d<=0)return;const def=W.BLOCKS[kind]||W.BLOCKS.stone;
   shapes.push({kind:'box',x,y,z,w,d,h,color:def.side,casts:casts&&def.opaque,angle,dist:Math.hypot(x-ox,y-oy)});
@@ -90,35 +90,34 @@ function farShapes(map,region,radius,opts){
    shapes.push({kind:'wood',x:mid.x,y:mid.z,z:mid.y,w:r,d:r,h,color,casts,rotation:new T.Quaternion().setFromUnitVectors(up,d.normalize())});
   }
   if(validTreeGraph(o.treeGraph)){
-   const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,dist<256?12:6);
+   const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,dist<160?32:dist<320?20:dist<640?12:6);
    for(const {n}of edges){const a=graph[n[4]];wood(world(a[0],a[1],a[2]),world(n[0],n[1],n[2]),Math.max(.035,(a[3]+n[3])*.5))}
-   for(const q of foliageShadowClusters(treeFoliage(o))){
-    const at=world(q.x,q.y,q.z);
-    shapes.push({kind:'crown',x:at.x,y:at.z,z:at.y,w:q.rx,d:q.ry,h:q.rz,color:o.treeConfig?.foliageColor||'#536d39',casts});
-   }
+   // Keep the real leaf layout, including pruned and destroyed branches.
+   // A coarse tree never becomes a stack of opaque crown volumes.
+   foliageTrees.push({o,p,z,dist});
   }else{
    const h=o.height||4,r=Math.max(.12,o.trunkRadius||.16),w=Math.max(.5,(o.canopy||o.w||1.5)*.5);
    wood(world(0,0,0),world(0,0,h*.85),r);
    shapes.push({kind:'crown',x:p.x,y:p.y,z:z+h*.72,w,d:w,h:h*.35,color:'#58743c',casts});
   }
  }
- return shapes;
+ return {shapes,foliageTrees};
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
 export function createHorizonLayer(scene,floorMaterial){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
- const material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
+ const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0,horizonBuilds:0};
  function clear(){
-  for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround)m.geometry.dispose();m.dispose()}
+  foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround)m.geometry.dispose();m.dispose()}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0};
  }
- function update(opts,region,radius,edits){
+ function update(opts,region,radius,edits,camera){
   const map=opts.map;
   if(!radius||!region){if(!state)return false;clear();state=null;return true;}
-  const signature=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.chunks.length,map.objects.length,map.environment?.season,map.editLevel,map.transitionLevel,opts.blockSlice,map.fog,map.groups.map(g=>[g.id,g.visible])]);
-  if(state?.map===map&&state.signature===signature&&state.chunks===map.chunks&&state.blocks===map.blocks&&state.objects===map.objects)return false;
+  const signature=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.chunks.length,map.objects.length,map.environment?.season,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible])]);
+  if(state?.map===map&&state.signature===signature&&state.chunks===map.chunks&&state.blocks===map.blocks&&state.objects===map.objects)return foliage.updateViewer(camera);
   clear();state={map,signature,chunks:map.chunks,blocks:map.blocks,objects:map.objects};counts.horizonBuilds++;
   const plan=horizonPlan(map,region,radius,edits);
   const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
@@ -129,7 +128,7 @@ export function createHorizonLayer(scene,floorMaterial){
    for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2,p.height,p.y+p.d/2);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?white:season);types.setX(i,p.type)}
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
-  const bins=new Map(),shapes=farShapes(map,region,radius,opts);
+  const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);foliage.updateViewer(camera);
   for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
   for(const list of bins.values()){
    const m=new T.InstancedMesh(geometries[list[0].kind],material,list.length);m.castShadow=list[0].casts;m.receiveShadow=true;m.userData.horizonProxy=true;m.raycast=()=>{};
@@ -138,5 +137,5 @@ export function createHorizonLayer(scene,floorMaterial){
   }
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonInstances:shapes.length});return true;
  }
- return {group,update,stats:()=>({...counts}),dispose(){clear();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();state=null}};
+ return {group,update,stats:()=>({...counts,...foliage.stats()}),dispose(){clear();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();state=null}};
 }
