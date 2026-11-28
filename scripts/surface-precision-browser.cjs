@@ -178,6 +178,27 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   for(const m of [metrics.cloudMetrics.low,metrics.cloudMetrics.balanced,metrics.cloudMetrics.high,metrics.cloudMetrics.above])assert(m.mean>1&&m.large>.01,JSON.stringify(m));
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
-  assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
+  // Real Canvas2D hit testing, using the same controls as the editor.
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(async()=>{
+   const {mountCanvasHUD}=await import('/dist/canvas-hud.mjs'),{weatherHudLayout}=await import('/dist/weather-hud.mjs'),{weatherAction}=await import('/dist/world-clock.mjs'),{environmentSettings}=await import('/dist/environment.mjs');
+   document.body.style.margin='0';const vp=document.createElement('div');vp.id='viewport';vp.style.cssText='position:absolute;inset:0';const world=document.createElement('canvas');world.id='map';world.style.cssText='position:absolute;inset:0;width:100%;height:100%';vp.append(world);document.body.append(vp);
+   let mj=true,advanced=0;const e=environmentSettings({});const api={state:()=>({open:false,building:false,player:null,weather:mj?e:null}),weatherAction:(id,v)=>weatherAction(e,id,v),weatherAdvanced:()=>advanced++};
+   const hud=mountCanvasHUD(document,api),layer=document.getElementById('canvasInterface');layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+   window.weatherFixture={e,layout:()=>weatherHudLayout(innerWidth,innerHeight,true,false),hide:()=>{mj=false;hud.schedule()},advanced:()=>advanced,dispose:()=>{hud.dispose();vp.remove()}};
+  });
+  const clickWeather=async key=>{const r=await page.evaluate(k=>window.weatherFixture.layout()[k],key);await page.mouse.click(r.x+r.w/2,r.y+r.h/2);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
+  await clickWeather('toggle');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),true);
+  await clickWeather('expand');await clickWeather('rain');assert.equal(await page.evaluate(()=>window.weatherFixture.e.weather),'rain');
+  await clickWeather('rate');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRate),300);
+  await clickWeather('forward');assert.equal(await page.evaluate(()=>window.weatherFixture.e.hour),15);
+  await clickWeather('windSlider');assert.equal(await page.evaluate(()=>window.weatherFixture.e.wind),1);
+  await clickWeather('advanced');assert.equal(await page.evaluate(()=>window.weatherFixture.advanced()),1);
+  await clickWeather('toggle');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),false);
+  await page.evaluate(()=>{window.weatherFixture.hide()});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  await clickWeather('toggle');assert.equal(await page.evaluate(()=>window.weatherFixture.e.clockRunning),false);
+  await page.evaluate(()=>window.weatherFixture.dispose());
+  assert.deepEqual(errors,[]);console.log('PASS: real Canvas2D MJ weather controls and player isolation');
+  console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
