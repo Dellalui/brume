@@ -31,8 +31,8 @@ function context(g){
  contexts.set(g,c);return c;
 }
 // Sample at absolute integer cell centers. No chunk-local seed or wrapping.
-export function sampleGeneratedTerrain(g,x,y){
- const c=context(g),px=Math.floor(x)-g.originX+g.offsetX+.5,py=Math.floor(y)-g.originY+g.offsetY+.5;
+function rawHeight(g,x,y){
+ const c=context(g),px=x-g.originX+g.offsetX,py=y-g.originY+g.offsetY;
  const wx=px+c.warpX.GetNoise(px,py)*g.scale*.23,wy=py+c.warpY.GetNoise(px,py)*g.scale*.23;
  // Offset moves the land/sea threshold; a proportion slider is a target,
  // not a promise of an exact area on every bounded map.
@@ -47,7 +47,13 @@ export function sampleGeneratedTerrain(g,x,y){
  const basin=smooth(.28,.75,-c.basin.GetNoise(px,py));
  h-=basin*g.lakes/100*(3+5*(1-inland*.65));
  h+=c.detail.GetNoise(px,py)*rough*(.25+inland*.9);
- const height=clamp(Math.round(h*2)/2,-12,24)||0;
+ return clamp(h,-12,24);
+}
+// Preserve the exact v1 column generation and all saved edits. Only the
+// visual horizon uses continuous samples rather than quantized cell centers.
+export function sampleSmoothHeight(g,x,y){return rawHeight(g,x,y);}
+export function sampleGeneratedTerrain(g,x,y){
+ const height=clamp(Math.round(rawHeight(g,Math.floor(x)+.5,Math.floor(y)+.5)*2)/2,-12,24)||0;
  const material=height<=0.5?'sand':height>=20?'snow':height>=15?'stone':'grass';
  return {height,material,water:height<0?0:null};
 }

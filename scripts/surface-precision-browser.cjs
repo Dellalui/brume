@@ -184,12 +184,12 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const genLayer=createHorizonLayer(gs,fm,wm,water);
     const gc=new T.PerspectiveCamera();gc.position.set(s.x,12,s.y);
     const gr=createRenderRegion(gc,gm);genLayer.update({map:gm,mode:'mj',terrainEpoch:1},gr,256,indexGroundEdits(gm),gc);
-    const ground=genLayer.group.children.find(m=>m.userData.horizonGround),mat=new T.Matrix4(),heights=new Set();
-    for(let i=0;i<ground.count;i++){ground.getMatrixAt(i,mat);heights.add(mat.elements[13]);}
+    const ground=genLayer.group.children.find(m=>m.userData.horizonSmooth),positions=ground.geometry.attributes.position,heights=new Set();
+    for(let i=0;i<positions.count;i++)heights.add(positions.getY(i));
     const cam=new T.PerspectiveCamera(35,1,.05,2000);cam.position.set(s.x+140,75,s.y+80);cam.lookAt(s.x+140,0,s.y+120);
     gpu.render(gs,cam);const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);
     let colored=0;for(let i=0;i<pixels.length;i+=4)if(!(pixels[i]>220&&pixels[i+1]<30&&pixels[i+2]>220))colored++;
-    generationMetrics={heights:heights.size,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
+    generationMetrics={heights:heights.size,smooth:genLayer.stats().horizonSmoothTriangles,seams:genLayer.stats().horizonSeamTriangles,water:genLayer.group.children.some(m=>m.userData.naturalWater),walls:genLayer.stats().horizonWalls,colored};
     genLayer.dispose();fm.dispose();wm.dispose();water.dispose();
    }
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
@@ -207,7 +207,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert.equal(metrics.cloudMetrics.stationary.mean,0,'fixed camera and time must not shimmer');
   assert(metrics.cloudMetrics.reanchor.mean<.1&&metrics.cloudMetrics.reanchor.large<.001,JSON.stringify(metrics.cloudMetrics.reanchor));
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
-  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.water&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
+  assert(metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth>0&&metrics.generationMetrics.seams>0&&metrics.generationMetrics.water&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{

@@ -41,7 +41,7 @@ map.environment.zenith='#abcdef';assert.equal(W.groundAt(map,x+23,y+31),W.ground
 const camera=new T.PerspectiveCamera();camera.position.set(x,30,y);
 const region=createRenderRegion(camera,map),plan=horizonPlan(map,region,512,indexGroundEdits(map));
 assert(plan.chunks>3000&&plan.rects.length>100&&plan.walls.length>0);
-assert(new Set(plan.rects.map(r=>r.height)).size>3);assert(plan.rects.some(r=>r.water!==null&&r.water>r.height));
+assert(new Set(plan.rects.map(r=>r.height)).size>3);assert(plan.smooth.indices.length>0);assert(plan.smooth.waterPositions.length>0||plan.rects.some(r=>r.water!==null&&r.water>r.height));
 for(const r of plan.rects)assert(!region.cell(r.x,r.y),'horizon never overlays the resident terrain');
 // The exact outer ring must agree at every adjacent resident boundary.
 const tileKeys=new Set(plan.tiles.filter(t=>t.exact).map(t=>t.x+','+t.y));
