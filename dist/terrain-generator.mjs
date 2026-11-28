@@ -47,7 +47,7 @@ export function sampleGeneratedTerrain(g,x,y){
  const basin=smooth(.28,.75,-c.basin.GetNoise(px,py));
  h-=basin*g.lakes/100*(3+5*(1-inland*.65));
  h+=c.detail.GetNoise(px,py)*rough*(.25+inland*.9);
- const height=clamp(Math.round(h*2)/2,-12,24);
+ const height=clamp(Math.round(h*2)/2,-12,24)||0;
  const material=height<=0.5?'sand':height>=20?'snow':height>=15?'stone':'grass';
  return {height,material,water:height<0?0:null};
 }

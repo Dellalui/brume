@@ -21,7 +21,7 @@ const same=normalizeGeneration(structuredClone(g)),other=createTerrainGenerator(
 for(let j=-512;j<=512;j+=8)for(let i=-512;i<=512;i+=8){
  const a=sampleGeneratedTerrain(g,x+i,y+j);assert.deepEqual(a,sampleGeneratedTerrain(same,x+i,y+j));
  values.add(a.height);if(a.water!==null)wet++;if(a.height!==sampleGeneratedTerrain(other,x+i,y+j).height)different++;
- assert(a.height>=-12&&a.height<=24);
+ assert(a.height>=-12&&a.height<=24&&!Object.is(a.height,-0));
 }
 assert(wet>100&&wet<16000&&values.size>8&&different>100);
 for(const p of TERRAIN_PRESETS){const a=createTerrainGenerator({preset:p.id,seed:'presets'},x,y);assert.equal(a.preset,p.id);assert.equal(a.relief,p.relief);}
