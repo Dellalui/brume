@@ -2,6 +2,15 @@ import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {horizonTerrainKey} from './horizon-revisions.mjs';
 // Initial load and teleports have a synchronous fallback. Ordinary edits
 // and movement keep the last coherent horizon until a worker result arrives.
+// Cooperative work: one indivisible chunk may exceed the soft budget, but
+// never start another one after the deadline or the per-frame chunk limit.
+export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),budgetMs=2,maxChunks=2){
+ const start=clock();let count=0;
+ while(job.cursor<job.ids.length&&count<maxChunks&&(count===0||clock()-start<budgetMs)){
+  prepare(job.ids[job.cursor]);job.cursor++;count++;
+ }
+ return job.cursor===job.ids.length;
+}
 export function createHorizonScheduler(factory,onReady=()=>{}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0;
  function reset(){current=pending=ready=null;worker?.terminate();worker=null;}
@@ -19,7 +28,7 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   };
   return worker;
  }
- function select(opts,region,radius){
+ function select(opts,region,radius,beforePublish=()=>true){
   const m=opts.map;
   if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();return {region,plan:null,terrainKey:null};}
   const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
@@ -27,13 +36,15 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null;
   if(ready){
-   if(ready.key===horizonTerrainKey(opts,ready.region,radius)){current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;}
-   ready=null;
+   if(ready.key!==horizonTerrainKey(opts,ready.region,radius))ready=null;
+   else if(beforePublish(ready.region,ready.plan,ready.key)){
+    current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;ready=null;
+   }
   }
   if(Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>Math.max(64,(m.renderSettings?.far??80)*.8)){
    reset();fallbacks++;current=capture();return {region,plan:null,terrainKey:key};
   }
-  if(key!==current.key&&!pending){
+  if(key!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
    pending={id:++serial,region,key};const visual=region.terrainView||region;
    try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
@@ -41,5 +52,5 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   }
   return {region:current.region,plan,terrainKey:current.key};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready}),dispose:reset};
 }
