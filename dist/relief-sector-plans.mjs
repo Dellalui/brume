@@ -13,7 +13,7 @@ export function buildReliefSector(src,args){
    const cells=new Map(),earth=[];
    for(const [key,low]of src.earth){
     const [x,y]=key.split(',').map(Number);
-    if(!W.activeCell(map,x,y)||!inWindow(x,y))continue;
+    if(!W.activeCell(map,x,y)||!inWindow(x,y)||(region&&!region.cell(x,y)))continue;
     for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const high=W.groundAt(map,x+dx,y+dy);if(high>low)earth.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy})}
    }
    for(const [key,column]of src.columns){

@@ -4,6 +4,8 @@ import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
+import {earthWallGeometry} from './local-surface-geometry.mjs';
+const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
 const id=(x,y)=>x+','+y;
 const key=(x,y,s)=>s+':'+x+','+y;
@@ -19,11 +21,17 @@ function ancestors(keys,max){
 // merge complete virgin areas and split near the detailed boundary. There
 // is never an extra plane underneath the detailed ground or inactive chunks.
 export function horizonPlan(map,region,radius,edits=new Map()){
- if(!region||radius<=0)return {rects:[],tiles:[],chunks:0};
+ if(!region||radius<=0)return {rects:[],tiles:[],walls:[],chunks:0};
  const nx=Math.ceil(map.width/CHUNK),ny=Math.ceil(map.height/CHUNK),max=2**Math.ceil(Math.log2(Math.max(nx,ny,1)));
  const ox=region.origin.x,oy=region.origin.y;
  const left=Math.max(0,Math.floor((ox-radius)/CHUNK)),top=Math.max(0,Math.floor((oy-radius)/CHUNK)),right=Math.min(nx,Math.ceil((ox+radius)/CHUNK)),bottom=Math.min(ny,Math.ceil((oy+radius)/CHUNK));
  const infinite=W.isInfiniteMap(map),active=infinite?null:ancestors(new Set(map.chunks),max),near=ancestors(region.chunks,max),edited=ancestors(edits.keys(),max);
+ // The immediate boundary of the resident region must use exact ground
+ // heights on both sides. Reserve its edited chunks before applying the
+ // optional distant detail budget, so a seam cannot open at a LOD change.
+ const border=new Set();
+ for(const k of region.chunks){const [x,y]=k.split(',').map(Number);for(const [dx,dy]of DIRECTIONS){const n=id(x+dx,y+dy);if(edits.has(n)&&!region.chunks.has(n))border.add(n)}}
+ const borderNodes=ancestors(border,max),exact=new Set(),excavations=[];
  const rects=[],tiles=[];let chunks=0,editRects=0;
  function visit(x,y,s){
   if(x>=right||y>=bottom||x+s<=left||y+s<=top)return;
@@ -32,7 +40,7 @@ export function horizonPlan(map,region,radius,edits=new Map()){
   const inside=x>=left&&y>=top&&x+s<=right&&y+s<=bottom&&x+s<=nx&&y+s<=ny;
   const distance=Math.hypot(Math.max(x*16-ox,ox-(x+s)*16,0),Math.max(y*16-oy,oy-(y+s)*16,0));
   const step=distance<160?2:distance<320?4:distance<640?8:16;
-  const needsEdit=edited.has(k)&&distance<320&&editRects<MAX_EDIT_RECTS;
+  const mandatory=borderNodes.has(k),needsEdit=mandatory||edited.has(k)&&distance<320&&editRects<MAX_EDIT_RECTS;
   if(s>1&&(!inside||count!==s*s||occupied>0||s>step||needsEdit)){
    const h=s/2;visit(x,y,h);visit(x+h,y,h);visit(x,y+h,h);visit(x+h,y+h,h);return;
   }
@@ -41,10 +49,35 @@ export function horizonPlan(map,region,radius,edits=new Map()){
   if(w<=0||d<=0)return;
   const descriptor=s===1&&needsEdit?groundChunkDescriptor(map,x,y,edits):null;
   const base={x:x*16,y:y*16,w,d,height:0,paint:'',type:map.environment?.season==='winter'?3:0};
-  if(descriptor&&editRects+descriptor.rects.length<=MAX_EDIT_RECTS){rects.push(...descriptor.rects);editRects+=descriptor.rects.length}else rects.push(base);
+  if(descriptor&&(mandatory||editRects+descriptor.rects.length<=MAX_EDIT_RECTS)){
+   rects.push(...descriptor.rects);exact.add(id(x,y));
+   for(const r of descriptor.rects)if(r.height<0)excavations.push(r);
+   if(!mandatory)editRects+=descriptor.rects.length;
+  }else rects.push(base);
   tiles.push({x,y,size:s});chunks+=s*s;
  }
- visit(0,0,max);return {rects,tiles,chunks};
+ visit(0,0,max);
+ // Only the lower rendered cell owns a wall. Compare against the actual
+ // displayed neighbor height, not a hidden excavation in a coarser tile.
+ // Merge equal-height segments along rectangle edges to keep draw cost low.
+ const height=(x,y)=>W.activeCell(map,x,y)&&(region.cell(x,y)||exact.has(id(Math.floor(x/16),Math.floor(y/16))))?W.groundAt(map,x,y):0;
+ const walls=[];
+ for(const r of excavations)for(const [dx,dy]of DIRECTIONS){
+  const length=dx?r.d:r.w;
+  const x=dx?(dx>0?r.x+r.w-1:r.x):r.x,y=dy?(dy>0?r.y+r.d-1:r.y):r.y;
+  let start=0,previous=null;
+  const flush=end=>{
+   if(previous===null||previous<=r.height||end<=start)return;
+   const middle=(start+end)/2;
+   walls.push({x:dx?x+.5+dx*.5:x+middle,y:dy?y+.5+dy*.5:y+middle,z:(r.height+previous)/2,h:previous-r.height,w:end-start,dx,dy});
+  };
+  for(let i=0;i<length;i++){
+   const high=height(x+dx+(dy?i:0),y+dy+(dx?i:0));
+   if(high!==previous){flush(i);start=i;previous=high;}
+  }
+  flush(length);
+ }
+ return {rects,tiles,walls,chunks};
 }
 const boxGeometry=new T.BoxGeometry(1,1,1),crownGeometry=new T.IcosahedronGeometry(1,1),woodGeometry=new T.CylinderGeometry(.76,1,1,5);
 const up=new T.Vector3(0,1,0);
@@ -105,13 +138,14 @@ function farShapes(map,region,radius,opts){
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
-export function createHorizonLayer(scene,floorMaterial){
+export function createHorizonLayer(scene,floorMaterial,wallMaterial){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
- let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0,horizonBuilds:0};
+ const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
+ let state=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
  function clear(){
   foliage.clear();for(const m of [...group.children]){group.remove(m);if(m.userData.horizonGround)m.geometry.dispose();m.dispose()}
-  counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonInstances:0};
+  counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0};
  }
  function update(opts,region,radius,edits,camera){
   const map=opts.map;
@@ -128,6 +162,16 @@ export function createHorizonLayer(scene,floorMaterial){
    for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type===2||p.type===3?white:season);types.setX(i,p.type)}
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
+  const wallBins=new Map();
+  for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
+  for(const [k,list]of wallBins){
+   const m=new T.InstancedMesh(wallGeometries.get(k),wallMaterial,list.length);
+   m.position.set(region.origin.x,0,region.origin.y);m.castShadow=true;m.receiveShadow=true;
+   m.userData.horizonWall=true;m.raycast=()=>{};
+   dummy.rotation.set(0,0,0);
+   for(let i=0;i<list.length;i++){const p=list[i];dummy.position.set(p.x-region.origin.x,p.z,p.y-region.origin.y);dummy.scale.set(p.dy?p.w:1,p.h,p.dx?p.w:1);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);}
+   m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();group.add(m);
+  }
   const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);foliage.updateViewer(camera);
   for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
   for(const list of bins.values()){
@@ -135,7 +179,7 @@ export function createHorizonLayer(scene,floorMaterial){
    for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-region.origin.x,s.z,s.y-region.origin.y);dummy.scale.set(s.w,s.h,s.d);if(s.rotation)dummy.quaternion.copy(s.rotation);else dummy.rotation.set(0,s.angle||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.setColorAt(i,new T.Color(s.color));}
    m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();group.add(m);
   }
-  Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonInstances:shapes.length});return true;
+  Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonInstances:shapes.length});return true;
  }
- return {group,update,stats:()=>({...counts,...foliage.stats()}),dispose(){clear();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();state=null}};
+ return {group,update,stats:()=>({...counts,...foliage.stats()}),dispose(){clear();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }
