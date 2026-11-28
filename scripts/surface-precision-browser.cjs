@@ -49,12 +49,31 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    }
    for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const near=wall(100,100,dx,dy),far=wall(131100,131100,dx,dy);let lit=0;for(let i=0;i<far.length;i+=4)if(far[i]+far[i+1]+far[i+2]>15)lit++;walls.push({dx,dy,lit,...compare(near,far)});}
    wallMat.dispose();
+   const {createDistantSun,configureDistantSun,installSceneSunCascades}=await import('/dist/sun-cascades.mjs');
+   // A real two-map shadow scene. The distant sun must not add light, and
+   // an occluder outside the near map must still cast onto the ground.
+   const shScene=new T.Scene(),sun=new T.DirectionalLight(0xffffff,2),farSun=createDistantSun();shScene.add(sun,sun.target,farSun,farSun.target,new T.AmbientLight(0xffffff,.25));
+   sun.position.set(0,20,0);sun.castShadow=true;sun.shadow.mapSize.set(512,512);sun.shadow.bias=-.0002;sun.shadow.normalBias=.001;
+   Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.1,far:50});sun.shadow.camera.updateProjectionMatrix();
+   configureDistantSun(farSun,sun,35,1,1024);
+   const planeGeo=new T.PlaneGeometry(60,20);planeGeo.rotateX(-Math.PI/2);
+   const pm=new T.MeshStandardMaterial({color:0xaaaaaa,roughness:1}),ground=new T.Mesh(planeGeo,pm);ground.receiveShadow=true;shScene.add(ground);
+   const boxGeo=new T.BoxGeometry(3,3,3),bm=new T.MeshStandardMaterial({color:0x555555}),box=new T.Mesh(boxGeo,bm);box.position.set(18,3,0);box.castShadow=true;box.visible=true;shScene.add(box);
+   installSceneSunCascades(shScene);gpu.shadowMap.enabled=true;gpu.shadowMap.type=T.PCFShadowMap;
+   const sc=new T.OrthographicCamera(-4,4,4,-4,.1,100);sc.position.set(18,16,6);sc.lookAt(18,0,0);
+   function shadowImage(enabled){box.castShadow=enabled;gpu.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=farSun.shadow.needsUpdate=true;gpu.render(shScene,sc);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return data}
+   const without=shadowImage(false),withShadow=shadowImage(true);let darkened=0;
+   for(let i=0;i<without.length;i+=4)if(without[i]-withShadow[i]>10)darkened++;
+   farSun.visible=farSun.castShadow=false;const single=shadowImage(false);const energy=compare(without,single);
+   planeGeo.dispose();boxGeo.dispose();pm.dispose();bm.dispose();sun.shadow.dispose();farSun.shadow.dispose();gpu.shadowMap.enabled=false;
+   const cascades={darkened,energy};
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,glError};
+   return {repeated,seams,walls,cascades,glError};
   });
   assert.equal(metrics.glError,0);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
+  assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
