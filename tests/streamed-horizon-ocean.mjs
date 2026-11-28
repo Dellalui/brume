@@ -8,7 +8,7 @@ import {createRenderRegion} from '../dist/render-region.mjs';
 const map=W.newInfiniteMap('stream','Stream');W.prepareBlocks(map);const {x,y}=W.mapSpawn(map);
 map.terrainGenerator=createTerrainGenerator({seed:'stream'},x,y);
 const opts={map,terrainEpoch:1,localVideo:{lod:'1'}},cam=new T.PerspectiveCamera(),region=dx=>{cam.position.set(x+dx,15,y);return createRenderRegion(cam,map)};
-const a=region(0),b=region(32),c=region(48);
+const a=region(0),b=region(32),c=region(64);
 let worker,notified=0,posts=0;
 const scheduler=createHorizonScheduler(()=>worker={postMessage(data){this.message=data;posts++},terminate(){this.dead=true}},()=>notified++);
 assert.equal(scheduler.select(opts,a,512).region,a);
