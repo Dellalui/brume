@@ -1,7 +1,9 @@
 import {TREE_GENERATOR_PROFILES,normalizeTreeConfig,generateLeaflessTree} from './organic-trees.mjs';
 import {treeTypeConfig} from './tree-types.mjs';
 import {packTreeGraph} from './unified-trees.mjs';
-import {foliageClusters,foliageConfig} from './tree-foliage.mjs';
+import {foliageClusters,foliageConfig,foliageGeometry} from './tree-foliage.mjs';
+import {foliagePixels,foliageTextureKind,FOLIAGE_ALPHA_TEST} from './foliage-cards.mjs';
+import * as T from './vendor/three.module.min.js';
 export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[]}){
  const select=root.querySelector('#treeProfile'),material=root.querySelector('#treeMaterial'),canvas=root.querySelector('#treePreview'),status=root.querySelector('#treeReport');
  const fields=['name','seed','height','radius','branches','reach','depth','spread','roots','budget','lean','curvature','taper','droop','tipStyle','variation','twigDensity','dominance','asymmetry','irregularity','flexibility','rootFlare','foliageStyle','foliageDensity','foliageSize','foliageIrregularity','foliageStart','foliageColor','foliageDetail','foliageShadow'];
@@ -9,16 +11,47 @@ export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[
  for(const p of TREE_GENERATOR_PROFILES){const o=document.createElement('option');o.value=p.key;o.textContent=p.name;select.append(o)}
  for(const [id,b] of Object.entries(materials)){if(['water','lava','air'].includes(id)||b.solid===false)continue;const o=document.createElement('option');o.value=id;o.textContent=b.name||id;material.append(o)}
  function config(){return treeTypeConfig({key:select.value,material:material.value,adaptCrowns:adapt.checked,...Object.fromEntries(fields.map(k=>[k,field(k).value]))})}
- let view=0,drag=null,current=null;
+ let view=0,drag=null,current=null,previewCache=null;
+ function crownPreview(c,nodes){
+  const key=JSON.stringify(c);
+  if(previewCache?.key===key)return previewCache;
+  const clusters=foliageClusters(packTreeGraph(nodes),c,c.seed);
+  if(!clusters.length)return previewCache={key,clusters,positions:[],image:null};
+  const geometry=foliageGeometry(T,clusters,c,c.foliageDetail==='low'?'low':'high'),positions=geometry.attributes.position.array.slice();
+  geometry.dispose();
+  const image=document.createElement('canvas'),size=128;image.width=image.height=size;
+  const context=image.getContext('2d'),data=context.createImageData(size,size),pixels=foliagePixels(foliageTextureKind({...c,...foliageConfig(c)}),size);
+  const rgb=[1,3,5].map(i=>parseInt(c.foliageColor.slice(i,i+2),16));
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+   const from=((size-1-y)*size+x)*4,to=(y*size+x)*4;
+   for(let k=0;k<3;k++)data.data[to+k]=rgb[k]*pixels[from+k]/255;
+   data.data[to+3]=pixels[from+3]>=255*FOLIAGE_ALPHA_TEST?pixels[from+3]:0;
+  }
+  context.putImageData(data,0,0);
+  previewCache={key,clusters,positions,image};return previewCache;
+ }
  function draw(){
   const c=config(),nodes=generateLeaflessTree(c),ctx=canvas.getContext('2d');current=c;
   const project=n=>{const [x,y,z]=n.pos.map((v,i)=>v+n.offset[i]);return [x*Math.cos(view)-y*Math.sin(view),z+.5+(x*Math.sin(view)+y*Math.cos(view))*.13]};
-  const points=nodes.map(project),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),maxY=Math.max(...ys),minY=Math.min(0,...ys),w=canvas.width,h=canvas.height,s=Math.min((w-50)/Math.max(1,maxX-minX),(h-40)/Math.max(1,maxY-minY)),p=n=>{const [x,y]=project(n);return [w/2+(x-(minX+maxX)/2)*s,h-20-(y-minY)*s]};
+  const crown=crownPreview(c,nodes),origin=nodes[0].pos.map((v,i)=>v+nodes[0].offset[i]),cards=[];
+  const projectCard=(x,z,y)=>project({pos:[x+origin[0],y+origin[1],z-.5],offset:[0,0,0]});
+  const points=nodes.map(project);
+  for(let i=0;i<crown.positions.length;i+=12){
+   const corners=[];let depth=0;
+   for(let j=0;j<12;j+=3){const x=crown.positions[i+j],z=crown.positions[i+j+1],y=crown.positions[i+j+2];corners.push(projectCard(x,z,y));depth+=(x*Math.sin(view)+y*Math.cos(view))*.25;}
+   points.push(...corners);cards.push({corners,depth});
+  }
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),maxY=Math.max(...ys),minY=Math.min(0,...ys),w=canvas.width,h=canvas.height,s=Math.min((w-50)/Math.max(1,maxX-minX),(h-40)/Math.max(1,maxY-minY));
+  const screen=([x,y])=>[w/2+(x-(minX+maxX)/2)*s,h-20-(y-minY)*s],p=n=>screen(project(n));
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#12211d';ctx.fillRect(0,0,w,h);ctx.lineCap='round';
   const color=materials[c.material]?.side||materials[c.material]?.top||'#92724d';
   for(const n of nodes){const a=p(n);for(const child of n.children){const b=p(child);ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,(n.radius+child.radius)*s);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}ctx.fillStyle=color;ctx.beginPath();ctx.arc(...a,Math.max(.6,n.radius*s),0,Math.PI*2);ctx.fill();if(n.root){ctx.strokeStyle=color;ctx.lineWidth=n.radius*2*s;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(a[0],a[1]+s*.5);ctx.stroke()}}
-  const leaves=foliageClusters(packTreeGraph(nodes),c,c.seed),origin=nodes[0].pos.map((v,i)=>v+nodes[0].offset[i]);for(const q of leaves){const a=p({pos:[q.x+origin[0],q.y+origin[1],q.z-.5],offset:[0,0,0]});ctx.fillStyle=c.foliageColor;ctx.globalAlpha=.88;ctx.beginPath();ctx.ellipse(a[0],a[1],Math.max(1,q.rx*s),Math.max(1,q.rz*s),0,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
-  status.textContent='1 objet · '+nodes.length+' points de croissance · '+leaves.length+' amas de feuillage · graine '+c.seed;
+  for(const {corners} of cards.sort((a,b)=>a.depth-b.depth)){
+   const [a,b,,d]=corners.map(screen),ux=b[0]-a[0],uy=b[1]-a[1],vx=a[0]-d[0],vy=a[1]-d[1];
+   if(Math.abs(ux*vy-uy*vx)<.15)continue;
+   ctx.save();ctx.transform(ux,uy,vx,vy,d[0],d[1]);ctx.drawImage(crown.image,0,0,1,1);ctx.restore();
+  }
+  status.textContent='1 objet · '+nodes.length+' points de croissance · '+crown.clusters.length+' zones de feuillage · '+cards.length+' cartes · graine '+c.seed;
  }
  function load(){const p=TREE_GENERATOR_PROFILES.find(p=>p.key===select.value)||TREE_GENERATOR_PROFILES[0],c=treeTypeConfig(p);material.value=c.material;for(const k of fields)field(k).value=c[k];adapt.checked=c.adaptCrowns;draw()}
  select.addEventListener('change',load);material.addEventListener('change',draw);for(const k of fields)field(k).addEventListener('input',draw);adapt.addEventListener('change',draw);

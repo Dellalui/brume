@@ -1,23 +1,21 @@
-# Prototype de feuillage par cartes alpha
+# Feuillage des arbres : cartes alpha et couronnes par essence
 
-## Portée
-Le rendu visible remplace les icosaèdres et cônes opaques par des cartes croisées découpées par alpha, inspirées du principe documenté par EZ-Tree. Le graphe de croissance, les ancres, les masques de plantation, les racines et les ombres simplifiées restent inchangés. Les textures sont générées par Brume en mémoire : aucun asset ou module tiers n'est redistribué, aucun CDN, aucune dépendance supplémentaire.
+## Périmètre
+Le rendu visible remplace les icosaèdres et cônes opaques par des cartes croisées découpées par alpha, inspirées du principe documenté par EZ-Tree. Le graphe de croissance, les racines, les collisions du bois, la destruction des branches et les ombres simplifiées restent séparés du rendu. Les textures sont générées par Brume en mémoire : aucun asset ou module tiers n'est redistribué, aucun CDN, aucune dépendance supplémentaire. Herbe et vent hors périmètre.
 
-- Atlas partagés : chêne, feuillu générique, feuilles fines, saule, aiguilles.
+## Couronnes
+- Nouvelles plantations : marqueur `foliageLayout: 2`, ancres distribuées le long des branches, exclusion des segments de tronc nus, couverture spatiale priorisée. Sapin et épicéa ont des étages plus bas, le cèdre des plateaux, le cyprès une forme colonnaire, le pin sylvestre un houppier haut.
+- Les dimensions et centres des ancres V2 ne dépendent pas de la hauteur restante après destruction. Les masques ne peuvent ni déplacer ni agrandir les ancres survivantes.
+- Les arbres sauvegardés V1 conservent leurs volumes validés ; ils bénéficient des cartes enrichies, mais une nouvelle plantation est nécessaire pour profiter de la nouvelle répartition. Les arbres anciens sans feuillage restent nus.
+- Atlas partagés : chêne, feuillu générique, feuilles fines, saule, sapin/cèdre, épicéa/mélèze, pin, cyprès.
 - LOD haut : deux cartes croisées par placement, au plus 2 688 triangles par arbre (48 amas x 14 placements x 4 triangles).
 - LOD bas : un plan sur deux placements du même motif déterministe, au plus 672 triangles.
-- Le rendu ne déborde pas des volumes locaux précédemment validés.
-- Les cartes ne projettent pas individuellement d'ombre ; le proxy existant est conservé.
+- Les cartes restent dans le disque de collision et les limites verticales des volumes précédemment validés ; les cartes individuelles ne projettent pas d'ombre, le proxy existant est conservé.
 - Les pixels transparents ne sélectionnent pas l'arbre lors du raycast.
-- Limite : les anciennes ancres peuvent rester clairsemées ; l'atelier 2D conserve son aperçu schématique. Pas de vent ni de nouvel étalement de couronne dans ce prototype.
+- L'atelier 2D projette les mêmes cartes et textures, avec cadrage du feuillage ; il ne reproduit pas l'éclairage WebGL.
 
-## Références
-- EZ-Tree : https://github.com/dgreenheck/ez-tree (MIT, principe des cartes croisées et LOD). L'API génère son propre squelette ; intégration du paquet complet écartée pour conserver les dégâts et l'adaptation de Brume.
-- THREE.Terrain : https://github.com/IceCreamYou/THREE.Terrain (module herbe, instancing, vent et LOD). L'intégration au terrain destructible de Brume reste à faire.
-- Vegetation : https://github.com/yomotsu/vegetation (LOD, végétation basse, données procédurales).
+## Référence
+EZ-Tree : https://github.com/dgreenheck/ez-tree (MIT, principe des cartes croisées et LOD). Le paquet complet génère son propre squelette ; son intégration a été écartée pour conserver les dégâts et l'adaptation de Brume.
 
 ## Validation avant fusion
-Exécuter npm test et npm run release. Comparer chêne, bouleau, saule, sapin, épicéa, pin sylvestre et cyprès en vue tactique et perspective, en variant les graines et la distance. Vérifier la destruction de branches, la plantation près d'un mur, les ombres et la sélection à travers les découpes. Mesurer draw calls, triangles, temps CPU/GPU et coût d'overdraw dans une forêt sur la même machine, à résolution identique. L'aspect visuel et les FPS ne sont pas garantis sans mesures navigateur.
-
-## Étape herbe (hors prototype)
-Réutiliser le maillage et l'animation de brins de THREE.Terrain, mais laisser le moteur de chunks de Brume choisir les surfaces végétales exposées. Employer des lots instanciés par chunk et niveau, invalider localement les lots lors des modifications, exclure les ombres individuelles. Tester en particulier les surfaces sous surplomb, la destruction de blocs, le chargement/déchargement de chunks et la vue tactique.
+Exécuter npm test et npm run release. Les tests couvrent les essences, variantes, plafonds de triangles, masques existants, stabilité après destruction et persistance. Comparer chêne, bouleau, saule, sapin, épicéa, pin sylvestre, cèdre et cyprès dans l'atelier et sur la carte, en variant graines et distance. Vérifier dégâts, plantation près d'un mur, ombres, sélection à travers les découpes. Mesurer draw calls, triangles, temps CPU/GPU et coût d'overdraw dans une forêt sur la même machine à résolution identique. Qualité visuelle et FPS non garantis sans mesures navigateur.

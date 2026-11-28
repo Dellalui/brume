@@ -1,7 +1,8 @@
 // Deterministic crown volumes for placement and damage; cutout cards for rendering.
 // The shadow pass still uses the original, deliberately coarse mesh.
-import {foliageCardGeometry} from './foliage-cards.mjs';
-export {foliageMaterial,installFoliagePicking} from './foliage-cards.mjs';
+import {foliageCardGeometry,foliageMaterial as makeFoliageMaterial} from './foliage-cards.mjs';
+export {installFoliagePicking} from './foliage-cards.mjs';
+export function foliageMaterial(T,input={}){return makeFoliageMaterial(T,{...input,...foliageConfig(input)})}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),num=(v,d,a,b)=>v!==''&&v!=null&&Number.isFinite(+v)?clamp(+v,a,b):d;
 const styles=['auto','none','dense','light','conifer','drooping'];
 export function foliageConfig(input={}){
@@ -73,16 +74,21 @@ function branchCrowns(graph,input,seed,all=false){
  }
  eligible.sort((a,b)=>b.priority-a.priority||a.seed-b.seed);
  if(all)return eligible;
- const cap=Math.min(48,Math.max(1,Math.round(12+c.foliageDensity*36))),selected=[];
- // Favor spatial coverage over spending the budget on a single branch.
- while(eligible.length&&selected.length<cap){
-  let best=0,score=-Infinity;
+ const cap=Math.min(48,Math.max(1,Math.round(12+c.foliageDensity*36))),selected=[],gaps=new Float64Array(eligible.length).fill(2.5),used=new Uint8Array(eligible.length);
+ // Incremental farthest-first selection, O(cap * candidates).
+ // Avoid spending the whole budget on a single branch.
+ while(selected.length<Math.min(cap,eligible.length)){
+  let best=-1,score=-Infinity;
   for(let i=0;i<eligible.length;i++){
-   const a=eligible[i],gap=selected.length?Math.min(...selected.map(b=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)/Math.max(.3,(a.rx+b.rx)*.5))):2;
-   const s=a.priority*.55+Math.min(2.5,gap);
+   if(used[i])continue;
+   const s=eligible[i].priority*.55+gaps[i];
    if(s>score){score=s;best=i;}
   }
-  selected.push(eligible.splice(best,1)[0]);
+  const b=eligible[best];used[best]=1;selected.push(b);
+  for(let i=0;i<eligible.length;i++)if(!used[i]){
+   const a=eligible[i],gap=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)/Math.max(.3,(a.rx+b.rx)*.5);
+   gaps[i]=Math.min(gaps[i],gap);
+  }
  }
  return selected;
 }
