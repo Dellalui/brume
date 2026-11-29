@@ -1,7 +1,9 @@
+import {minBlockHeight,maxGroundHeight} from './vertical-limits.mjs';
 import FastNoiseLite from './vendor/fast-noise-lite.mjs';
 // Natural columns are implicit solid heightfields; edits override the absolute
 // surface height. Versions 1 and 2 remain stable for saved worlds.
-export const GENERATOR_VERSION=3;
+export const GENERATOR_VERSION=4;
+export const MAX_OCEAN_DEPTH=128,MAX_MOUNTAIN_HEIGHT=256;
 export const LANDMASS_SCALE=16;
 export const TERRAIN_PRESETS=Object.freeze([
  {id:'continents',label:'Continents',scale:420,landmass:20,ocean:45,relief:65,roughness:45,lakes:30},
@@ -9,18 +11,18 @@ export const TERRAIN_PRESETS=Object.freeze([
  {id:'mountains',label:'Montagnes',scale:220,landmass:8,ocean:12,relief:100,roughness:65,lakes:20},
  {id:'plains',label:'Grandes plaines',scale:420,landmass:12,ocean:15,relief:22,roughness:25,lakes:35},
  {id:'lakes',label:'Pays des lacs',scale:240,landmass:8,ocean:25,relief:38,roughness:35,lakes:85}
-].map(Object.freeze));
+].map(p=>Object.freeze({...p,oceanDepth:MAX_OCEAN_DEPTH,mountainHeight:MAX_MOUNTAIN_HEIGHT})));
 const LEGACY_PRESETS=TERRAIN_PRESETS.map(p=>p.id==='continents'?{...p,scale:320}:p.id==='archipelago'?{...p,scale:150,ocean:68}:p);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 const number=(v,d,a,b)=>v!==''&&v!==null&&Number.isFinite(Number(v))?clamp(Math.round(Number(v)),a,b):d;
 export function hashSeed(seed){let h=2166136261;for(const c of String(seed)){h=Math.imul(h^c.charCodeAt(0),16777619)}return h|0}
 export function normalizeGeneration(input={}){
- const version=input.version===1||input.version===2?input.version:GENERATOR_VERSION,presets=version===1?LEGACY_PRESETS:TERRAIN_PRESETS;
+ const version=[1,2,3].includes(input.version)?input.version:GENERATOR_VERSION,presets=version===1?LEGACY_PRESETS:TERRAIN_PRESETS;
  const p=presets.find(p=>p.id===input.preset)||presets[0];
- return {version,preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),...(version>=3?{landmass:number(input.landmass,p.landmass,4,32)}:{}),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
+ return {version,preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),...(version>=3?{landmass:number(input.landmass,p.landmass,4,32)}:{}),...(version>=4?{oceanDepth:number(input.oceanDepth,p.oceanDepth,12,MAX_OCEAN_DEPTH),mountainHeight:number(input.mountainHeight,p.mountainHeight,24,MAX_MOUNTAIN_HEIGHT)}:{}),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
 }
-export const hasGeneratedTerrain=map=>[1,2,GENERATOR_VERSION].includes(map?.terrainGenerator?.version);
+export const hasGeneratedTerrain=map=>[1,2,3,GENERATOR_VERSION].includes(map?.terrainGenerator?.version);
 const landmassFactor=g=>g.version===1?1:g.version===2?4:number(g.landmass,LANDMASS_SCALE,4,32);
 export const landmassScale=g=>g.scale*landmassFactor(g);
 const contexts=new WeakMap();
@@ -59,13 +61,22 @@ function rawHeight(g,x,y){
  const basin=smooth(.28,.75,-c.basin.GetNoise(px,py));
  h-=basin*g.lakes/100*(3+5*(1-inland*.65));
  h+=c.detail.GetNoise(px,py)*rough*(.25+inland*.9);
- return clamp(h,-12,24);
+ h=clamp(h,-12,24);
+ // Stretch elevation rather than horizontal geography. Keep the shore.
+ if(g.version>=4){
+  const depth=g.oceanDepth??MAX_OCEAN_DEPTH,peak=g.mountainHeight??MAX_MOUNTAIN_HEIGHT;
+  if(h<-.5)return -.5+(h+.5)*(depth-.5)/11.5;
+  if(h>.5)return .5+(h-.5)*(peak-.5)/23.5;
+ }
+ return h;
 }
 // Both versions share the same sampler across the preview, gameplay and LOD.
 export function sampleSmoothHeight(g,x,y){return rawHeight(g,x,y);}
 export function sampleGeneratedTerrain(g,x,y){
- const height=clamp(Math.round(rawHeight(g,Math.floor(x)+.5,Math.floor(y)+.5)*2)/2,-12,24)||0;
- const material=height<=0.5?'sand':height>=20?'snow':height>=15?'stone':'grass';
+ const tall=g.version>=4,depth=tall?(g.oceanDepth??MAX_OCEAN_DEPTH):12,peak=tall?(g.mountainHeight??MAX_MOUNTAIN_HEIGHT):24;
+ const height=clamp(Math.round(rawHeight(g,Math.floor(x)+.5,Math.floor(y)+.5)*2)/2,-depth,peak)||0;
+ const rock=tall?peak*.46:15,snow=tall?peak*.70:20;
+ const material=height<=0.5?'sand':height>=snow?'snow':height>=rock?'stone':'grass';
  return {height,material,water:height<0?0:null};
 }
 // A bounded cache of individual cells avoids resampling the same column for
@@ -87,15 +98,22 @@ export function createTerrainGenerator(input,originX,originY){
  let chosen=[0,0],best=-Infinity;
  for(const [i,j]of candidates){
   const ox=Math.round(legacy?i*g.scale*.36:i*spawnStep),oy=Math.round(legacy?j*g.scale*.36:j*spawnStep);
-  const p=sampleGeneratedTerrain(g,originX+ox,originY+oy),score=p.height;
-  if(score>best){best=score;chosen=[ox,oy]}
-  if(p.height>=2&&p.height<=12&&[[2,0],[-2,0],[0,2],[0,-2]].every(([dx,dy])=>Math.abs(sampleGeneratedTerrain(g,originX+ox+dx,originY+oy+dy).height-p.height)<=1)){chosen=[ox,oy];break}
+  const p=sampleGeneratedTerrain(g,originX+ox,originY+oy);
+  if(g.version>=4){
+   const slope=Math.max(...[[2,0],[-2,0],[0,2],[0,-2]].map(([dx,dy])=>Math.abs(sampleGeneratedTerrain(g,originX+ox+dx,originY+oy+dy).height-p.height)));
+   const score=p.height>1?10000-Math.abs(p.height-12)-slope*12:p.height;
+   if(score>best){best=score;chosen=[ox,oy]}
+   if(p.height>=2&&p.height<=Math.max(12,g.mountainHeight*.25)&&slope<=1){chosen=[ox,oy];break}
+  }else{
+   const score=p.height;if(score>best){best=score;chosen=[ox,oy]}
+   if(p.height>=2&&p.height<=12&&[[2,0],[-2,0],[0,2],[0,-2]].every(([dx,dy])=>Math.abs(sampleGeneratedTerrain(g,originX+ox+dx,originY+oy+dy).height-p.height)<=1)){chosen=[ox,oy];break}
+  }
  }
  return Object.freeze({...g,offsetX:chosen[0],offsetY:chosen[1]});
 }
 export function generatedGroundValue(map,x,y,winter=map.environment?.season==='winter'){
  const base=naturalTerrainAt(map,x,y),edit=map.ground?.[Math.floor(x)+','+Math.floor(y)],paint=map.floor?.[Math.floor(x)+','+Math.floor(y)]||'';
- const height=Number.isFinite(edit)?clamp(edit,-16,24):base.height;
+ const height=Number.isFinite(edit)?clamp(edit,minBlockHeight(map),maxGroundHeight(map)):base.height;
  return {height,paint:paint||(base.material==='stone'?'#ffffff':''),type:height<base.height?2:paint?1:base.material==='sand'?4:base.material==='snow'||winter?3:base.material==='stone'?1:0,water:base.water!==null&&height<base.water?base.water:null};
 }
 export const TERRAIN_COLORS={grass:'#71964d',sand:'#d6bc7e',stone:'#969c96',snow:'#e1ece9',water:'#3c83ad'};

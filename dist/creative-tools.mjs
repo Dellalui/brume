@@ -17,12 +17,12 @@ export function targetCell(p){
  return{x:Math.floor(p.x-n.x*.001),y:Math.floor(p.y-n.y*.001),z:Math.floor(p.z-n.z*.001)};
 }
 // Expose the selected soil cube while preserving the soil above it as real blocks.
-export function excavate(map,x,y,z){x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);if(!W.activeCell(map,x,y)||z< -16||z>=W.groundAt(map,x,y))return false;const top=W.groundAt(map,x,y);W.prepareBlocks(map);map.ground??={};map.ground[W.cellKey(x,y)]=z;for(let h=z+1;h<top;h++)W.setBlock(map,x,y,h,h+1>=top?'grass':'dirt',Math.min(1,top-h));map.blockRevision=(map.blockRevision||0)+1;return true}
+export function excavate(map,x,y,z){x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);if(!W.activeCell(map,x,y)||z<W.minBlockHeight(map)||z>=W.groundAt(map,x,y))return false;const top=W.groundAt(map,x,y);W.prepareBlocks(map);map.ground??={};map.ground[W.cellKey(x,y)]=z;for(let h=z+1;h<top;h++)W.setBlock(map,x,y,h,h+1>=top?'grass':'dirt',Math.min(1,top-h));map.blockRevision=(map.blockRevision||0)+1;return true}
 export function brushBox(p,config,remove=false){const size=W.clamp(Math.round(config.size||3),1,9),height=config.shape==='sphere'?size:W.clamp(Math.round(config.height||1),1,9),target=targetCell(p);if(!target)return null;let at=remove?target:p.adjacent||{x:Math.floor(p.x),y:Math.floor(p.y),z:Math.floor(p.z)};return{x:Math.floor(at.x)-Math.floor(size/2),y:Math.floor(at.y)-Math.floor(size/2),z:config.shape==='sphere'?Math.floor(at.z)-Math.floor(height/2):Math.floor(at.z),w:size,d:size,h:height}}
 const cellId=p=>[p.x,p.y,p.z].join(',');
 export function planEdit(map,box,config,remove=false){
  BT.validateZone(box,1);
- const cells=BT.zoneCells(box,config.shape||'box').filter(p=>W.activeCell(map,p.x,p.y)&&p.z>=-16&&p.z<32);
+ const cells=BT.zoneCells(box,config.shape||'box').filter(p=>W.activeCell(map,p.x,p.y)&&p.z>=W.minBlockHeight(map)&&p.z<W.maxBlockHeight(map));
  const cellKeys=new Set(cells.map(cellId)),removed=new Set(),blocked=new Set(),customAt=new Map();
  const lockedGroups=new Set(map.groups.filter(g=>g.locked).map(g=>g.id)),mask=config.mask||'all';
  let skipped=0;

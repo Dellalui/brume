@@ -3,8 +3,8 @@ import {GENERATOR_VERSION,createTerrainGenerator,normalizeGeneration,landmassSca
 import * as W from '../dist/world.mjs';
 import {assemble,partition} from '../dist/world-storage.mjs';
 const x=131072,y=131072,seed='vast-archipelago';
-const a=createTerrainGenerator({preset:'archipelago',seed},x,y);
-assert.equal(GENERATOR_VERSION,3);assert.equal(a.version,3);
+const a=createTerrainGenerator({version:3,preset:'archipelago',seed},x,y);
+assert.equal(a.version,3);
 assert.equal(a.scale,250);assert.equal(a.landmass,16);assert.equal(landmassScale(a),4000);
 assert.equal(landmassScale(createTerrainGenerator({preset:'continents',seed},x,y)),8400);
 assert.equal(normalizeGeneration({landmass:100}).landmass,32);

@@ -40,7 +40,7 @@ export function buildReliefSector(src,args){
 export function createReliefSectorPlans(){
  let state=null,builds=0,hits=0;
  function prepare(opts,scope,occ,region,origin,size,cut,edit,imageKey){
-  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??32;
+  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map);
   // New and legacy maps may omit revision counters. Impact tokens use zero
   // for missing counters, so compare and store the same canonical values.
   const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0;

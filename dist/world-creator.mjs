@@ -8,7 +8,7 @@ const skyPresets=[
  ['fairy','Féerique','#3f618f','#b9c2ec','#e5d8ff'],
  ['grey','Gris / orageux','#52677b','#b4c0c5','#b2bec9']
 ];
-const fields=['scale','landmass','ocean','relief','roughness','lakes'];
+const fields=['scale','landmass','ocean','oceanDepth','relief','mountainHeight','roughness','lakes'];
 const defaults=TERRAIN_PRESETS[0];
 export function configureNewWorld(map,{generation=null,appearance={}}={}){
  if(generation)map.terrainGenerator=generation;
@@ -24,7 +24,7 @@ export function configureNewWorld(map,{generation=null,appearance={}}={}){
 export function generationLabel(map){if(!map.terrainGenerator)return 'Plat';return TERRAIN_PRESETS.find(p=>p.id===map.terrainGenerator.preset)?.label||'Personnalisé'}
 export function mountWorldCreator(doc){
  const el=id=>doc.getElementById(id),terrain=el('newWorldTerrain'),preset=el('newWorldPreset'),sky=el('newWorldSkyPreset'),weather=el('newWorldWeather'),preview=el('newWorldPreview');
- const names={scale:'Scale',landmass:'Landmass',ocean:'Ocean',relief:'Relief',roughness:'Roughness',lakes:'Lakes'},field=k=>el('newWorld'+names[k]);
+ const names={scale:'Scale',landmass:'Landmass',ocean:'Ocean',oceanDepth:'OceanDepth',relief:'Relief',mountainHeight:'MountainHeight',roughness:'Roughness',lakes:'Lakes'},field=k=>el('newWorld'+names[k]);
  const option=(select,value,label)=>{const o=doc.createElement('option');o.value=value;o.textContent=label;select.append(o)};
  for(const p of TERRAIN_PRESETS)option(preset,p.id,p.label);option(preset,'custom','Personnalisé');
  for(const [id,label]of skyPresets)option(sky,id,label);option(sky,'custom','Personnalisé');
@@ -52,7 +52,7 @@ export function mountWorldCreator(doc){
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
    const p=sampleGeneratedTerrain(g,ox+(x+.5)*spanX/w,oy+(y+.5)*spanY/h);
    min=Math.min(min,p.height);max=Math.max(max,p.height);if(p.water!==null)wet++;
-   const hex=TERRAIN_COLORS[p.water!==null?'water':p.material],n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*(p.height+12)/12:.78+.22*Math.max(0,p.height)/24,i=(y*w+x)*4;
+   const hex=TERRAIN_COLORS[p.water!==null?'water':p.material],n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*Math.max(0,1+p.height/(g.oceanDepth||12)):.78+.22*Math.min(1,Math.max(0,p.height)/(g.mountainHeight||24)),i=(y*w+x)*4;
    img.data[i]=Math.round((n>>16&255)*shade);img.data[i+1]=Math.round((n>>8&255)*shade);img.data[i+2]=Math.round((n&255)*shade);img.data[i+3]=255;
   }
   ctx.putImageData(img,0,0);const px=(d.x-ox)/spanX*w,py=(d.y-oy)/spanY*h;ctx.strokeStyle='#f9e7b7';ctx.lineWidth=1;ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(px-6,py);ctx.lineTo(px+6,py);ctx.moveTo(px,py-6);ctx.lineTo(px,py+6);ctx.stroke();
@@ -60,7 +60,7 @@ export function mountWorldCreator(doc){
  }
  function refresh(){
   const generated=terrain.value==='generated';el('newWorldGeneration').hidden=!generated;
-  for(const k of fields){const v=field(k);el(v.id+'Value').textContent=v.value+(k==='scale'?' cases':k==='landmass'?' ×':' %')}
+  for(const k of fields){const v=field(k);el(v.id+'Value').textContent=v.value+(['scale','oceanDepth','mountainHeight'].includes(k)?' cases':k==='landmass'?' ×':' %')}
   if(frame)cancelAnimationFrame(frame);frame=generated?requestAnimationFrame(draw):0;
  }
  function applyPreset(){const p=TERRAIN_PRESETS.find(p=>p.id===preset.value);if(p)for(const k of fields)field(k).value=p[k];refresh()}

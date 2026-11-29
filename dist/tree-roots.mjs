@@ -24,11 +24,11 @@ export function rootSurface(map,x,y,near,maxStep=1.25){
  const ground=W.groundAt(map,x,y),column=map.blocks?.[W.cellKey(x,y)]||{},tops=[ground];
  for(const [base,mat] of Object.entries(column))if(W.BLOCKS[mat]?.solid)tops.push(+base+W.blockSize(map,x,y,+base));
  // No jumping to the roof of a tall wall or crossing a sealed overhang.
- return tops.filter(z=>Math.abs(z-near)<=maxStep+.001&&z>=-16&&z<=31.8&&![.015,.08,.18].some(d=>W.BLOCKS[W.blockAt(map,x,y,z+d)]?.solid)).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near)||b-a)[0]??null;
+ return tops.filter(z=>Math.abs(z-near)<=maxStep+.001&&z>=W.minBlockHeight(map)&&z<=W.maxBlockHeight(map)-.2&&![.015,.08,.18].some(d=>W.BLOCKS[W.blockAt(map,x,y,z+d)]?.solid)).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near)||b-a)[0]??null;
 }
 function air(map,p){
  const [x,y,z]=p;
- return W.activeCell(map,x,y)&&z>=W.groundAt(map,x,y)-.001&&z<=32&&!W.BLOCKS[W.blockAt(map,x,y,z+.001)]?.solid;
+ return W.activeCell(map,x,y)&&z>=W.groundAt(map,x,y)-.001&&z<=W.maxBlockHeight(map)&&!W.BLOCKS[W.blockAt(map,x,y,z+.001)]?.solid;
 }
 // Collision with constructed objects remains conservative. Terrain itself
 // is tested along the centerline, permitting shallow contact/embedding of
@@ -36,7 +36,7 @@ function air(map,p){
 function edgeClear(map,a,b,r,blocked){
  const l=distance(a,b),steps=Math.max(1,Math.ceil(l/.075));
  for(let i=0;i<=steps;i++)if(!air(map,lerp(a,b,i/steps)))return false;
- const pad=r+.08+.08*l,x=Math.min(a[0],b[0])-pad,y=Math.min(a[1],b[1])-pad,z=Math.max(-16,Math.min(a[2],b[2])-pad);
+ const pad=r+.08+.08*l,x=Math.min(a[0],b[0])-pad,y=Math.min(a[1],b[1])-pad,z=Math.max(W.minBlockHeight(map),Math.min(a[2],b[2])-pad);
  return !blocked({x,y,w:Math.abs(a[0]-b[0])+2*pad,d:Math.abs(a[1]-b[1])+2*pad,baseZ:z,height:Math.max(a[2],b[2])+pad-z});
 }
 function boundary(a,b){

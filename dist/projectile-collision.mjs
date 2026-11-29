@@ -1,3 +1,4 @@
+import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Continuous collision for fictional VFX projectiles, using live world data.
 // A segment traverses only crossed XY columns and nearby static colliders;
 // no dependency on visible chunks, rendered geometry, or the camera.
@@ -12,7 +13,7 @@ function interval(p,d,min,max,lo,hi){
 }
 function worldInterval(map,from,d,maximum){
  let t=[0,maximum];
- for(const [k,min,max]of [['x',0,map.width],['y',0,map.height],['z',-16,32]]){
+ for(const [k,min,max]of [['x',0,map.width],['y',0,map.height],['z',minBlockHeight(map),maxBlockHeight(map)]]){
   t=interval(from[k],d[k],min,max,...t);if(!t)return null;
  }
  return t;
@@ -79,7 +80,7 @@ export function traceProjectile(map,from,to,W){
   const end=Math.min(finish,nx,ny);
   if(end>=t-EPS&&W.activeCell(map,x,y)){
    const ground=W.groundAt(map,x,y);
-   if(ground> -16)record(verticalEntry(from.z,d.z,-16,ground,t,end),'ground',null,x,y);
+   if(ground>minBlockHeight(map))record(verticalEntry(from.z,d.z,minBlockHeight(map),ground,t,end),'ground',null,x,y);
    for(const [base,material]of Object.entries(map.blocks?.[x+','+y]||{})){
     if(!W.BLOCKS[material]?.solid)continue;
     const z=Number(base),h=W.blockSize(map,x,y,z);

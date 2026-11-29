@@ -118,7 +118,7 @@ export function placementError(map,objects){
  if(!objects.length)return'Choisissez un élément dans l’inventaire.';
  for(const o of objects){
   const plan=treePlantingPlan(o);if(plan?.error)return plan.error;
-  const z=W.elevation(o,map);if(!Number.isFinite(z)||z< -16||z+(o.height||1)>32)return'Altitude autorisée : de −16 à +32.';
+  const z=W.elevation(o,map);if(!Number.isFinite(z)||z<W.minBlockHeight(map)||z+(o.height||1)>W.maxBlockHeight(map))return'Altitude autorisée : de '+W.minBlockHeight(map)+' à '+W.maxBlockHeight(map)+'.';
   const error=W.placementError(map,o);if(error)return error;
   if(!['block','build_door','tree'].includes(o.type))continue;
   for(const other of map.objects){const effective=plan?.replacements.get(other.id)||other;if(['block','build_door','tree'].includes(effective.type)&&effective.id!==o.id&&overlap(o,effective,map))return effective.type==='tree'||o.type==='tree'?'Un arbre occupe ce volume.':'Ce volume est déjà occupé.';}

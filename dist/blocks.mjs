@@ -1,3 +1,4 @@
+import {minBlockHeight,maxBlockHeight,maxGroundHeight} from './vertical-limits.mjs';
 import {activeCell} from './chunk-index.mjs';
 import {hasGeneratedTerrain,naturalTerrainAt} from './terrain-generator.mjs';
 import {blockTops,placedBodyClear,placedRayClear} from './placed-geometry.mjs';
@@ -18,7 +19,7 @@ export function prepareBlocks(map){if(map.blocks)return;map.blocks={};for(let[k,
 export function groundAt(map,x,y){
  const edit=map.ground?.[key(x,y)];
  if(!hasGeneratedTerrain(map))return Math.max(MIN_BLOCK_HEIGHT,Math.min(0,edit??0));
- return Number.isFinite(edit)?Math.max(MIN_BLOCK_HEIGHT,Math.min(24,edit)):naturalTerrainAt(map,x,y).height;
+ return Number.isFinite(edit)?Math.max(minBlockHeight(map),Math.min(maxGroundHeight(map),edit)):naturalTerrainAt(map,x,y).height;
 }
 export const blockSize=(map,x,y,z)=>map.blockHeights?.[key(x,y)+','+z]===.5?.5:1;
 export function blockBase(map,x,y,z){let c=map.blocks?.[key(x,y)];if(!c)return null;for(let base of [Math.floor(z*2)/2,Math.floor(z*2)/2-.5])if(c[base]&&z>=base&&z<base+blockSize(map,x,y,base)-.00001)return base;return null}
@@ -26,7 +27,7 @@ export const blockAt=(map,x,y,z)=>{let base=blockBase(map,x,y,z);return base===n
 export const solidAt=(map,x,y,z)=>z<groundAt(map,x,y)||!!BLOCKS[blockAt(map,x,y,z)]?.solid;
 export function blockHeight(map,x,y){let c=map.blocks?.[key(x,y)];if(!c)return Math.max(groundAt(map,x,y),...blockTops(map,x,y));return Math.max(groundAt(map,x,y),...blockTops(map,x,y),...Object.keys(c).filter(z=>BLOCKS[c[z]]?.solid).map(z=>Number(z)+blockSize(map,x,y,+z)))}
 export function clearBody(map,x,y,z,height=1.6){
- if(!Number.isFinite(z)||z<groundAt(map,x,y)||z>MAX_BLOCK_HEIGHT||!placedBodyClear(map,x,y,z,height))return false;
+ if(!Number.isFinite(z)||z<groundAt(map,x,y)||z>maxBlockHeight(map)||!placedBodyClear(map,x,y,z,height))return false;
  for(const [base,kind] of Object.entries(map.blocks?.[key(x,y)]||{})){
   if(BLOCKS[kind]?.solid&&+base<z+height-.001&&+base+blockSize(map,x,y,+base)>z+.001)return false;
  }
@@ -34,8 +35,8 @@ export function clearBody(map,x,y,z,height=1.6){
 }
 export function surfaces(map,x,y,height=1.6){let c=map.blocks?.[key(x,y)]||{},zs=[groundAt(map,x,y),...blockTops(map,x,y),...Object.keys(c).filter(z=>BLOCKS[c[z]]?.solid).map(z=>+z+blockSize(map,x,y,+z))];return [...new Set(zs)].filter(z=>clearBody(map,x,y,z,height)).sort((a,b)=>a-b)}
 export function surfaceNear(map,x,y,z=0,step=Infinity,height=1.6){return surfaces(map,x,y,height).filter(h=>Math.abs(h-z)<=step).sort((a,b)=>Math.abs(a-z)-Math.abs(b-z)||b-a)[0]}
-export function digGround(map,x,y,amount=1){if(![x,y,amount].every(Number.isFinite))return false;x=Math.floor(x);y=Math.floor(y);if(x<0||y<0||x>=map.width||y>=map.height||!activeCell(map,x,y))return false;let old=groundAt(map,x,y),next=Math.max(MIN_BLOCK_HEIGHT,old-(amount===.5?.5:1));if(next===old)return false;map.ground??={};map.ground[key(x,y)]=next;map.blockRevision=(map.blockRevision||0)+1;return true}
-export function setBlock(map,x,y,z,material,height=1){if(![x,y,z,height].every(Number.isFinite))return false;x=Math.floor(x);y=Math.floor(y);z=Math.floor(z*2)/2;height=height===.5?.5:1;if(x<0||y<0||x>=map.width||y>=map.height||z<MIN_BLOCK_HEIGHT||z+height>MAX_BLOCK_HEIGHT||!activeCell(map,x,y))return false;if(material&&!BLOCKS[material])return false;prepareBlocks(map);let k=key(x,y),base=blockBase(map,x,y,z);if(!material){if(base===null)return false;delete map.blocks[k][base];if(map.blockActivations)delete map.blockActivations[k+','+base];if(map.blockHeights)delete map.blockHeights[k+','+base];if(!Object.keys(map.blocks[k]).length)delete map.blocks[k]}else{if(base===z&&map.blocks[k]?.[base]===material&&blockSize(map,x,y,z)===height)return false;map.blocks[k]??={};for(let old of Object.keys(map.blocks[k]))if(+old<z+height&&+old+blockSize(map,x,y,+old)>z){delete map.blocks[k][old];if(map.blockActivations)delete map.blockActivations[k+','+old];if(map.blockHeights)delete map.blockHeights[k+','+old]}map.blocks[k][z]=material;map.blockHeights??={};if(height===.5)map.blockHeights[k+','+z]=.5;else delete map.blockHeights[k+','+z];if(z<groundAt(map,x,y)){map.ground??={};map.ground[k]=z}}
+export function digGround(map,x,y,amount=1){if(![x,y,amount].every(Number.isFinite))return false;x=Math.floor(x);y=Math.floor(y);if(x<0||y<0||x>=map.width||y>=map.height||!activeCell(map,x,y))return false;let old=groundAt(map,x,y),next=Math.max(minBlockHeight(map),old-(amount===.5?.5:1));if(next===old)return false;map.ground??={};map.ground[key(x,y)]=next;map.blockRevision=(map.blockRevision||0)+1;return true}
+export function setBlock(map,x,y,z,material,height=1){if(![x,y,z,height].every(Number.isFinite))return false;x=Math.floor(x);y=Math.floor(y);z=Math.floor(z*2)/2;height=height===.5?.5:1;if(x<0||y<0||x>=map.width||y>=map.height||z<minBlockHeight(map)||z+height>maxBlockHeight(map)||!activeCell(map,x,y))return false;if(material&&!BLOCKS[material])return false;prepareBlocks(map);let k=key(x,y),base=blockBase(map,x,y,z);if(!material){if(base===null)return false;delete map.blocks[k][base];if(map.blockActivations)delete map.blockActivations[k+','+base];if(map.blockHeights)delete map.blockHeights[k+','+base];if(!Object.keys(map.blocks[k]).length)delete map.blocks[k]}else{if(base===z&&map.blocks[k]?.[base]===material&&blockSize(map,x,y,z)===height)return false;map.blocks[k]??={};for(let old of Object.keys(map.blocks[k]))if(+old<z+height&&+old+blockSize(map,x,y,+old)>z){delete map.blocks[k][old];if(map.blockActivations)delete map.blockActivations[k+','+old];if(map.blockHeights)delete map.blockHeights[k+','+old]}map.blocks[k][z]=material;map.blockHeights??={};if(height===.5)map.blockHeights[k+','+z]=.5;else delete map.blockHeights[k+','+z];if(z<groundAt(map,x,y)){map.ground??={};map.ground[k]=z}}
 map.blockRevision=(map.blockRevision||0)+1;return true}
 export function voxelRayClear(map,a,b,z0,z1){
  if(![a.x,a.y,b.x,b.y,z0,z1].every(Number.isFinite)||!placedRayClear(map,a,b,z0,z1))return false;

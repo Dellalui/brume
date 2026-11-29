@@ -1,3 +1,4 @@
+import {maxBlockHeight} from './vertical-limits.mjs';
 import {nearbyBlocks,containsBlock} from './placed-geometry.mjs';
 import {PRESETS,throwConfig} from './throw-effects.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
@@ -94,8 +95,8 @@ export function crossedActivations(map,actor,from,to,W){
 }
 // Visuals originate above a surviving solid trigger instead of inside its
 // opaque material. Terrain damage retains the original impact center.
-export function activationVisualPoint(block,survives){
- return {...block.point,z:Math.min(32,block.point.z+(survives?(block.height||1)/2+.06:0))};
+export function activationVisualPoint(block,survives,map=null){
+ return {...block.point,z:Math.min(maxBlockHeight(map),block.point.z+(survives?(block.height||1)/2+.06:0))};
 }
 // Timers use a monotonic clock and do not keep requestAnimationFrame alive.
 // Each entry is bound to its actual block and its configuration instance.

@@ -1,3 +1,4 @@
+import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
 import {normalizeLiquidStyle,liquidVertexStyle} from './liquid-style.mjs';
 export const LIQUID_RANGE=Object.freeze({"water":7,"lava":3});
@@ -42,7 +43,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  if(!sources.length&&!irregular.length)return {cells:[],irregular:[],generated:0,limited:false};
  const queue=sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind)).slice();
  const empty=(x,y,z)=>{
-  if(!active(x,y)||z< -16-EPS||z+.5>32+EPS||z<W.groundAt(map,x,y)-EPS)return false;
+  if(!active(x,y)||z<minBlockHeight(map)-EPS||z+.5>maxBlockHeight(map)+EPS||z<W.groundAt(map,x,y)-EPS)return false;
   const k=col(x,y);
   if(!columns.has(k)){
    const spans=Object.entries(map.blocks?.[k]||{}).filter(([,kind])=>W.BLOCKS[kind]).map(([base])=>[+base,+base+W.blockSize(map,x,y,+base)]);

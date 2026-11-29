@@ -1,3 +1,4 @@
+import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
@@ -27,7 +28,7 @@ export function distanceToBox(point,x,y,z,w,d,h,angle=0){
  return Math.hypot(Math.max(0,Math.abs(lx)-w/2),Math.max(0,Math.abs(ly)-d/2),Math.max(z-point.z,point.z-z-h,0));
 }
 export function validImpact(map,point,W){
- return !!point&&[point.x,point.y,point.z].every(Number.isFinite)&&point.z>=-16.01&&point.z<=32.01&&W.activeCell(map,point.x,point.y);
+ return !!point&&[point.x,point.y,point.z].every(Number.isFinite)&&point.z>=minBlockHeight(map)-.01&&point.z<=maxBlockHeight(map)+.01&&W.activeCell(map,point.x,point.y);
 }
 // Gameplay resistance in arbitrary power units; no real-world explosive model.
 export const MATERIAL_HARDNESS=Object.freeze({grass:.6,dirt:.6,sand:.35,gravel:.8,clay:.9,snow:.25,mud:.4,stone:1.5,cobble:1.4,granite:2.8,marble:2.2,slate:1.8,coal:1.6,iron:3,copper:2.4,gold:2,crystal:2.5,oak:1.2,pinewood:1,birchwood:1,planks:.8,darkplanks:.8,paleplanks:.8,brick:1.6,stonebrick:2,sandstone:1.1,tile:.9,leaves:.2,darkleaves:.2,hay:.2,cactus:.5,ice:.7,glass:.35,water:.15,lava:.15,basalt:3,infernal:2.5,ash:.3,magma:2,obsidian:5,soul:.6,hellbrick:2.5,glowstone:1.2});
@@ -181,7 +182,7 @@ export function planImpact(map,point,item,W,shared=null){
   const hx=Math.max(x-point.x,point.x-x-1,0),hy=Math.max(y-point.y,point.y-y-1,0);
   if(shape==='cube'?Math.max(hx,hy)>r:hx*hx+hy*hy>r*r)continue;
   const ground=W.groundAt(map,x,y);
-  if(ground>-16){
+  if(ground>minBlockHeight(map)){
    const directColumn=groundHit&&x===contact.cell[0]&&y===contact.cell[1],directTop=directColumn?Math.min(ground,Math.floor((point.z+EPS)*2)/2+.5):null;
    const first=impactVolumeDistance(point,shape,r,x,y,ground-.5,1,1,.5);
    // A cliff is implicit soil. On a lateral hit examine the half-layers
@@ -191,7 +192,7 @@ export function planImpact(map,point,item,W,shared=null){
     if(index.groundLocked(x,y)){if(first<=r||directColumn||canCutSide&&point.z-r<ground)plan.protectedCount++}
     else{
      const top=canCutSide?Math.min(ground,Math.floor((point.z+r+.5)*2)/2):ground;
-     for(let z=top;z>-16&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
+     for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
       const direct=directColumn&&z===directTop;
       const distance=direct?0:impactVolumeDistance(point,shape,r,x,y,z-.5,1,1,.5),remaining=cfg.power-distance-materialHardness('dirt');
       if(remaining<0){if(canCutSide)continue;break}
@@ -242,7 +243,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
   const key=b.x+','+b.y,column=map.blocks?.[key];
   if(!column||column[b.z]!==b.material||locks.has(map.blockGroups?.[b.key]))continue;
   if(!touched.has(key))touched.set(key,W.activeCell(map,b.x,b.y));
-  if(!touched.get(key)||!Number.isFinite(b.z)||b.z< -16||b.z>=32)continue;
+  if(!touched.get(key)||!Number.isFinite(b.z)||b.z<minBlockHeight(map)||b.z>=maxBlockHeight(map))continue;
   delete column[b.z];if(map.blockGroups)delete map.blockGroups[b.key];if(map.blockHeights)delete map.blockHeights[b.key];if(map.blockActivations)delete map.blockActivations[b.key];
   changes?.voxels.push(b.key);count++;
  }
@@ -256,7 +257,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
   let z=W.groundAt(map,x,y),n=0;
   const originalTop=z;
   if(items.some(b=>b.lateral)&&Number.isInteger(z*2)){
-   const removed=new Set(items.map(b=>b.z).filter(top=>Number.isInteger(top*2)&&top<=z&&top>-16));
+   const removed=new Set(items.map(b=>b.z).filter(top=>Number.isInteger(top*2)&&top<=z&&top>minBlockHeight(map)));
    if(removed.size){
     z=Math.min(...removed)-.5;n=removed.size;
     map.ground??={};map.ground[key]=z;
@@ -272,7 +273,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
      base+=height;
     }
    }
-  }else for(const b of items.sort((a,b)=>b.z-a.z))if(b.z===z&&z>-16){z=Math.max(-16,z-.5);n++}
+  }else for(const b of items.sort((a,b)=>b.z-a.z))if(b.z===z&&z>minBlockHeight(map)){z=Math.max(minBlockHeight(map),z-.5);n++}
   if(n){supportColumns.add(key);map.ground??={};map.ground[key]=z;map.blockRevision=(map.blockRevision||0)+n;count+=n;if(changes){changes.ground+=n;for(let i=0;i<n;i++)changes.groundColumns?.push(key)}}
  }
  const ids=new Set(plan.objects.map(o=>o.id));

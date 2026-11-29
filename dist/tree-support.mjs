@@ -14,7 +14,7 @@ function solidBelow(map,x,y,z,W,extra){
  if(!W.activeCell(map,x,y))return false;
  // The probe is just below the visible trunk's lower cap. Half voxels,
  // negative ground levels and actual tops of shaped blocks all count.
- if(z-GAP<W.groundAt(map,x,y)&&W.groundAt(map,x,y)>-16)return true;
+ if(z-GAP<W.groundAt(map,x,y)&&W.groundAt(map,x,y)>W.minBlockHeight(map))return true;
  if(W.BLOCKS[W.blockAt(map,x,y,z-GAP)]?.solid)return true;
  const candidates=extra?.length?[...nearbyBlocks(map,x,y),...extra]:nearbyBlocks(map,x,y);
  for(const o of candidates){

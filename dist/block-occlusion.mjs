@@ -1,3 +1,4 @@
+import {maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
 import {hasBlockForm} from './block-forms.mjs';
 const EPS=1e-6,BUCKET=4;
@@ -16,7 +17,7 @@ function covered(a,b,c,d,rects){
 }
 const SECTOR=16,sector=(x,y)=>Math.floor(x/SECTOR)+','+Math.floor(y/SECTOR);
 const append=(map,k,value)=>{let list=map.get(k);if(!list)map.set(k,list=[]);list.push(value)};
-function prepareBlockOcclusion(map,{region=null,slice=32,mode='mj',columns=Object.entries(map.blocks||{}),objects=map.objects}={}){
+function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='mj',columns=Object.entries(map.blocks||{}),objects=map.objects}={}){
  const boxes=[],grid=new Map(),partialGrid=new Map(),unitOwners=new Map(),groups=new Map(map.groups.map(g=>[g.id,g]));
  const add=b=>{
   b.unit=b.min.every((v,i)=>Math.abs(v-Math.round(v))<EPS&&Math.abs(b.max[i]-v-1)<EPS)?b.min.map(Math.round):null;
@@ -129,7 +130,7 @@ export function createChunkOcclusionCache(){
   index.boxes.length=0; // groups own the live boxes; do not retain removed geometry globally
   return state={map,revision,slice,mode,chunks:map.chunks,blocks:map.blocks,objects:map.objects,index,groups,voxelById,placedById,voxelSectors,placedSpatial,voxelDependents,placedDependents,fixedElevation:map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ))};
  }
- function collect(map,{region=null,objects=map.objects,slice=32,mode='mj',epoch=0}={}){
+ function collect(map,{region=null,objects=map.objects,slice=maxBlockHeight(map),mode='mj',epoch=0}={}){
   const s=prepare(map,slice,mode,epoch),activeObjects=new Set(objects.map(o=>o.id)),activeVoxel=k=>!region||region.chunks.has(k),active=b=>b.voxel?activeVoxel(b.sector):activeObjects.has(b.id);
   const hasUnit=k=>s.index.unitOwners.get(k)?.some(active)??false;
   const wanted=region?new Set(region.chunks):new Set(s.groups.keys());

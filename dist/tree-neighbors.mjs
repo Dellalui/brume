@@ -23,7 +23,7 @@ function obstacleQuery(map,o){
   else insert({x:b.x,y:b.y,w:b.w,d:b.h,baseZ:tz,height:t.height||1});
  }
  function blocked(b,objectsOnly=false){
-  if(b.baseZ<-16||b.baseZ+b.height>32||!overhang&&(b.x<0||b.y<0||b.x+b.w>map.width||b.y+b.d>map.height))return true;
+  if(b.baseZ<W.minBlockHeight(map)||b.baseZ+b.height>W.maxBlockHeight(map)||!overhang&&(b.x<0||b.y<0||b.x+b.w>map.width||b.y+b.d>map.height))return true;
   const seen=new Set();
   for(let x=Math.floor(b.x/cell);x<=Math.floor((b.x+b.w)/cell);x++)for(let y=Math.floor(b.y/cell);y<=Math.floor((b.y+b.d)/cell);y++)for(const v of bins.get(key(x,y))||[]){if(seen.has(v))continue;seen.add(v);if(boxIntersects(b,v))return true}
   for(let x=Math.floor(b.x);x<Math.ceil(b.x+b.w);x++)for(let y=Math.floor(b.y);y<Math.ceil(b.y+b.d);y++){
