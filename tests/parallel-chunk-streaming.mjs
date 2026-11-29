@@ -32,7 +32,7 @@ try{
  }
  assert(entering,'test region has an incoming natural tree');
  map.objects.push(entering);map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;
- const coldBefore=r.stats().forestModelsCold;
+ const coldBefore=r.stats().forestModelsCold,nearFallbacks=r.stats().nearVegetationPlanFallbacks;
  for(let i=0;i<6&&!r.stats().chunkWorkerSubmitted;i++)r.render(opts);
  assert.equal(workers.length,2);assert.equal(r.stats().chunkWorkerPeak,2);
  assert.equal(r.debug().renderRegion,initial,'keep the old window during background work');
@@ -48,6 +48,7 @@ try{
   const before=r.stats().chunkWorkerApplied,prepared=r.stats().forestModelsPrepared;r.render(opts);assert(r.stats().chunkWorkerApplied-before<=1);assert(r.stats().forestModelsPrepared-prepared<=1);
  }
  assert.notEqual(r.debug().renderRegion,initial,'prepared chunks published');
+ assert.equal(r.stats().nearVegetationPlanCommits,1,'incoming near plan consumed rather than synchronously rebuilt');assert.equal(r.stats().nearVegetationPlanFallbacks,nearFallbacks);assert(r.stats().nearVegetationPlanSlices>0);
  assert.equal(r.stats().forestModelsPrepared,1);assert.equal(r.stats().forestModelsReused,1);assert.equal(r.stats().forestModelsCold,coldBefore,'incoming tree is not built during region publication');
  assert(r.debug().cache.has(entering.id));
  assert(r.stats().chunkWorkerApplied>0);assert.equal(r.stats().chunkWorkerFailures,0);assert(wakes>0);

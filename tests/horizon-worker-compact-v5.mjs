@@ -6,7 +6,7 @@ import {horizonPlan} from '../dist/horizon-lod.mjs';
 import {indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {createRenderRegion} from '../dist/render-region.mjs';
 import {biomeVegetationCandidates,biomeVegetationSites,filterBiomeVegetationSites} from '../dist/biome-vegetation.mjs';
-import {horizonSurfaceSpecs,packHorizonSector} from '../dist/surface-sectors.mjs';
+import {horizonSurfaceSpecs,packHorizonSector,unpackSurfaceMatrices,packedSurfaceCount} from '../dist/surface-sectors.mjs';
 import {mergeNaturalWaterRects} from '../dist/natural-water.mjs';
 const map=W.newInfiniteMap('compact-v5','Compact V5');W.prepareBlocks(map);
 const {x,y}=W.mapSpawn(map);
@@ -49,6 +49,24 @@ try{
  self.onmessage({data:{...cachedRequest,id:11}});assert(!response.error,response.error);
  const firstCached=response.plan,known=firstCached.packedSectors.map(s=>[s.key,s.signature]);
  assert(firstCached.sectorTransferBytes>0);assert.equal(firstCached.sectorCacheReuses,0);
+ let legacyBytes=0;
+ for(let i=0;i<mergedSpecs.length;i++){
+  const legacy=packHorizonSector(mergedSpecs[i],map.environment?.season,true),wire=firstCached.packedSectors[i];
+  if(legacy.ground){
+   assert.equal(wire.ground.stride,5);assert.equal(wire.ground.matrices,undefined);
+   assert.equal(packedSurfaceCount(wire.ground),legacy.ground.matrices.length/16);
+   assert.deepEqual(unpackSurfaceMatrices(wire.ground),legacy.ground.matrices);
+   assert.deepEqual(wire.ground.types,legacy.ground.types);assert.deepEqual(wire.ground.colors,legacy.ground.colors);
+   assert.deepEqual(wire.ground.sphere,legacy.ground.sphere);
+   legacyBytes+=legacy.ground.matrices.byteLength+legacy.ground.types.byteLength+(legacy.ground.colors?.byteLength||0);
+  }
+  for(let j=0;j<legacy.walls.length;j++){
+   assert.equal(wire.walls[j].stride,6);assert.deepEqual(unpackSurfaceMatrices(wire.walls[j]),legacy.walls[j].matrices);
+   assert.deepEqual(wire.walls[j].sphere,legacy.walls[j].sphere);
+   legacyBytes+=legacy.walls[j].matrices.byteLength;
+  }
+ }
+ assert(firstCached.sectorTransferBytes<legacyBytes*.5,'more than half the packed transfer bytes saved on this terrain');
  self.onmessage({data:{...cachedRequest,id:12,sectorCache:{session:123,known}}});assert(!response.error,response.error);
  assert.equal(response.plan.sectorTransferBytes,0);assert.equal(response.plan.sectorCacheReuses,known.length);
  assert(response.plan.packedSectors.every(s=>known.some(([k,v])=>s.key===k&&s.reuseSignature===v)));assert.equal(transfers.length,0);

@@ -48,10 +48,16 @@ export function forestFoliageLOD(distance,previous='high',site=''){
 // the terrain worker; apply live edits, claims and object occupancy on the
 // renderer side, including changes made while a worker request is in flight.
 export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=false){
+ const iterator=biomeVegetationCandidateSlices(map,rects,origin,radius,horizon);let next;
+ do{next=iterator.next()}while(!next.done);return next.value;
+}
+function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
  const sites=[],seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
+ let step=0;
  for(const r of rects){
+  if(++step%128===0)yield;
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
   const probability=vegetationSiteProbability(biome,g.vegetation);
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
@@ -243,6 +249,15 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const result={key:recipe.key+':'+level,level,recipe,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
+ // A cold template can be expensive. Never build several such templates
+ // in one cooperative slice; the synchronous fallback still drains them.
+ function* plannedModel(recipe,level){
+  const cached=models.get(recipe.key)?.levels.has(level);
+  if(!cached)yield;
+  const result=model(recipe,level);
+  if(!cached)yield;
+  return result;
+ }
  function clear(){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
  function planSettings(quality,clusters,horizon,signature){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
@@ -255,7 +270,8 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  function* planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings){
   const {quality,clusterMode,adaptive}=settings,extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
   const revision=map.forestRevision||0;let count=0,triangleCount=0;
-  const filtered=yield* filterVegetationSlices(map,candidates||biomeVegetationCandidates(map,rects,origin,radius,horizon),origin,radius,maxSites,horizon);
+  const source=candidates??(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon));
+  const filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon);
   yield;const sites=sortSites(filtered,origin);
   const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
   yield;
@@ -274,7 +290,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    if(++step%128===0)yield;
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
+    const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=yield* plannedModel(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -301,7 +317,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     for(const p of planned){
      if(++step%128===0)yield;
      if(p.tier>rank)continue;
-     const candidate=model(p.recipe,level),extra=candidate.triangles-p.template.triangles;
+     const candidate=yield* plannedModel(p.recipe,level),extra=candidate.triangles-p.template.triangles;
      if(extra>=0&&triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;}
     }
    }
@@ -311,7 +327,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     if(++step%128===0)yield;
     const wanted=casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
     for(let lod=wanted;lod<3;lod++){
-     const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
+     const candidate=yield* plannedModel(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
      if(triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;break;}
     }
    }
@@ -348,11 +364,11 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   let plan;
   if(staged?.map===map&&staged.key===signature&&staged.result){plan=staged.result;staged=null;planCommits++;}
   else{
-   cancelPreparation();if(horizon)planFallbacks++;
+   cancelPreparation();planFallbacks++;
    const iterator=planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings);
    let next;do{next=iterator.next()}while(!next.done);plan=next.value;
   }
-  if(!horizon||previousMap!==map)clear();
+  if(previousMap!==map)clear();
   else{
    const retained=new Set([...treeBatches.values()].flatMap(b=>[b.wood,b.foliage]).filter(Boolean));
    for(const m of meshes)if(!retained.has(m)){parent.remove(m);m.dispose();}
@@ -430,26 +446,11 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    }
    batch.sites=next;
   }
-  if(horizon){
-   for(const [k,b]of treeBatches)if(!bins.has(k)||b.casts!==casts){releaseBatch(b);treeBatches.delete(k);}
-   for(const {template,sites:list,batchKey,anchor}of bins.values())reuseTreeBatch(template,list,batchKey,anchor);
-   meshes=meshes.filter(m=>m.parent===parent);
-  }else for(const {template,sites:list}of bins.values()){
-   const wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,list.length):null;
-   const foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,list.length):null;
-   for(let i=0;i<list.length;i++){
-    const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.setScalar(s.scale);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();
-    wood?.setMatrixAt(i,dummy.matrix);
-    if(foliage){
-     const widen=horizon&&!full?s.coverageScale||1:1;
-     dummy.scale.set(s.scale*widen,s.scale,s.scale*widen);dummy.updateMatrix();foliage.setMatrixAt(i,dummy.matrix);
-    }
-   }
-   // The foliage owns claim bookkeeping when the LOD has no wood mesh.
-   const owner=wood||foliage;if(owner){owner.userData.forestSites=list;owner.userData.forestHidden=new Set();owner.userData.forestPair=wood?foliage:null;}
-   if(wood){wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');}
-   if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage');}
-  }
+  // Near and far layers use the same persistent site slots. Near quality
+  // and per-site scale stay unchanged; only the backing mesh lifetime differs.
+  for(const [k,b]of treeBatches)if(!bins.has(k)||b.casts!==casts){releaseBatch(b);treeBatches.delete(k);}
+  for(const {template,sites:list,batchKey,anchor}of bins.values())reuseTreeBatch(template,list,batchKey,anchor);
+  meshes=meshes.filter(m=>m.parent===parent);
   for(const [kind,list]of simpleBins){
    const mesh=new T.InstancedMesh(simpleGeometries[kind],simpleMaterial,list.length);
    for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.set(s.w,s.h,s.d);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(!colors.has(s.color))colors.set(s.color,new T.Color(s.color));mesh.setColorAt(i,colors.get(s.color))}

@@ -12,7 +12,8 @@ export function buildReliefSector(src,args){
  const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById,greedy=false}=args;
  const inWindow=(x,y)=>x>=origin.x&&y>=origin.y&&x<origin.x+size.x&&y<origin.y+size.y;
    const cells=new Map(),earth=[];
-   for(const [key,low]of src.earth){
+   if(src.preparedEarth)earth.push(...src.preparedEarth);
+   else for(const [key,low]of src.earth){
     const [x,y]=key.split(',').map(Number);
     if(!W.activeCell(map,x,y)||!inWindow(x,y)||(region&&!region.cell(x,y)))continue;
     for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){if(hasGeneratedTerrain(map)&&!W.activeCell(map,x+dx,y+dy))continue;const high=W.groundAt(map,x+dx,y+dy);if(high>low)earth.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy})}
@@ -73,6 +74,7 @@ export function createReliefSectorPlans(){
    const naturalOnly=token&&earthTokens.has(k)&&state?.map===map&&(state.context===context||wholeSector&&state.wholeNatural?.has(k))&&state.earthTokens?.get(k)===token;
    const prior=(useLocal&&!dirty.has(k)||naturalOnly)?state?.entries.get(k):null;
    if(prior){entries.set(k,prior);reused++;continue}
+   if(wholeSector&&token&&src.earth.length===token.length&&scope.earthWalls?.has(k))src.preparedEarth=scope.earthWalls.get(k);
    entries.set(k,null);pending.push({key:k,src});
   }
   return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
