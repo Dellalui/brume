@@ -90,7 +90,7 @@ export function naturalTerrainAt(map,x,y){
  if(!hasGeneratedTerrain(map))return {height:0,material:'grass',water:null};
  const g=map.terrainGenerator,c=context(g),ix=Math.floor(x),iy=Math.floor(y),cx=Math.floor(ix/16),cy=Math.floor(iy/16),k=cx+','+cy;
  let chunk=c.chunks.get(k);
- if(!chunk){chunk=new Array(256);c.chunks.set(k,chunk);if(c.chunks.size>384)c.chunks.delete(c.chunks.keys().next().value)}
+ if(!chunk){chunk=new Array(256);c.chunks.set(k,chunk);if(c.chunks.size>384)c.chunks.delete(c.chunks.keys().next().value)}else if(c.lastChunk!==k){c.chunks.delete(k);c.chunks.set(k,chunk)}c.lastChunk=k;
  const i=(iy-cy*16)*16+ix-cx*16;
  return chunk[i]??(chunk[i]=sampleGeneratedTerrain(g,ix,iy));
 }

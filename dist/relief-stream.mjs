@@ -1,8 +1,9 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 // CPU-only descriptors for sparse 16-cell sectors. A camera turn should not
 // scan the entire world or invalidate a mesh merely because empty sectors enter.
 const chunk=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
-const indexKey=(map,epoch)=>JSON.stringify([map.blockRevision,map.buildRevision,epoch,map.width,map.height,map.chunks.length]);
+const indexKey=(map,epoch)=>JSON.stringify([map.blockRevision,structuralBuildRevision(map),epoch,map.width,map.height,map.chunks.length]);
 export function createReliefStream(){
  let index=null,scope=null;
  function naturalSector(map,k,W){

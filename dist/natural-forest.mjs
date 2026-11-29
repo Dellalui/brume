@@ -9,8 +9,12 @@ import {splitTreeRoots,fitTreeRoots} from './tree-roots.mjs';
 import {validTreeGraph,treeExtent} from './unified-trees.mjs';
 import {treeConstructionBoxes,boxIntersects} from './tree-construction-collision.mjs';
 const round=v=>Math.round(v*10000)/10000;
-const cell=16;
+const cell=16,siteCache=new WeakMap();
 function candidates(map,cx,cy){
+ const previous=siteCache.get(map),g0=map.terrainGenerator;
+ const cache=previous?.generator===g0&&previous.chunks===map.chunks&&previous.chunkCount===map.chunks.length&&previous.width===map.width&&previous.height===map.height?previous:{generator:g0,chunks:map.chunks,chunkCount:map.chunks.length,width:map.width,height:map.height,sites:new Map()};
+ if(cache!==previous)siteCache.set(map,cache);
+ const key=cx+','+cy,old=cache.sites.get(key);if(old){cache.sites.delete(key);cache.sites.set(key,old);return old}
  const g=map.terrainGenerator,out=[],x0=cx*cell,y0=cy*cell,x1=Math.min(map.width,x0+cell),y1=Math.min(map.height,y0+cell);
  for(let j=Math.floor(y0/FOREST_GRID);j<Math.ceil(y1/FOREST_GRID);j++)for(let i=Math.floor(x0/FOREST_GRID);i<Math.ceil(x1/FOREST_GRID);i++){
   const s=forestGridSite(g,i,j);if(s.x<x0||s.x>=x1||s.y<y0||s.y>=y1||!W.activeCell(map,s.x,s.y))continue;
@@ -18,7 +22,7 @@ function candidates(map,cx,cy){
   if(p.water!==null||!b||!isNaturalTreeKind(b.vegetation)||s.roll>=b.density*g.vegetation/100)continue;
   out.push({...s,z:p.height,biome:p.biome,kind:b.vegetation});
  }
- return out;
+ cache.sites.set(key,out);if(cache.sites.size>256)cache.sites.delete(cache.sites.keys().next().value);return out;
 }
 function claim(map,s){
  const key=forestChunkKey(s.x,s.y),id=forestCellKey(s.x,s.y);

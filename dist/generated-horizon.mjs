@@ -3,6 +3,21 @@ import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {sampleGeneratedTerrain,terrainSurfaceValue} from './terrain-generator.mjs';
 import {groundAt} from './blocks.mjs';
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]],id=(x,y)=>x+','+y;
+const coarseTiles=new WeakMap();
+function coarseTile(generator,x,y,w,d,step,winter){
+ let cache=coarseTiles.get(generator);if(!cache)coarseTiles.set(generator,cache=new Map());
+ const key=[x,y,w,d,step,winter?1:0].join(',');
+ let cells=cache.get(key);
+ if(cells){cache.delete(key);cache.set(key,cells);return cells}
+ cells=new Map();
+ for(let j=y;j<y+d;j+=step)for(let i=x;i<x+w;i+=step){
+  const rw=Math.min(step,x+w-i),rd=Math.min(step,y+d-j);
+  const p=sampleGeneratedTerrain(generator,i+rw/2,j+rd/2);
+  cells.set(id(i,j),{x:i,y:j,w:rw,d:rd,...terrainSurfaceValue(p,winter)});
+ }
+ cache.set(key,cells);while(cache.size>768)cache.delete(cache.keys().next().value);
+ return cells;
+}
 export function terrainLodStep(size,quality='1'){
  // Gradual powers of two, never a single plateau per quadtree tile.
  const factor=quality==='0.5'?2:quality==='2'||quality==='3'||quality==='max'?.5:1;
@@ -33,14 +48,8 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
   const exact=t.exact||t.transition,step=exact?1:terrainLodStep(t.size,quality);
   const tile={x,y,w,d,step,exact,cells:new Map()};
   if(exact){const entry=groundChunkDescriptor(map,t.x,t.y,edits);if(!entry)continue;rects.push(...entry.rects);}
-  else for(let j=y;j<y+d;j+=step)for(let i=x;i<x+w;i+=step){
-   const rw=Math.min(step,x+w-i),rd=Math.min(step,y+d-j);
-   const p=sampleGeneratedTerrain(map.terrainGenerator,i+rw/2,j+rd/2);
-   const r={x:i,y:j,w:rw,d:rd,...terrainSurfaceValue(p,winter)};
-   // Adjacent cells share their actual displayed height, not a smoothed mesh.
-   tile.cells.set(id(i,j),r);rects.push(r);
-  }
-  for(let cy=t.y;cy<t.y+t.size;cy++)for(let cx=t.x;cx<t.x+t.size;cx++)owners.set(id(cx,cy),tile);
+  else {tile.cells=coarseTile(map.terrainGenerator,x,y,w,d,step,winter);for(const r of tile.cells.values())rects.push(r);}
+   for(let cy=t.y;cy<t.y+t.size;cy++)for(let cx=t.x;cx<t.x+t.size;cx++)owners.set(id(cx,cy),tile);
  }
  function neighbor(x,y,axis){
   if(!activeCell(map,x,y))return null;

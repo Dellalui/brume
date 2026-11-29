@@ -1,3 +1,4 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasBlockForm,formCollisionBoxes} from './block-forms.mjs';
 import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
@@ -63,8 +64,8 @@ function terrainBoxes(map,x0,x1,z0,z1){
  const key=[left,right,top,bottom].join(',');
  let entry=terrainWindows.get(map);
  const cacheable=!!map.blocks&&Number.isFinite(map.blockRevision);
- if(cacheable&&(!entry||entry.blocks!==map.blocks||entry.ground!==map.ground||entry.heights!==map.blockHeights||entry.chunks!==map.chunks||entry.chunkCount!==map.chunks.length||entry.revision!==map.blockRevision||entry.build!==map.buildRevision||entry.width!==map.width||entry.height!==map.height)){
-  entry={blocks:map.blocks,ground:map.ground,heights:map.blockHeights,chunks:map.chunks,chunkCount:map.chunks.length,revision:map.blockRevision,build:map.buildRevision,width:map.width,height:map.height,windows:new Map()};
+ if(cacheable&&(!entry||entry.blocks!==map.blocks||entry.ground!==map.ground||entry.heights!==map.blockHeights||entry.chunks!==map.chunks||entry.chunkCount!==map.chunks.length||entry.revision!==map.blockRevision||entry.build!==structuralBuildRevision(map)||entry.width!==map.width||entry.height!==map.height)){
+  entry={blocks:map.blocks,ground:map.ground,heights:map.blockHeights,chunks:map.chunks,chunkCount:map.chunks.length,revision:map.blockRevision,build:structuralBuildRevision(map),width:map.width,height:map.height,windows:new Map()};
   terrainWindows.set(map,entry);
  }
  if(cacheable&&entry.windows.has(key)){const boxes=entry.windows.get(key);entry.windows.delete(key);entry.windows.set(key,boxes);return boxes}

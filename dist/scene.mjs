@@ -1,3 +1,4 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {createTreeLODQueue} from './tree-lod-queue.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
 import {isUnifiedTree,validTreeGraph,unifiedTreeGeometry} from './unified-trees.mjs';
@@ -286,7 +287,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  const m=opts.map,origin=fogUniforms.tacticalOrigin.value,size=fogUniforms.tacticalSize.value;
   const liquids=liquidCache(m,W,opts.mode,localReliefEdit);phase('flux liquides');
   reliefScope=reliefStream(m,renderRegion,opts.terrainEpoch,[origin.x,origin.y,origin.x+size.x,origin.y+size.y],W,liquids,localReliefEdit);phase('index relief');
-  const key=JSON.stringify([m.blockRevision,m.buildRevision,opts.terrainEpoch,m.width,m.height,m.chunks.length,reliefScope.occlusionKey,opts.blockSlice,opts.mode,!!cutUniforms.blockCutEnabled.value,m.groups.map(g=>[g.id,g.visible])]);
+  const key=JSON.stringify([m.blockRevision,structuralBuildRevision(m),opts.terrainEpoch,m.width,m.height,m.chunks.length,reliefScope.occlusionKey,opts.blockSlice,opts.mode,!!cutUniforms.blockCutEnabled.value,m.groups.map(g=>[g.id,g.visible])]);
  if(occlusionMap===m&&occlusionKey===key)return;occlusionMap=m;occlusionKey=key;occlusionBuilds++;
  // A cutaway deliberately exposes the interior: do not discard its hidden geometry.
  occlusion=cutUniforms.blockCutEnabled.value?{hiddenObjects:new Set(),hiddenVoxels:new Set(),candidates:0}:chunkOcclusion.collect(m,{region:renderRegion,objects:reliefScope.objects,slice:opts.blockSlice??32,mode:opts.mode,epoch:opts.terrainEpoch});
@@ -313,7 +314,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  }
  function updateRelief(opts){
   const imageKey=reliefScope.visibleObjects.filter(o=>opts.images.get(o.imageId)).map(o=>o.id+o.imageId).join(',');
-  let key=opts.map.id+'|'+occlusionKey+'|'+(opts.map.blocks?reliefScope.reliefKey:terrainGeneration)+'|'+(opts.map.blockRevision||0)+'|'+(opts.map.buildRevision||0)+'|'+opts.mode+'|'+(opts.blockSlice??32)+'|'+imageKey;
+  let key=opts.map.id+'|'+occlusionKey+'|'+(opts.map.blocks?reliefScope.reliefKey:terrainGeneration)+'|'+(opts.map.blockRevision||0)+'|'+structuralBuildRevision(opts.map)+'|'+opts.mode+'|'+(opts.blockSlice??32)+'|'+imageKey;
   if(reliefMap===opts.map&&key===reliefKey){drainReliefUploads();return}
   if(reliefMap!==opts.map)clearRelief();
   const groups=new Map(),origin=fogUniforms.tacticalOrigin.value,size=fogUniforms.tacticalSize.value,cut=!!cutUniforms.blockCutEnabled.value;
@@ -468,7 +469,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // still displayed. The regular update validates descriptors again on commit.
  let incomingGround=null,streamPrepared=0,streamFrameMs=0,streamThrottled=0;
  function prepareIncomingGround(opts,region,plan,key){
-  const map=opts.map,revision=JSON.stringify([opts.terrainEpoch,map.blockRevision,map.buildRevision,map.width,map.height,map.environment?.season,map.terrainGenerator]);
+  const map=opts.map,revision=JSON.stringify([opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.width,map.height,map.environment?.season,map.terrainGenerator]);
   if(incomingGround?.map!==map||incomingGround.key!==key||incomingGround.revision!==revision||incomingGround.region!==region||incomingGround.chunks!==map.chunks){
    const candidates=[...region.chunks].filter(id=>!renderRegion?.chunks.has(id)||!terrainChunks.has(id));
    const forward=camera.getWorldDirection(new T.Vector3());
@@ -710,7 +711,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  }
  const shakeOffset=cameraShake.sample(audioListener,feedbackTime);if(shakeOffset){const scale=opts.feedbackPreferences?.shakeScale??1;shakeOffset.x*=scale;shakeOffset.y*=scale;shakeOffset.z*=scale}if(cameraShake.size)animations=true;phase('audio / secousses');
  phase('explosions');const shadowNow=shadowClock();localShadows.mark(changedShadowBounds,sun,pointLights,shadowNow);if(farSun.castShadow)localShadows.mark(changedShadowBounds,farSun,[],shadowNow);changedShadowBounds.length=0;
- if(shadowDirty&&(!['first','third'].includes(map.camera.mode)||!lastShadowRefresh||performance.now()-lastShadowRefresh>=(tacticalMotion?250:100))){lastShadowRefresh=performance.now();if(sun.castShadow){sun.shadow.needsUpdate=true;localShadows.satisfy(sun,shadowNow)}if(farSun.castShadow){farSun.shadow.needsUpdate=true;localShadows.satisfy(farSun,shadowNow)}for(const l of pointLights)if(l.castShadow){l.shadow.needsUpdate=true;localShadows.satisfy(l,shadowNow)}gpu.shadowMap.needsUpdate=true;shadowDirty=false;localShadows.clear()}
+ if(shadowDirty&&((map.terrainGenerator?.version!==5&&!['first','third'].includes(map.camera.mode))||!lastShadowRefresh||performance.now()-lastShadowRefresh>=(tacticalMotion?250:100))){lastShadowRefresh=performance.now();if(sun.castShadow){sun.shadow.needsUpdate=true;localShadows.satisfy(sun,shadowNow)}if(farSun.castShadow){farSun.shadow.needsUpdate=true;localShadows.satisfy(farSun,shadowNow)}for(const l of pointLights)if(l.castShadow){l.shadow.needsUpdate=true;localShadows.satisfy(l,shadowNow)}gpu.shadowMap.needsUpdate=true;shadowDirty=false;localShadows.clear()}
  else if(!shadowDirty){const light=localShadows.take(shadowNow,publishedReliefThisFrame||pendingReliefUploads.length>0);if(light){light.shadow.needsUpdate=true;gpu.shadowMap.needsUpdate=true}}
  if(gpu.shadowMap.needsUpdate)shadowUpdates++;drawOverlays(opts);updateSightOutline(opts);groundMarkers.update({...opts,viewportWidth:width},cache,camera);/* WebGLRenderer.render already updates scene world matrices. */phase('préparation rendu');if(farSun.castShadow)installSceneSunCascades(scene);const renderingShadows=!!gpu.shadowMap.needsUpdate&&(sun.castShadow&&sun.shadow.needsUpdate||farSun.castShadow&&farSun.shadow.needsUpdate||pointLights.some(l=>l.castShadow&&l.shadow.needsUpdate));withCameraShake(camera,shakeOffset,()=>{
   thrownVisuals.render(gpu,scene,camera);phase(renderingShadows?'WebGL + ombres':publishedReliefThisFrame?'WebGL + transferts':'rendu WebGL');paintLabels(opts,dpr);phase('étiquettes');

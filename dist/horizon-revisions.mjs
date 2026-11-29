@@ -1,10 +1,11 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 const cache=new WeakMap(),dirs=[[1,0],[-1,0],[0,1],[0,-1]];
 // The terrain plan depends on sparse surface changes, not on block/object
 // revisions. Only edits in the far region or touching its near seam matter.
 export function horizonTerrainKey(opts,region,radius){
  const m=opts.map,v=region.terrainView||region;
- const stamp=JSON.stringify([opts.terrainEpoch,m.blockRevision,m.buildRevision,m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,radius,m.terrainGenerator]);
+ const stamp=JSON.stringify([opts.terrainEpoch,m.blockRevision,structuralBuildRevision(m),m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,radius,m.terrainGenerator]);
  const old=cache.get(region);
  if(old?.map===m&&old.stamp===stamp&&old.ground===m.ground&&old.floor===m.floor&&old.chunks===m.chunks)return old.key;
  const entries=[];

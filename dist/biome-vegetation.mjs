@@ -17,8 +17,9 @@ export function forestSiteClaimed(map,x,y){
  const claims=map.naturalForest?.[forestChunkKey(x,y)];
  return claims===true||Array.isArray(claims)&&claims.includes(forestCellKey(x,y));
 }
+const forestSeeds=new WeakMap();
 export function forestGridSite(g,i,j){
- const seed=hashSeed(g.seed);
+ let seed=forestSeeds.get(g);if(seed===undefined){seed=hashSeed(g.seed);forestSeeds.set(g,seed)}
  return {x:i*GRID+hash(i,j,seed,17)%GRID+.5,y:j*GRID+hash(i,j,seed,39)%GRID+.5,roll:hash(i,j,seed,73)/4294967296,size:.78+.55*(hash(i,j,seed,109)/4294967296),angle:hash(i,j,seed,127)/4294967296*Math.PI*2};
 }
 export function forestFoliageLOD(distance,previous='high',site=''){

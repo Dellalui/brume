@@ -1,3 +1,4 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
 import {normalizeLiquidStyle,liquidVertexStyle} from './liquid-style.mjs';
@@ -210,7 +211,7 @@ export function liquidMeshData(result,include=()=>true,slice=32){
 export function createLiquidCache(){
  const cache=new WeakMap();
  return (map,W,mode,edit=null)=>{
-  const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,map.buildRevision,map.groups?.map(g=>[g.id,g.visible]),map.chunks.length]);
+  const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length]);
   let c=cache.get(map);
   if(c?.key===key&&c.chunks===map.chunks)return c.result;
   const dry=c&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;

@@ -1,3 +1,4 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
 import {hasBlockForm} from './block-forms.mjs';
@@ -106,7 +107,7 @@ function forSectors(x0,y0,x1,y1,fn){
 export function createChunkOcclusionCache(){
  let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0;
  const context=map=>JSON.stringify([map.width,map.height,map.groups.map(g=>[g.id,g.visible]),map.chunks.length]);
- const revisionOf=(map,slice,mode,epoch)=>JSON.stringify([map.blockRevision,map.buildRevision,epoch,slice,mode,context(map)]);
+ const revisionOf=(map,slice,mode,epoch)=>JSON.stringify([map.blockRevision,structuralBuildRevision(map),epoch,slice,mode,context(map)]);
  const matches=(s,map,slice,mode,epoch)=>s&&s.map===map&&s.revision===revisionOf(map,slice,mode,epoch)&&s.chunks===map.chunks&&s.blocks===map.blocks&&s.objects===map.objects;
  function prepare(map,slice,mode,epoch){
   const revision=revisionOf(map,slice,mode,epoch);
