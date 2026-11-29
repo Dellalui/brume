@@ -1,7 +1,10 @@
 // A conservative, CPU-side analogue of cluster-based rendering. Spatial
 // instance batches use Three's per-camera frustum tests (including shadow
 // cameras); no main-camera visibility flag can accidentally hide shadows.
-export function forestClusterSize(mode){
+export function forestClusterSize(mode,level='max'){
+ // Coarse templates have few triangles: larger world-aligned groups
+ // trade a little frustum precision for many fewer material draws.
+ if(mode==='hierarchical')return ({max:128,high:128,low:256,far:256,distant:512,silhouette:512,horizon:1024,extreme:1024})[level]||256;
  return mode==='adaptive'?128:['64','128','256'].includes(mode)?Number(mode):0;
 }
 export function forestClusterAddress(x,y,size){
