@@ -142,7 +142,7 @@ const speciesByBiome=Object.freeze({
  tropical_seasonal:['chestnut','willow'],savanna:['olive'],
  dunes:['young'],badlands:['olive'],tundra:['young']
 });
-const sortSites=(sites,origin)=>sites.map(s=>({s,d:Math.hypot(s.x-origin.x,s.y-origin.y)})).sort((a,b)=>a.d-b.d).map(e=>e.s);
+const sortSites=(sites,origin)=>sites.map(s=>({s,d:Math.hypot(s.x-origin.x,s.y-origin.y)})).sort((a,b)=>a.d-b.d||a.s.x-b.s.x||a.s.y-b.s.y).map(e=>e.s);
 const recipeConfigs=new Map();
 export function biomeTreeRecipe(site){
  const pool=speciesByBiome[site.biome]||speciesByKind[site.kind];
@@ -319,7 +319,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const sameSite=(a,b)=>a&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.angle===b.angle&&a.scale===b.scale&&a.widen===b.widen;
   function reuseTreeBatch(template,source){
    const list=source.map(s=>({...s,widen:full?1:s.coverageScale||1}));
-   let batch=treeBatches.get(template.key),fresh=!batch||batch.capacity<list.length;
+   let batch=treeBatches.get(template.key),fresh=!batch||batch.capacity<list.length||Math.max(Math.abs(origin.x-batch.origin.x),Math.abs(origin.y-batch.origin.y))>Math.max(2048,radius*2);
    if(fresh){
     if(batch)releaseBatch(batch);
     const capacity=Math.max(1,Math.ceil(list.length*1.25)),wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,capacity):null,foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,capacity):null;
