@@ -83,3 +83,10 @@ Les import maps de la page ne s'appliquent pas aux Web Workers. Le site Pages co
 
 ## Relief vertical étendu · génération V4
 Deux curseurs indépendants règlent la profondeur océanique (12 à 128 cases) et l'altitude maximale (24 à 256 cases), au maximum par défaut. Le profil V3 est amplifié sans changer le signe du relief ni son échelle horizontale. Les hauteurs réellement atteintes dépendent de la seed et des paramètres. La V4 étend les limites de construction à −160/+320 et le vol MJ jusqu'à +420. V1–V3 et les mondes plats conservent leurs anciennes limites. Le relief reste implicite, sans générer des millions de voxels verticaux. Les eaux naturelles restent des surfaces opaques, non simulées, au niveau 0. Le rendu et les performances doivent être vérifiés en jeu.
+
+
+## Nuages à l'échelle du relief V4
+La couche de nuages des cartes V4 utilise une référence fixe égale à l'altitude naturelle maximale configurée plus 32 cases. Les préréglages météo restent inchangés : Éclaircies (+52) donne donc 340 cases avec une montagne maximale de 256. Les cartes existantes V4 bénéficient de ce décalage sans modification de sauvegarde ; les cartes antérieures gardent leur référence d'altitude. Le panneau Ciel astral affiche et édite l'altitude absolue (20 à 1200 cases). Le rayon de visibilité augmente avec l'altitude, sans augmenter le plafond d'échantillons par pixel. Les ombres de nuages restent une approximation distincte.
+
+## Raccourcis de navigation et d'historique
+Pendant la capture souris ou la navigation en première personne, les raccourcis de déplacement sont prioritaires : Ctrl+Z et Ctrl+S ne déclenchent ni annulation ni sauvegarde. Hors capture en mode MJ, Ctrl+Z annule, Ctrl+Y ou Ctrl+Maj+Z rétablit, Ctrl+S sauvegarde. Échap libère la caméra. Les champs de saisie gardent leurs raccourcis natifs et les touches personnalisées restent compatibles.

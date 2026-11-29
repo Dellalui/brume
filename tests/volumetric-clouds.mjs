@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {cloudSamplingOrigin,CLOUD_NOISE_SCALE,CLOUD_MAX_DISTANCE,createEnvironment} from '../dist/environment.mjs';
+import {cloudSamplingOrigin,CLOUD_NOISE_SCALE,CLOUD_MAX_DISTANCE,createEnvironment,cloudAltitude,cloudAltitudeOffset,cloudHeightSetting,cloudRayDistance} from '../dist/environment.mjs';
 const time=120.25,wind=.5;
 for(const [x,y,z] of [[0,4,0],[131072.125,42,131072.375],[262130.999,70,262130.123],[-18.5,56,-2.125]]){
  const origin=cloudSamplingOrigin({x,y,z},time,wind);
@@ -27,5 +27,23 @@ for(const [quality,steps]of [['low',8],['balanced',12],['high',24],['off',12]]){
 const shader=env.sky.material.fragmentShader;
 assert(shader.includes('int samples=int(clamp'));assert(shader.includes('i<48'));assert(shader.includes('cloudNoise(q,4'));assert(shader.includes('angularFootprint'));assert(shader.includes('floor(gl_FragCoord.xy)'));
 assert(!shader.includes('cameraPosition+d*(a+'));
+// Existing V4 saves use the new height reference without rewriting the map.
+const highMap={terrainGenerator:{version:4,mountainHeight:256},environment:{enabled:true,quality:'balanced',clouds:.4,cloudHeight:52,wind}};
+assert.equal(cloudAltitudeOffset(highMap),288);
+assert.equal(cloudAltitude(highMap),340);
+assert.equal(cloudAltitude({environment:{cloudHeight:52}}),52);
+const original=JSON.stringify(highMap);
+for(const altitude of [4,250,400]){
+ camera.position.y=altitude;env.update(highMap,camera,time);
+ assert.equal(env.uniforms.cloudHeight.value,340);
+ assert.equal(env.uniforms.cloudMaxDistance.value,1700);
+ assert.equal(env.uniforms.steps.value,12);
+}
+assert.equal(JSON.stringify(highMap),original,'no mutation of old saves');
+highMap.environment.cloudHeight=cloudHeightSetting(highMap,600);
+assert.equal(cloudAltitude(highMap),600);
+assert.equal(cloudAltitude({...highMap,environment:{cloudHeight:cloudHeightSetting(highMap,1201)}}),1200);
+assert.equal(cloudAltitude({...highMap,environment:{cloudHeight:cloudHeightSetting(highMap,20)}}),20);
+assert.equal(cloudRayDistance(600),3000);
 env.dispose();
 console.log('PASS: cloud lattice continuity, subpixel movement, bounded adaptive ray sampling, stable uniforms and quality controls.');

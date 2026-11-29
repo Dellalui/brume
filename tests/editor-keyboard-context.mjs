@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {normalizeSettings,controlAction,historyShortcut} from '../dist/settings-store.mjs';
+const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
+const start=source.indexOf('function keyDown(e){'),end=source.indexOf('function editingTarget(target)',start);
+assert(start>=0&&end>start);
+const canvas={},document={pointerLockElement:canvas},camera={mode:'fly'};
+const controls=normalizeSettings({controls:{layout:'azerty'}}).controls;
+const undo=[],redo=[],actions=[],flyKeys=new Set(),pressedActions=new Map();
+let saves=0;
+const context=vm.createContext({
+ canvas,document,viewMode:'mj',mode:'build',map:()=>({camera}),preferences:{get:()=>({controls})},
+ controlAction,historyShortcut,navigationAction:e=>{const action=controlAction(e,controls);return ['forward','back','left','right','up','down','boost'].includes(action)?action:null},
+ settingsMenu:null,canvasHUD:null,workspaceUI:{handleKey(e){if(e.ctrlKey&&e.key==='s'){saves++;e.preventDefault();return true}return false}},
+ $:()=>null,editingTarget:t=>['INPUT','TEXTAREA','SELECT'].includes(t?.tagName)||t?.isContentEditable,
+ creativeActive:()=>true,inventoryOpen:false,flyKeys,pressedActions,flyFrame:0,flyTime:0,
+ requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
+ clearNavigationInput(){flyKeys.clear();pressedActions.clear()},
+ restore(from,to){actions.push(from===undo?'undo':'redo')},undo,redo,
+ equipSlot(){throw Error('modified hotbar key must not equip')},
+ openCreativeSettings(){throw Error('modified recipe key must not open')},
+ setTool(){throw Error('modified select key must not change tool')}
+});
+vm.runInContext(source.slice(start,end),context);
+function down(key,code,opts={}){
+ const event={key,code,target:{tagName:'CANVAS'},preventDefault(){this.defaultPrevented=true},...opts};
+ context.event=event;vm.runInContext('keyDown(event)',context);return event;
+}
+function up(key,code){
+ context.event={key,code};vm.runInContext('keyUp(event)',context);
+}
+assert(down('Control','ControlLeft',{ctrlKey:true}).defaultPrevented);
+assert(flyKeys.has('boost'));
+assert(down('z','KeyW',{ctrlKey:true}).defaultPrevented);
+assert(flyKeys.has('forward'));assert.deepEqual(actions,[]);
+assert(down('s','KeyS',{ctrlKey:true}).defaultPrevented);
+assert(flyKeys.has('back'));assert.equal(saves,0);
+down('r','KeyR',{ctrlKey:true});down('1','Digit1',{ctrlKey:true});
+up('z','KeyW');assert(!flyKeys.has('forward'));assert(flyKeys.has('boost'));
+up('s','KeyS');up('Control','ControlLeft');assert.equal(flyKeys.size,0);
+// Releasing capture returns the same chord to the editor.
+document.pointerLockElement=null;
+down('z','KeyW',{ctrlKey:true});down('z','KeyW',{ctrlKey:true,repeat:true});
+down('z','KeyW',{ctrlKey:true,shiftKey:true});down('y','KeyY',{ctrlKey:true});
+assert.deepEqual(actions,['undo','redo','redo']);
+down('s','KeyS',{ctrlKey:true});assert.equal(saves,1);
+down('z','KeyW',{ctrlKey:true,target:{tagName:'INPUT'}});assert.equal(actions.length,3);
+context.viewMode='selected';camera.mode='first';document.pointerLockElement=canvas;
+down('Control','ControlLeft',{ctrlKey:true});down('z','KeyW',{ctrlKey:true});
+assert(flyKeys.has('forward'));assert.equal(actions.length,3);
+assert.equal(historyShortcut({key:'z',ctrlKey:true,altKey:true},{isMJ:true}),null);
+assert.equal(historyShortcut({key:'z',metaKey:true},{isMJ:true}),'undo');
+console.log('PASS: actual editor keyboard handler isolates captured AZERTY sprint from undo, redo, save and creative commands.');

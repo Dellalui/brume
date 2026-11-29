@@ -37,7 +37,7 @@ import {expireEffects,launchEffect,effectEnvelope} from './effect-layer.mjs';
 import {THROW_ITEMS,throwConfig,materialHardness,applyImpact,planImpact,applyImpactBatch,createThrowQueue} from './throw-effects.mjs';
 import {audioPreferences,listenerPose} from './impact-feedback.mjs';
 import {createGameAudio,materialSound} from './game-audio.mjs';
-import {createSettingsStore,ACTIONS,controlAction,controlLabel} from './settings-store.mjs';
+import {createSettingsStore,ACTIONS,controlAction,controlLabel,historyShortcut} from './settings-store.mjs';
 import {mountSettings} from './canvas-settings.mjs';
 import {renderer} from './scene.mjs';
 import {rememberInspector,organizeInspector} from './interface.mjs';
@@ -341,7 +341,7 @@ let playerHudKey='';
 function syncPlayerHud(){const data=playerHudData(),key=JSON.stringify([data,monitoredActors(),map().camera.mode,viewMode==='mj'&&selected()?W.displayBars({...selected(),showHealth:true}):null]);if(key!==playerHudKey){playerHudKey=key;canvasHUD?.schedule()}}
 function renderResourceBars(o,form){let section=document.createElement('details');section.open=true;let title=document.createElement('summary');title.textContent='BARRES PERSONNALISÉES';section.append(title);let list=document.createElement('div');list.id='resourceBars';section.append(list);for(let b of o.bars||[]){let row=document.createElement('div');row.className='resource-editor';for(let [key,label,type]of [['name','Nom','text'],['value','Valeur','number'],['max','Maximum','number'],['color','Couleur','color']]){let wrap=document.createElement('label');wrap.textContent=label;let input=document.createElement('input');input.type=type;input.value=b[key];input.setAttribute('aria-label',label+' de la barre');if(key==='max')input.min='1';input.onchange=e=>{let value=type==='number'?Number(e.target.value):e.target.value;if(type==='number'&&!Number.isFinite(value))return;change(()=>{b[key]=key==='max'?Math.max(1,value):value})};wrap.append(input);row.append(wrap)}let visible=document.createElement('label');visible.className='check';let toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=b.visible!==false;toggle.onchange=e=>change(()=>{b.visible=e.target.checked});visible.append(toggle);let caption=document.createElement('span');caption.textContent='Visible';visible.append(caption);let remove=document.createElement('button');remove.textContent='Supprimer';remove.onclick=()=>change(()=>{o.bars=o.bars.filter(r=>r!==b)});row.append(visible,remove);list.append(row)}let add=document.createElement('button');add.id='addResourceBar';add.textContent='Ajouter une barre';add.onclick=()=>change(()=>{o.bars??=[];o.bars.push({id:uid(),name:'Ressource '+(o.bars.length+1),value:10,max:10,color:'#78b7db',visible:true})});section.append(add);form.append(section)}
 function focusObject(o){if(map().camera.mode==='fly'){recenterPlayer(o);schedule();return}if(['first','third'].includes(map().camera.mode)){map().camera.followId=o.id;schedule();return}if(map().camera.mode==='fly'){let p=W.center(o);map().camera.fly={x:p.x+4,y:W.elevation(o,map())+5,z:p.y+4};schedule();return}let p=W.center(o),screen=scene.screen(p.x,p.y,W.elevation(o,map()));map().camera.panX+=canvas.clientWidth/2-screen.x;map().camera.panY+=canvas.clientHeight/2-screen.y;schedule()}
-function deleteObject(o){if(locked(o)){toast('Déverrouillez l’élément ou son groupe avant de le supprimer.');return}change(()=>{const m=map();m.objects=m.objects.filter(a=>a.id!==o.id);if(o.type==='block')removeUnsupportedTrees(m,W,{columns:new Set(),areas:[W.bounds(o)]});selection=null});toast('Élément supprimé · Ctrl+Z pour restaurer.')}
+function deleteObject(o){if(locked(o)){toast('Déverrouillez l’élément ou son groupe avant de le supprimer.');return}change(()=>{const m=map();m.objects=m.objects.filter(a=>a.id!==o.id);if(o.type==='block')removeUnsupportedTrees(m,W,{columns:new Set(),areas:[W.bounds(o)]});selection=null});toast('Élément supprimé · Échap puis Ctrl+Z pour restaurer.')}
 function duplicate(o){let copy=structuredClone(o);copy.id=uid();copy.name+=' · copie';copy.locked=false;copy.x+=1;copy.y+=1;if(W.isSegment(copy)){copy.x2+=1;copy.y2+=1}if(copy.surface){copy.surface.block.x+=1;copy.surface.block.y+=1;if(!W.blockAt(map(),copy.surface.block.x,copy.surface.block.y,copy.surface.block.z)){toast('Aucun bloc pour soutenir le cadre copié.');return}}let error=W.placementError(map(),copy);if(error){toast(error);return}change(()=>{map().objects.push(copy);selection=copy.id})}
 // Environment-only changes must not invalidate terrain, paths or geometry.
 function syncClockLighting(m,force=false){
@@ -416,7 +416,7 @@ function confirmMapDeletion(){
  prepareWorkspaceAction();endDrag(true);stopMovement();cancelAim();remember();
  const result=W.removeMap(world,id);if(!result)return;
  pathSync.reset();adding=null;tool=mode==='build'?'creative':'select';switchMap(result.active);renderMaps();
- toast('Carte supprimée. Ctrl+Z pour annuler'+(result.disconnected?' · '+result.disconnected+' passage(s) déconnecté(s).':'.'));
+ toast('Carte supprimée. Ctrl+Z (hors capture) pour annuler'+(result.disconnected?' · '+result.disconnected+' passage(s) déconnecté(s).':'.'));
 }
 function renderMaps(){let m=map();$('#deleteMap').disabled=world.maps.length<=1;setHidden($('#deleteMapHint'),world.maps.length>1);$('#mapList').replaceChildren();for(let a of world.maps){let b=document.createElement('button');b.className='mapcard'+(a.id===m.id?' current':'');let wrap=document.createElement('div'),name=document.createElement('span'),meta=document.createElement('small');name.textContent=a.name;meta.textContent=(W.isInfiniteMap(a)?'Infini':a.width+' × '+a.height+' · limité')+' · '+generationLabel(a)+' · '+a.objects.length+' éléments';wrap.append(name,meta);b.append(wrap);b.onclick=()=>{switchMap(a.id);renderMaps()};$('#mapList').append(b)}$('#editMapName').value=m.name;const infinite=W.isInfiniteMap(m);setText($('#worldTypeLabel'),(infinite?'Monde infini':'Monde limité · extensible')+' · '+generationLabel(m));setHidden($('#worldGenerationLabel'),!m.terrainGenerator);setText($('#worldGenerationLabel'),m.terrainGenerator?'Seed : '+m.terrainGenerator.seed+' · Génération v'+m.terrainGenerator.version+' (fixée à la création)':'');setHidden($('#limitedWorldSettings'),infinite);setHidden($('#infiniteWorldSettings'),!infinite);$('#mapWidth').value=infinite?'':m.width;$('#mapHeight').value=infinite?'':m.height;$('#connectionList').replaceChildren();for(let p of m.objects.filter(o=>o.type==='portal')){let e=document.createElement('div');e.className='connection';e.textContent=`${p.name} → ${world.maps.find(t=>t.id===p.target)?.name||'destination à définir'}`;$('#connectionList').append(e)}if(!m.objects.some(o=>o.type==='portal'))$('#connectionList').textContent='Aucun passage.';let grid=$('#chunkGrid');if(infinite){grid.replaceChildren();return;}let cols=Math.min(16,Math.ceil(m.width/16)+1),rows=Math.min(16,Math.ceil(m.height/16)+1);grid.replaceChildren();grid.style.gridTemplateColumns=`repeat(${cols}, minmax(30px, 1fr))`;for(let cy=0;cy<rows;cy++)for(let cx=0;cx<cols;cx++){let b=document.createElement('button'),key=`${cx},${cy}`;b.textContent=`${cx+1} · ${cy+1}`;b.classList.toggle('loaded',W.activeCell(m,cx*16,cy*16));b.title=`Activer le chunk ${cx+1}, ${cy+1}`;b.onclick=()=>{if(W.activeCell(m,cx*16,cy*16)&&m.width>=(cx+1)*16&&m.height>=(cy+1)*16)return;change(()=>W.addChunk(m,cx,cy));renderMaps()};grid.append(b)}}
 function resizeMap(){let m=map();if(W.isInfiniteMap(m))return;let w=Number($('#mapWidth').value),h=Number($('#mapHeight').value);if(!Number.isInteger(w)||!Number.isInteger(h)||w<8||h<8||w>W.MAX_MAP||h>W.MAX_MAP){toast('Dimensions entières entre 8 et 4096 cases.');return}let candidate={...m,width:w,height:h,chunks:W.allChunks(w,h)};if(m.objects.some(o=>!W.validObject(candidate,o))||world.maps.some(other=>other.objects.some(p=>p.type==='portal'&&p.target===m.id&&!W.activeCell(candidate,p.spawnX??1,p.spawnY??1)))){toast('Des éléments dépasseraient les nouvelles dimensions. Déplacez-les d’abord.');return}change(()=>{m.width=w;m.height=h;m.chunks=W.allChunks(w,h);m.fog=m.fog.filter(k=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h});m.terrain=Object.fromEntries(Object.entries(m.terrain||{}).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));m.effects=(m.effects||[]).filter(e=>e.x<w&&e.y<h);if(m.blocks)m.blocks=Object.fromEntries(Object.entries(m.blocks).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));for(let field of ['ground','blockHeights','blockGroups'])if(m[field])m[field]=Object.fromEntries(Object.entries(m[field]).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));m.blockRevision=(m.blockRevision||0)+1;m.extensions=[];m.camera.panX=0;m.camera.panY=0;m.camera.zoom=1});renderMaps()}
@@ -539,11 +539,25 @@ function cyclePlayerLight(){const o=actor();if(viewMode==='mj'||!o?.light)return
 function keyDown(e){
  if(settingsMenu?.open)return;
  if(e.key==='F10'&&!e.repeat&&!$('dialog[open]')){e.preventDefault();settingsMenu?.show();return}
- if(canvasHUD?.handleKey(e))return;
- if(workspaceUI?.handleKey(e))return;
+ const captured=document.pointerLockElement===canvas||map().camera.mode==='first';
+ // Game input owns the keyboard during mouse capture / first-person play.
+ // In particular Ctrl+S must not reach the workspace save handler.
+ if(!(captured&&e.ctrlKey)&&canvasHUD?.handleKey(e))return;
+ if(!captured&&workspaceUI?.handleKey(e))return;
  const key=e.key.toLowerCase(),command=controlAction(e,preferences.get().controls);
  if((editingTarget(e.target)&&e.target.tagName!=='BUTTON'&&!(key==='escape'&&mode==='build'))||$('dialog[open]')){clearNavigationInput();return}
- if(viewMode==='mj'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&command==='inventory'){e.preventDefault();if(!e.repeat)toggleInventory();return}
+ const history=historyShortcut(e,{isMJ:viewMode==='mj',captured});
+ if(history){
+  e.preventDefault();clearNavigationInput();
+  if(!e.repeat){if(history==='redo')restore(redo,undo);else restore(undo,redo)}
+  return;
+ }
+ const action=navigationAction(e);
+ // Modifiers must not leak into inventory, hotbar, rotate or spell actions.
+ // Ctrl is still the sprint modifier in captured navigation.
+ if(key!=='escape'&&(e.metaKey||e.altKey))return;
+ if(key!=='escape'&&e.ctrlKey&&(!captured||!action)){if(captured)e.preventDefault();return}
+ if(viewMode==='mj'&&command==='inventory'){e.preventDefault();if(!e.repeat)toggleInventory();return}
  if(creativeActive()&&(/^[1-9]$/.test(key)||/^Digit[1-9]$/.test(e.code||''))){e.preventDefault();equipSlot(Number(/^Digit/.test(e.code||'')?e.code.slice(5):key)-1);return}
  if(creativeActive()&&command==='recipe'){e.preventDefault();if(!e.repeat)openCreativeSettings();return}
  if(creativeActive()&&command==='rotate'){e.preventDefault();if(!e.repeat){heldItem().yaw=W.mod((isForm(heldItem().shape)&&heldItem().align!==false?orientForm(heldItem(),creativePoint()).angle*180/Math.PI:heldItem().yaw||0)+(e.shiftKey?-1:1)*(isForm(heldItem().shape)?90:45),360);heldItem().align=false;renderCreative();queueSave();creativePreview()}return}
@@ -552,13 +566,7 @@ function keyDown(e){
   clearNavigationInput();if(document.pointerLockElement===canvas)document.exitPointerLock?.();
   paletteDrag=null;cancelAim();endDrag(true);stopMovement();setTool('select');closeContext();return;
  }
- // Undo remains available on AZERTY; a captured camera can still use Ctrl to accelerate.
- if((e.ctrlKey||e.metaKey)&&key==='z'&&map().camera.mode!=='first'){
-  e.preventDefault();clearNavigationInput();if(!e.repeat)e.shiftKey?restore(redo,undo):restore(undo,redo);return;
- }
- if(e.metaKey||e.altKey||e.ctrlKey&&document.pointerLockElement!==canvas&&map().camera.mode!=='first')return;
  if(creativeActive()&&(inventoryOpen||document.pointerLockElement!==canvas))return;
- const action=navigationAction(e);
  if(action&&['fly','third','first'].includes(map().camera.mode)){if(map().camera.mode==='first'){if(!['forward','back','left','right','up','down','boost'].includes(action))return;if(!flyKeys.size&&!e.repeat){stopMovement();remember()}}
   e.preventDefault();flyKeys.add(action);pressedActions.set(e.code||key,action);
   if(!flyFrame)flyFrame=requestAnimationFrame(flyTick);return;
