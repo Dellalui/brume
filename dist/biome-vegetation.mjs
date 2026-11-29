@@ -71,16 +71,24 @@ export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=fa
  return horizon&&sites.length>HORIZON_FOREST_SITE_LIMIT*2?sampleForestPatches(sites,origin,HORIZON_FOREST_SITE_LIMIT*2):sites;
 }
 export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000,horizon=false){
+ const iterator=filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon);let next;
+ do{next=iterator.next()}while(!next.done);return next.value;
+}
+function* filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon){
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
+ let step=0;
  for(const o of map.objects||[]){
+  if(++step%128===0)yield;
   if(!['block','tree','build_door','stairs','wall'].includes(o.type)||o.naturalTreeSite)continue;
   const a=Math.max(x0,o.x),b=Math.min(x1,o.x+(o.w||1)),c=Math.max(y0,o.y),d=Math.min(y1,o.y+(o.d||1));if(b<=a||d<=c)continue;
   for(let j=Math.floor(c/GRID);j<=Math.floor(d/GRID);j++)for(let i=Math.floor(a/GRID);i<=Math.floor(b/GRID);i++)occupied.add(i+','+j);
  }
- const sites=candidates.filter(s=>{
+ const sites=[];
+ for(const s of candidates){
+  if(++step%256===0)yield;
   const {x,y}=s,k=Math.floor(x)+','+Math.floor(y);
-  return !occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))&&!(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y))&&map.ground?.[k]===undefined&&!map.floor?.[k]&&!map.blocks?.[k];
- });
+  if(!occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))&&!(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y))&&map.ground?.[k]===undefined&&!map.floor?.[k]&&!map.blocks?.[k])sites.push(s);
+ }
  if(sites.length<=maxSites)return sites;
  if(!horizon)return sortSites(sites,origin).slice(0,maxSites);
  return sampleForestPatches(sites,origin,maxSites);
@@ -247,7 +255,8 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  function* planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings){
   const {quality,clusterMode,adaptive}=settings,extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
   const revision=map.forestRevision||0;let count=0,triangleCount=0;
-  const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
+  const filtered=yield* filterVegetationSlices(map,candidates||biomeVegetationCandidates(map,rects,origin,radius,horizon),origin,radius,maxSites,horizon);
+  yield;const sites=sortSites(filtered,origin);
   const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
   yield;
   function shape(s,kind,x,y,z,w,h,d,color){
