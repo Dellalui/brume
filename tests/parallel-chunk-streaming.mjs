@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
+import * as T from '../dist/vendor/three.module.min.js';
+import {createRenderRegion} from '../dist/render-region.mjs';
+import {treeTypeConfig,treeVariant} from '../dist/tree-types.mjs';
 import {normalizeGeneration} from '../dist/terrain-generator.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {buildNaturalChunk} from '../dist/chunk-worker-data.mjs';
@@ -20,7 +23,16 @@ const opts={map,mode:'mj',selection:null,images:new Map(),lights:W.buildLights(m
 try{
  r.render(opts);assert.equal(workers.length,0,'lazy worker creation');
  const initial=r.debug().renderRegion,old=new Map(r.debug().nearSurfaces);
- map.camera.fly.x+=16;
+ map.camera.fly.x+=48;
+ const futureCam=new T.PerspectiveCamera();futureCam.position.set(map.camera.fly.x,map.camera.fly.y,map.camera.fly.z);
+ const future=createRenderRegion(futureCam,map),config=treeTypeConfig({key:'oak'}),v=treeVariant(config,0),e=v.extent;
+ let entering=null;
+ for(const id of future.chunks){const [cx,cy]=id.split(',').map(Number),px=cx*16+8,py=cy*16+8,o={...W.newObject('tree',px-e.w/2,py-e.d/2,'incoming-natural'),...e,x:px-e.w/2,y:py-e.d/2,treeGraph:v.graph,treeConfig:config,treeVariantSeed:v.seed,naturalTreeSite:px+','+py};
+  if(!initial.object(o)&&future.object(o)){entering=o;break;}
+ }
+ assert(entering,'test region has an incoming natural tree');
+ map.objects.push(entering);map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;
+ const coldBefore=r.stats().forestModelsCold;
  for(let i=0;i<6&&!r.stats().chunkWorkerSubmitted;i++)r.render(opts);
  assert.equal(workers.length,2);assert.equal(r.stats().chunkWorkerPeak,2);
  assert.equal(r.debug().renderRegion,initial,'keep the old window during background work');
@@ -33,9 +45,11 @@ try{
    const msg=w.messages.shift(),result=buildNaturalChunk(msg.payload);
    w.onmessage({data:structuredClone({serial:msg.serial,result},{transfer:result.samples?[result.samples.buffer]:[]})});
   }
-  const before=r.stats().chunkWorkerApplied;r.render(opts);assert(r.stats().chunkWorkerApplied-before<=1);
+  const before=r.stats().chunkWorkerApplied,prepared=r.stats().forestModelsPrepared;r.render(opts);assert(r.stats().chunkWorkerApplied-before<=1);assert(r.stats().forestModelsPrepared-prepared<=1);
  }
  assert.notEqual(r.debug().renderRegion,initial,'prepared chunks published');
+ assert.equal(r.stats().forestModelsPrepared,1);assert.equal(r.stats().forestModelsReused,1);assert.equal(r.stats().forestModelsCold,coldBefore,'incoming tree is not built during region publication');
+ assert(r.debug().cache.has(entering.id));
  assert(r.stats().chunkWorkerApplied>0);assert.equal(r.stats().chunkWorkerFailures,0);assert(wakes>0);
  const edits=indexGroundEdits(map);
  for(const id of r.debug().renderRegion.chunks){const [cx,cy]=id.split(',').map(Number);assert.deepEqual(r.debug().terrainChunks.get(id),groundChunkDescriptor(map,cx,cy,edits))}

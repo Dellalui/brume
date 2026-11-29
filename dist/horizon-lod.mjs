@@ -10,7 +10,8 @@ import {earthWallGeometry} from './local-surface-geometry.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {generatedHorizonPlan} from './generated-horizon.mjs';
 import {naturalWaterMesh} from './natural-water.mjs';
-import {horizonTerrainKey,horizonProxyKey} from './horizon-revisions.mjs';
+import {horizonTerrainKey,horizonProxyKey,residentForestAppend} from './horizon-revisions.mjs';
+import {structuralBuildRevision} from './stream-revisions.mjs';
 const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
 const id=(x,y)=>x+','+y;
@@ -90,7 +91,7 @@ export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
 }
 const boxGeometry=new T.BoxGeometry(1,1,1),crownGeometry=new T.IcosahedronGeometry(1,1),woodGeometry=new T.CylinderGeometry(.76,1,1,5);
 const up=new T.Vector3(0,1,0);
-function farShapes(map,region,radius,opts){
+function farShapes(map,region,radius,opts,woodCache){
  const ox=region.origin.x,oy=region.origin.y,groups=new Map(map.groups.map(g=>[g.id,g.visible])),fog=new Set(map.fog||[]),slice=opts.blockSlice??W.maxBlockHeight(map);
  const inRange=(x,y)=>Math.abs(x-ox)<=radius&&Math.abs(y-oy)<=radius;
  const visible=o=>o.visible!==false&&!o.secret&&(o.opacity??1)>.55&&groups.get(o.group)!==false&&W.levelOf(o)<=Math.max(map.editLevel||0,map.transitionLevel||0)&&!fog.has(W.cellKey(W.center(o).x,W.center(o).y));
@@ -123,7 +124,12 @@ function farShapes(map,region,radius,opts){
  }
  shapes.sort((a,b)=>a.dist-b.dist);shapes.length=Math.min(shapes.length,MAX_BOXES);
  trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
+ const structural=structuralBuildRevision(map);
  for(const {o,p,z,dist}of trees.slice(0,MAX_TREES)){
+  const limit=dist<160?32:dist<320?20:dist<640?12:6,token=JSON.stringify([p.x,p.y,z,o.facing,o.material,o.shadow,o.height,o.trunkRadius,o.canopy,o.w,limit,structural,opts.terrainEpoch]);
+  const cached=woodCache.get(o);
+  if(cached?.token===token&&cached.graph===o.treeGraph){shapes.push(...cached.shapes);if(cached.real)foliageTrees.push({o,p,z,dist});continue;}
+  const start=shapes.length,real=validTreeGraph(o.treeGraph);
   const c=Math.cos(o.facing||0),s=Math.sin(o.facing||0),world=(x,y,h)=>new T.Vector3(p.x+x*c-y*s,z+h,p.y+x*s+y*c);
   const color=W.BLOCKS[o.material]?.side||'#69503a',casts=o.shadow!==false;
   function wood(a,b,r){
@@ -131,8 +137,8 @@ function farShapes(map,region,radius,opts){
    const mid=a.clone().add(b).multiplyScalar(.5);
    shapes.push({kind:'wood',x:mid.x,y:mid.z,z:mid.y,w:r,d:r,h,color,casts,rotation:new T.Quaternion().setFromUnitVectors(up,d.normalize())});
   }
-  if(validTreeGraph(o.treeGraph)){
-   const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,dist<160?32:dist<320?20:dist<640?12:6);
+  if(real){
+   const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,limit);
    for(const {n}of edges){const a=graph[n[4]];wood(world(a[0],a[1],a[2]),world(n[0],n[1],n[2]),Math.max(.035,(a[3]+n[3])*.5))}
    // Keep the real leaf layout, including pruned and destroyed branches.
    // A coarse tree never becomes a stack of opaque crown volumes.
@@ -142,6 +148,7 @@ function farShapes(map,region,radius,opts){
    wood(world(0,0,0),world(0,0,h*.85),r);
    shapes.push({kind:'crown',x:p.x,y:p.y,z:z+h*.72,w,d:w,h:h*.35,color:'#58743c',casts});
   }
+  woodCache.set(o,{token,graph:o.treeGraph,real,shapes:shapes.slice(start)});
  }
  return {shapes,foliageTrees};
 }
@@ -158,7 +165,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   if(surfaces.prepare(opts.map,key,stagedPlan.specs))return true;
   surfaces.advance(1,1.5);return false;
  }
- let state=null,proxyState=null,vegetationMs=0,proxyMs=0,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
+ let state=null,proxyState=null,vegetationMs=0,proxyMs=0,proxyForestReuses=0,proxyRebuilds=0,woodCache=new WeakMap(),counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
  function clearTerrain(){
   surfaces.clear();stagedPlan=null;naturalVegetation.clear();
   for(const m of [...group.children])if(!m.userData.horizonProxy){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.();}
@@ -167,7 +174,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  function clearProxies(clearFoliage=true){
   if(clearFoliage)foliage.clear();for(const m of [...group.children])if(m.userData.horizonProxy&&!m.userData.horizonFoliage){group.remove(m);m.dispose?.();}counts.horizonInstances=0;proxyState=null;
  }
- function clear(){clearTerrain();clearProxies();state=null;}
+ function clear(){clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null){
   const map=opts.map,profile=opts.profileCapture===true;vegetationMs=proxyMs=0;
   if(!radius||!region){if(!state&&!stagedPlan)return false;clear();return true;}
@@ -208,12 +215,17 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   }
   const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,Math.min(radius,320),3000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
-  const proxyStart=profile?performance.now():0;const proxyStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.objects.length,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
+  const proxyStart=profile?performance.now():0;
+  const stableStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
+  const proxyStamp=JSON.stringify([stableStamp,map.buildRevision,map.objects.length]);
+  const proxySnapshot=key=>({stamp:proxyStamp,stableStamp,key,objects:map.objects,blocks:map.blocks,length:map.objects.length,forestRevision:map.forestBuildRevision||0,buildRevision:map.buildRevision||0});
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
+   if(residentForestAppend(proxyState,map,region,stableStamp)){proxyState=proxySnapshot(proxyState.key);proxyForestReuses++;}
+   else{
    const key=horizonProxyKey(opts,region,radius,signature)+'|'+opts.localVideo?.lod;
    if(!proxyState||proxyState.key!==key){
-   clearProxies(false);changed=true;
-   const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);
+   clearProxies(false);changed=true;proxyRebuilds++;
+   const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts,woodCache);foliage.rebuild(foliageTrees,opts,region);
   for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
   for(const list of bins.values()){
    const m=new T.InstancedMesh(geometries[list[0].kind],material,list.length);m.position.set(region.origin.x,0,region.origin.y);m.castShadow=list[0].casts;m.receiveShadow=true;m.userData.horizonProxy=true;m.raycast=()=>{};
@@ -222,9 +234,10 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
    counts.horizonInstances=shapes.length;
    }
-   proxyState={stamp:proxyStamp,key,objects:map.objects,blocks:map.blocks};
+   proxyState=proxySnapshot(key);
+   }
   }
   const foliageChanged=foliage.advance();const viewerChanged=foliage.updateViewer(camera);if(profile)proxyMs=performance.now()-proxyStart;return changed||foliageChanged||viewerChanged;
  }
- return {group,update,prepare,pending:surfaces.pending,cancelPreparation(){surfaces.cancel();stagedPlan=null},stats:()=>({...counts,horizonVegetationMs:vegetationMs,horizonProxyMs:proxyMs,...Object.fromEntries(Object.entries(surfaces.stats()).map(([k,v])=>['horizon'+k[0].toUpperCase()+k.slice(1),v])),...foliage.stats(),horizonBiomeVegetation:naturalVegetation.stats()}),dispose(){clear();surfaces.dispose();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
+ return {group,update,prepare,pending:surfaces.pending,cancelPreparation(){surfaces.cancel();stagedPlan=null},stats:()=>({...counts,horizonVegetationMs:vegetationMs,horizonProxyMs:proxyMs,horizonProxyForestReuses:proxyForestReuses,horizonProxyRebuilds:proxyRebuilds,...Object.fromEntries(Object.entries(surfaces.stats()).map(([k,v])=>['horizon'+k[0].toUpperCase()+k.slice(1),v])),...foliage.stats(),horizonBiomeVegetation:naturalVegetation.stats()}),dispose(){clear();surfaces.dispose();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }

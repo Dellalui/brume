@@ -24,7 +24,7 @@ export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),
  return job.cursor===job.ids.length;
 }
 export function createHorizonScheduler(factory,onReady=()=>{}){
- let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0;
+ let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
  function reset(){current=pending=ready=null;worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
@@ -44,7 +44,8 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
  }
  function select(opts,region,radius,beforePublish=()=>true,preparePending=()=>{}){
   const m=opts.map;
-  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();return {region,plan:null,terrainKey:null};}
+  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;return {region,plan:null,terrainKey:null};}
+  const priorDesired=desired;desired={map:m,origin:region.origin};
   const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
   if(current?.map!==m||current.radius!==radius){reset();current=capture();return {region,plan:null,terrainKey:key};}
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
@@ -58,8 +59,14 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   // V5 staging can take several frames. Do not discard all the prepared
   // data and force a synchronous rebuild while the desired camera origin
   // is still inside the currently resident detailed region.
-  const safeV5Wait=m.terrainGenerator.version===5&&current.region.cell(region.origin.x,region.origin.y);
-  if(!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>Math.max(64,(m.renderSettings?.far??80)*.8)){
+  const jumpLimit=Math.max(64,(m.renderSettings?.far??80)*.8);
+  // A slow worker may fall behind continuous flight. Distance from the
+  // committed region alone is not a teleport: never turn normal movement
+  // into a synchronous full-world plan. Keep the immediate fallback for
+  // an actual discontinuous camera jump (and legacy terrain).
+  const jump=priorDesired?.map===m?Math.hypot(region.origin.x-priorDesired.origin.x,region.origin.y-priorDesired.origin.y):Infinity;
+  const safeV5Wait=m.terrainGenerator.version===5&&(current.region.cell(region.origin.x,region.origin.y)||jump<=jumpLimit);
+  if(!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
    reset();fallbacks++;current=capture();return {region,plan:null,terrainKey:key};
   }
   if(key!==current.key&&!pending&&!ready){

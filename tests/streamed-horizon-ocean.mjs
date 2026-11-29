@@ -78,6 +78,16 @@ assert.equal(slow.stats().horizonWorkerFallbacks,0);assert(!active.dead);
 assert.equal(slow.select(v5opts,v5far,512,()=>false).region,v5far);
 assert.equal(slow.stats().horizonWorkerFallbacks,1);assert(active.dead);
 slow.dispose();
+// Repeated small steps can outrun the committed region while staging.
+// This is not a teleport and must not cause a giant synchronous rebuild.
+const continuousV5=createHorizonScheduler(()=>worker={postMessage(data){this.message=data},terminate(){this.dead=true}});
+const startV5=v5region(0);continuousV5.select(v5opts,startV5,512);
+for(let dx=16;dx<=240;dx+=16)assert.equal(continuousV5.select(v5opts,v5region(dx),512,()=>false).region,startV5);
+assert.equal(continuousV5.stats().horizonWorkerFallbacks,0);
+assert.equal(continuousV5.stats().horizonWorkerSubmitted,1);
+const destination=v5region(1024);
+assert.equal(continuousV5.select(v5opts,destination,512,()=>false).region,destination,'a genuine teleport still works');
+assert.equal(continuousV5.stats().horizonWorkerFallbacks,1);continuousV5.dispose();
 const grid=[];for(let cy=-2;cy<=2;cy++)for(let cx=-2;cx<=2;cx++)grid.push(cx+','+cy);
 const wave=orderChunkWaves(grid,8,8,0,-1);
 assert.deepEqual(wave.slice(0,2),['0,0','0,-1']);
