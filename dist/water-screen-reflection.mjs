@@ -1,16 +1,17 @@
+import {reflectedWaterCamera,reflectionViewTransform} from './water-planar-reflection.mjs';
 import {configureNaturalWaterRendering} from './natural-water.mjs';
 import * as T from './vendor/three.module.min.js';
 import {normalizeWaterDecor,normalizeWaterReflectionSharpness,normalizeWaterReflectionMethod} from './render-detail.mjs';
 import {WATER_REFLECTION_PROFILES,reflectionSurface,reflectionPixelBudget,NATURAL_WATER_LEVELS} from './water-reflection.mjs';
 
-// One main-camera color/depth capture. No mirrored camera or second
-// world pass. SSPR reprojects visible samples; SSR is a comparison mode.
+// SSR and SSPR use only the main color/depth capture. The separate
+// planar technique adds bounded reflected views for off-screen geometry.
 export const SSR_STEPS=Object.freeze({soft:16,balanced:24,mirror:40,extreme:64});
 export const SSR_DISTANCE=Object.freeze({soft:48,balanced:96,mirror:160,extreme:256});
 // Stable numeric counters are retained by the existing performance trace.
 export const SCREEN_WATER_STATUS=Object.freeze({off:0,active:1,camera:2,noWater:3,depthMode:4,size:5,intensity:6,renderer:7,immersed:8});
 export function screenWaterStatusLabel(code,method='sspr'){
- return ['désactivés',method==='ssr-ray'?'SSR actif':'SSPR actif','caméra incompatible','eau hors champ','profondeur incompatible','tampon incompatible','intensité nulle','WebGL indisponible','immersion'][code]||'non initialisés';
+ return ['désactivés',method==='planar'?'Miroir hors champ actif':method==='ssr-ray'?'SSR actif':'SSPR actif','caméra incompatible','eau hors champ','profondeur incompatible','tampon incompatible','intensité nulle','WebGL indisponible','immersion'][code]||'non initialisés';
 }
 const vertex=`varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`;
 // Forward projection of visible pixels onto their virtual position below
@@ -53,8 +54,9 @@ const projectionFragment=`varying vec4 sampleColor;void main(){gl_FragColor=samp
 export const screenWaterFragment=`
 varying vec2 vUv;
 uniform highp sampler2D sceneColor,sceneDepth;
-uniform sampler2D oceanNormals,projectedColor,projectedInlandColor;
-uniform vec2 projectedTexel,projectedPlanes,planeOffsets;
+uniform sampler2D oceanNormals,projectedColor,projectedInlandColor,mirrorColor0,mirrorColor1;
+uniform vec2 projectedTexel,projectedPlanes,planeOffsets,mirrorPlanes,mirrorTexel;
+uniform mat4 mirrorMatrix0,mirrorMatrix1;
 uniform int useProjection,genericSteps;
 uniform mat4 sceneProjection,sceneInverseProjection;
 uniform mat3 viewToWorld;
@@ -181,6 +183,19 @@ vec4 projectedReflection(vec2 uv,vec2 slope,bool inland){
  if(result.a<.008)return vec4(0.);
  return vec4(result.rgb/max(result.a,.008),result.a*smoothstep(.0,.04,edge));
 }
+vec3 sampleMirror(vec2 uv,bool inland){return inland?texture2D(mirrorColor1,uv).rgb:texture2D(mirrorColor0,uv).rgb;}
+vec4 planarReflection(vec3 p,vec2 slope,bool inland){
+ vec4 clip=(inland?mirrorMatrix1:mirrorMatrix0)*vec4(p,1.);
+ if(clip.w<=0.)return vec4(0.);
+ vec2 uv=clip.xy/clip.w*.5+.5+slope*distortion*.65;
+ float edge=screenEdge(uv);if(edge<=0.)return vec4(0.);
+ vec3 col=sampleMirror(uv,inland);
+ if(blur>.01){
+  vec2 b=mirrorTexel*max(.5,blur);
+  col=(col*2.+sampleMirror(clamp(uv+vec2(b.x,0.),0.,1.),inland)+sampleMirror(clamp(uv-vec2(b.x,0.),0.,1.),inland)+sampleMirror(clamp(uv+vec2(0.,b.y),0.,1.),inland)+sampleMirror(clamp(uv-vec2(0.,b.y),0.,1.),inland))/6.;
+ }
+ return vec4(col,smoothstep(0.,.018,edge));
+}
 // Recover the local tangent plane from neighbouring depth samples for
 // sloping water. Do not cross shorelines or unrelated depth discontinuities.
 bool waterNeighbour(ivec2 cell,vec3 p,float footprint,out vec3 q){
@@ -244,7 +259,8 @@ void main(){
    if(fresnel*reflectionLOD>.005){
     int budget=generic&&useProjection==1?genericSteps:steps;
     int rayBudget=max(8,int(ceil(float(budget)*mix(.45,1.,reflectionLOD))));
-    vec4 hit=useProjection==1&&!generic?projectedReflection(vUv,slope,inland):traceReflection(p,direction,rayBudget);
+    bool mirror=!generic&&(inland?mirrorPlanes.y:mirrorPlanes.x)>.5;
+    vec4 hit=mirror?planarReflection(p,slope,inland):useProjection==1&&!generic?projectedReflection(vUv,slope,inland):traceReflection(p,direction,rayBudget);
     col=mix(col,hit.rgb,clamp(hit.a*reflectionMix*fresnel*reflectionLOD,0.,1.));
    }
   }
@@ -269,7 +285,7 @@ void main(){
 }`;
 export function createScreenWaterPass(water){
  const ocean=water.userData.oceanUniforms,frustum=new T.Frustum(),pv=new T.Matrix4(),size=new T.Vector2(),worldBox=new T.Box3(),eye=new T.Vector3(),camera=new T.Camera(),scene=new T.Scene();
- const uniforms={mediumDensity:{value:0},mediumTop:{value:0},mediumBottom:{value:0},mediumColor:{value:new T.Color()},mediumBounds:{value:new T.Vector4(-80,-80,80,80)},useProjection:{value:1},genericSteps:{value:16},projectedColor:{value:null},projectedInlandColor:{value:null},projectedTexel:{value:new T.Vector2(1,1)},projectedPlanes:{value:new T.Vector2()},sceneColor:{value:null},sceneDepth:{value:null},oceanNormals:ocean.oceanNormals,sceneProjection:{value:new T.Matrix4()},sceneInverseProjection:{value:new T.Matrix4()},viewToWorld:{value:new T.Matrix3()},waterUp:{value:new T.Vector3()},resolution:{value:new T.Vector2(1,1)},worldAnchor:{value:new T.Vector2()},nearClip:{value:.1},farClip:{value:100},planeOffsets:{value:new T.Vector2()},time:ocean.oceanTime,wind:ocean.oceanWind,intensity:ocean.oceanReflection,reflectionMix:{value:0},reflectionFloor:{value:0},distortion:{value:0},blur:{value:0},maxDistance:{value:48},steps:{value:16}};
+ const uniforms={mirrorColor0:{value:null},mirrorColor1:{value:null},mirrorMatrix0:{value:new T.Matrix4()},mirrorMatrix1:{value:new T.Matrix4()},mirrorPlanes:{value:new T.Vector2()},mirrorTexel:{value:new T.Vector2(1,1)},mediumDensity:{value:0},mediumTop:{value:0},mediumBottom:{value:0},mediumColor:{value:new T.Color()},mediumBounds:{value:new T.Vector4(-80,-80,80,80)},useProjection:{value:1},genericSteps:{value:16},projectedColor:{value:null},projectedInlandColor:{value:null},projectedTexel:{value:new T.Vector2(1,1)},projectedPlanes:{value:new T.Vector2()},sceneColor:{value:null},sceneDepth:{value:null},oceanNormals:ocean.oceanNormals,sceneProjection:{value:new T.Matrix4()},sceneInverseProjection:{value:new T.Matrix4()},viewToWorld:{value:new T.Matrix3()},waterUp:{value:new T.Vector3()},resolution:{value:new T.Vector2(1,1)},worldAnchor:{value:new T.Vector2()},nearClip:{value:.1},farClip:{value:100},planeOffsets:{value:new T.Vector2()},time:ocean.oceanTime,wind:ocean.oceanWind,intensity:ocean.oceanReflection,reflectionMix:{value:0},reflectionFloor:{value:0},distortion:{value:0},blur:{value:0},maxDistance:{value:48},steps:{value:16}};
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
  const material=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:screenWaterFragment,depthTest:true,depthFunc:T.AlwaysDepth,depthWrite:true,transparent:false,toneMapped:true});
  const mesh=new T.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
@@ -281,15 +297,18 @@ export function createScreenWaterPass(water){
  const points=new T.Points(pointGeometry,pointMaterial);points.frustumCulled=false;projectionScene.add(points);
  const savedClear=new T.Color();
  const projectionTargets=[null,null],projectionMaps=[uniforms.projectedColor,uniforms.projectedInlandColor];
- let target=null,backgroundCopy=null,transmissionCopies=0,mediumActive=0,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];
+ const mirrorTargets=[null,null],mirrorMaps=[uniforms.mirrorColor0,uniforms.mirrorColor1],mirrorMatrices=[uniforms.mirrorMatrix0,uniforms.mirrorMatrix1],mirrorCamera=new T.PerspectiveCamera();
+ let target=null,backgroundCopy=null,mirrorPasses=0,mirrorPixels=0,transmissionCopies=0,mediumActive=0,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];
  function releasePlane(i){projectionTargets[i]?.dispose();projectionTargets[i]=null;projectionMaps[i].value=null;}
  function releaseProjection(){releasePlane(0);releasePlane(1);uniforms.projectedPlanes.value.set(0,0);pointGeometry.instanceCount=0;}
- function release(){releaseProjection();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
- function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null}={}){
-  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;
+ function releaseMirror(i){mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
+ function releaseMirrors(){releaseMirror(0);releaseMirror(1);uniforms.mirrorPlanes.value.set(0,0);}
+ function release(){releaseProjection();releaseMirrors();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null}={}){
+  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;
   mode=normalizeWaterDecor(mode);const immersed=!!medium&&medium.density>0;
   if(immersed&&mode==='off')mode='soft';
-  const profile=WATER_REFLECTION_PROFILES[mode],project=!immersed&&normalizeWaterReflectionMethod(method)==='sspr';
+  const profile=WATER_REFLECTION_PROFILES[mode],technique=normalizeWaterReflectionMethod(method),project=!immersed&&technique==='sspr',planar=!immersed&&technique==='planar';
   const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;ocean.oceanSceneReady.value=0;configureNaturalWaterRendering(water,'blend',immersed);gpu.render(world,main);worldRenders=1;return false;};
   if(!profile)return fallback(SCREEN_WATER_STATUS.off);
   if(!gpu?.isWebGLRenderer)return fallback(SCREEN_WATER_STATUS.renderer);
@@ -351,6 +370,12 @@ export function createScreenWaterPass(water){
   u.mediumDensity.value=immersed?medium.density:0;u.mediumTop.value=immersed?Math.max(0,medium.surface-eye.y):0;u.mediumBottom.value=immersed?Math.max(0,eye.y-medium.bottom):0;
   if(immersed){u.mediumColor.value.set(medium.color||'#3e7582');u.mediumBounds.value.fromArray(medium.bounds||[-80,-80,80,80]);mediumActive=medium.kind==='lava'?2:1;}
   const planeCount=Number(!!(planeMask&1))+Number(!!(planeMask&2));
+  // Soft/balanced draw only the dominant plane; mirror/extreme allow
+  // both sea and inland water within the same bounded pixel budget.
+  const mirrorLevels=planar?selected.slice(0,mode==='mirror'||mode==='extreme'?2:1):[];
+  const mirrorBudget=mirrorLevels.length?reflectionPixelBudget(w,h,mode,gpu.capabilities.maxTextureSize,mirrorLevels.length):null;
+  u.mirrorPlanes.value.set(0,0);
+  for(let i=0;i<2;i++)if(!mirrorLevels.includes(levels[i]))releaseMirror(i);
   const budget=project?reflectionPixelBudget(w,h,mode,gpu.capabilities.maxTextureSize,planeCount):null;
   if(!project)releaseProjection();
   else for(let i=0;i<2;i++){
@@ -392,11 +417,42 @@ export function createScreenWaterPass(water){
     u.projectedPlanes.value.set(planeMask&1?1:0,planeMask&2?1:0);
     u.projectedTexel.value.set(1/budget.w,1/budget.h);projectedWidth=budget.w;projectedHeight=budget.h;
    }
+   if(mirrorBudget){
+    // Main-camera occlusion culling is not valid for a reflected view.
+    // Restore its temporary visibility flags before drawing the mirror.
+    beforeMirror?.();
+    const hidden=[],hide=m=>{if(m?.visible){m.visible=false;hidden.push(m);}};
+    const shadow=gpu.shadowMap,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate;
+    try{
+     for(const m of reflectionExclude)hide(m);
+     for(const g of waterGroups)for(const m of g?.children||[])if(m.userData.naturalWater||m.userData.liquidKind==='water'||m.userData.liquidSource)hide(m);
+     if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;}
+     gpu.autoClear=true;
+     for(let i=0;i<2;i++){
+      if(!mirrorLevels.includes(levels[i]))continue;
+      const reflected=reflectedWaterCamera(main,levels[i],mirrorCamera);if(!reflected)continue;
+      let rt=mirrorTargets[i];
+      if(!rt||rt.width!==mirrorBudget.w||rt.height!==mirrorBudget.h||rt.texture.type!==type){
+       releaseMirror(i);
+       rt=mirrorTargets[i]=new T.WebGLRenderTarget(mirrorBudget.w,mirrorBudget.h,{type,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false,samples:0});
+       rt.texture.name='Planar reflection - slot '+i;rt.texture.generateMipmaps=false;
+      }
+      reflectionViewTransform(main,reflected,mirrorMatrices[i].value);
+      gpu.setRenderTarget(rt);gpu.render(world,reflected);
+      mirrorMaps[i].value=rt.texture;u.mirrorPlanes.value.setComponent(i,1);
+      mirrorPasses++;mirrorPixels+=mirrorBudget.count;
+     }
+     u.mirrorTexel.value.set(1/mirrorBudget.w,1/mirrorBudget.h);
+    }finally{
+     for(const m of hidden)m.visible=true;
+     if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}
+    }
+   }
    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=false;gpu.render(scene,camera);composites=1;
-   steps=immersed?0:project?(genericWater?u.genericSteps.value:0):u.steps.value;width=w;height=h;status=immersed?SCREEN_WATER_STATUS.immersed:SCREEN_WATER_STATUS.active;return true;
+   steps=immersed?0:project?(genericWater?u.genericSteps.value:0):planar&&mirrorPasses===planeCount&&!genericWater?0:u.steps.value;width=w;height=h;status=immersed?SCREEN_WATER_STATUS.immersed:SCREEN_WATER_STATUS.active;return true;
   }finally{
    water.onBeforeRender=oldWaterHook;ocean.oceanSceneReady.value=0;ocean.oceanSSRMask.value=0;gpu.setRenderTarget(prior,face,mip);gpu.setClearColor(savedClear,oldAlpha);gpu.autoClear=auto;gpu.info.autoReset=infoAuto;
   }
  }
- return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterMedium:mediumActive,waterTransmissionCopies:transmissionCopies,waterSSRPlaneMask:planeMask,waterSSRVisiblePlanes:visiblePlanes,waterSSRGeneric:genericWater,waterSSRLevel0:levels[0]??null,waterSSRLevel1:levels[1]??null,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
+ return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterMedium:mediumActive,waterTransmissionCopies:transmissionCopies,waterMirrorPasses:mirrorPasses,waterMirrorPixels:mirrorPixels,waterSSRPlaneMask:planeMask,waterSSRVisiblePlanes:visiblePlanes,waterSSRGeneric:genericWater,waterSSRLevel0:levels[0]??null,waterSSRLevel1:levels[1]??null,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
 }
