@@ -3,10 +3,10 @@ import * as water from '../dist/water-reflection.mjs';
 import {normalizeWaterReflectionMethod} from '../dist/render-detail.mjs';
 assert.equal(water.createWaterReflectionPass,undefined,'second world renderer removed');
 assert.equal(water.configureWaterReflectionCamera,undefined);
-assert.equal(normalizeWaterReflectionMethod('planar'),'sspr');
-assert.equal(normalizeWaterReflectionMethod('ssr'),'sspr');
+assert.equal(normalizeWaterReflectionMethod('planar'),'ssr-ray');
+assert.equal(normalizeWaterReflectionMethod('ssr'),'ssr-ray');
 assert.equal(normalizeWaterReflectionMethod('ssr-ray'),'ssr-ray');
-assert.equal(normalizeWaterReflectionMethod(undefined),'sspr');
+assert.equal(normalizeWaterReflectionMethod(undefined),'ssr-ray');
 assert.deepEqual(water.reflectionPixelBudget(1920,1080,'balanced'),{w:960,h:540,count:518400});
 assert.deepEqual(water.reflectionPixelBudget(1920,1080,'soft'),{w:480,h:270,count:129600});
 assert.deepEqual(water.reflectionPixelBudget(1920,1080,'extreme'),{w:1920,h:1080,count:2073600});
@@ -20,3 +20,5 @@ console.log('PASS: bounded screen-projection budgets, migrated preferences and n
 assert.deepEqual(water.NATURAL_WATER_LEVELS,[.002,6.002]);
 assert.equal(water.naturalWaterPlaneIndex(6.002),1);assert.equal(water.naturalWaterPlaneIndex(.002),0);assert.equal(water.naturalWaterPlaneIndex(3),-1);
 const two=water.reflectionPixelBudget(2472,1239,'extreme',2048,2);assert(two.count*2<=water.reflectionPixelBudget(2472,1239,'extreme').count);
+
+assert.equal(normalizeWaterReflectionMethod('sspr'),'sspr');

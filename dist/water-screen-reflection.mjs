@@ -177,6 +177,34 @@ vec4 projectedReflection(vec2 uv,vec2 slope,bool inland){
  if(result.a<.008)return vec4(0.);
  return vec4(result.rgb/max(result.a,.008),result.a*smoothstep(.0,.04,edge));
 }
+// Recover the local tangent plane from neighbouring depth samples for
+// sloping water. Do not cross shorelines or unrelated depth discontinuities.
+bool waterNeighbour(ivec2 cell,vec3 p,float footprint,out vec3 q){
+ if(any(lessThan(cell,ivec2(0)))||any(greaterThanEqual(cell,ivec2(resolution))))return false;
+ float tag=texelFetch(sceneColor,cell,0).a;
+ if(abs(tag)>.015&&abs(tag-.25)>.015&&abs(tag-.375)>.015)return false;
+ float d=texelFetch(sceneDepth,cell,0).r;
+ if(d>=.9999999)return false;
+ q=unprojectDepth((vec2(cell)+.5)/resolution,d);
+ return length(q-p)<max(.06,footprint*12.);
+}
+vec3 slopeNormal(vec2 uv,vec3 p,float footprint){
+ ivec2 cell=ivec2(uv*resolution);
+ vec3 q,dx,dy;
+ if(waterNeighbour(cell+ivec2(1,0),p,footprint,q))dx=q-p;
+ else if(waterNeighbour(cell-ivec2(1,0),p,footprint,q))dx=p-q;
+ else return waterUp;
+ if(waterNeighbour(cell+ivec2(0,1),p,footprint,q))dy=q-p;
+ else if(waterNeighbour(cell-ivec2(0,1),p,footprint,q))dy=p-q;
+ else return waterUp;
+ vec3 raw=cross(dx,dy);float len=length(raw);
+ if(len<1e-8)return waterUp;
+ vec3 n=raw/len;
+ if(dot(n,waterUp)<0.)n=-n;
+ // Reject near-vertical disocclusion edges rather than reflecting terrain
+ // as if a water pixel belonged to the neighbouring bank.
+ return dot(n,waterUp)>.25?n:waterUp;
+}
 void main(){
  vec4 base=texture2D(sceneColor,vUv);
  float d=texture2D(sceneDepth,vUv).r;
@@ -197,15 +225,23 @@ void main(){
    float waveSpeed=.25+clamp(wind,0.,2.)*.45;
    float footprint=max(.001,2.*(-p.z)/(sceneProjection[1][1]*resolution.y));
    float lod=clamp(log2(max(1.,footprint*24.)),0.,6.);
+   float detailFade=1.-smoothstep(.35,3.,footprint);
+   float reflectionLOD=(1.-smoothstep(.8,3.,footprint))*(1.-smoothstep(240.,800.,-p.z));
    vec2 n1=textureLod(oceanNormals,local*.19+vec2(.021,.009)*time*waveSpeed,lod).xy*2.-1.;
    vec2 n2=textureLod(oceanNormals,local*.37+vec2(-.016,.027)*time*waveSpeed,lod).yx*2.-1.;
-   vec2 slope=(n1*.75+n2*.45)*(.32+clamp(wind,0.,2.)*.12)*clamp(distortion/.025,0.,1.5);
-   vec3 n=normalize(transpose(viewToWorld)*normalize(vec3(-slope.x,1.,-slope.y)));
+   vec2 slope=(n1*.75+n2*.45)*(.32+clamp(wind,0.,2.)*.12)*clamp(distortion/.025,0.,1.5)*detailFade;
+   vec3 surfaceUp=generic?slopeNormal(vUv,p,footprint):waterUp;
+   vec3 wave=transpose(viewToWorld)*vec3(-slope.x,0.,-slope.y);
+   vec3 n=normalize(surfaceUp+wave-surfaceUp*dot(wave,surfaceUp));
    vec3 direction=reflect(normalize(p),n);
    float fresnel=clamp(max(.02+.58*pow(1.-clamp(dot(n,normalize(-p)),0.,1.),5.),reflectionFloor)*intensity,0.,.98);
-   if(fresnel>.005){
-    vec4 hit=useProjection==1&&!generic?projectedReflection(vUv,slope,inland):traceReflection(p,direction,generic&&useProjection==1?genericSteps:steps);
-    col=mix(col,hit.rgb,clamp(hit.a*reflectionMix*fresnel,0.,1.));
+   // Use fewer samples for small/distant water pixels and fade smoothly
+   // to the base water shader instead of drawing noisy distant mirrors.
+   if(fresnel*reflectionLOD>.005){
+    int budget=generic&&useProjection==1?genericSteps:steps;
+    int rayBudget=max(8,int(ceil(float(budget)*mix(.45,1.,reflectionLOD))));
+    vec4 hit=useProjection==1&&!generic?projectedReflection(vUv,slope,inland):traceReflection(p,direction,rayBudget);
+    col=mix(col,hit.rgb,clamp(hit.a*reflectionMix*fresnel*reflectionLOD,0.,1.));
    }
   }
  }
@@ -232,7 +268,7 @@ export function createScreenWaterPass(water){
  function releasePlane(i){projectionTargets[i]?.dispose();projectionTargets[i]=null;projectionMaps[i].value=null;}
  function releaseProjection(){releasePlane(0);releasePlane(1);uniforms.projectedPlanes.value.set(0,0);pointGeometry.instanceCount=0;}
  function release(){releaseProjection();target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;}
- function render(gpu,world,main,{mode='off',method='sspr',sharpness='auto',waterGroups=[]}={}){
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[]}={}){
   worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;
   mode=normalizeWaterDecor(mode);const profile=WATER_REFLECTION_PROFILES[mode],project=normalizeWaterReflectionMethod(method)==='sspr';
   const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;gpu.render(world,main);worldRenders=1;return false;};

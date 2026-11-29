@@ -10,7 +10,7 @@ const time={value:0},m=createNaturalOceanMaterial(time);
 assert.equal(m.transparent,false);
 assert.equal(m.depthWrite,true);
 assert.equal(m.userData.oceanUniforms.oceanTime,time);
-assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-screen-reflection-v7');
+assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-screen-reflection-v8');
 const x=131072,y=131072,rects=[{x,y,w:16,d:16,height:-2,water:0}];
 const far=naturalWaterMesh(rects,x,y,m);
 assert(far.userData.waterPlaneBounds[0]);assert.equal(far.userData.waterPlaneBounds[1],null);
@@ -58,3 +58,5 @@ m.dispose();
 console.log('PASS: bounded natural water bathymetry, merged distant surface, stable shader inputs and depth-aware shoreline.');
 
 const elevated=naturalWaterMesh(rects.map(r=>({...r,water:12.5})),x,y,createNaturalOceanMaterial());assert.equal(elevated.userData.waterPlanes[0].level,12.502);elevated.geometry.dispose();elevated.material.dispose();
+
+assert(shader.fragmentShader.includes('distantWater'));assert(shader.fragmentShader.includes('wallFacing*distantWater'));

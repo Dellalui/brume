@@ -1,8 +1,8 @@
 import {NATURAL_WATER_LEVEL,NATURAL_WATER_LEVELS} from './water-reflection.mjs';
 import * as T from './vendor/three.module.min.js';
 import {liquidVertexStyle} from './liquid-style.mjs';
-// Natural water uses an opaque, lightweight sky-reflecting material; editable
-// liquid blocks keep their own shader. Oceans are implicit surfaces.
+// Natural and standard editable water share the same material. Oceans
+// are implicit surfaces; custom liquid variants keep their own shaders.
 export function mergeNaturalWaterRects(rects){
  const rows=new Map(),merged=[];
  for(const r of rects){
@@ -115,6 +115,9 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    vec2 oceanDx=dFdx(oceanLocal),oceanDy=dFdy(oceanLocal);
    float footprint=max(length(oceanDx),length(oceanDy));
    float detailFade=1.-smoothstep(.35,3.,footprint);
+   float distantWater=smoothstep(65.,240.,length(vViewPosition));
+   float waterLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(waterLuma),distantWater*.32);
    float wind=clamp(oceanWind,0.,2.);
    float waveSpeed=.25+wind*.45;
    float shore=1.-smoothstep(.04,.85,oceanD);
@@ -137,6 +140,8 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
    float oceanUpFacing=dot(normal,normalize(mat3(viewMatrix)*vec3(0.,1.,0.)));
+   float wallFacing=1.-smoothstep(.05,.75,abs(oceanUpFacing));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))),wallFacing*distantWater*.48);
    normal=normalize(mix(normal,normalize(mat3(viewMatrix)*normalize(vec3(-slope.x,1.,-slope.y))),smoothstep(.3,.98,oceanUpFacing)));
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -144,7 +149,7 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    float oceanFresnel=clamp((.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.))*oceanReflection,0.,.98);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
    vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
-   outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel*smoothstep(.0,.5,oceanUpFacing));
+   outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel*smoothstep(.0,.5,oceanUpFacing)*(1.-.30*distantWater));
    if(oceanUpFacing<-.5)outgoingLight=mix(outgoingLight,oceanDeep*.52,.55);
    #include <opaque_fragment>
   `);
@@ -153,5 +158,5 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5&&oceanUpFacing>.25){gl_FragColor.a=abs(oceanSurfaceLevel-oceanSSRPlanes.x)<.002?0.:abs(oceanSurfaceLevel-oceanSSRPlanes.y)<.002?.25:.375;}`);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v7';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v8';return m;
 }

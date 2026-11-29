@@ -4,7 +4,7 @@ import * as W from './world.mjs';
 import {normalizeLiquidStyle,liquidVertexStyle} from './liquid-style.mjs';
 export const LIQUID_RANGE=Object.freeze({"water":7,"lava":3});
 export const MAX_FLOW_CELLS=12000;
-const EPS=0.000001,SIDES=[[1,0],[-1,0],[0,1],[0,-1]];
+const EPS=0.000001,SIDES=[[1,0],[-1,0],[0,1],[0,-1]],OUTLET_SEARCH=3;
 export const isLiquid=k=>k==='water'||k==='lava';
 const col=(x,y)=>x+','+y,slot=(x,y,z)=>x+','+y+','+Math.round(z*2),aligned=n=>Math.abs(n-Math.round(n))<EPS;
 export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
@@ -43,7 +43,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  }
  if(!sources.length&&!irregular.length)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
  sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
- const empty=(x,y,z)=>{
+ const terrainEmpty=(x,y,z)=>{
   if(!active(x,y)||z<minBlockHeight(map)-EPS||z+.5>maxBlockHeight(map)+EPS||z<W.groundAt(map,x,y)-EPS)return false;
   const k=col(x,y);
   if(!columns.has(k)){
@@ -51,20 +51,45 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
    for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS)spans.push([b.z,b.z+b.h]);
    columns.set(k,spans);
   }
-  return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!slots.has(slot(x,y,z));
+  return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.has(slot(x,y,z));
  };
  // A source only enters the propagation queue if it can actually emit
  // into an adjacent half-cell. Keep every occupied source in the index
  // for collision, picking, editing and future recomputation after cuts.
- const open=(x,y,z)=>!sourceSlots.has(slot(x,y,z))&&empty(x,y,z);
+ const empty=(x,y,z)=>terrainEmpty(x,y,z)&&!slots.has(slot(x,y,z));
+ const open=terrainEmpty;
  for(const b of sources){
   const {x,y,z,kind}=b;
-  // Preserve the established rule for a source sitting on the same liquid.
-  if(sourceSlots.get(slot(x,y,z-.5))?.kind===kind)continue;
+  // Stacked sources can overflow from an exposed upper rim. Enclosed
+  // source cells still never enter the propagation queue.
   if(open(x,y,z-.5)||SIDES.some(([dx,dy])=>open(x+dx,y+dy,z)))queue.push(b);
  }
  const activeSources=queue.length;
  let queueVisits=0;
+ // Look for the nearest reachable drop BEFORE spreading sideways. This
+ // uses only static occupancy, so route decisions do not depend on queue
+ // order, camera position, or which derived flow was processed first.
+ const outletCache=new Map();
+ function lateralDirections(b){
+  const reach=Math.min(OUTLET_SEARCH,b.remaining-1);
+  const key=slot(b.x,b.y,b.z)+'|'+reach;
+  if(outletCache.has(key))return outletCache.get(key);
+  const options=SIDES.filter(([dx,dy])=>terrainEmpty(b.x+dx,b.y+dy,b.z));
+  let best=Infinity,chosen=[];
+  for(const dir of options){
+   const [dx,dy]=dir,visited=new Set([col(b.x,b.y)]),search=[[b.x+dx,b.y+dy,1]];let distance=Infinity;
+   for(let i=0;i<search.length;i++){
+    const [x,y,d]=search[i],id=col(x,y);
+    if(visited.has(id)||d>reach||d>best)continue;
+    visited.add(id);
+    if(terrainEmpty(x,y,b.z-.5)){distance=d;break;}
+    if(d<reach)for(const [a,c]of SIDES)if(!visited.has(col(x+a,y+c))&&terrainEmpty(x+a,y+c,b.z))search.push([x+a,y+c,d+1]);
+   }
+   if(distance<best){best=distance;chosen=[dir];}
+   else if(distance===best)chosen.push(dir);
+  }
+  const result=Number.isFinite(best)?chosen:options;outletCache.set(key,result);return result;
+ }
  function strengthen(b,remaining,falling,style){
   const changed=remaining>b.remaining||falling&&!b.falling;
   if(changed){if(remaining>b.remaining)b.style=style;b.remaining=Math.max(b.remaining,remaining);b.falling||=falling;queue.push(b)}
@@ -79,14 +104,14 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  }
  for(let i=0;i<queue.length&&i<sources.length+limit*8;i++){
   queueVisits++;const b=queue[i],{x,y,z,kind,remaining}=b,below=slot(x,y,z-.5),existing=slots.get(below);
-  if(sourceSlots.get(below)?.kind===kind)continue;
+  if(sourceSlots.get(below)?.kind===kind&&!b.source)continue;
   if(existing?.kind===kind){strengthen(existing,remaining,true,b.style);continue}
   if(empty(x,y,z-.5)){
    const full=empty(x,y,z-1);
    if(add(x,y,z-(full?1:.5),kind,remaining,true,full?1:.5,b.style))continue;
   }
   if(remaining<=1)continue;
-  for(const [dx,dy] of SIDES)add(x+dx,y+dy,z,kind,remaining-1,false,1,b.style);
+  for(const [dx,dy] of lateralDirections(b))add(x+dx,y+dy,z,kind,remaining-1,false,1,b.style);
  }
  const cells=[...sources,...flows.values()];
  for(const b of cells){
@@ -153,19 +178,26 @@ export function liquidSurfaceProfiles(cells){
 }
 const surfaceProfileCache=new WeakMap();
 const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
-export function liquidMeshData(result,include=()=>true,slice=32){
+export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
  let cached=surfaceProfileCache.get(result);
  if(!cached||cached.slice!==slice){
   const cells=result.cells.filter(b=>b.z<slice);cached={slice,cells,...liquidSurfaceProfiles(cells)};surfaceProfileCache.set(result,cached);
  }
- const {cells,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map();
+ const {cells,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map(),depthCache=new Map();
+ const opticalDepth=b=>{
+  if(depthCache.has(b))return depthCache.get(b);
+  let floor=b.z;
+  const stack=at(b).filter(c=>c!==b&&c.z<b.z).sort((a,c)=>c.z-a.z);
+  for(const c of stack){if(Math.abs(c.z+c.h-floor)>EPS)break;floor=c.z;}
+  const depth=Math.max(.025,Math.min(12,b.z-floor+(b.renderH??b.h??1)));depthCache.set(b,depth);return depth;
+ };
  const natural=b=>{
   if(b.kind!=='water')return false;
   const key=b.style||'water';
   if(!naturalCache.has(key))naturalCache.set(key,JSON.stringify(normalizeLiquidStyle('water',b.style))===standardWaterStyle);
   return naturalCache.get(key);
  };
- const batchKey=b=>b.kind+'|'+Math.floor(b.x/16)+','+Math.floor(b.y/16)+(natural(b)?'|natural':'');
+ const batchKey=b=>b.kind+'|'+Math.floor(b.x/sectorSize)+','+Math.floor(b.y/sectorSize)+(natural(b)?'|natural':'');
  const styleOf=b=>{const k=b.style||b.kind;if(!styleCache.has(k))styleCache.set(k,liquidVertexStyle(b.kind,b.style));return styleCache.get(k)};
  const length=v=>Math.hypot(...v),cross=(a,b,c)=>{const u=b.map((n,i)=>n-a[i]),v=c.map((n,i)=>n-a[i]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]};
  function triangle(b,p,ns){
@@ -173,7 +205,7 @@ export function liquidMeshData(result,include=()=>true,slice=32){
   const k=batchKey(b);
   if(!batches.has(k))batches.set(k,{kind:b.kind,natural:natural(b),positions:[],normals:[],colorA:[],colorB:[],styleParams:[],oceanDepth:[]});
   const batch=batches.get(k),flat=n.map(x=>x/l),style=styleOf(b);
-  for(let i=0;i<3;i++){batch.positions.push(...p[i]);batch.normals.push(...(ns?.[i]||flat));batch.colorA.push(...style.a);batch.colorB.push(...style.b);batch.styleParams.push(...style.params);batch.oceanDepth.push(Math.max(.1,b.h||1))}
+  for(let i=0;i<3;i++){batch.positions.push(...p[i]);batch.normals.push(...(ns?.[i]||flat));batch.colorA.push(...style.a);batch.colorB.push(...style.b);batch.styleParams.push(...style.params);batch.oceanDepth.push(natural(b)?opticalDepth(b):Math.max(.1,b.h||1))}
  }
  function rawQuad(b,p,ns){for(const indices of [[0,1,2],[0,2,3]])triangle(b,indices.map(i=>p[i]),ns&&indices.map(i=>ns[i]))}
  // Greedy coplanar rectangles, scoped by sector, kind, visual style,
@@ -189,7 +221,7 @@ export function liquidMeshData(result,include=()=>true,slice=32){
   const [u,v]=axis===1?[0,2]:axis===0?[2,1]:[0,1],sign=Math.sign(normal[axis]);
   const u0=q(Math.min(...p.map(a=>a[u]))),u1=q(Math.max(...p.map(a=>a[u]))),v0=q(Math.min(...p.map(a=>a[v]))),v1=q(Math.max(...p.map(a=>a[v])));
   if(u1-u0<EPS||v1-v0<EPS||p.some(a=>Math.min(Math.abs(a[u]-u0),Math.abs(a[u]-u1))>EPS||Math.min(Math.abs(a[v]-v0),Math.abs(a[v]-v1))>EPS))return rawQuad(b,p,ns);
-  const plane=q(p[0][axis]),key=JSON.stringify([batchKey(b),styleOf(b),natural(b)?b.h:0,axis,sign,plane]);
+  const plane=q(p[0][axis]),key=JSON.stringify([batchKey(b),styleOf(b),natural(b)?opticalDepth(b):0,axis,sign,plane]);
   if(!planes.has(key))planes.set(key,{b,axis,u,v,sign,plane,rows:new Map()});
   const rows=planes.get(key).rows,rk=v0+','+v1;
   if(!rows.has(rk))rows.set(rk,{v0,v1,spans:[]});
