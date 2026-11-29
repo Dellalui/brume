@@ -482,16 +482,17 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     // Immersion and surface transmission use the main image even with
     // reflections switched off. A visible object behind water must retain
     // color contrast and the landscape must still be submitted only once.
-    group.remove(distant);group.add(surface);
-    landmark.scale.setScalar(.12);landmark.position.set(origin,-3,origin-12);
-    wc.position.set(origin,3,origin+7);wc.lookAt(origin,-2,origin-12);wc.updateMatrixWorld(true);
+    group.remove(distant);
+    const shallow=naturalWaterMesh([{x:origin-20,y:origin-20,w:40,d:40,height:-2,water:0}],origin,origin,water,[],[],()=>1.5);group.add(shallow);
+    landmark.scale.setScalar(.04);landmark.position.set(origin,-1,origin-3);
+    wc.position.set(origin,4,origin+3);wc.lookAt(origin,-1,origin-3);wc.updateMatrixWorld(true);
     water.userData.oceanUniforms.oceanReflection.value=.25;
     draws=0;const transmitted=pass.render(production,world,wc,{...opts,mode:'balanced',method:'ssr-ray'}),transmissionStats=pass.stats(),transmissionDraws=draws;
     const through=read();let throughRed=0;for(let i=0;i<through.length;i+=4)if(through[i]>through[i+1]*1.3&&through[i]>through[i+2]*1.1&&through[i]>45)throughRed++;
-    wc.position.set(origin,-1,origin+7);wc.lookAt(origin,-2,origin-12);wc.updateMatrixWorld(true);
+    wc.position.set(origin,-.4,origin+3);wc.lookAt(origin,-1,origin-3);wc.updateMatrixWorld(true);
     draws=0;const immersed=pass.render(production,world,wc,{...opts,mode:'off',medium:{kind:'water',density:.17,color:'#3e7582',surface:.002,bottom:-5,bounds:[-80,-80,80,80]}}),immersionStats=pass.stats(),immersionDraws=draws;
     Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,elevatedActive,elevatedStats,elevatedDraws,elevatedRed,farActive,farDraws,farRed,farStats,transmitted,transmissionStats,transmissionDraws,throughRed,immersed,immersionStats,immersionDraws,finalError:gl.getError()});
-    distant.geometry.dispose();
+    shallow.geometry.dispose();distant.geometry.dispose();
     elevated.geometry.dispose();
     pass.dispose();surface.geometry.dispose();raised.geometry.dispose();mixed.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
     return result;

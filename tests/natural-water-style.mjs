@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createNaturalOceanMaterial,naturalWaterMesh} from '../dist/natural-water.mjs';
+import {createNaturalOceanMaterial,naturalWaterMesh,configureNaturalWaterRendering} from '../dist/natural-water.mjs';
 
 import {WATER_REFLECTION_LEVELS,waterReflectionStrength} from '../dist/render-detail.mjs';
 assert.deepEqual(WATER_REFLECTION_LEVELS.map(waterReflectionStrength),[0,.25,.5,.75,1,1.5,2]);
@@ -54,6 +54,9 @@ assert.equal(shader.uniforms.oceanDecorMap,undefined);
 assert(!shader.vertexShader.includes('oceanDecorClip'));
 assert.equal(shader.uniforms.oceanNormals.value,m.userData.oceanNormalTexture);
 for(const mesh of [far,near,clipped,invalid,inland])mesh.geometry.dispose();
+configureNaturalWaterRendering(m,'blend');assert(m.transparent&&!m.depthWrite);assert.equal(shader.uniforms.oceanTransmissionMode.value,2);
+configureNaturalWaterRendering(m,'capture',true);assert(m.transparent&&m.depthWrite);assert.equal(shader.uniforms.oceanImmersed.value,1);
+configureNaturalWaterRendering(m,'opaque');assert(!m.transparent&&m.depthWrite);assert.equal(shader.uniforms.oceanImmersed.value,0);
 m.dispose();
 console.log('PASS: bounded natural water bathymetry, merged distant surface, stable shader inputs and depth-aware shoreline.');
 
