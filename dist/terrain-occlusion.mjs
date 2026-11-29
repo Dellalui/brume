@@ -68,13 +68,34 @@ export function createTerrainDepth(columns=64,rows=36){
 // or shadow-map contents. During a shadow update, retain every caster.
 export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,plateBudgetMs=1.5}={}){
  const raster=createTerrainDepth(),sphere=new T.Sphere(),eye=new T.Vector3(),hidden=[],plates=[];
- const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0};
+ // Negative-result backoff: if expensive software depth proves no hidden
+ // meshes, drawing normally is both faster on the CPU and pixel-identical.
+ // Never cache a positive visibility decision across frames.
+ let misses=0,cooldown=0,lastRoots=[],lastPose=null,lastProjection=null;
+ function resetProbe(){misses=0;cooldown=0;lastPose=lastProjection=null;lastRoots=[];}
+ function similarView(camera,roots){
+  if(!lastPose||!lastProjection||lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i]))return false;
+  const m=camera.matrixWorld.elements,p=camera.projectionMatrix.elements;
+  if(p.some((v,i)=>v!==lastProjection[i]))return false;
+  // Reprobe promptly after translation by two cells or a meaningful turn.
+  return (m[12]-lastPose[12])**2+(m[13]-lastPose[13])**2+(m[14]-lastPose[14])**2<=4&&
+   (m[8]-lastPose[8])**2+(m[9]-lastPose[9])**2+(m[10]-lastPose[10])**2<=.003&&
+   (m[0]-lastPose[0])**2+(m[1]-lastPose[1])**2+(m[2]-lastPose[2])**2<=.003;
+ }
+ function rememberProbe(camera,roots){
+  lastRoots=roots.slice();lastPose=camera.matrixWorld.elements.slice();lastProjection=camera.projectionMatrix.elements.slice();
+ }
+ const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
  function begin(camera,roots,enabled,shadows){
   restore();for(const key in stats)stats[key]=0;
-  if(!enabled||!camera.isPerspectiveCamera)return;
-  const start=clock();try{
-   camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
+  if(!enabled||!camera.isPerspectiveCamera){resetProbe();return;}
+  const start=clock();let probed=false;try{
+   camera.updateMatrixWorld();
+   if(!similarView(camera,roots)){misses=0;cooldown=0;}
+   if(cooldown>0){cooldown--;stats.terrainOcclusionSkipped=1;return;}
+   probed=true;rememberProbe(camera,roots);
+   eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
    for(const root of roots)if(root.visible&&root.position.lengthSq()===0&&root.quaternion.x===0&&root.quaternion.y===0&&root.quaternion.z===0&&root.quaternion.w===1&&root.scale.x===1&&root.scale.y===1&&root.scale.z===1)for(const m of root.children){
     if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)continue;
     for(const p of m.userData.terrainOccluders){
@@ -112,7 +133,15 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
     }
    }
   }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
-  finally{stats.terrainOcclusionMs=clock()-start;}
+  finally{
+   if(probed){
+    if(stats.terrainOcclusionCulled>0){misses=0;cooldown=0;}
+    // Shadow-only probes cannot conclude that the normal camera pass
+    // has no useful occluders, because shadow casters must stay visible.
+    else if(!shadows&&++misses>=2)cooldown=Math.min(31,2**Math.min(misses,5)-1);
+   }
+   stats.terrainOcclusionMs=clock()-start;
+  }
  }
  return {begin,restore,stats:()=>({...stats})};
 }

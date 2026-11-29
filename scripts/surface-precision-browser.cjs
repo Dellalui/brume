@@ -645,7 +645,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const line=metrics.waterlineCoverage;assert(line.before>100&&line.modes.every(m=>m.red>=250),JSON.stringify(line));console.log('PASS: real WebGL2 solid waterline tops stay dry '+JSON.stringify(line));
    const plainOrder=metrics.plainWaterOrder;
    assert(plainOrder.legacyDifferent>100&&plainOrder.different<=2&&plainOrder.draws===1&&plainOrder.zeroDraws===1&&plainOrder.error===0,JSON.stringify(plainOrder));
-   for(const stats of [plainOrder.stats,plainOrder.zeroStats])assert(stats.waterTransmissionCopies===1&&stats.waterSSRWorldRenders===1&&stats.waterSSRSteps===0&&stats.waterMirrorPasses===0&&stats.waterSSPRPasses===0,JSON.stringify(stats));
+   for(const stats of [plainOrder.stats,plainOrder.zeroStats])assert(stats.waterTransmissionCopies===1&&stats.waterSSRWorldRenders===1&&stats.waterSSRSteps===0&&stats.waterMirrorPasses===0&&stats.waterSSPRPasses===0&&stats.waterTransmissionComposite===1,JSON.stringify(stats));
    console.log('PASS: no-effect water is depth-correct and independent of shell draw order '+JSON.stringify(plainOrder));
    const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
   assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
