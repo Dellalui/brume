@@ -249,6 +249,15 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const result={key:recipe.key+':'+level,level,recipe,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
+ // A cold template can be expensive. Never build several such templates
+ // in one cooperative slice; the synchronous fallback still drains them.
+ function* plannedModel(recipe,level){
+  const cached=models.get(recipe.key)?.levels.has(level);
+  if(!cached)yield;
+  const result=model(recipe,level);
+  if(!cached)yield;
+  return result;
+ }
  function clear(){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
  function planSettings(quality,clusters,horizon,signature){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
@@ -281,7 +290,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    if(++step%128===0)yield;
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
+    const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=yield* plannedModel(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -308,7 +317,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     for(const p of planned){
      if(++step%128===0)yield;
      if(p.tier>rank)continue;
-     const candidate=model(p.recipe,level),extra=candidate.triangles-p.template.triangles;
+     const candidate=yield* plannedModel(p.recipe,level),extra=candidate.triangles-p.template.triangles;
      if(extra>=0&&triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;}
     }
    }
@@ -318,7 +327,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     if(++step%128===0)yield;
     const wanted=casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
     for(let lod=wanted;lod<3;lod++){
-     const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
+     const candidate=yield* plannedModel(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
      if(triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;break;}
     }
    }
