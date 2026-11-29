@@ -20,6 +20,8 @@ const charts=[
  {id:'gpuPasses',name:'GPU · rendu avec ou sans mise à jour des ombres (ms)',group:'profilerRendering',series:[{key:'shadowGpu',label:'Avec ombres',value:f=>f.gpuShadows===true?f.gpu:null},{key:'plainGpu',label:'Sans mise à jour',value:f=>f.gpuShadows===false?f.gpu:null}],ref:16.67},
  {id:'triangles',name:'Triangles · dernier rendu',group:'profilerRendering',series:[series('triangles','Triangles')]},
  {id:'calls',name:'Appels de dessin',group:'profilerRendering',series:[series('calls','Draw calls')]},
+ {id:'ssrPass',name:'Reflets SSR · passes / frame',group:'profilerRendering',series:[series('waterSSRWorldRenders','Scène principale'),series('waterSSRComposites','Composition shader')]},
+ {id:'ssrBudget',name:'Reflets SSR · budget de recherche',group:'profilerRendering',series:[series('waterSSRSteps','Échantillons max / rayon')]},
  {id:'reflectionPixels',name:'Reflets eau · zone de capture (Mpx / frame)',group:'profilerRendering',series:[series('waterReflectionFullPixels','Capture complète','counter',1/1000000),series('waterReflectionPixels','Zone soumise','counter',1/1000000)]},
  {id:'reflectionTriangles',name:'Reflets eau · triangles soumis / frame',group:'profilerRendering',series:[series('waterReflectionTriangles','Triangles du reflet')]},
  {id:'reflectionCalls',name:'Reflets eau · appels et captures / frame',group:'profilerRendering',series:[series('waterReflectionCalls','Draw calls'),series('waterReflectionUpdated','Captures')]},

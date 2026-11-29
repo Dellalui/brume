@@ -443,6 +443,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     pass.dispose();water.dispose();waterMesh.geometry.dispose();narrow.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
     return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled,screen1,screen2,mirrorSize,fixed1,fixedWait,fixed2,extreme,extremeStyle,cropComparison};
    })();
+   const ssrMetrics=await (async()=>{
+    const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
+    const water=createNaturalOceanMaterial({value:4}),pass=createScreenWaterPass(water),world=new T.Scene(),group=new T.Group();
+    world.background=new T.Color(0x38556b);world.add(group,new T.AmbientLight(0xffffff,.8));
+    const surface=naturalWaterMesh([{x:-5,y:-6,w:10,d:12,height:-3,water:0}],0,0,water);group.add(surface);
+    const geo=new T.BoxGeometry(3,3,1),redMat=new T.MeshBasicMaterial({color:0xff1111}),red=new T.Mesh(geo,redMat);red.position.set(0,1.5,-3);world.add(red);
+    const wc=new T.PerspectiveCamera(45,1,.1,100);wc.position.set(0,4,10);wc.lookAt(0,1,0);
+    let geometryRenders=0;red.onBeforeRender=()=>geometryRenders++;
+    gpu.setRenderTarget(target);water.userData.oceanUniforms.oceanReflection.value=2;
+    const opts={mode:'extreme',sharpness:'crisp',waterGroups:[group]};
+    pass.render(gpu,world,wc,{...opts,mode:'off'});
+    const plain=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,plain);
+    geometryRenders=0;
+    const enabled=pass.render(gpu,world,wc,opts),stats=pass.stats();
+    const reflected=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,reflected);
+    let newRed=0,oldRed=0;
+    for(let i=0;i<plain.length;i+=4){const was=plain[i]>plain[i+1]*1.8&&plain[i]>80,now=reflected[i]>reflected[i+1]*1.8&&reflected[i]>80;if(now&&!was)newRed++;if(now&&was)oldRed++;}
+    const restored=gpu.getRenderTarget()===target&&water.userData.oceanUniforms.oceanSSRMask.value===0;
+    const drawCount=geometryRenders;
+    pass.dispose();water.dispose();surface.geometry.dispose();geo.dispose();redMat.dispose();
+    return {enabled,stats,newRed,oldRed,restored,drawCount,difference:compare(plain,reflected)};
+   })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
     const {x,y}=W.mapSpawn(map);map.terrainGenerator={version:1,preset:'continents',seed:'worker',scale:96,ocean:45,relief:65,roughness:45,lakes:30,originX:x,originY:y,offsetX:0,offsetY:0};
@@ -450,7 +473,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,decorMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,decorMetrics,ssrMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -487,6 +510,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled&&decor.screen1&&decor.screen2&&decor.mirrorSize&&decor.fixed1&&decor.fixedWait&&decor.fixed2&&decor.extreme&&decor.extremeStyle,JSON.stringify(decor));
+  const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>20&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
   const crop=decor.cropComparison;assert(crop.coverage<85&&crop.cropPixels<crop.fullPixels&&crop.effect.mean>.01&&crop.match.mean<.2&&crop.match.large<.003,JSON.stringify(crop));console.log('PASS: reflection crop pixel comparison '+JSON.stringify(crop));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
