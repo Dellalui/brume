@@ -184,7 +184,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   for(const [key,entry]of reliefBatches)if(entry.mesh.parent===reliefGroup){const job=get(key.split('|')[1]);if(!job.wanted.has(key))job.changed=true}
   pendingReliefUploads=[];
   for(const job of bySector.values())if(job.changed)pendingReliefUploads.push(job);else for(const plan of job.plans)applyReliefPlan(plan);
-  const distance=job=>{const [x,y]=job.sector.split(',').map(Number);return (x*16+8-camera.position.x)**2+(y*16+8-camera.position.z)**2};
+  const distance=job=>{const [x,y,z]=job.sector.split(',').map(Number);return (x*16+8-camera.position.x)**2+(y*16+8-camera.position.z)**2+(Number.isFinite(z)?(z*16+8-camera.position.y)**2:0)};
   pendingReliefUploads.sort((a,b)=>distance(a)-distance(b));
  }
  function drainReliefUploads(){

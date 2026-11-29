@@ -23,7 +23,7 @@ export function createReliefStream(){
   // The manual edit was checked against the occlusion revision before
   // publication. Retain the column index on a pure voxel/object removal.
   // Ground cuts use the normal index path until their ground data is patched.
-  if(index&&edit?.manualRemoval&&!edit.changes.ground&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground){
+  if(index&&edit?.manualRemoval&&(!edit.changes.ground||edit.changes.groundColumns?.length===edit.changes.ground)&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground){
    const removed=new Set(edit.changes.objects);
    if(removed.size)index.placed=index.placed.filter(o=>!removed.has(o.id));
    const changedColumns=new Set(edit.changes.voxels.map(id=>id.split(',').slice(0,2).join(',')));
@@ -33,6 +33,13 @@ export function createReliefStream(){
     const at=list.findIndex(e=>e[0]===k);if(at<0)continue;
     if(map.blocks[k])list[at]=[k,map.blocks[k]];
     else{list.splice(at,1);if(!list.length)index.columns.delete(id)}
+   }
+   // Verified surface cuts touch just the named columns and their wall halo.
+   for(const k of edit.changes.groundColumns||[]){
+    const [x,y]=k.split(',').map(Number),id=chunk(x,y),list=index.earth.get(id)||[],at=list.findIndex(e=>e[0]===k),low=map.ground?.[k];
+    if(Number.isFinite(low)){if(at>=0)list[at]=[k,low];else list.push([k,low]);index.earth.set(id,list);index.groundSnapshot.set(k,low);}
+    else{if(at>=0)list.splice(at,1);if(!list.length)index.earth.delete(id);index.groundSnapshot.delete(k);}
+    for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]])index.naturalEarth.delete(chunk(x+dx,y+dy));
    }
    index.objects=map.objects;index.key=key;index.epoch=epoch;scope=null;
   }

@@ -762,15 +762,22 @@ function creativePointerDown(e){
  if(item?.kind==='inspect'){const p=creativePoint(e);if(p.block&&!p.placedBlock){if(document.pointerLockElement===canvas)document.exitPointerLock?.();inspectActivationVoxel(blockRef(p));return true}selectObject(p.placedBlock?.id||creativePick(e));if(document.pointerLockElement===canvas)document.exitPointerLock?.();showPanel('inspectorPanel');return true}if(item?.kind==='pipette'){sampleCreative();return true}if(item?.kind==='frame'){if(e.button===2){placeCreativeFrame(creativePoint(e));if(document.pointerLockElement===canvas)document.exitPointerLock?.();showPanel('inspectorPanel')}return true}
  if(item?.kind==='selection'){updateCreativeZone(creativePoint(e),e.button===2);return true}
  if(item?.kind==='throw'){launchThrownEffect(e,item);return true}
- stopMovement();creativeStroke={snapshot:capture(world),button:e.button,interact:false,seen:new Set(),changed:false};creativeUse();
+ stopMovement();const historyStart=performance.now(),snapshot=capture(world);performanceTrace.addEvent({type:'construction · historique',start:historyStart,duration:performance.now()-historyStart});creativeStroke={snapshot,button:e.button,interact:false,seen:new Set(),changed:false};creativeUse();
  creativeTimer=setTimeout(creativeRepeat,150);return true;
 }
 function creativeRepeat(){creativeTimer=null;if(!creativeStroke||!creativeActive()||document.hidden)return;creativeUse();creativeTimer=setTimeout(creativeRepeat,150)}
 function stopCreativeStroke(){if(creativeTimer){clearTimeout(creativeTimer);creativeTimer=null}if(creativeStroke){const changed=creativeStroke.changed,snapshot=creativeStroke.snapshot;creativeStroke=null;if(changed){undo.push(snapshot);if(undo.length>35)undo.shift();redo.length=0;save();refresh()}}}
 function creativeUse(){
- if(!creativeStroke||document.pointerLockElement!==canvas||inventoryOpen)return;const p=creativePoint(),item=heldItem();let changed=false,placementToken=null,placed=null,removalToken=null,removed=null,soundMaterial=item.material;const supportColumns=new Set(),supportAreas=[];if(['brush','fogbrush'].includes(item.kind)){useCreativeBrush(p,item,creativeStroke.button===0);return}
+  if(!performanceTrace.enabled()||performanceTrace.paused())return applyCreativeUse();
+  const start=performance.now(),type=creativeStroke?.button===0?'construction · destruction':'construction · placement';
+  try{return applyCreativeUse()}finally{performanceTrace.addEvent({type,start,duration:performance.now()-start})}
+ }
+ function applyCreativeUse(){
+  if(!creativeStroke||document.pointerLockElement!==canvas||inventoryOpen)return;
+  const item=heldItem(),{x,y}=creativeCoordinates(),reach=world.builder?.reach||12,brush=['brush','fogbrush'].includes(item.kind);
+  const aim=brush?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach),p=withFormAim(aim.point,x,y);let changed=false,placementToken=null,placed=null,removalToken=null,removed=null,soundMaterial=item.material;const supportColumns=new Set(),supportAreas=[];if(['brush','fogbrush'].includes(item.kind)){useCreativeBrush(p,item,creativeStroke.button===0);return}
  if(creativeStroke.button===0){
-  const id=creativePick()||p.objectId||p.placedBlock?.id,o=map().objects.find(o=>o.id===id);
+  const id=aim.id||p.objectId||p.placedBlock?.id,o=map().objects.find(o=>o.id===id);
   if(o){if(locked(o)){toast('Cet élément ou son groupe est verrouillé.');return}if(creativeStroke.seen.has(o.id))return;creativeStroke.seen.add(o.id);soundMaterial=o.material||'stone';if(o.type==='block'){supportAreas.push(W.bounds(o));removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[o.id],ground:0,groundColumns:[]}}map().objects=map().objects.filter(t=>t.id!==o.id);if(selection===o.id)selection=null;changed=true}
   else if(p.block){const b=p.block,base=W.blockBase(map(),b.x,b.y,b.z);if(base===null)return;const key=b.x+','+b.y+','+base,gid=map().blockGroups?.[key];if(map().groups.find(g=>g.id===gid)?.locked){toast('Ce groupe est verrouillé.');return}if(creativeStroke.seen.has(key))return;creativeStroke.seen.add(key);
    removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[key],objects:[],ground:0,groundColumns:[]};
@@ -780,7 +787,7 @@ function creativeUse(){
    const top=W.groundAt(map(),b.x,b.y),z=Math.floor(b.z);if(z<top&&z+1>=top){removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[],ground:1,groundColumns:[W.cellKey(b.x,b.y)]}}
    supportColumns.add(W.cellKey(b.x,b.y));soundMaterial='dirt';changed=CT.excavate(map(),b.x,b.y,b.z)}}}
  }else{
-  const targetId=creativePick(),door=map().objects.find(o=>o.id===targetId&&W.isDoor(o));if(door&&creativeStroke.interact){if(creativeStroke.seen.has(door.id))return;creativeStroke.seen.add(door.id);if(door.open&&!W.canCloseDoor(map(),door)){toast('Le passage est occupé.');return}door.open=!door.open;playDoorSound(door);creativeStroke.changed=true;invalidate();return}
+  const targetId=aim.id,door=map().objects.find(o=>o.id===targetId&&W.isDoor(o));if(door&&creativeStroke.interact){if(creativeStroke.seen.has(door.id))return;creativeStroke.seen.add(door.id);if(door.open&&!W.canCloseDoor(map(),door)){toast('Le passage est occupé.');return}door.open=!door.open;playDoorSound(door);creativeStroke.changed=true;invalidate();return}
   const parts=C.placement(item,p,world,uid),error=C.placementError(map(),parts);if(error){$('#hint').textContent=error;return}
   const key=item.kind==='treeType'?'tree:'+Math.floor(p.x)+','+Math.floor(p.y)+','+parts[0].baseZ:parts.map(o=>[o.type,o.x,o.y,o.baseZ,o.facing].join(',')).join(';');if(creativeStroke.seen.has(key))return;creativeStroke.seen.add(key);
   if(item.kind==='schema'){const schema=world.schematics.find(s=>s.id===item.id),id=uid();map().groups.push({id,name:schema.name,color:'#93b7a0',visible:true,locked:false,kind:'schematic',schemaId:schema.id});for(const o of parts)o.group=id;collapsed.add(id)}

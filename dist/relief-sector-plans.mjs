@@ -1,7 +1,8 @@
 import * as W from './world.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {hasBlockForm} from './block-forms.mjs';
-import {reliefPlan,reliefSignature} from './relief-batches.mjs';
+import {reliefPlan,reliefSignature,reliefSlabPlans} from './relief-batches.mjs';
+import {hasTallTerrain} from './vertical-limits.mjs';
 import {isLiquid} from './liquid-flow.mjs';
 const sector=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
 const SPECIAL=['water','lava','glass','ice'],special=new Set(SPECIAL),EMPTY=[];
@@ -33,13 +34,14 @@ export function buildReliefSector(src,args){
     add(cells,o.material||'stone',{id:o.id,object:o,x:o.x+o.w/2-.5,y:o.y+o.d/2-.5,z,h:o.height,w:o.w,d:o.d,angle:o.facing||0});
    }
    const solid=new Map([...cells].filter(([kind])=>!special.has(kind)));
-   const plans=large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null;
- return {cells,earth,plans};
+   const vertical=large&&hasTallTerrain(map)?reliefSlabPlans(solid,occ.fullUnits||new Set(),cut,opaque,greedy,src.previousSlabs):null;
+   const plans=vertical?.plans??(large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null);
+ return {cells,earth,plans,slabs:vertical?.slabs,slabBuilds:vertical?.builds||0,slabHits:vertical?.hits||0};
 }
 // Retain the actual CPU face plans, not just the GPU instance buffers.
 // Only a verified destructive transaction may reuse plans across revisions.
 export function createReliefSectorPlans(){
- let state=null,builds=0,hits=0;
+ let state=null,builds=0,hits=0,slabBuilds=0,slabHits=0;
  function prepare(opts,scope,occ,region,origin,size,cut,edit,imageKey){
   const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map),greedy=opts.localVideo?.blockMesh==='greedy';
   // New and legacy maps may omit revision counters. Impact tokens use zero
@@ -75,6 +77,7 @@ export function createReliefSectorPlans(){
    const prior=(useLocal&&!dirty.has(k)||naturalOnly)?state?.entries.get(k):null;
    if(prior){entries.set(k,prior);reused++;continue}
    if(wholeSector&&token&&src.earth.length===token.length&&scope.earthWalls?.has(k))src.preparedEarth=scope.earthWalls.get(k);
+   if(useLocal&&state.entries.get(k)?.slabs)src.previousSlabs=state.entries.get(k).slabs;
    entries.set(k,null);pending.push({key:k,src});
   }
   return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
@@ -87,6 +90,7 @@ export function createReliefSectorPlans(){
    const {key,entry}=results[i];if(key!==job.pending[i].key)throw Error('Unexpected relief sector');
    // Worker clones must not replace the live editable source object.
    for(const cells of entry.cells.values())for(const c of cells)if(c.id!==undefined)c.object=objects.get(c.id);
+   slabBuilds+=entry.slabBuilds||0;slabHits+=entry.slabHits||0;
    entries.set(key,entry);
   }
   builds+=results.length;hits+=job.reused;
@@ -131,9 +135,11 @@ export function createReliefSectorPlans(){
    for(const o of src.objects)if(images.get(o.imageId))imageIds.add(o.imageId);
    const [cx,cy]=key.split(',').map(Number),fullUnits=[];
    for(let y=cy-1;y<=cy+1;y++)for(let x=cx-1;x<=cx+1;x++)for(const unit of sectorResults.get(x+','+y)?.fullUnits||EMPTY)fullUnits.push(unit);
-   tasks.push({key,src,fullUnits,hiddenVoxels:sectorResults.get(key)?.hiddenVoxels||EMPTY,hiddenObjects:src.objects.filter(o=>occ.hiddenObjects.has(o.id)).map(o=>o.id)});
+   // Retained plans stay on the main thread; never clone old matrices.
+   const {previousSlabs,...workerSource}=src;
+   tasks.push({key,src:workerSource,fullUnits,hiddenVoxels:sectorResults.get(key)?.hiddenVoxels||EMPTY,hiddenObjects:src.objects.filter(o=>occ.hiddenObjects.has(o.id)).map(o=>o.id)});
   }
   return {map:snapshot,region:region?{chunks:[...region.chunks]}:null,origin,size,cut,slice,mode,large,greedy,imageIds:[...imageIds],tasks};
  }
- return {build,buildPrepared,prepare,finish,workerPayload,reset(){state=null},stats:()=>({reliefSectorBuilds:builds,reliefSectorHits:hits})};
+ return {build,buildPrepared,prepare,finish,workerPayload,reset(){state=null},stats:()=>({reliefSectorBuilds:builds,reliefSectorHits:hits,reliefSlabBuilds:slabBuilds,reliefSlabHits:slabHits})};
 }
