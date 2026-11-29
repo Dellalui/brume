@@ -23,3 +23,6 @@ assert(screenWaterFragment.includes('slopeNormal(vUv,p,footprint)'));assert(scre
 assert(screenWaterFragment.includes('mediumDensity'));assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.immersed),'immersion');
 
 assert(screenWaterFragment.includes('planarReflection'));assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active,'planar'),'Miroir hors champ actif');assert.equal(pass.stats().waterMirrorPasses,0);
+
+assert(screenWaterFragment.includes('abs(tag-.0625)<.015'));
+assert(screenWaterFragment.includes('texelFetch(sceneColor,cell,0).a<.5'));
