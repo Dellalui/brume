@@ -72,7 +72,7 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   if(key!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
    pending={id:++serial,region,key,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
+   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
   // Start warming incoming chunks immediately, concurrently with the worker.
