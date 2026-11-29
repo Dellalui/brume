@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {configureWaterReflectionCamera,createWaterReflectionPass,NATURAL_WATER_LEVEL,WATER_REFLECTION_PROFILES,REFLECTION_OVERSCAN} from '../dist/water-reflection.mjs';
+import {configureWaterReflectionCamera,createWaterReflectionPass,NATURAL_WATER_LEVEL,WATER_REFLECTION_PROFILES,REFLECTION_OVERSCAN,reflectionDeadline,reflectionSurface} from '../dist/water-reflection.mjs';
 import {createNaturalOceanMaterial} from '../dist/natural-water.mjs';
 const camera=new T.PerspectiveCamera(45,1,.1,1000),mirror=new T.PerspectiveCamera();
 camera.position.set(131072,5,131084);camera.lookAt(131072,0,131072);
@@ -23,3 +23,12 @@ assert.equal(material.userData.oceanUniforms.oceanDecorMix.value,0);
 camera.position.y=-1;assert.equal(configureWaterReflectionCamera(camera,mirror),false);
 pass.dispose();material.dispose();
 console.log('PASS: planar reflection camera, clipping at large world coordinates, bounded quality and inactive fallback.');
+
+assert.equal(WATER_REFLECTION_PROFILES.mirror.size,1024);assert.equal(WATER_REFLECTION_PROFILES.extreme.size,2048);
+assert(WATER_REFLECTION_PROFILES.mirror.floor>.6);assert(WATER_REFLECTION_PROFILES.extreme.floor>.9);
+assert.equal(reflectionSurface(WATER_REFLECTION_PROFILES.extreme,'auto').blur,0);
+assert.equal(reflectionSurface(WATER_REFLECTION_PROFILES.soft,'crisp').distortion,0);
+assert(reflectionSurface(WATER_REFLECTION_PROFILES.extreme,'soft').blur>3);
+assert.equal(reflectionDeadline(0,-Infinity,30),1000/30);
+assert(Math.abs(reflectionDeadline(40,1000/30,30)-2000/30)<1e-8);
+assert(reflectionDeadline(500,1000/30,30)>499.99);

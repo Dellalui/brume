@@ -407,7 +407,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const geo=new T.BoxGeometry(2,2,2),redMat=new T.MeshBasicMaterial({color:0xff0000}),blueMat=new T.MeshBasicMaterial({color:0x0000ff});
     const red=new T.Mesh(geo,redMat),blue=new T.Mesh(geo,blueMat);red.position.set(0,1.5,-2);blue.position.set(3,-2,-2);ws.add(red,blue);
     const wc=new T.PerspectiveCamera(45,1,.1,100);wc.position.set(0,5,12);wc.lookAt(0,0,0);
-    const prior=gpu.getRenderTarget(),priorShadow=gpu.shadowMap.needsUpdate,opts={mode:'soft',mapId:'water',waterGroups:[group]};
+    const prior=gpu.getRenderTarget(),priorShadow=gpu.shadowMap.needsUpdate,opts={mode:'soft',rate:'dynamic',mapId:'water',waterGroups:[group]};
     const updated=pass.update(gpu,ws,wc,{...opts,now:100});
     const rt=pass.target(),px=new Uint8Array(rt.width*rt.height*4);gpu.readRenderTargetPixels(rt,0,0,rt.width,rt.height,px);
     let redPixels=0,bluePixels=0,emptyPixels=0;for(let i=0;i<px.length;i+=4){if(px[i]>180&&px[i+2]<30&&px[i+3]>200)redPixels++;if(px[i+2]>180&&px[i]<30&&px[i+3]>200)bluePixels++;if(px[i+3]<10)emptyPixels++;}
@@ -424,8 +424,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     wc.position.set(0,5,12);wc.lookAt(0,0,0);
     pass.update(gpu,ws,wc,{...opts,mode:'off',now:190});gpu.render(ws,wc);const withoutDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withoutDecor);
     const difference=compare(withDecor,withoutDecor),disabled=water.userData.oceanUniforms.oceanDecorMix.value===0&&pass.target()===null;
+    const screen1=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',now:200});
+    const screen2=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',now:207});
+    const mirrorSize=pass.target().width===1024&&water.userData.oceanUniforms.oceanDecorFloor.value===.72;
+    const fixed1=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:210});
+    const fixedWait=!pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:220});
+    const fixed2=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:244});
+    const extreme=pass.update(gpu,ws,wc,{...opts,mode:'extreme',rate:'screen',sharpness:'crisp',now:250});
+    const extremeStyle=pass.target().width===2048&&water.userData.oceanUniforms.oceanDecorFloor.value===.98&&water.userData.oceanUniforms.oceanDecorBlur.value===0&&water.userData.oceanUniforms.oceanDecorDistortion.value===0;
     pass.dispose();water.dispose();waterMesh.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
-    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled};
+    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled,screen1,screen2,mirrorSize,fixed1,fixedWait,fixed2,extreme,extremeStyle};
    })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
@@ -470,7 +478,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
-  const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled,JSON.stringify(decor));
+  const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled&&decor.screen1&&decor.screen2&&decor.mirrorSize&&decor.fixed1&&decor.fixedWait&&decor.fixed2&&decor.extreme&&decor.extremeStyle,JSON.stringify(decor));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
