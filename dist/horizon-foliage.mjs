@@ -1,3 +1,4 @@
+import {finishPlan} from './cooperative-plan.mjs';
 import * as T from './vendor/three.module.min.js';
 import {foliageGeometry,foliageMaterial,treeFoliage} from './tree-foliage.mjs';
 import {foliageTextureKind} from './foliage-cards.mjs';
@@ -186,22 +187,29 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   for(const {mesh}of entry.meshes){group.add(mesh);published++;}
   lastShadowViewer.set(Infinity,0,Infinity);return true;
  }
- function rebuild(trees,opts,region){
-  signatures.begin(opts);const ids=new Map(trees.map(t=>[t.o.id,signatures.get(t.o)]));
+ function* planTargets(trees,opts,region){
+  signatures.begin(opts);const ids=new Map();let work=0;
+  for(const t of trees){ids.set(t.o.id,signatures.get(t.o));if(++work%8===0)yield;}
   const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:snapshot.quality==='low'?24:Math.floor(MAX_TRIANGLES*(snapshot.quality==='high'?2:1)/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
   for(const t of snapshot.trees){
+   if(++work%16===0)yield;
    const sx=Math.floor(t.p.x/SECTOR_SIZE),sy=Math.floor(t.p.y/SECTOR_SIZE),sector=sx+','+sy;
    if(!targets.has(sector))targets.set(sector,{sector,origin:{x:sx*SECTOR_SIZE,y:sy*SECTOR_SIZE},near:snapshot.near,level:snapshot.level,extreme:snapshot.extreme,quality:snapshot.quality,trees:[],signatures:new Map(),perTreeBudget,priority:Infinity});
    const target=targets.get(sector);target.trees.push(t);target.signatures.set(t.o.id,JSON.stringify([ids.get(t.o.id),t.p.x,t.p.y,t.z]));target.priority=Math.min(target.priority,t.dist);
   }
   for(const target of targets.values()){
+   yield;
    target.trees.sort((a,b)=>String(a.o.id).localeCompare(String(b.o.id)));
    target.key=JSON.stringify([target.near,target.level,perTreeBudget,target.quality,target.trees.map(t=>[target.signatures.get(t.o.id),(target.extreme||target.quality==='low')?'fixed':horizonFoliageQuality(t.dist,horizonFoliageBands(t.o,target.level,target.near))])]);
    target.trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
   }
   const nextKey=JSON.stringify([...targets.values()].sort((a,b)=>a.sector.localeCompare(b.sector)).map(t=>[t.sector,t.key]));
+  return {targets,nextKey,factor:horizonFoliageBands({},snapshot.level,snapshot.near).factor};
+ }
+ function rebuild(trees,opts,region,prepared=null){
+  const {targets,nextKey,factor}=prepared||finishPlan(planTargets(trees,opts,region));
   if(requestKey===nextKey)return false;
-  requestKey=nextKey;wanted=targets;uniforms.horizonFactor.value=horizonFoliageBands({},snapshot.level,snapshot.near).factor;
+  requestKey=nextKey;wanted=targets;uniforms.horizonFactor.value=factor;
   for(const [sector,entry]of live){
    const target=wanted.get(sector);
    if(!target){remove(entry);live.delete(sector);}
@@ -240,5 +248,5 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   for(const t of wanted.values())pending+=Number(live.get(t.sector)?.target.key!==t.key);
   return {horizonFoliageTriangles:triangles,horizonFoliageBatches:batches,horizonFoliagePending:pending+(job?.queue.length||0),horizonFoliageWorkerSubmitted:submitted,horizonFoliageWorkerCompleted:completed,horizonFoliageWorkerFallbacks:failures,horizonFoliagePublished:published,horizonFoliageSectorReuses:reused,horizonFoliageSectorDiscarded:discarded,horizonFoliageSectors:live.size,horizonFoliageSignatureReads:signatures.stats().reads,horizonFoliageSignatureHits:signatures.stats().hits};
  }
- return {rebuild,clear,advance,updateViewer,stats,dispose(){clear();worker?.terminate();worker=null;for(const m of materials.values())for(const a of Object.values(m))a.dispose();materials.clear();}};
+ return {rebuild,planTargets,clear,advance,updateViewer,stats,dispose(){clear();worker?.terminate();worker=null;for(const m of materials.values())for(const a of Object.values(m))a.dispose();materials.clear();}};
 }

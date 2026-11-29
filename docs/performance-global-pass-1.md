@@ -27,3 +27,13 @@ The production editor explicitly supplies its structural revision contract. Prom
 ## Camera-only persistence during continuous MJ navigation
 
 Keep the existing 300 ms debounce and 1 s maximum delay. Sustained camera-only movement can checkpoint just the persisted map header's camera rather than clone the whole world. Full saves dominate all actual world changes, are required before camera checkpoints, resume at the end of movement, and remain periodic (a successful full checkpoint must be less than 5 s old). A missing header or failed partial save returns to a full save. The existing IndexedDB schema, worker ordering, legacy fallback, undo and page-hide full save are unchanged. This is deliberately a narrow differential path; general world mutations still take complete snapshots until their mutation tracking is authoritative.
+
+## Trace-driven streaming preparation
+
+Reference capture: 1657 frames, 149.9 mean FPS, P95 10.7 ms, P99 30 ms and 106.7 ms worst interval. Worst frame: horizon 56.1 ms (proxy work 46.2 ms), relief 33.7 ms, GPU 9.18 ms. Water reflection intensity zero, V5 terrain, horizon 128, high forest, hierarchical clusters.
+
+- V5 incoming horizon now prepares the exact proxy content key, far tree/column shapes, stable bins and foliage target descriptions cooperatively before committing the region. The current proxy scene stays intact during CPU preparation. Validate map references and revision/region stamp before consuming a completed plan; stale jobs are discarded. Existing synchronous initial/teleport and edit paths remain exact. Final instance reconciliation is still synchronous.
+- Prepare detached earth-wall meshes for incoming detailed sectors, one or two sectors per frame, using the worker's exact wall descriptors. Reuse only matching per-direction content signatures at publication; otherwise build the authoritative mesh normally. Old visible terrain is unchanged during preparation. Release unused prepared buffers on cancellation and map replacement.
+- Reuse complete natural earth sector lists rather than splitting every world-coordinate string again during relief planning. New counters track proxy-plan slices/commits and prewarmed earth meshes.
+
+Budgets are cooperative soft limits, not hard real-time deadlines. GPU hardware verification and a repeated trace are required to quantify the gains. No change to graphics settings or world semantics.

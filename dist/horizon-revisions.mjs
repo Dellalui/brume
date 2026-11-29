@@ -1,5 +1,6 @@
 import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
+import {finishPlan} from './cooperative-plan.mjs';
 const cache=new WeakMap(),dirs=[[1,0],[-1,0],[0,1],[0,-1]];
 // The terrain plan depends on sparse surface changes, not on block/object
 // revisions. Only edits in the far region or touching its near seam matter.
@@ -48,14 +49,16 @@ export function createProxyObjectSignatures(project=o=>o){
  }
  return {begin,get,stats:()=>({reads,hits,retainedChars})};
 }
-export function horizonProxyKey(opts,region,radius,terrainKey,signatures=null,localEdit=null){
+export function horizonProxyKey(...args){return finishPlan(horizonProxyKeySteps(...args));}
+export function* horizonProxyKeySteps(opts,region,radius,terrainKey,signatures=null,localEdit=null){
  const m=opts.map,inRange=(x,y)=>Math.abs(x-region.origin.x)<=radius&&Math.abs(y-region.origin.y)<=radius;
- const columns=[];
+ const columns=[];let work=0;
  for(const [k,c]of Object.entries(m.blocks||{})){
+  if(++work%32===0)yield;
   const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||!inRange(x+.5,y+.5))continue;
   columns.push([k,c,Object.keys(c).map(z=>[m.blockHeights?.[k+','+z],m.blockGroups?.[k+','+z]])]);
  }
- const objects=[];signatures?.begin(opts,localEdit);for(const o of m.objects)if(['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2))objects.push(signatures?signatures.get(o):o);
+ const objects=[];signatures?.begin(opts,localEdit);for(const o of m.objects){if(++work%8===0)yield;if(['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2))objects.push(signatures?signatures.get(o):o);}
  return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
 }
 

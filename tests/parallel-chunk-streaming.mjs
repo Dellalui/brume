@@ -51,6 +51,8 @@ try{
  assert.equal(r.stats().nearVegetationPlanCommits,1,'incoming near plan consumed rather than synchronously rebuilt');assert.equal(r.stats().nearVegetationPlanFallbacks,nearFallbacks);assert(r.stats().nearVegetationPlanSlices>0);
  assert.equal(r.stats().forestModelsPrepared,1);assert.equal(r.stats().forestModelsReused,1);assert.equal(r.stats().forestModelsCold,coldBefore,'incoming tree is not built during region publication');
  assert(r.debug().cache.has(entering.id));
+ assert(r.stats().horizonProxyPlanSlices>0,'incoming proxy plan was prepared cooperatively');assert.equal(r.stats().horizonProxyPlanCommits,1,'complete proxy plan consumed at publication');
+ assert(r.stats().earthMeshesPrepared>=r.stats().earthMeshesReused,'only matching prepared earth meshes may publish');
  assert(r.stats().chunkWorkerApplied>0);assert.equal(r.stats().chunkWorkerFailures,0);assert(wakes>0);
  const edits=indexGroundEdits(map);
  for(const id of r.debug().renderRegion.chunks){const [cx,cy]=id.split(',').map(Number);assert.deepEqual(r.debug().terrainChunks.get(id),groundChunkDescriptor(map,cx,cy,edits))}

@@ -27,7 +27,7 @@ function complete(){
  assert.equal(warmed,prior,'worker handler must not upload');
  for(let i=0;i<Math.max(1,results.length);i++){const n=warmed;layer.advance();assert(warmed-n<=1);}
 }
-assert(layer.rebuild(trees,opts,region));assert.equal(group.children.length,0);
+const staged=layer.planTargets(trees,opts,region);let step=staged.next();assert(!step.done);assert.equal(group.children.length,0);assert.equal(worker,undefined,'CPU staging must not publish or start a worker');while(!step.done)step=staged.next();assert(layer.rebuild(trees,opts,region,step.value));assert.equal(group.children.length,0);
 complete();assert(visibleIds().has('a'));const firstMesh=group.children.find(m=>m.userData.horizonFoliageTreeIds.includes('a'));
 complete();assert(visibleIds().has('b'));assert.equal(layer.stats().horizonFoliageTriangles,total);
 const shifted={origin:{x:16,y:0}};

@@ -12,9 +12,8 @@ function add(groups,kind,cell){let cells=groups.get(kind);if(!cells)groups.set(k
 export function buildReliefSector(src,args){
  const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById,greedy=false}=args;
  const inWindow=(x,y)=>x>=origin.x&&y>=origin.y&&x<origin.x+size.x&&y<origin.y+size.y;
-   const cells=new Map(),earth=[];
-   if(src.preparedEarth)earth.push(...src.preparedEarth);
-   else for(const [key,low]of src.earth){
+   const cells=new Map(),earth=src.preparedEarth||[];
+   if(!src.preparedEarth)for(const [key,low]of src.earth){
     const [x,y]=key.split(',').map(Number);
     if(!W.activeCell(map,x,y)||!inWindow(x,y)||(region&&!region.cell(x,y)))continue;
     for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){if(hasGeneratedTerrain(map)&&!W.activeCell(map,x+dx,y+dy))continue;const high=W.groundAt(map,x+dx,y+dy);if(high>low)earth.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy})}
@@ -62,7 +61,8 @@ export function createReliefSectorPlans(){
   const collect=(k,field,value)=>{const src=source(k);if(field!=='earth')src.hasBlocks=true;if(!useLocal||dirty.has(k)||!state.entries.has(k))src[field].push(value)};
   for(const e of scope.visibleColumns){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'columns',e)}
   let order=0;for(const o of scope.visibleObjects){const k=sector(o.x+o.w/2,o.y+o.d/2);objectSectors.set(o.id,k);objectOrder.set(o.id,order++);collect(k,'objects',o)}
-  for(const e of scope.earth){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'earth',e)}
+  if(scope.earthBySector){for(const [k,list]of scope.earthBySector){const src=source(k);if(!useLocal||dirty.has(k)||!state.entries.has(k))src.earth=list;}}
+  else for(const e of scope.earth){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'earth',e)}
   const large=true;
   const pending=[],wholeNatural=new Set();let reused=0;
   for(const [k,src]of sources){
