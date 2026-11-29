@@ -50,4 +50,19 @@ const fallback=createHorizonFoliage(new T.Group(),{workerFactory:()=>null,onRead
 fallback.rebuild(trees,opts,region);assert.equal(fallback.stats().horizonFoliageTriangles,0);
 for(let i=0;i<100&&fallback.stats().horizonFoliagePending;i++)fallback.advance();
 assert.equal(fallback.stats().horizonFoliageTriangles,total);fallback.dispose();
+const experimentalOpts={...opts,localVideo:{...opts.localVideo,forestLOD:'extreme'}};
+const fixedRoot=new T.Group(),fixed=createHorizonFoliage(fixedRoot);
+const input=snapshotHorizonFoliage(trees,experimentalOpts,region);
+assert.equal(input.extreme,true);
+const cheap=[...buildHorizonFoliageBatches({...input,perTreeBudget:12})].filter(Boolean);
+assert(cheap.every(b=>b.canopy));assert(cheap.reduce((n,b)=>n+b.triangles,0)<=trees.length*12);
+assert.deepEqual(new Set(cheap.flatMap(b=>b.spans.map(s=>s.id))),new Set(trees.map(t=>t.o.id)));
+assert(fixed.rebuild(trees,experimentalOpts,region));
+assert(fixed.stats().horizonFoliageTriangles>0&&fixed.stats().horizonFoliageTriangles<=trees.length*12);
+const previousMeshes=fixedRoot.children.slice();
+assert.equal(fixed.rebuild(trees.map(t=>({...t,dist:t.dist+600})),experimentalOpts,{origin:{x:600,y:0}}),false,'fixed diagnostic ignores distance-band changes');
+assert.deepEqual(fixedRoot.children,previousMeshes);
+assert(fixed.rebuild(trees,opts,region),'normal mode is still available');
+assert.equal(fixed.stats().horizonFoliageTriangles,total);fixed.dispose();
+
 console.log('PASS: transferable spatial foliage batches, one publication per frame, reuse, cancellation and cooperative fallback.');
