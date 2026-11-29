@@ -47,6 +47,11 @@ const PROFILE={
  void:{cloud:'#342449',smoke:.6,shards:'#a88cdb',flash:'#c6a4ff'},
  dust:{cloud:'#ad9273',smoke:1.2,shards:'#947b60',flash:'#ddc9a9'}
 };
+// Upload only the live prefix of a retained instance buffer.
+export function uploadLiveAttribute(attribute,count){
+ if(!attribute||count<=0)return;
+ attribute.clearUpdateRanges();attribute.addUpdateRange(0,count*attribute.itemSize);attribute.needsUpdate=true;
+}
 export function impactQuality(config,quality,count=1){const wanted=config.visualQuality==='high'?'high':quality;return count>8?'minimal':count>=3?'low':count===2&&wanted==='high'?'balanced':['low','balanced','high'].includes(wanted)?wanted:'balanced'}
 const BUDGET={minimal:[2,1,3],low:[8,4,10],balanced:[14,7,20],high:[20,10,30]};
 function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296};return Array.from({length:n},()=>({a:random()*Math.PI*2,r:.35+random()*.65,up:random(),size:.55+random()*.65,spin:random()*6.28,phase:random()}))}
@@ -114,7 +119,7 @@ export function createThrowVisuals(factory){
    b.x=x;b.y=y;b.z=z;b.size=size;b.depth=(x-cameraLocal.x)**2+(y-cameraLocal.y)**2+(z-cameraLocal.z)**2;
   }
   order.sort((a,b)=>b.depth-a.depth);mesh.count=order.length;
-  for(let i=0;i<order.length;i++){const b=order[i];dummy.position.set(b.x,b.y,b.z);dummy.quaternion.copy(cameraQ);dummy.rotateZ(list[b.i].spin+age*.23);dummy.scale.set(b.size,b.size*(fire&&kind==='fire'?1.42:1),1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}mesh.instanceMatrix.needsUpdate=true;
+  for(let i=0;i<order.length;i++){const b=order[i];dummy.position.set(b.x,b.y,b.z);dummy.quaternion.copy(cameraQ);dummy.rotateZ(list[b.i].spin+age*.23);dummy.scale.set(b.size,b.size*(fire&&kind==='fire'?1.42:1),1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}uploadLiveAttribute(mesh.instanceMatrix,mesh.count);
  }
  function fragments(e,age,radius,kind){
   const life=kind==='ice'?1.85:1.45,t=clamp(age/life);e.shards.visible=age<life;if(!e.shards.visible)return;e.shards.material.opacity=1-smooth(.62,1,t);e.shards.count=e.shardSeeds.length;
@@ -122,18 +127,18 @@ export function createThrowVisuals(factory){
   for(let i=0;i<e.shardSeeds.length;i++){
    const s=e.shardSeeds[i],spread=radius*s.r*expansion,a=s.a+(kind==='arcane'?age*3:0),y=kind==='arcane'?radius*(.2+s.up*.65+age*.12):Math.max(.015,radius*(s.up*.95*age-.52*age*age+.05)),size=radius*(kind==='ice'?.073:kind==='arcane'?.045:.038)*s.size*(1-.65*t);
    dummy.position.set(Math.cos(a)*spread,y,Math.sin(a)*spread);dummy.rotation.set(s.spin+age*4,a+age*3,s.phase*6+age*2);dummy.scale.set(size,size*(kind==='ice'?5.5:kind==='storm'?3:1.35),size);dummy.updateMatrix();e.shards.setMatrixAt(i,dummy.matrix);
-  }e.shards.instanceMatrix.needsUpdate=true;
+  }uploadLiveAttribute(e.shards.instanceMatrix,e.shards.count);
  }
  function update(list,time,camera,quality){
   if(!list.length&&!entries.size)return false;
   list=list.filter(p=>p.phase==='flight'||(p.config.strength??1)>0&&Number.isFinite(p.age)&&p.age<(p.config.duration??IMPACT_MS/1000));
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-  const visible=[];
-  for(const p of list){bounds.center.set(p.position.x,p.position.z,p.position.y);bounds.radius=Math.max(p.config.radius*(p.config.visualScale??1.25)*4+2,p.phase==='flight'?(p.config.trailLength??5)+2:0);if(frustum.intersectsSphere(bounds))visible.push(p)}
-  visible.sort((a,b)=>Math.hypot(a.position.x-camera.position.x,a.position.z-camera.position.y,a.position.y-camera.position.z)-Math.hypot(b.position.x-camera.position.x,b.position.z-camera.position.y,b.position.y-camera.position.z));
+  const visible=[],distances=new Map();
+  for(const p of list){bounds.center.set(p.position.x,p.position.z,p.position.y);bounds.radius=Math.max(p.config.radius*(p.config.visualScale??1.25)*4+2,p.phase==='flight'?(p.config.trailLength??5)+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
+  visible.sort((a,b)=>distances.get(a)-distances.get(b));
   const detailLimit=quality==='low'?16:quality==='high'?32:24,fallback=visible.slice(detailLimit);
-  if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
-   for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=p.config.radius*(p.config.visualScale??1.25),fade=Math.max(.01,Math.sin(progress*Math.PI));dummy.position.set(p.position.x,p.position.z+(p.phase==='flight'?0:r*.35),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.setScalar(p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}proxy.instanceMatrix.needsUpdate=true;proxy.instanceColor.needsUpdate=true;
+  if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
+   for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=p.config.radius*(p.config.visualScale??1.25),fade=Math.max(.01,Math.sin(progress*Math.PI));dummy.position.set(p.position.x,p.position.z+(p.phase==='flight'?0:r*.35),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.setScalar(p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
   }else if(proxy){group.remove(proxy);proxy.count=0;if(proxy.instanceMatrix.count>256){proxy.dispose();proxy=null}}
   for(const p of visible.slice(0,detailLimit)){
    active.add(p.id);let e=entries.get(p.id);if(!e){e=build(p,impactQuality(p.config,quality,visible.length));entries.set(p.id,e)}e.root.visible=true;
@@ -150,7 +155,7 @@ export function createThrowVisuals(factory){
       const points=p.flightFrom?flightTrail(p.flightFrom,p.flightTo,p.flightProgress,e.trailPoints??=[],{linear:!!p.flightLinear,length:p.config.trailLength??5}):p.trail;e.trail.count=style==='beads'?Math.min(8,points?.length??7):points?.length??7;
       for(let i=0;i<e.trail.count;i++){const t=(i+1)/e.trail.count,q=points?.[style==='beads'?Math.min(points.length-1,Math.ceil(t*points.length)-1):i];dummy.position.set(q?q.x-at.x:(p.tail.x-at.x)*t,q?q.z-at.z:(p.tail.z-at.z)*t,q?q.y-at.y:(p.tail.y-at.y)*t);dummy.rotation.set(0,0,0);dummy.scale.setScalar((.12+r*.025)*size*(style==='beads'?.85:1-t*.85));dummy.updateMatrix();e.trail.setMatrixAt(i,dummy.matrix)}
      }
-     e.trail.instanceMatrix.needsUpdate=true;
+     uploadLiveAttribute(e.trail.instanceMatrix,e.trail.count);
     }
     continue;
    }

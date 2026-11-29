@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {createFrameObjectIndex} from '../dist/frame-object-index.mjs';
+const index=createFrameObjectIndex({character:o=>o.type==='hero',hasBlockForm:o=>!!o.form,isLiquid:m=>m==='water'}),images=new Map([['custom',{}]]);
+const actor={id:'hero',type:'hero'},block={id:'stone',type:'block'},liquid={id:'water',type:'block',material:'water',effect:{kind:'mist'}},form={id:'form',type:'block',form:true},image={id:'image',type:'block',imageId:'custom'},aura={id:'aura',type:'block',aura:{enabled:true}},decor={id:'decor',type:'tree'};
+const objects=[block,actor,liquid,form,image,aura,decor];
+index.reset(objects,images);assert.deepEqual([...index.byId.values()],objects);assert.deepEqual(index.models,[actor,form,image,aura,decor]);assert.deepEqual(index.actors,[actor]);assert.deepEqual(index.effects,[liquid,aura]);
+const original=index.models;index.resident.push(actor);delete aura.aura;block.effect={kind:'fire'};actor.x=42;objects.splice(2,1);images.delete('custom');index.reset(objects,images);
+assert.equal(index.models,original);assert.deepEqual(index.models,[block,actor,form,decor]);assert.deepEqual(index.effects,[block]);assert.equal(index.byId.get('hero').x,42);assert.equal(index.byId.has('water'),false);assert.equal(index.resident.length,0);
+index.reset([],images);assert.equal(index.byId.size+index.models.length+index.actors.length+index.effects.length,0);
+console.log('PASS: frame classification, mutable objects, deletion, image changes and buffer reuse.');

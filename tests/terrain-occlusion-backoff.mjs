@@ -32,5 +32,8 @@ for(let i=0;i<15;i++){
  cull.restore();assert.equal(behind.visible,true);
 }
 behind.castShadow=true;cull.begin(camera,roots,true,true);assert.equal(behind.visible,true);cull.restore();
+// Huge candidate lists must not grow and sort unbounded; incomplete proofs fail open.
+const limited=createTerrainOcclusion({clock:()=>0,maxCandidates:4});wall.userData.terrainOccluders=Array.from({length:10000},()=>wall.userData.terrainOccluders[0]);
+limited.begin(camera,roots,true,false);assert.equal(limited.stats().terrainOcclusionCandidates,4);assert.equal(limited.stats().terrainOcclusionBudgetStops,1);limited.restore();assert.equal(behind.visible,true);
 geo.dispose();wall.geometry.dispose();behind.material.dispose();wall.material.dispose();
 console.log('PASS: unproductive occlusion backs off, motion reprobes, profitable views and shadow casters preserved.');

@@ -22,6 +22,6 @@ export function createSpriteResidency(textures,getTexture,gpu){
    }schedule();
   });
  }
- function trim(current){let size=[...textures.keys()].reduce((n,im)=>n+bytes(im),0);for(const allow of [false,true])for(const [im,t]of textures){if(size<=96*1024*1024)break;if(current.has(im)||!allow&&wanted.has(im))continue;t.dispose();textures.delete(im);size-=bytes(im);evictions++}}
+ function trim(current){let size=0;for(const im of textures.keys())size+=bytes(im);if(size<=96*1024*1024)return;if(typeof current==='function')current=current();for(const allow of [false,true])for(const [im,t]of textures){if(size<=96*1024*1024)break;if(current.has(im)||!allow&&wanted.has(im))continue;t.dispose();textures.delete(im);size-=bytes(im);evictions++}}
  return {prepare,schedule,trim,note,reset(){cancel();lastMap=null;queue=[];cursor=0;wanted.clear()},dispose(){stopped=true;cancel()},stats:()=>({spriteUploads:uploads,spritePending:queue.length-cursor,spriteEvictions:evictions})};
 }

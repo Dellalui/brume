@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {createThrowVisuals,impactQuality} from '../dist/throw-visuals.mjs';
+import {createThrowVisuals,impactQuality,uploadLiveAttribute} from '../dist/throw-visuals.mjs';
 import {createEffects} from '../dist/effects.mjs';
 import {throwConfig} from '../dist/throw-effects.mjs';
 import {canvasStub} from '../test-support/three-fixture.mjs';
@@ -19,4 +19,5 @@ assert(impactEnvelope('void',.8,3).width<impactEnvelope('void',.1,3).width);
 assert(impactEnvelope('blast',.8,3).width>impactEnvelope('blast',.1,3).width);
 v.update(Array.from({length:100},(_,i)=>({...impact('many'+i),age:.1})),6,camera,'balanced');assert.equal(v.stats().active,24);assert.equal(v.stats().simplified,76,'overflow remains visible as instanced proxies');const proxy=v.group.getObjectByName('Impacts simplifiés');v.update([],7,camera,'balanced');assert.equal(v.stats().active+v.stats().simplified,0);assert.equal(proxy.parent,null);
 v.update(Array.from({length:100},(_,i)=>({...impact('next'+i),age:.1})),8,camera,'balanced');assert.equal(v.group.getObjectByName('Impacts simplifiés'),proxy,'bounded overflow buffer reused after idle');v.update([],9,camera,'balanced');
+const attribute=new T.InstancedBufferAttribute(new Float32Array(128*16),16);uploadLiveAttribute(attribute,7);assert.deepEqual(attribute.updateRanges,[{start:0,count:112}]);uploadLiveAttribute(attribute,3);assert.deepEqual(attribute.updateRanges,[{start:0,count:48}]);assert.equal(attribute.version,2);
 v.dispose();fx.dispose();console.log('PASS: concurrent impact budget, no offscreen allocation, early particle disposal, late reentry and inward implosion.');

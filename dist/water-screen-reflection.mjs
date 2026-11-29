@@ -344,13 +344,13 @@ export function createScreenWaterPass(water){
   // Rank the visible horizontal planes by approximate projected area.
   // At most two use SSPR, the rest use bounded SSR rather than another camera.
   const candidates=new Map(),center=new T.Vector3(),extent=new T.Vector3();let waterVisible=false;
-  if(!immersed)for(const g of waterGroups){
+  waterSearch:if(!immersed)for(const g of waterGroups){
    if(!g?.visible)continue;
    for(const m of g.children){
     if(!m.visible||!m.userData.naturalWater||!m.layers.test(main.layers))continue;
     m.updateWorldMatrix(true,false);
     const intersects=frustum.intersectsObject(m);
-    if(intersects)waterVisible=true;
+    if(intersects){waterVisible=true;if(transmissionOnly)break waterSearch;}
     if(transmissionOnly)continue;
     if(m.userData.slopedWater&&intersects)genericWater=1;
     for(const {level,bounds}of m.userData.waterPlanes||[]){

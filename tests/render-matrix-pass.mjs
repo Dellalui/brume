@@ -16,6 +16,7 @@ for(const mode of ['fly','third','first','tactical','fly']){
  map.camera.mode=mode;hero.x+=.25;hero.facing+=.15;const last=passes,draws=gpu.calls;
  r.render(opts);
  assert.equal(gpu.calls,draws+1);
+ const basic=r.frameStats(),full=r.stats();assert.equal(basic.triangles,full.triangles);assert.equal(basic.calls,full.calls);assert.equal(basic.phaseMs,full.phaseMs);assert.deepEqual(Object.keys(basic).sort(),['calls','phaseMs','triangles']);
  assert.equal(passes,last+1,'one scene-wide matrix pass per ordinary render');
  const root=r.debug().cache.get(hero.id).root;
  assert.equal(root.matrixWorld.elements[12],W.center(hero).x);
