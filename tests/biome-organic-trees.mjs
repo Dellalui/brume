@@ -15,7 +15,7 @@ const sites=biomeVegetationSites(map,rects,origin,50);
 assert(sites.length>6);
 for(const b of Object.values(BIOMES)){
  const tree=['conifer','deciduous','tropical','savanna'].includes(b.vegetation);
- assert.equal(vegetationSiteProbability(b,80),b.density*.8*(tree?.5:1));
+ assert(Math.abs(vegetationSiteProbability(b,80)-b.density*.8*(tree?.5:1))<1e-12);
 }
 // A large square below the extra distance-thinning threshold: new trees
 // are an exact subset of the previous deterministic forest, not relocated.
