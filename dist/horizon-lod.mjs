@@ -4,7 +4,7 @@ import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
-import {HORIZON_FOREST_SITE_LIMIT,createBiomeVegetation,createVegetationDependencyKey} from './biome-vegetation.mjs';
+import {HORIZON_FOREST_SITE_LIMIT,createBiomeVegetation,createVegetationDependencyKey,biomeVegetationCandidates} from './biome-vegetation.mjs';
 import {normalizeForestLOD} from './render-detail.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {createFullTreeProxies} from './full-tree-proxies.mjs';
@@ -165,7 +165,23 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  const naturalVegetation=createBiomeVegetation(group,setupBiomeMaterial),foliage=createHorizonFoliage(group,{preflight,...foliageOptions}),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
  const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true,preflight});let stagedPlan=null;
- const vegetationSignature=createVegetationDependencyKey();
+ const vegetationSignature=createVegetationDependencyKey(),rawPlanSites=new WeakMap();
+ let vegetationCandidateBuilds=0,vegetationCandidateMs=0;
+ // Initial load, teleport and unavailable workers return raw rectangles.
+ // Normalize them ONCE, just like the compact worker result. The same
+ // candidates drive dependency checks and rendering; never rescan all
+ // terrain rectangles on a construction revision.
+ function sitesForPlan(map,region,radius,plan){
+  if(Array.isArray(plan.vegetationSites))return plan.vegetationSites;
+  let sites=rawPlanSites.get(plan);
+  if(!sites){
+   const start=performance.now();
+   sites=biomeVegetationCandidates(map,plan.rects||[],region.origin,radius,true);
+   vegetationCandidateMs+=performance.now()-start;vegetationCandidateBuilds++;
+   rawPlanSites.set(plan,sites);
+  }
+  return sites;
+ }
  function prepare(opts,region,plan,key,radius){
   if(opts.map.terrainGenerator?.version!==5)return true;
   if(stagedPlan?.plan!==plan||stagedPlan.key!==key)stagedPlan={plan,key,specs:plan.packedSectors||horizonSurfaceSpecs(plan,opts.map.environment?.season,radius,opts.localVideo?.terrainMesh==='greedy')};
@@ -173,7 +189,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   // Keep the current terrain/forest visible until the incoming vegetation
   // plan is ready as well. The scheduler calls this over successive frames.
   if(!plan.vegetationSites&&!plan.rects)return true;
-  return naturalVegetation.prepare(opts.map,plan.rects||[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(opts.map,key,plan.vegetationSites,region.origin,radius),false,plan.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters);
+  const sites=sitesForPlan(opts.map,region,radius,plan);
+  return naturalVegetation.prepare(opts.map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(opts.map,key,sites,region.origin,radius),false,sites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters);
  }
  const objectSignatures=createProxyObjectSignatures(),proxyBatches=new Map();
  let proxyBatchReuses=0,proxyBatchBuilds=0,proxyInstanceWrites=0;
@@ -188,7 +205,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  }
  function clear(){clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null,localEdit=null){
-  const map=opts.map,profile=opts.profileCapture===true;vegetationMs=proxyMs=0;
+  const map=opts.map,profile=opts.profileCapture===true;vegetationMs=proxyMs=vegetationCandidateMs=0;
   if(!radius||!region){if(!state&&!stagedPlan)return false;clear();return true;}
   if(state&&state.map!==map)clear();
   const signature=preparedKey??horizonTerrainKey(opts,region,radius);
@@ -200,7 +217,10 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    if(map.terrainGenerator?.version===5){
     if(state&&!state.sectorized)clearTerrain();
     const specs=stagedPlan?.plan===plan&&stagedPlan.key===signature?stagedPlan.specs:plan.packedSectors||horizonSurfaceSpecs(plan,map.environment?.season,radius,opts.localVideo?.terrainMesh==='greedy');
-    surfaces.sync(map,signature,specs);stagedPlan=null;state={map,signature,sectorized:true,vegetationRects:plan.rects,vegetationSites:plan.vegetationSites};counts.horizonBuilds++;changed=true;
+    // Retain the compact immutable site list, not millions of raw terrain
+    // rectangles. The surface sectors own their geometry independently.
+    const sites=sitesForPlan(map,region,radius,plan);
+    surfaces.sync(map,signature,specs);stagedPlan=null;state={map,signature,sectorized:true,vegetationSites:sites};counts.horizonBuilds++;changed=true;
     Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tileCount??plan.tiles.length,horizonPlanes:plan.rectCount??plan.rects.length,horizonWalls:plan.wallCount??plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
    }else{
    clearTerrain();state={map,signature};counts.horizonBuilds++;changed=true;
@@ -226,7 +246,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
   }
-  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(map,signature,state.vegetationSites,region.origin,radius),false,state.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
+  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&state.vegetationSites){if(naturalVegetation.rebuild(map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(map,signature,state.vegetationSites,region.origin,radius),false,state.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))changed=true;}if(profile)vegetationMs=performance.now()-vegStart+vegetationCandidateMs;
   const proxyStart=profile?performance.now():0;
   const stableStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,opts.localVideo?.forestLOD,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   const proxyStamp=JSON.stringify([stableStamp,map.buildRevision,map.objects.length]);
@@ -282,5 +302,5 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   const foliageChanged=foliage.advance();const viewerChanged=foliage.updateViewer(camera);if(profile)proxyMs=performance.now()-proxyStart;return changed||foliageChanged||viewerChanged;
  }
- return {group,update,prepare,beginForestFrame:(camera,height,profile)=>naturalVegetation.beginFrame(camera,height,profile),endForestFrame:()=>naturalVegetation.endFrame(),pending:surfaces.pending,cancelPreparation(){surfaces.cancel();naturalVegetation.cancelPreparation();stagedPlan=null},stats:()=>({...counts,horizonPackedPlanes:[...surfaces.entries().values()].reduce((n,e)=>n+e.value.meshes.reduce((sum,m)=>sum+(m.userData.horizonGround?m.count:0),0),0),horizonPackedWalls:[...surfaces.entries().values()].reduce((n,e)=>n+e.value.meshes.reduce((sum,m)=>sum+(m.userData.horizonWall?m.count:0),0),0),horizonVegetationMs:vegetationMs,...vegetationSignature.stats(),horizonProxyMs:proxyMs,horizonProxyForestReuses:proxyForestReuses,horizonProxyRebuilds:proxyRebuilds,horizonProxySignatureReads:objectSignatures.stats().reads,horizonProxySignatureHits:objectSignatures.stats().hits,horizonProxyBatchReuses:proxyBatchReuses,horizonProxyBatchBuilds:proxyBatchBuilds,horizonProxyInstanceWrites:proxyInstanceWrites,...Object.fromEntries(Object.entries(surfaces.stats()).map(([k,v])=>['horizon'+k[0].toUpperCase()+k.slice(1),v])),...foliage.stats(),horizonFoliageTriangles:foliage.stats().horizonFoliageTriangles+fullProxies.stats().leafTriangles,horizonFoliageBatches:foliage.stats().horizonFoliageBatches+fullProxies.stats().leafBatches,horizonFullTreeTriangles:fullProxies.stats().woodTriangles+fullProxies.stats().leafTriangles,horizonFullTrees:fullProxies.stats().trees,horizonFullTreeModels:fullProxies.stats().models,horizonBiomeVegetation:naturalVegetation.stats(),horizonBiomeVegetationTriangles:naturalVegetation.details().triangles,horizonVegetationBatchReuses:naturalVegetation.details().batchReuses,horizonVegetationBatchBuilds:naturalVegetation.details().batchBuilds,horizonVegetationInstanceWrites:naturalVegetation.details().instanceWrites,horizonVegetationPlanSlices:naturalVegetation.details().planSlices,horizonVegetationPlanCommits:naturalVegetation.details().planCommits,horizonVegetationPlanFallbacks:naturalVegetation.details().planFallbacks,horizonVegetationPlanDiscards:naturalVegetation.details().planDiscards,horizonVegetationPlanPending:Number(naturalVegetation.details().planPending),horizonVegetationPlanLastSliceMs:naturalVegetation.details().planFrameMs,horizonForestClusterBatches:naturalVegetation.details().clusterBatches,horizonForestResidentTriangles:naturalVegetation.details().residentTriangles,horizonForestCameraTriangles:naturalVegetation.details().cameraTriangles,horizonForestCameraCalls:naturalVegetation.details().cameraCalls,horizonForestFullTriangles:naturalVegetation.details().fullTriangles,horizonForestVisibleClusters:naturalVegetation.details().visibleClusters,horizonForestAdaptiveSwitches:naturalVegetation.details().adaptiveSwitches}),dispose(){clear();surfaces.dispose();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
+ return {group,update,prepare,beginForestFrame:(camera,height,profile)=>naturalVegetation.beginFrame(camera,height,profile),endForestFrame:()=>naturalVegetation.endFrame(),pending:surfaces.pending,cancelPreparation(){surfaces.cancel();naturalVegetation.cancelPreparation();stagedPlan=null},stats:()=>({...counts,horizonPackedPlanes:[...surfaces.entries().values()].reduce((n,e)=>n+e.value.meshes.reduce((sum,m)=>sum+(m.userData.horizonGround?m.count:0),0),0),horizonPackedWalls:[...surfaces.entries().values()].reduce((n,e)=>n+e.value.meshes.reduce((sum,m)=>sum+(m.userData.horizonWall?m.count:0),0),0),horizonVegetationMs:vegetationMs,horizonVegetationCandidateBuilds:vegetationCandidateBuilds,horizonVegetationCandidateMs:vegetationCandidateMs,horizonVegetationCandidates:state?.vegetationSites?.length||0,...vegetationSignature.stats(),horizonProxyMs:proxyMs,horizonProxyForestReuses:proxyForestReuses,horizonProxyRebuilds:proxyRebuilds,horizonProxySignatureReads:objectSignatures.stats().reads,horizonProxySignatureHits:objectSignatures.stats().hits,horizonProxyBatchReuses:proxyBatchReuses,horizonProxyBatchBuilds:proxyBatchBuilds,horizonProxyInstanceWrites:proxyInstanceWrites,...Object.fromEntries(Object.entries(surfaces.stats()).map(([k,v])=>['horizon'+k[0].toUpperCase()+k.slice(1),v])),...foliage.stats(),horizonFoliageTriangles:foliage.stats().horizonFoliageTriangles+fullProxies.stats().leafTriangles,horizonFoliageBatches:foliage.stats().horizonFoliageBatches+fullProxies.stats().leafBatches,horizonFullTreeTriangles:fullProxies.stats().woodTriangles+fullProxies.stats().leafTriangles,horizonFullTrees:fullProxies.stats().trees,horizonFullTreeModels:fullProxies.stats().models,horizonBiomeVegetation:naturalVegetation.stats(),horizonBiomeVegetationTriangles:naturalVegetation.details().triangles,horizonVegetationBatchReuses:naturalVegetation.details().batchReuses,horizonVegetationBatchBuilds:naturalVegetation.details().batchBuilds,horizonVegetationInstanceWrites:naturalVegetation.details().instanceWrites,horizonVegetationPlanSlices:naturalVegetation.details().planSlices,horizonVegetationPlanCommits:naturalVegetation.details().planCommits,horizonVegetationPlanFallbacks:naturalVegetation.details().planFallbacks,horizonVegetationPlanDiscards:naturalVegetation.details().planDiscards,horizonVegetationPlanPending:Number(naturalVegetation.details().planPending),horizonVegetationPlanLastSliceMs:naturalVegetation.details().planFrameMs,horizonForestClusterBatches:naturalVegetation.details().clusterBatches,horizonForestResidentTriangles:naturalVegetation.details().residentTriangles,horizonForestCameraTriangles:naturalVegetation.details().cameraTriangles,horizonForestCameraCalls:naturalVegetation.details().cameraCalls,horizonForestFullTriangles:naturalVegetation.details().fullTriangles,horizonForestVisibleClusters:naturalVegetation.details().visibleClusters,horizonForestAdaptiveSwitches:naturalVegetation.details().adaptiveSwitches}),dispose(){clear();surfaces.dispose();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }
