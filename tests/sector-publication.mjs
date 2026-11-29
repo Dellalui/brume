@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {createSectorPublication} from '../dist/sector-publication.mjs';
+let now=0,serial=0,disposed=[],attached=new Set();
+const c=createSectorPublication({build:s=>{now+=3;return {id:++serial,key:s.key}},attach:e=>attached.add(e),detach:e=>attached.delete(e),dispose:e=>disposed.push(e),clock:()=>now});
+const m={},s=(key,signature=key)=>({key,signature});
+c.sync(m,'old',[s('a'),s('b'),s('c')]);assert.equal(attached.size,3);
+const a=c.entries().get('a').value,b=c.entries().get('b').value;
+assert(!c.prepare(m,'next',[s('a'),s('b'),s('d'),s('e')]));
+assert(!c.advance(1,1.5));assert.equal(attached.size,3);assert(attached.has(a)&&attached.has(b));
+assert(c.advance(1,1.5));assert.equal(attached.size,3);
+assert(c.commit(m,'next'));assert.equal(attached.size,4);assert.equal(c.entries().get('a').value,a);assert.equal(c.entries().get('b').value,b);assert.equal(disposed.length,1);
+c.prepare(m,'cancel',[s('a'),s('z'),s('y')]);c.advance();const count=disposed.length;c.cancel();assert.equal(disposed.length,count+1);assert.equal(attached.size,4);
+c.clear();assert.equal(attached.size,0);
+console.log('PASS: staged sector publication, retained meshes, atomic seams and cancellation.');

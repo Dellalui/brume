@@ -1,0 +1,97 @@
+import * as T from './vendor/three.module.min.js';
+import {seasonColor} from './environment.mjs';
+import {naturalWaterMesh} from './natural-water.mjs';
+import {accelerateInstancePicking} from './instance-picking.mjs';
+import {createSectorPublication} from './sector-publication.mjs';
+export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
+function binFor(bins,x,y,size){
+ const ox=Math.floor(x/size)*size,oy=Math.floor(y/size)*size,key=ox+','+oy;
+ let s=bins.get(key);if(!s)bins.set(key,s={key,ox,oy,rects:[],pickRects:[],walls:[],tokens:[]});return s;
+}
+const ordered=bins=>[...bins.values()].sort((a,b)=>a.ox-b.ox||a.oy-b.oy);
+export function nearSurfaceSpecs(map,entries,region){
+ const bins=new Map();
+ for(const [id,e]of entries){
+  if(!e)continue;const [cx,cy]=id.split(',').map(Number),b=binFor(bins,cx*16,cy*16,NEAR_SURFACE_SIZE);
+  const pickOnly=!!region?.terrainView&&!region.terrainView.chunks.has(id);
+  (pickOnly?b.pickRects:b.rects).push(...e.rects);b.tokens.push([id,pickOnly,e.signature]);
+ }
+ return ordered(bins).map(b=>{
+  const edge=[];
+  if(b.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
+  b.signature=JSON.stringify([b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge]);delete b.tokens;return b;
+ });
+}
+export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
+export function horizonSurfaceSpecs(plan,season){
+ const bins=new Map();
+ for(const p of plan.rects)binFor(bins,p.x,p.y,FAR_SURFACE_SIZE).rects.push(p);
+ for(const p of plan.walls)binFor(bins,p.x,p.y,FAR_SURFACE_SIZE).walls.push(p);
+ return ordered(bins).map(b=>{
+  b.signature=JSON.stringify([season,b.rects.map(p=>[p.x,p.y,p.w,p.d,p.height,p.type,p.paint,p.tint,p.biome,p.water]),b.walls.map(p=>[p.x,p.y,p.z,p.h,p.w,p.dx,p.dy])]);delete b.tokens;return b;
+ });
+}
+const arrayMatrix=(a,i,x,y,z,w,h,d)=>{const k=i*16;a[k]=w;a[k+5]=h;a[k+10]=d;a[k+12]=x;a[k+13]=y;a[k+14]=z;a[k+15]=1};
+function boundsFor(rects,ox,oy,wall=false){
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(const p of rects){
+  const x=wall?p.x:p.x+p.w/2,y=wall?p.z:p.height,z=wall?p.y:p.y+p.d/2;
+  const half=wall?[p.dy?p.w/2:0,p.h/2,p.dx?p.w/2:0]:[p.w/2,0,p.d/2];
+  const c=[x-ox,y,z-oy];for(let j=0;j<3;j++){min[j]=Math.min(min[j],c[j]-half[j]);max[j]=Math.max(max[j],c[j]+half[j])}
+ }
+ const center=min.map((v,i)=>(v+max[i])/2);return [...center,Math.hypot(...max.map((v,i)=>v-center[i]))];
+}
+export function packGround(list,ox,oy,season,pickOnly=false){
+ if(!list.length)return null;
+ const matrices=new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
+ for(let i=0;i<list.length;i++){
+  const p=list[i];arrayMatrix(matrices,i,p.x+p.w/2-ox,p.height,p.y+p.d/2-oy,p.w,1,p.d);types[i]=p.type;
+  if(colors){
+   const tint=p.biome?p.tint:p.type===1?p.paint:null;let c=tint?palette.get(tint):p.type>=2?white:base;
+   if(tint&&!c){c=new T.Color(tint);palette.set(tint,c)}
+   colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
+  }
+ }
+ return {matrices,types,colors,sphere:boundsFor(list,ox,oy)};
+}
+export function packHorizonSector(spec,season){
+ const ground=packGround(spec.rects,spec.ox,spec.oy,season),bins=new Map();
+ for(const p of spec.walls){const k=p.dx+','+p.dy;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(p)}
+ const walls=[];
+ for(const [key,list]of bins){
+  const matrices=new Float32Array(list.length*16);
+  for(let i=0;i<list.length;i++){const p=list[i];arrayMatrix(matrices,i,p.x-spec.ox,p.z,p.y-spec.oy,p.dy?p.w:1,p.h,p.dx?p.w:1)}
+  walls.push({key,matrices,sphere:boundsFor(list,spec.ox,spec.oy,true)});
+ }
+ return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,rects:spec.rects,ground,walls};
+}
+function applyPacked(mesh,p,ox,oy){
+ mesh.position.set(ox,0,oy);mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);mesh.instanceMatrix.needsUpdate=true;
+ if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
+ mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]);return mesh;
+}
+export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false}){
+ const plane=new T.PlaneGeometry(1,1);plane.rotateX(-Math.PI/2);
+ const cache=createSectorPublication({
+  build(spec,map){
+   const meshes=[],owned=[],season=map.environment?.season;
+   function ground(p,pickOnly=false){
+    if(!p)return;
+    const geo=plane.clone(),types=new T.InstancedBufferAttribute(p.types,1);geo.setAttribute('surfaceGroundType',types);owned.push(geo);
+    const m=applyPacked(new T.InstancedMesh(geo,floorMaterial,p.matrices.length/16),p,spec.ox,spec.oy);
+    m.userData[far?'horizonGround':'groundChunk']=true;m.userData.surfaceSector=spec.key;m.userData.aerialPick=pickOnly;m.layers.set(pickOnly?1:0);m.receiveShadow=!pickOnly;m.castShadow=!pickOnly;
+    if(far)m.raycast=()=>{};else accelerateInstancePicking(m);meshes.push(m);
+   }
+   const packed=far?(spec.ground!==undefined?spec:packHorizonSector(spec,season)):null;
+   ground(far?packed.ground:packGround(spec.rects,spec.ox,spec.oy,season));
+   if(!far)ground(packGround(spec.pickRects,spec.ox,spec.oy,season,true),true);
+   if(waterMaterial){const water=naturalWaterMesh(spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
+   if(far)for(const p of packed.walls){
+    const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,p.matrices.length/16),p,spec.ox,spec.oy);
+    m.userData.horizonWall=true;m.userData.surfaceSector=spec.key;m.castShadow=m.receiveShadow=true;m.raycast=()=>{};meshes.push(m);
+   }
+   return {meshes,owned};
+  },attach:e=>{for(const m of e.meshes)parent.add(m)},detach:e=>{for(const m of e.meshes)parent.remove(m)},dispose:e=>{for(const m of e.meshes)m.dispose?.();for(const g of e.owned)g.dispose()}
+ });
+ return {...cache,dispose(){cache.clear();plane.dispose()}};
+}
