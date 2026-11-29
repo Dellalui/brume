@@ -3,6 +3,8 @@ import {Worker} from 'node:worker_threads';
 import {normalizeGeneration,naturalTerrainAt,sampleGeneratedTerrain} from '../dist/terrain-generator.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {buildNaturalChunk,chunkWorkerPayload,installNaturalChunk,naturalEarthColumns} from '../dist/chunk-worker-data.mjs';
+import {groundAt} from '../dist/blocks.mjs';
+import {activeCell} from '../dist/chunk-index.mjs';
 import {createChunkWorkerPool,chunkWorkerCount} from '../dist/chunk-worker-pool.mjs';
 const x=131072,y=131072,id=x/16+','+y/16;
 const map={width:262144,height:262144,worldType:'infinite',chunks:[],ground:{[x+','+y]:-4,[(x-1)+','+y]:-3,'42,42':0},floor:{[(x+1)+','+y]:'#884422'},environment:{season:'winter'},terrainGenerator:normalizeGeneration({seed:'parallel-v5',version:5,originX:x,originY:y})};
@@ -12,6 +14,15 @@ assert.equal(payload.map.ground[(x-1)+','+y],-3);
 const result=buildNaturalChunk(structuredClone(payload));
 assert.deepEqual(result.entry,groundChunkDescriptor(map,x/16,y/16,edits));
 assert.deepEqual(result.earth,naturalEarthColumns(map,id));
+const referenceWalls=[];
+for(const [k,low]of result.earth){
+ const [x,y]=k.split(',').map(Number);
+ for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]])if(activeCell(map,x+dx,y+dy)){
+  const high=groundAt(map,x+dx,y+dy);
+  if(high>low)referenceWalls.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy});
+ }
+}
+assert.deepEqual(result.earthWalls,referenceWalls,'worker wall descriptors exactly match live ground including halo edits');
 const fresh={...map,terrainGenerator:{...map.terrainGenerator}};
 installNaturalChunk(fresh,result);
 for(let j=-1;j<17;j++)for(let i=-1;i<17;i++)assert.deepEqual(naturalTerrainAt(fresh,x+i,y+j),sampleGeneratedTerrain(map.terrainGenerator,x+i,y+j));
