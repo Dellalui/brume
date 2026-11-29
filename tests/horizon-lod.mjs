@@ -48,6 +48,14 @@ foliage.customDepthMaterial.onBeforeCompile(fadeShader);assert(fadeShader.vertex
 assert(r.stats().residentChunks<200);assert(r.debug().farSun.castShadow);assert(r.debug().farSun.intensity===0);
 assert(r.debug().farSun.shadow.camera.right>512);assert(r.debug().camera.far>512);
 assert(!r.debug().cache.has('far-tree'));assert(r.debug().horizon.children.some(m=>m.userData.horizonProxy&&m.castShadow));
+const originalTerrain=r.stats().horizonBuilds,originalFoliage=r.stats().horizonFoliageTriangles,originalInstances=r.stats().horizonInstances;
+opts.localVideo.forestLOD='extreme';r.render(opts);
+assert.equal(r.stats().horizonBuilds,originalTerrain,'forest experiment cannot change terrain LOD');
+assert(r.stats().horizonFoliageTriangles>0&&r.stats().horizonFoliageTriangles<=12);
+assert(r.stats().horizonInstances<=4&&r.stats().horizonInstances<originalInstances);
+opts.localVideo.forestLOD='normal';r.render(opts);
+assert.equal(r.stats().horizonFoliageTriangles,originalFoliage);
+assert.equal(r.stats().horizonInstances,originalInstances);
 const first=r.stats().horizonBuilds,mesh=r.debug().horizon.children[0];map.camera.angle+=1;r.render(opts);
 assert.equal(r.stats().horizonBuilds,first);assert.equal(r.debug().horizon.children[0],mesh);map.camera.fly.x+=2;r.render(opts);assert.equal(r.stats().horizonBuilds,first,'small motion updates uniforms without rebuilding');
 map.camera.fly.x=x+200;r.render(opts);assert(r.debug().cache.has('far-tree'));assert(r.stats().horizonBuilds>first);
