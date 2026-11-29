@@ -1,6 +1,7 @@
 import {horizonSurfaceSpecs,packHorizonSector} from './surface-sectors.mjs';
 import {horizonPlan} from './horizon-lod.mjs';
 import {indexGroundEdits} from './ground-rectangles.mjs';
+import {biomeVegetationCandidates} from './biome-vegetation.mjs';
 let generatorKey='',generator=null;
 self.onmessage=({data})=>{
  try{
@@ -8,9 +9,14 @@ self.onmessage=({data})=>{
   if(key!==generatorKey){generatorKey=key;generator=map.terrainGenerator;}else map.terrainGenerator=generator;
   const region={origin:data.region.origin,chunks:new Set(data.region.chunks)};
   region.cell=(x,y)=>region.chunks.has(Math.floor(x/16)+','+Math.floor(y/16));
-  const plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
+  let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
   if(plan.generationVersion===5){
-   plan.packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius).map(s=>packHorizonSector(s,map.environment?.season));
+   const packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius).map(s=>packHorizonSector(s,map.environment?.season,true));
+   const vegetationSites=biomeVegetationCandidates(map,plan.rects,region.origin,Math.min(radius,320));
+   // Do not structured-clone hundreds of thousands of raw terrain objects
+   // as well as the packed geometry. The renderer only needs counts,
+   // merged water rectangles and a small list of vegetation candidates.
+   plan={generationVersion:5,chunks:plan.chunks,tileCount:plan.tiles.length,rectCount:plan.rects.length,wallCount:plan.walls.length,vegetationSites,packedSectors};
    for(const s of plan.packedSectors){if(s.ground){transfers.push(s.ground.matrices.buffer,s.ground.types.buffer);if(s.ground.colors)transfers.push(s.ground.colors.buffer)}for(const wall of s.walls)transfers.push(wall.matrices.buffer)}
   }
   if(plan.smooth)for(const k of Object.keys(plan.smooth)){const a=k==='indices'?new Uint32Array(plan.smooth[k]):new Float32Array(plan.smooth[k]);plan.smooth[k]=a;transfers.push(a.buffer);}
