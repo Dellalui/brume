@@ -21,11 +21,15 @@ export function forestGridSite(g,i,j){
  const seed=hashSeed(g.seed);
  return {x:i*GRID+hash(i,j,seed,17)%GRID+.5,y:j*GRID+hash(i,j,seed,39)%GRID+.5,roll:hash(i,j,seed,73)/4294967296,size:.78+.55*(hash(i,j,seed,109)/4294967296),angle:hash(i,j,seed,127)/4294967296*Math.PI*2};
 }
-export function forestFoliageLOD(distance,previous='high'){
- const levels=['high','low','forest-far','forest-distant'],bounds=[28,58,100];
+export function forestFoliageLOD(distance,previous='high',site=''){
+ const levels=['high','low','forest-far','forest-distant'],bounds=[22,46,80];
+ // Offset each tree's thresholds in world space, not by frame or direction.
+ // The same ring of trees no longer demands a simultaneous LOD rebuild.
+ let seed=0;for(const ch of String(site))seed=Math.imul(seed^ch.charCodeAt(0),16777619);
+ const offset=site?((seed>>>0)%801)/100-4:0,hysteresis=6;
  let i=Math.max(0,levels.indexOf(previous));
- while(i<3&&distance>bounds[i]+5)i++;
- while(i>0&&distance<bounds[i-1]-5)i--;
+ while(i<3&&distance>bounds[i]+offset+hysteresis)i++;
+ while(i>0&&distance<bounds[i-1]+offset-hysteresis)i--;
  return levels[i];
 }
 // Fixed world-space sites. Exact terrain and coarse LOD share the same

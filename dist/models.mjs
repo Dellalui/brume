@@ -52,4 +52,4 @@ export function makeModel(o,color){let root=new T.Group(),mats=new Map(),surface
  if(t==='sacks'){ball(-w*.17,h*.35,0,w*.32,h*.5,d*.42);ball(w*.2,h*.3,.1,w*.3,h*.4,d*.36);return root}
  box(0,h/2,0,w*.94,h,d*.94);if(t==='chest'||t==='crate'){for(let x of [-w*.3,w*.3])box(x,h+.015,0,.06,.035,d,'#554d38');if(t==='chest')box(0,h*.55,-d*.49,.12,.18,.03,'#d8bc73','metal')}return root;
 }
-export function disposeModel(root){let materials=new Set();root.traverse(o=>{if(o.userData.ownedGeometry)o.geometry?.dispose();if(o.material)for(let m of Array.isArray(o.material)?o.material:[o.material])materials.add(m)});for(let m of materials){if(m.userData.ownedMap)m.map?.dispose();m.dispose()}}
+export function disposeModel(root){root.userData.releaseLOD?.();let materials=new Set();root.traverse(o=>{if(o.userData.ownedGeometry)o.geometry?.dispose();if(o.material)for(let m of Array.isArray(o.material)?o.material:[o.material])materials.add(m)});for(let m of materials){if(m.userData.ownedMap)m.map?.dispose();m.dispose()}}

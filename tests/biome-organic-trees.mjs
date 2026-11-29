@@ -40,10 +40,12 @@ map.naturalForest={[forestChunkKey(claimed.x,claimed.y)]:[forestCellKey(claimed.
 assert(vegetation.rebuild(map,rects,origin,50,100,'edited',true));
 assert.equal(vegetation.stats(),oldCount-1);
 assert.deepEqual(root.children,beforeMeshes,'promotion hides one instance without rebuilding the forest');
-assert.equal(forestFoliageLOD(34,'high'),'low');
-assert.equal(forestFoliageLOD(28,'low'),'low');
-assert.equal(forestFoliageLOD(22,'low'),'high');
-assert.equal(forestFoliageLOD(110,'high'),'forest-distant');
+assert.equal(forestFoliageLOD(29,'high'),'low');
+assert.equal(forestFoliageLOD(22,'low'),'low');
+assert.equal(forestFoliageLOD(15,'low'),'high');
+assert.equal(forestFoliageLOD(90,'high'),'forest-distant');
+const staggered=new Set(Array.from({length:64},(_,i)=>forestFoliageLOD(28,'high',i+',32')));
+assert(staggered.has('high')&&staggered.has('low'),'stable stagger prevents an entire ring switching at once');
 delete map.naturalForest;map.forestRevision=2;
 vegetation.rebuild(map,rects,origin,50,100,'new',true);
 const farRoot=new T.Group(),far=createBiomeVegetation(farRoot);

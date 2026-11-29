@@ -175,6 +175,9 @@ export function foliageCardGeometry(T,clusters,config,quality='high'){
   const count=Math.round(clamp(22+extent*19,24,MAX_FOLIAGE_CARDS)*(config.resolved==='light'?.78:1));
   const point=q=>{const a=q[0]*c.rx,b=q[2]*c.ry;return [c.x+a*co-b*si,c.z+q[1]*c.rz,c.y+a*si+b*co]};
   for(let i=0;i<count;i++){
+   // Each card consumes exactly nine random values, including discarded
+   // cards. Skip their expensive vector/trigonometry work, not their RNG.
+   if((low&&i%4)||((horizon||forest)&&i%stride)){for(let j=0;j<9;j++)random();continue}
    const az=i*2.39996323+(random()-.5)*config.foliageIrregularity*.8;
    const rad=.86*Math.cbrt(.06+random()*.94),elev=2*((i*.61803398875+random()*.19)%1)-1,h=Math.sqrt(1-elev*elev);
    const center=[rad*h*Math.cos(az),rad*elev,rad*h*Math.sin(az)];
@@ -190,8 +193,6 @@ export function foliageCardGeometry(T,clusters,config,quality='high'){
    const l=(needle?.52:drooping?.65:config.resolved==='light'?.48:.50)*(.74+random()*.58);
    const hw=Math.min(.43,w/Math.max(.001,physical(u))),hl=Math.min(.53,l/Math.max(.001,physical(v)));
    const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=forest?(quality==='forest-far'?1.45:1.65):low||horizon&&!high?1.80:1;
-   // Keep exactly the same random sequence in both LODs.
-   if((low&&i%4)||((horizon||forest)&&i%stride))continue;
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+u[j]*x*hw*scale+v[j]*y*hl*scale));
    // Preserve a planar parallelogram and fitted collision bounds.
    const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));

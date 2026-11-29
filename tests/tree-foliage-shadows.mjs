@@ -59,5 +59,27 @@ assert(!leaf().mesh.castShadow);assert(root().children.some(c=>c!==leaf().mesh&&
 tree.treeConfig={...config,foliageShadow:'simple'};r.render(opts);assert(leaf().mesh.castShadow);
 tree.shadow=false;r.render(opts);assert(!leaf().mesh.castShadow);assert(!root().children.some(c=>c.castShadow));
 tree.shadow=true;tree.visible=false;r.render(opts);assert(!root().visible&&!leaf().mesh.castShadow);
+// Multiple simultaneously crossing trees must not synchronously rebuild
+// their whole canopy. Old geometry remains visible, with real shadows.
+map.objects=Array.from({length:8},(_,i)=>({...tree,id:'queue-tree-'+i,x:tree.x+(i%4)*1.5,y:tree.y+Math.floor(i/4)*1.5,treeConfig:{...config,foliageDetail:'auto'},visible:true,shadow:true}));
+cameraAt(20.5,5,16.5);
+const leaves=()=>map.objects.map(o=>r.debug().cache.get(o.id).root.userData.foliage);
+assert(leaves().every(l=>l.quality==='high'));
+const initial=leaves().map(l=>l.mesh.geometry);
+cameraAt(56,8,56);
+assert.equal(r.stats().treeLODBuilds,1);
+assert.equal(r.stats().treeLODWaiting,7);
+assert.equal(leaves().filter(l=>l.quality==='high').length,7);
+assert(r.hasAnimation(),'pending tree changes request another native frame');
+for(let i=0;i<12&&r.stats().treeLODWaiting;i++){
+ r.render(opts);assert(r.stats().treeLODBuilds<=1&&r.stats().treeLODSwaps<=2);
+}
+assert.equal(r.stats().treeLODWaiting,0);
+assert(leaves().every(l=>l.quality==='low'));
+cameraAt(20.5,5,16.5);
+assert.equal(r.stats().treeLODBuilds,0,'returning to a cached LOD avoids regeneration');
+for(let i=0;i<12&&r.stats().treeLODWaiting;i++)r.render(opts);
+assert(leaves().every((l,i)=>l.quality==='high'&&l.mesh.geometry===initial[i]));
+map.objects=[];r.render(opts);assert.equal(r.stats().treeLODCacheEntries,0,'unloading trees releases inactive geometry');
 r.dispose();
 console.log('PASS: alpha foliage shadows, no opaque proxies, LOD shadow refresh, stationary cache, disable and visibility');
