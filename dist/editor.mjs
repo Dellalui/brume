@@ -717,6 +717,9 @@ function creativePreview(e){
  // nearby trees just to retrieve an unused object id.
  const {point:p,id}=isTree?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach);
  const targetBox=isTree?null:creativeTargetBox(p,id,x,y),point=withFormAim(p,x,y);
+ // A left-button stroke is destroying, not placing. Avoid collision,
+ // geometry and placement validation for a ghost that cannot be used.
+ if(creativeStroke?.button===0&&!isTree){drawBrush=targetBox?{target:targetBox}:null;schedule();return;}
  const build=()=>{let i=0;const parts=C.placement(item,point,world,()=> 'preview-'+i++);return {parts,error:parts.length?C.placementError(map(),parts):''}};
  const {parts,error}=isTree?treePreviewCache.get(map(),world,item,point,terrainEpoch,build):build();
  if(!parts.length){const had=!!drawBrush;drawBrush=targetBox?{target:targetBox}:null;if(had||drawBrush||!isTree)schedule();return}
@@ -766,7 +769,7 @@ function creativePointerDown(e){
  creativeTimer=setTimeout(creativeRepeat,150);return true;
 }
 function creativeRepeat(){creativeTimer=null;if(!creativeStroke||!creativeActive()||document.hidden)return;creativeUse();creativeTimer=setTimeout(creativeRepeat,150)}
-function stopCreativeStroke(){if(creativeTimer){clearTimeout(creativeTimer);creativeTimer=null}if(creativeStroke){const changed=creativeStroke.changed,snapshot=creativeStroke.snapshot;creativeStroke=null;if(changed){undo.push(snapshot);if(undo.length>35)undo.shift();redo.length=0;queueSave();refresh()}}}
+function stopCreativeStroke(){if(creativeTimer){clearTimeout(creativeTimer);creativeTimer=null}if(creativeStroke){const changed=creativeStroke.changed,snapshot=creativeStroke.snapshot;creativeStroke=null;creativeAimDirty=true;if(changed){undo.push(snapshot);if(undo.length>35)undo.shift();redo.length=0;queueSave();refresh()}else schedule()}}
 function creativeUse(){
   if(!performanceTrace.enabled()||performanceTrace.paused())return applyCreativeUse();
   const start=performance.now(),type=creativeStroke?.button===0?'construction · destruction':'construction · placement';

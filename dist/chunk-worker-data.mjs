@@ -22,6 +22,19 @@ export function naturalEarthDescriptor(map,id,W={activeCell,groundAt}){
  return {earth,walls};
 }
 // Sparse edits and membership only in the target chunk and its one-cell halo.
+// Raw terrain preparation depends on the height and paint in a 16x16
+// chunk and a one-cell halo, not on the global block/build revision.
+export function canRetainChunkPreparation(job,map,epoch,edit){
+ if(!job||job.map!==map||edit?.map!==map||!edit.manualRemoval||job.epoch!==edit.from||edit.to!==epoch||
+  job.blockRevision!==edit.previousBlockRevision||job.buildRevision!==edit.previousBuildRevision||
+  edit.blockRevision!==(map.blockRevision||0)||edit.buildRevision!==(map.buildRevision||0)||
+  edit.changes.objects.length||edit.changes.ground!==(edit.changes.groundColumns||[]).length)return false;
+ const columns=edit.changes.groundColumns||[];
+ return columns.every(k=>{
+  const [x,y]=k.split(',').map(Number);if(!Number.isInteger(x)||!Number.isInteger(y))return false;
+  return !job.ids.some(id=>{const [cx,cy]=id.split(',').map(Number);return x>=cx*16-1&&x<=(cx+1)*16&&y>=cy*16-1&&y<=(cy+1)*16;});
+ });
+}
 export function chunkWorkerPayload(map,id,index){
  const [cx,cy]=id.split(',').map(Number),ground={},floor={},chunks=[];
  for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){

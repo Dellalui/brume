@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import {seasonColor} from './environment.mjs';
 import {naturalWaterMesh,mergeNaturalWaterRects} from './natural-water.mjs';
 import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occupancy.mjs';
-import {accelerateInstancePicking} from './instance-picking.mjs';
+import {acceleratePlanePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
 import {mergeTerrainRects,mergeTerrainWalls,terrainOccluderPlates} from './terrain-mesh-optimization.mjs';
 export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
@@ -115,7 +115,7 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
     const geo=plane.clone(),types=new T.InstancedBufferAttribute(p.types,1);geo.setAttribute('surfaceGroundType',types);owned.push(geo);
     const m=applyPacked(new T.InstancedMesh(geo,floorMaterial,packedSurfaceCount(p)),p,spec.ox,spec.oy);
     m.userData[far?'horizonGround':'groundChunk']=true;m.userData.surfaceSector=spec.key;m.userData.aerialPick=pickOnly;m.layers.set(pickOnly?1:0);m.receiveShadow=!pickOnly;m.castShadow=!pickOnly;
-    if(far)m.raycast=()=>{};else accelerateInstancePicking(m);meshes.push(m);
+    if(far)m.raycast=()=>{};else acceleratePlanePicking(m);meshes.push(m);
    }
    const packed=far?(spec.ground!==undefined?spec:packHorizonSector(spec,season)):null;
    ground(far?packed.ground:packGround(spec.rects,spec.ox,spec.oy,season));
