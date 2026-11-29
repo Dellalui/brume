@@ -152,6 +152,43 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    }
    for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const near=wall(100,100,dx,dy),far=wall(131100,131100,dx,dy);let lit=0;for(let i=0;i<far.length;i+=4)if(far[i]+far[i+1]+far[i+2]>15)lit++;walls.push({dx,dy,lit,...compare(near,far)});}
    wallMat.dispose();
+   // Exercise actual packed terrain sectors, including world textures and
+   // vertical faces, with and without exact surface consolidation.
+   const {horizonSurfaceSpecs,createSurfaceSectors}=await import('/dist/surface-sectors.mjs');
+   const {createTerrainOcclusion}=await import('/dist/terrain-occlusion.mjs');
+   const terrainScene=new T.Scene(),terrainRoot=new T.Group(),terrainCamera=new T.OrthographicCamera(-10,10,10,-10,.1,100),terrainWallGeo=earthWallGeometry(0,-1),terrainWallMat=new T.MeshStandardMaterial({roughness:1,side:T.DoubleSide});
+   terrainScene.add(terrainRoot,new T.AmbientLight(0xffffff,2));
+   globalThis.Image=undefined;lib.apply(terrainWallMat,{kind:'dirt',face:'side',projection:'box',farTexture:true});globalThis.Image=image;terrainWallMat.map=tex;
+   const terrainOrigin=131088,terrainRects=[],terrainWalls=[];
+   for(let y=0;y<12;y++)for(let x=0;x<12;x++)terrainRects.push({x:terrainOrigin+x,y:terrainOrigin+y,w:1,d:1,height:4,type:0,biome:'grassland',tint:'#ffffff',paint:'',water:null});
+   for(let x=0;x<12;x++)for(let z=0;z<4;z++)terrainWalls.push({x:terrainOrigin+x+.5,y:terrainOrigin+12,z:z+.5,h:1,w:1,dx:0,dy:-1});
+   const terrainMap={environment:{season:'summer'}},terrainLayer=createSurfaceSectors(terrainRoot,{floorMaterial:mat,wallMaterial:terrainWallMat,wallGeometries:new Map([['0,-1',terrainWallGeo]]),far:true});
+   terrainCamera.position.set(terrainOrigin+17,18,terrainOrigin+23);terrainCamera.lookAt(terrainOrigin+6,2,terrainOrigin+6);
+   function terrainImage(greedy){
+    const specs=horizonSurfaceSpecs({rects:terrainRects,walls:terrainWalls},'summer',256,greedy);
+    terrainLayer.sync(terrainMap,greedy?'merged':'classic',specs);
+    gpu.setRenderTarget(target);gpu.render(terrainScene,terrainCamera);const triangles=gpu.info.render.triangles,calls=gpu.info.render.calls;
+    const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return {data,triangles,calls};
+   }
+   lib.setQuality('detail');const terrainClassic=terrainImage(false),terrainGreedy=terrainImage(true);
+   const terrainMergeMetrics={classic:terrainClassic.triangles,greedy:terrainGreedy.triangles,classicCalls:terrainClassic.calls,greedyCalls:terrainGreedy.calls,parity:compare(terrainClassic.data,terrainGreedy.data)};
+   terrainLayer.dispose();terrainWallGeo.dispose();terrainWallMat.dispose();
+   // Opaque wall hides a dense mesh behind it. Main-camera occlusion must
+   // produce identical pixels and genuinely avoid its draw submission.
+   const occScene=new T.Scene(),occRoot=new T.Group(),occCamera=new T.PerspectiveCamera(60,1,.1,100),occWallGeo=earthWallGeometry(0,-1),occWallMat=new T.MeshBasicMaterial({color:0x767676,side:T.DoubleSide}),occBlockMat=new T.MeshBasicMaterial({color:0xff0000});
+   occScene.add(occRoot);occCamera.position.set(0,4,8);occCamera.lookAt(0,4,0);
+   const occLayer=createSurfaceSectors(occRoot,{floorMaterial:occWallMat,wallMaterial:occWallMat,wallGeometries:new Map([['0,-1',occWallGeo]]),far:true});
+   occLayer.sync(terrainMap,'wall',horizonSurfaceSpecs({rects:[],walls:[{x:0,y:0,z:4,h:16,w:16,dx:0,dy:-1}]},'summer',128,true));
+   const occGeo=new T.BoxGeometry(1,1,1,16,16,16),occBlock=new T.Mesh(occGeo,occBlockMat),occFront=new T.Mesh(occGeo,occBlockMat);
+   occGeo.computeBoundingSphere();occBlock.userData.reliefBatch='behind';occBlock.position.set(0,4,-8);occFront.userData.reliefBatch='front';occFront.position.set(1,4,4);occRoot.add(occBlock,occFront);
+   const terrainCull=createTerrainOcclusion({clock:()=>0});
+   function occludedImage(enabled){
+    terrainCull.begin(occCamera,[occRoot],enabled,false);
+    try{gpu.setRenderTarget(target);gpu.render(occScene,occCamera);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return {data,triangles:gpu.info.render.triangles,calls:gpu.info.render.calls,culled:terrainCull.stats().terrainOcclusionCulled};}
+    finally{terrainCull.restore();}
+   }
+   const occClassic=occludedImage(false),occOptimized=occludedImage(true),terrainOcclusionMetrics={classic:occClassic.triangles,optimized:occOptimized.triangles,classicCalls:occClassic.calls,optimizedCalls:occOptimized.calls,culled:occOptimized.culled,parity:compare(occClassic.data,occOptimized.data)};
+   occLayer.dispose();occWallGeo.dispose();occWallMat.dispose();occGeo.dispose();occBlockMat.dispose();
    const {createDistantSun,configureDistantSun,installSceneSunCascades}=await import('/dist/sun-cascades.mjs');
    // A real two-map shadow scene. The distant sun must not add light, and
    // an occluder outside the near map must still cast onto the ground.
@@ -325,7 +362,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -337,6 +374,11 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    assert(b.lit>10000&&b.parity.mean<.5&&b.parity.large<.005,JSON.stringify(b));
   }
   console.log('PASS: real WebGL2 greedy voxel faces and world texture parity',JSON.stringify(metrics.blockMergeMetrics));
+  const tm=metrics.terrainMergeMetrics,to=metrics.terrainOcclusionMetrics;
+  assert.equal(tm.classic,384);assert.equal(tm.greedy,4);assert.equal(tm.classicCalls,tm.greedyCalls);
+  assert(tm.parity.mean<.5&&tm.parity.large<.005,JSON.stringify(tm));
+  assert.equal(to.culled,1);assert(to.optimized<to.classic&&to.optimizedCalls===to.classicCalls-1);assert.equal(to.parity.mean,0);assert.equal(to.parity.large,0);
+  console.log('PASS: real WebGL2 terrain merge and conservative occlusion pixel parity',JSON.stringify({merge:tm,occlusion:to}));
   const fc=metrics.forestClusterMetrics;
   assert.equal(fc.classic.count,24);assert.equal(fc.clusters.count,24);assert.equal(fc.adaptive.count,24);
   assert.equal(fc.classic.resident,fc.clusters.resident);
