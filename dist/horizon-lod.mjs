@@ -255,12 +255,12 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
     mesh.position.set(x,0,y);mesh.castShadow=list[0].casts;mesh.receiveShadow=true;mesh.userData.horizonProxy=true;mesh.raycast=()=>{};
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);b={mesh,capacity,list:[]};proxyBatches.set(k,b);proxyBatchBuilds++;
    }else proxyBatchReuses++;
-   const m=b.mesh;let first=Infinity,last=-1,spanStart=-1,spanEnd=-1;
+   const m=b.mesh;let last=-1,spanStart=-1,spanEnd=-1;
    function flushSpan(){if(spanStart<0)return;m.instanceMatrix.addUpdateRange?.(spanStart*16,(spanEnd-spanStart+1)*16);m.instanceColor.addUpdateRange?.(spanStart*3,(spanEnd-spanStart+1)*3);spanStart=spanEnd=-1;}
    for(let i=0;i<list.length;i++){
     const s=list[i];if(!fresh&&same(b.list[i],s))continue;
     dummy.position.set(s.x-x,s.z,s.y-y);dummy.scale.set(s.w,s.h,s.d);if(s.rotation)dummy.quaternion.copy(s.rotation);else dummy.rotation.set(0,s.angle||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
-    if(!colorCache.has(s.color))colorCache.set(s.color,new T.Color(s.color));m.setColorAt(i,colorCache.get(s.color));first=Math.min(first,i);last=i;proxyInstanceWrites++;
+    if(!colorCache.has(s.color))colorCache.set(s.color,new T.Color(s.color));m.setColorAt(i,colorCache.get(s.color));last=i;proxyInstanceWrites++;
     // Merge short gaps, but do not upload the whole batch if a few scattered
     // branches changed. Limit range fragmentation by coalescing nearby slots.
     if(spanStart>=0&&i-spanEnd>16)flushSpan();if(spanStart<0)spanStart=i;spanEnd=i;
