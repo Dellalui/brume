@@ -27,6 +27,6 @@ assert.equal(plan.walls.reduce((a,b)=>a+b.h*b.w,0),expected,'every exposed LOD w
 map.camera.mode='fly';map.camera.fly={x,y:15,z:y};
 const {r}=fixture();r.render({map,mode:'mj',building:true,selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'16',lod:'1'}});
 const ground=r.debug().horizon.children.find(m=>m.userData.horizonGround),sea=r.debug().horizon.children.find(m=>m.userData.naturalWater);
-assert(ground?.count>1000&&ground.material.customProgramCacheKey().includes('far-mip-bias-v1'));assert(sea?.material.customProgramCacheKey().includes('brumes-ocean-calm-v4')&&!sea.material.transparent&&sea.material.depthWrite);
+assert(ground?.count>1000&&ground.material.customProgramCacheKey().includes('far-mip-bias-v1'));assert(sea?.material.customProgramCacheKey().includes('brumes-ocean-calm-v4')&&sea.material.transparent&&!sea.material.depthWrite&&sea.material.userData.oceanUniforms.oceanTransmissionMode.value===2);
 assert(r.stats().horizonSmoothTriangles===0&&r.stats().horizonWalls>0);r.dispose();
 console.log('PASS: stepped voxel horizon, exact boundary ring, closed walls, low-resolution distant texture and calm ocean.');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createNaturalOceanMaterial,naturalWaterMesh} from '../dist/natural-water.mjs';
+import {createNaturalOceanMaterial,naturalWaterMesh,configureNaturalWaterRendering} from '../dist/natural-water.mjs';
 
 import {WATER_REFLECTION_LEVELS,waterReflectionStrength} from '../dist/render-detail.mjs';
 assert.deepEqual(WATER_REFLECTION_LEVELS.map(waterReflectionStrength),[0,.25,.5,.75,1,1.5,2]);
@@ -10,7 +10,7 @@ const time={value:0},m=createNaturalOceanMaterial(time);
 assert.equal(m.transparent,false);
 assert.equal(m.depthWrite,true);
 assert.equal(m.userData.oceanUniforms.oceanTime,time);
-assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-screen-reflection-v8');
+assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-screen-reflection-v9');
 const x=131072,y=131072,rects=[{x,y,w:16,d:16,height:-2,water:0}];
 const far=naturalWaterMesh(rects,x,y,m);
 assert(far.userData.waterPlaneBounds[0]);assert.equal(far.userData.waterPlaneBounds[1],null);
@@ -54,9 +54,14 @@ assert.equal(shader.uniforms.oceanDecorMap,undefined);
 assert(!shader.vertexShader.includes('oceanDecorClip'));
 assert.equal(shader.uniforms.oceanNormals.value,m.userData.oceanNormalTexture);
 for(const mesh of [far,near,clipped,invalid,inland])mesh.geometry.dispose();
+configureNaturalWaterRendering(m,'blend');assert(m.transparent&&!m.depthWrite);assert.equal(shader.uniforms.oceanTransmissionMode.value,2);
+configureNaturalWaterRendering(m,'capture',true);assert(m.transparent&&m.depthWrite);assert.equal(shader.uniforms.oceanImmersed.value,1);
+configureNaturalWaterRendering(m,'opaque');assert(!m.transparent&&m.depthWrite);assert.equal(shader.uniforms.oceanImmersed.value,0);
 m.dispose();
 console.log('PASS: bounded natural water bathymetry, merged distant surface, stable shader inputs and depth-aware shoreline.');
 
 const elevated=naturalWaterMesh(rects.map(r=>({...r,water:12.5})),x,y,createNaturalOceanMaterial());assert.equal(elevated.userData.waterPlanes[0].level,12.502);elevated.geometry.dispose();elevated.material.dispose();
 
 assert(shader.fragmentShader.includes('distantWater'));assert(shader.fragmentShader.includes('wallFacing*distantWater'));
+
+assert(shader.fragmentShader.includes('oceanSceneColor'));assert(shader.fragmentShader.includes('opticalPath'));

@@ -1,3 +1,4 @@
+import {createLiquidRuns,liquidBoundary,settleLiquidVolumes,liquidTriangleHeight} from './liquid-volume.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
 import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
@@ -8,10 +9,10 @@ const EPS=0.000001,SIDES=[[1,0],[-1,0],[0,1],[0,-1]],OUTLET_SEARCH=3;
 export const isLiquid=k=>k==='water'||k==='lava';
 const col=(x,y)=>x+','+y,slot=(x,y,z)=>x+','+y+','+Math.round(z*2),aligned=n=>Math.abs(n-Math.round(n))<EPS;
 export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
- const sources=[],irregular=[],flows=new Map(),slots=new Map(),sourceSlots=new Map(),columns=new Map(),bins=new Map(),groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
+ const sources=[],finiteSources=[],irregular=[],flows=new Map(),slots=new Map(),columns=new Map(),bins=new Map(),groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
  const active=(x,y)=>W.activeCell(map,x,y);
  const visible=(id,secret=false)=>groups.get(id)!==false&&(!secret||mode==='mj');
- const record=(x,y,z,h,kind,object=null)=>{if(!active(x,y))return;const s={x,y,z,h,kind,source:true,remaining:LIQUID_RANGE[kind]+1,object,style:normalizeLiquidStyle(kind,object?.liquidStyle)};sources.push(s);for(let t=z;t<z+h-EPS;t+=.5)sourceSlots.set(slot(x,y,t),s)};
+ const record=(x,y,z,h,kind,object=null,finite=false)=>{if(!active(x,y))return;const s={x,y,z,h,kind,source:true,remaining:LIQUID_RANGE[kind]+1,object,style:normalizeLiquidStyle(kind,object?.liquidStyle)};(finite?finiteSources:sources).push(s);};
  for(const [k,column] of Object.entries(map.blocks||{})){
   const [x,y]=k.split(',').map(Number);
   for(const [base,kind] of Object.entries(column)){
@@ -29,19 +30,22 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   const b=W.bounds(o),z=W.elevation(o,map),h=o.height||1;
   if(![b.x,b.y,b.w,b.h,z,h].every(Number.isFinite)||h<=0)continue;
   const bounds={x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h,z,h};
+  const grid=aligned(b.x)&&aligned(b.y)&&aligned(b.w)&&aligned(b.h)&&aligned(z*2)&&aligned(h*2)&&aligned((o.facing||0)/(Math.PI/2));
+  const finite=liquid&&grid&&o.liquidMode==='volume'&&visible(o.group,o.secret);
   // Broad footprint bins keep collision queries local. Rotated walls use
   // conservative bounds, preferring a dry edge over water inside a wall.
-  for(let by=Math.max(0,Math.floor(b.y/4));by<=Math.min(Math.ceil(map.height/4)-1,Math.floor((b.y+b.h-EPS)/4));by++)
+  if(!finite)for(let by=Math.max(0,Math.floor(b.y/4));by<=Math.min(Math.ceil(map.height/4)-1,Math.floor((b.y+b.h-EPS)/4));by++)
    for(let bx=Math.max(0,Math.floor(b.x/4));bx<=Math.min(Math.ceil(map.width/4)-1,Math.floor((b.x+b.w-EPS)/4));bx++){
     const k=col(bx,by);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(bounds);
    }
   if(!liquid||!visible(o.group,o.secret))continue;
-  if(aligned(b.x)&&aligned(b.y)&&aligned(b.w)&&aligned(b.h)&&aligned(z*2)&&aligned(h*2)&&aligned((o.facing||0)/(Math.PI/2))){
+  if(grid){
    for(let y=Math.round(b.y);y<Math.round(b.y+b.h);y++)for(let x=Math.round(b.x);x<Math.round(b.x+b.w);x++)
-    for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o);
+    for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o,finite);
   }else irregular.push({x:o.x,y:o.y,z,h,kind:o.material,w:o.w,d:o.d,angle:o.facing||0,source:true,object:o,style:normalizeLiquidStyle(o.material,o.liquidStyle)});
  }
- if(!sources.length&&!irregular.length)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
+ if(!sources.length&&!irregular.length&&!finiteSources.length)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
+ const sourceSlots=createLiquidRuns(sources),finiteSlots=createLiquidRuns(finiteSources);
  sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
  const terrainEmpty=(x,y,z)=>{
   if(!active(x,y)||z<minBlockHeight(map)-EPS||z+.5>maxBlockHeight(map)+EPS||z<W.groundAt(map,x,y)-EPS)return false;
@@ -51,13 +55,14 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
    for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS)spans.push([b.z,b.z+b.h]);
    columns.set(k,spans);
   }
-  return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.has(slot(x,y,z));
+  return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z);
  };
  // A source only enters the propagation queue if it can actually emit
  // into an adjacent half-cell. Keep every occupied source in the index
  // for collision, picking, editing and future recomputation after cuts.
- const empty=(x,y,z)=>terrainEmpty(x,y,z)&&!slots.has(slot(x,y,z));
- const open=terrainEmpty;
+ const legacyEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!finiteSlots.at(x,y,z);
+ const empty=(x,y,z)=>legacyEmpty(x,y,z)&&!slots.has(slot(x,y,z));
+ const open=legacyEmpty;
  for(const b of sources){
   const {x,y,z,kind}=b;
   // Stacked sources can overflow from an exposed upper rim. Enclosed
@@ -74,7 +79,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   const reach=Math.min(OUTLET_SEARCH,b.remaining-1);
   const key=slot(b.x,b.y,b.z)+'|'+reach;
   if(outletCache.has(key))return outletCache.get(key);
-  const options=SIDES.filter(([dx,dy])=>terrainEmpty(b.x+dx,b.y+dy,b.z));
+  const options=SIDES.filter(([dx,dy])=>legacyEmpty(b.x+dx,b.y+dy,b.z));
   let best=Infinity,chosen=[];
   for(const dir of options){
    const [dx,dy]=dir,visited=new Set([col(b.x,b.y)]),search=[[b.x+dx,b.y+dy,1]];let distance=Infinity;
@@ -82,8 +87,8 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
     const [x,y,d]=search[i],id=col(x,y);
     if(visited.has(id)||d>reach||d>best)continue;
     visited.add(id);
-    if(terrainEmpty(x,y,b.z-.5)){distance=d;break;}
-    if(d<reach)for(const [a,c]of SIDES)if(!visited.has(col(x+a,y+c))&&terrainEmpty(x+a,y+c,b.z))search.push([x+a,y+c,d+1]);
+    if(legacyEmpty(x,y,b.z-.5)){distance=d;break;}
+    if(d<reach)for(const [a,c]of SIDES)if(!visited.has(col(x+a,y+c))&&legacyEmpty(x+a,y+c,b.z))search.push([x+a,y+c,d+1]);
    }
    if(distance<best){best=distance;chosen=[dir];}
    else if(distance===best)chosen.push(dir);
@@ -104,7 +109,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  }
  for(let i=0;i<queue.length&&i<sources.length+limit*8;i++){
   queueVisits++;const b=queue[i],{x,y,z,kind,remaining}=b,below=slot(x,y,z-.5),existing=slots.get(below);
-  if(sourceSlots.get(below)?.kind===kind&&!b.source)continue;
+  if(sourceSlots.at(x,y,z-.5)?.kind===kind&&!b.source)continue;
   if(existing?.kind===kind){strengthen(existing,remaining,true,b.style);continue}
   if(empty(x,y,z-.5)){
    const full=empty(x,y,z-1);
@@ -116,13 +121,15 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  const cells=[...sources,...flows.values()];
  for(const b of cells){
   const above=slot(b.x,b.y,b.z+b.h);
-  b.renderH=sourceSlots.get(above)?.kind===b.kind||slots.get(above)?.kind===b.kind||b.falling?b.h:Math.min(b.h,b.source?b.h*.88:Math.max(.10,.88*b.remaining/(LIQUID_RANGE[b.kind]+1)));
+  b.renderH=sourceSlots.at(b.x,b.y,b.z+b.h)?.kind===b.kind||slots.get(above)?.kind===b.kind||b.falling?b.h:Math.min(b.h,b.source?b.h*.88:Math.max(.10,.88*b.remaining/(LIQUID_RANGE[b.kind]+1)));
  }
- return {cells,irregular,generated:flows.size,limited:flows.size>=limit,sourceCount:sources.length,activeSources,passiveSources:sources.length-activeSources,queueVisits};
+ const finite=finiteSources.length?settleLiquidVolumes(finiteSources,{isOpen:(x,y,z)=>terrainEmpty(x,y,z)&&!slots.has(slot(x,y,z)),maxCells:Math.max(0,limit-flows.size),maxVisits:Math.max(2048,Math.min(96000,limit*8))}):null;
+ if(finite)for(const b of finite.cells)cells.push(b);
+ return {cells,irregular,generated:flows.size+(finite?.cells.length||0),limited:flows.size>=limit||!!finite?.limited,sourceCount:sources.length+finiteSources.length,activeSources:activeSources+Math.min(finiteSources.length,finite?.activeSeeds||0),passiveSources:sources.length-activeSources+Math.max(0,finiteSources.length-(finite?.activeSeeds||0)),queueVisits:queueVisits+(finite?.visits||0),finite:finite?{...finite,cells:undefined}:null,sourceRuns:sourceSlots.stats.runs+finiteSlots.stats.runs};
 }
 // Smooth only the render mesh; the source/flow simulation remains grid-based.
 const CORNERS=[[0,0],[0,1],[1,1],[1,0]];
-export function liquidSurfaceProfiles(cells){
+export function liquidSurfaceProfiles(cells,buried=new Set()){
  const columns=new Map(),lookup=new Map(),profiles=new Map(),normalSums=new Map();
  const cellKey=(b,x=b.x,y=b.y)=>`${b.kind}|${x},${y},${b.z},${b.h}`;
  for(const b of cells){
@@ -164,6 +171,7 @@ export function liquidSurfaceProfiles(cells){
   return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
  }
  for(const b of cells){
+  if(buried.has(b)){const p=CORNERS.map(([dx,dy])=>[b.x+dx,b.z+b.h,b.y+dy]);profiles.set(b,{b,p,corners:[],top:false});continue;}
   const corners=CORNERS.map(([dx,dy])=>corner(b,b.x+dx,b.y+dy));
   const p=corners.map((c,i)=>[b.x+CORNERS[i][0],c.height,b.y+CORNERS[i][1]]);
   const top=!covered(b);
@@ -176,14 +184,29 @@ export function liquidSurfaceProfiles(cells){
  function normal(id){const n=normalSums.get(id)||[0,1,0],length=Math.hypot(...n)||1;return n.map(x=>x/length)}
  return {profiles,at,normal};
 }
-const surfaceProfileCache=new WeakMap();
+const surfaceProfileCache=new WeakMap(),volumeCache=new WeakMap();
+function cachedSurfaceProfiles(result,slice){
+ let cached=surfaceProfileCache.get(result);
+ if(!cached||cached.slice!==slice){const cells=result.cells.filter(b=>b.z<slice),front=liquidBoundary(cells);cached={slice,cells,...front,...liquidSurfaceProfiles(cells,front.buried)};surfaceProfileCache.set(result,cached);}
+ return cached;
+}
+export function liquidVolumeIndex(result){
+ if(!result)return null;
+ if(!volumeCache.has(result))volumeCache.set(result,createLiquidRuns(result.cells,{mergeStyles:true,join:a=>(a.renderH??a.h)>=a.h-EPS}));
+ return volumeCache.get(result);
+}
+export function liquidVolumeAt(result,x,y,z,slice=Infinity){
+ if(!result||z>=slice)return null;
+ const run=liquidVolumeIndex(result).at(Math.floor(x),Math.floor(y),z);
+ if(run){const b=run.topCell,profile=cachedSurfaceProfiles(result,slice).profiles.get(b);const top=Math.min(slice,profile?liquidTriangleHeight(profile.p,x-b.x,y-b.y):b.z+(b.renderH??b.h));if(z<top-EPS)return {kind:run.kind,style:run.style,bottom:run.lo,surface:top};}
+ for(const b of result.irregular||[]){const w=b.w||1,d=b.d||1,cx=b.x+w/2,cy=b.y+d/2,c=Math.cos(b.angle||0),s=Math.sin(b.angle||0),dx=x-cx,dy=y-cy;const top=Math.min(slice,b.z+b.h*.88);if(z>=b.z&&z<top&&Math.abs(dx*c+dy*s)<w/2&&Math.abs(-dx*s+dy*c)<d/2)return {kind:b.kind,style:b.style,bottom:b.z,surface:top};}
+ return null;
+}
+export function liquidVolumeStats(result){const index=liquidVolumeIndex(result);const front=surfaceProfileCache.get(result);return {liquidVolumeColumns:index?.stats.columns||0,liquidVolumeRuns:index?.stats.runs||0,liquidBuriedCells:front?.buried.size||0,liquidBoundaryCells:front?.boundary.length||0,liquidSourceRuns:result?.sourceRuns||0,liquidFiniteUnits:result?.finite?.units||0,liquidFiniteRejected:result?.finite?.rejectedUnits||0,liquidFinitePending:result?.finite?.pending||0,liquidFiniteLimited:Number(!!result?.finite?.limited)};}
 const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
 export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
- let cached=surfaceProfileCache.get(result);
- if(!cached||cached.slice!==slice){
-  const cells=result.cells.filter(b=>b.z<slice);cached={slice,cells,...liquidSurfaceProfiles(cells)};surfaceProfileCache.set(result,cached);
- }
- const {cells,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map(),depthCache=new Map();
+ const cached=cachedSurfaceProfiles(result,slice);
+ const {boundary,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map(),depthCache=new Map();
  const opticalDepth=b=>{
   if(depthCache.has(b))return depthCache.get(b);
   let floor=b.z;
@@ -283,7 +306,7 @@ export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
   {dx:0,dy:1,i:2,j:1,ni:3,nj:0},
   {dx:0,dy:-1,i:0,j:3,ni:1,nj:2}
  ];
- for(const b of cells){
+ for(const b of boundary){
   if(!include(b))continue;
   const {p,corners,top}=profiles.get(b);
   if(top)quad(b,p,corners.map(c=>normal(c.id)));
