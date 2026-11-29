@@ -460,6 +460,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const above=count(2.4),below=count(-1.6);
     gpu.setRenderTarget(target);coverageTarget.dispose();geo.dispose();water.dispose();return {above,below};
    })();
+   // A flush solid top must never be painted by the natural reservoir.
+   const waterlineCoverage=await (async()=>{
+    const {createNaturalOceanMaterial,naturalWaterMesh,configureNaturalWaterRendering}=await import('/dist/natural-water.mjs');
+    const {clipNaturalWaterRects}=await import('/dist/natural-water-occupancy.mjs');
+    const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
+    const water=createNaturalOceanMaterial(),pass=createScreenWaterPass(water),world=new T.Scene(),group=new T.Group();
+    world.background=new T.Color(0x303030);world.add(group,new T.AmbientLight(0xffffff,1));
+    const rects=[{x:-4,y:-4,w:8,d:8,height:-2,water:0}];
+    const holes=new Map([[-1,[{x:-1,level:0},{x:0,level:0}]],[0,[{x:-1,level:0},{x:0,level:0}]]]);
+    const open=naturalWaterMesh(rects,0,0,water),cut=naturalWaterMesh(clipNaturalWaterRects(rects,{rows:holes}),0,0,water);
+    const geo=new T.BoxGeometry(2,1,2),mat=new T.MeshBasicMaterial({color:0xff0000}),solid=new T.Mesh(geo,mat);
+    solid.position.set(0,-.5,0);world.add(solid);group.add(open);
+    const cam=new T.PerspectiveCamera(45,1,.05,3000);cam.position.set(0,5,6);cam.lookAt(0,0,0);cam.updateMatrixWorld(true);
+    const rt=new T.WebGLRenderTarget(256,256,{type:T.UnsignedByteType,format:T.RGBAFormat,samples:0});
+    const pixels=()=>{const px=new Uint8Array(16*16*4);gpu.readRenderTargetPixels(rt,120,120,16,16,px);return px;};
+    configureNaturalWaterRendering(water,'capture');water.userData.oceanUniforms.oceanSSRMask.value=1;water.userData.oceanUniforms.oceanSSRPlanes.value.set(.002,-100);
+    gpu.setRenderTarget(rt);gpu.render(world,cam);
+    const before=pixels().filter((v,i)=>i%4===3&&Math.abs(v-16)<=2).length;
+    water.userData.oceanUniforms.oceanSSRMask.value=0;group.remove(open);group.add(cut);
+    const render=method=>{gpu.setRenderTarget(rt);pass.render(gpu,world,cam,{mode:method==='off'?'off':'extreme',method,waterGroups:[group]});const px=pixels();let red=0;for(let i=0;i<px.length;i+=4)if(px[i]>100&&px[i]>px[i+1]*1.8&&px[i]>px[i+2]*1.8)red++;return red;};
+    const modes=['off','ssr-ray','sspr','planar'].map(method=>({method,red:render(method)}));
+    gpu.setRenderTarget(target);rt.dispose();open.geometry.dispose();cut.geometry.dispose();geo.dispose();mat.dispose();pass.dispose();water.dispose();return {before,modes};
+   })();
    const productionWater=await (async()=>{
     const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
     const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
@@ -548,7 +571,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,productionWater,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,waterlineCoverage,productionWater,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -585,6 +608,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const cov=metrics.sourceCoverage;assert(cov.above.top>100&&cov.above.nonreflect>100&&cov.below.top===0&&cov.below.nonreflect>100,JSON.stringify(cov));console.log('PASS: real WebGL2 source reflection coverage '+JSON.stringify(cov));
+   const line=metrics.waterlineCoverage;assert(line.before>100&&line.modes.every(m=>m.red>=250),JSON.stringify(line));console.log('PASS: real WebGL2 solid waterline tops stay dry '+JSON.stringify(line));
    const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
   assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
   assert(prod.elevatedActive&&prod.elevatedStats.waterSSRLevel0===12.002&&prod.elevatedDraws===1&&prod.elevatedRed>prod.newRed*.8,JSON.stringify(prod));
