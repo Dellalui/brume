@@ -88,6 +88,22 @@ assert.equal(continuousV5.stats().horizonWorkerSubmitted,1);
 const destination=v5region(1024);
 assert.equal(continuousV5.select(v5opts,destination,512,()=>false).region,destination,'a genuine teleport still works');
 assert.equal(continuousV5.stats().horizonWorkerFallbacks,1);continuousV5.dispose();
+// Reuse descriptors refer only to buffers actually retained by this
+// scheduler. A corrupt or stale token must fail open, not publish old data.
+const deltaScheduler=createHorizonScheduler(()=>worker={postMessage(data){this.message=data},terminate(){this.dead=true}});
+deltaScheduler.select(v5opts,v5a,512);deltaScheduler.select(v5opts,v5b,512);
+const ns=worker.message.sectorCache.session,packed={key:'sector',signature:'worker:'+ns+':1',ground:{matrices:new Float32Array(16)},walls:[]};
+worker.onmessage({data:{id:worker.message.id,plan:{generationVersion:5,sectorCacheSession:ns,packedSectors:[packed],sectorTransferBytes:64,sectorCacheReuses:0}}});
+const firstDelta=deltaScheduler.select(v5opts,v5c,512);
+assert.equal(firstDelta.plan.packedSectors[0],packed);
+assert.deepEqual(worker.message.sectorCache.known,[[packed.key,packed.signature]]);
+worker.onmessage({data:{id:worker.message.id,plan:{generationVersion:5,sectorCacheSession:ns,packedSectors:[{key:packed.key,reuseSignature:packed.signature}],sectorTransferBytes:0,sectorCacheReuses:1}}});
+const reusedDelta=deltaScheduler.select(v5opts,v5c,512);assert.equal(reusedDelta.plan.packedSectors[0],packed);
+assert.equal(deltaScheduler.stats().horizonWorkerTransferBytes,64);assert.equal(deltaScheduler.stats().horizonWorkerSectorReuses,1);
+deltaScheduler.select(v5opts,v5region(96),512);
+const badWorker=worker;
+badWorker.onmessage({data:{id:badWorker.message.id,plan:{generationVersion:5,sectorCacheSession:ns,packedSectors:[{key:'missing',reuseSignature:'bad'}]}}});
+assert(badWorker.dead);assert.equal(deltaScheduler.stats().horizonWorkerFallbacks,1);deltaScheduler.dispose();
 const grid=[];for(let cy=-2;cy<=2;cy++)for(let cx=-2;cx<=2;cx++)grid.push(cx+','+cy);
 const wave=orderChunkWaves(grid,8,8,0,-1);
 assert.deepEqual(wave.slice(0,2),['0,0','0,-1']);
