@@ -77,6 +77,7 @@ export function createTerrainOcclusion(){
    camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
    for(const root of roots)if(root.visible)for(const m of root.children){
     if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)continue;
+    if(root.position.lengthSq()!==0||root.quaternion.angleTo(new T.Quaternion())>1e-8||root.scale.x!==1||root.scale.y!==1||root.scale.z!==1)continue;
     for(const p of m.userData.terrainOccluders){
      if(p.top!==undefined&&eye.y<=p.top+.02)continue;
      const x=(p.points[0]+p.points[6])*.5,y=(p.points[1]+p.points[7])*.5,z=(p.points[2]+p.points[8])*.5;
@@ -89,7 +90,7 @@ export function createTerrainOcclusion(){
    plates.sort((a,b)=>b.score-a.score);
    for(let i=0;i<Math.min(768,plates.length);i++){
     raster.add(plates[i].p);stats.terrainOcclusionPlates++;
-    if(raster.covered()===raster.total)break;
+    if(raster.covered()===raster.total||i%16===15&&performance.now()-start>1.5)break;
    }
    stats.terrainOcclusionCovered=raster.covered();
    if(!raster.covered())return;
