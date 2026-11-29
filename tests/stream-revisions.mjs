@@ -4,7 +4,7 @@ import {createReliefStream} from '../dist/relief-stream.mjs';
 import {createLiquidCache} from '../dist/liquid-flow.mjs';
 import {createChunkOcclusionCache} from '../dist/block-occlusion.mjs';
 import {structuralBuildRevision} from '../dist/stream-revisions.mjs';
-import {residentForestAppend} from '../dist/horizon-revisions.mjs';
+import {residentForestAppend,createProxyObjectSignatures,horizonProxyKey} from '../dist/horizon-revisions.mjs';
 import {normalizeGeneration} from '../dist/terrain-generator.mjs';
 const map=W.newInfiniteMap('stream-revisions','Stream');W.prepareBlocks(map);
 const {x,y}=W.mapSpawn(map);map.terrainGenerator=normalizeGeneration({version:5,seed:'stream',originX:x,originY:y});
@@ -24,3 +24,17 @@ occ.collect(map,{region,epoch:1});assert.equal(occ.stats().occlusionIndexBuilds,
 map.buildRevision++;assert(!residentForestAppend(previous,map,region,'same'));assert.notEqual(structuralBuildRevision(map),revision);
 occ.collect(map,{region,epoch:1});assert.equal(occ.stats().occlusionIndexBuilds,initial+1);
 console.log('PASS: natural tree promotion does not invalidate static streaming, liquid and voxel occlusion caches.');
+
+const signatureMap={buildRevision:1,forestBuildRevision:0,objects:[{id:'t',type:'tree',x:100,y:100,w:1,d:1,treeGraph:[[0,0,0,.2,-1],[0,0,3,.1,0]]}],groups:[],fog:[],blocks:{}};
+const signatureOpts={map:signatureMap,terrainEpoch:1},farRegion={origin:{x:0,y:0},object:()=>false,cell:()=>false},memo=createProxyObjectSignatures();
+const k1=horizonProxyKey(signatureOpts,farRegion,512,'same',memo);
+assert.equal(memo.stats().reads,1);
+assert.equal(horizonProxyKey(signatureOpts,farRegion,512,'same',memo),k1);
+assert.equal(memo.stats().reads,1);assert.equal(memo.stats().hits,1);
+signatureMap.buildRevision++;signatureMap.forestBuildRevision++;
+assert.equal(horizonProxyKey(signatureOpts,farRegion,512,'same',memo),k1);
+assert.equal(memo.stats().reads,1,'natural promotions do not reserialize existing trees');
+signatureMap.objects[0].treeGraph[1][2]=2;
+signatureMap.buildRevision++;
+assert.notEqual(horizonProxyKey(signatureOpts,farRegion,512,'same',memo),k1,'in-place graph edits invalidate the exact signature');
+assert.equal(memo.stats().reads,2);
