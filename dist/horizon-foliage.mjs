@@ -46,28 +46,68 @@ export function applyHorizonFoliageFade(material,uniforms){
  };
  material.customProgramCacheKey=()=>key+'|brume-horizon-leaf-fade-v1';material.needsUpdate=true;
 }
-function bin(){
- return {position:[],normal:[],uv:[],color:[],horizonRank:[],horizonLowPosition:[],horizonTreeCenter:[],horizonBands:[],index:[]};
-}
+// Keep the original global quality/triangle budget. Split only the publication
+// units, so a complete forest is never uploaded to WebGL in one frame.
+const ATTRS=[['position',3],['normal',3],['uv',2],['color',3],['horizonRank',1],['horizonLowPosition',3],['horizonTreeCenter',3],['horizonBands',4]];
+const BATCH_TRIANGLES=24000,SECTOR_SIZE=256;
+export const HORIZON_FOLIAGE_PROTOCOL=1;
+function bin(){return Object.fromEntries([...ATTRS.map(([k])=>[k,[]]),['index',[]]])}
 function append(b,g,o,p,z,origin,bands){
- const co=Math.cos(o.facing||0),si=Math.sin(o.facing||0),offset=b.position.length/3,
-  tx=p.x-origin.x,ty=z,tz=p.y-origin.y;
- const a=g.attributes;
- for(let i=0;i<a.position.count;i++){
-  for(const [name,out]of [['position',b.position],['horizonLowPosition',b.horizonLowPosition]]){
-   const v=a[name],x=v.getX(i),y=v.getY(i),z=v.getZ(i);
-   out.push(tx+x*co-z*si,ty+y,tz+x*si+z*co);
-  }
-  const n=a.normal,nx=n.getX(i),nz=n.getZ(i);b.normal.push(nx*co-nz*si,n.getY(i),nx*si+nz*co);
-  b.uv.push(a.uv.getX(i),a.uv.getY(i));b.color.push(a.color.getX(i),a.color.getY(i),a.color.getZ(i));
-  b.horizonRank.push(a.horizonRank.getX(i));b.horizonTreeCenter.push(tx,ty,tz);b.horizonBands.push(bands.start,bands.end,bands.mid,bands.far);
+ const co=Math.cos(o.facing||0),si=Math.sin(o.facing||0),offset=b.position.length/3,tx=p.x-origin.x,ty=z,tz=p.y-origin.y,a=g.attributes;
+ const pos=a.position.array,low=a.horizonLowPosition.array,normal=a.normal.array,uv=a.uv.array,color=a.color.array,rank=a.horizonRank.array;
+ for(let i=0,j=0;i<a.position.count;i++,j+=3){
+  let x=pos[j],y=pos[j+1],z=pos[j+2];b.position.push(tx+x*co-z*si,ty+y,tz+x*si+z*co);
+  x=low[j];y=low[j+1];z=low[j+2];b.horizonLowPosition.push(tx+x*co-z*si,ty+y,tz+x*si+z*co);
+  x=normal[j];z=normal[j+2];b.normal.push(x*co-z*si,normal[j+1],x*si+z*co);
+  b.uv.push(uv[i*2],uv[i*2+1]);b.color.push(color[j],color[j+1],color[j+2]);
+  b.horizonRank.push(rank[i]);b.horizonTreeCenter.push(tx,ty,tz);b.horizonBands.push(bands.start,bands.end,bands.mid,bands.far);
  }
- for(let i=0;i<g.index.count;i++)b.index.push(offset+g.index.getX(i));
+ for(const i of g.index.array)b.index.push(offset+i);
 }
-export function createHorizonFoliage(group){
+function pack({data,config,casts,sector}){
+ const attributes=Object.fromEntries(ATTRS.map(([k])=>[k,new Float32Array(data[k])]));
+ const index=data.position.length/3<=65536?new Uint16Array(data.index):new Uint32Array(data.index);
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ // Both card layouts must be covered, including enlarged fading cards.
+ for(const a of [attributes.position,attributes.horizonLowPosition])for(let i=0;i<a.length;i+=3)for(let j=0;j<3;j++){const v=a[i+j];if(v<min[j])min[j]=v;if(v>max[j])max[j]=v;}
+ return {attributes,index,bounds:[...min,...max],triangles:index.length/3,config,casts,sector};
+}
+export function foliageBatchTransfers(batch){return [...Object.values(batch.attributes).map(a=>a.buffer),batch.index.buffer]}
+export function snapshotHorizonFoliage(trees,opts,region){
+ return {origin:{x:region.origin.x,y:region.origin.y},near:opts.map.renderSettings?.far??80,level:opts.localVideo?.lod,trees:trees.map(({o,p,z,dist})=>({o:{id:o.id,facing:o.facing,shadow:o.shadow,treeConfig:o.treeConfig,treeGraph:o.treeGraph,treeVariantSeed:o.treeVariantSeed,foliageMask:o.foliageMask},p:{x:p.x,y:p.y},z,dist}))};
+}
+// Pure geometry work; the worker never creates materials, WebGL resources
+// or scene objects. Null yields allow a cooperative fallback, one tree at a time.
+export function* buildHorizonFoliageBatches({trees,near,level,origin}){
+ let triangles=0;const bins=new Map();
+ for(const {o,p,z,dist}of trees){
+  if(triangles>=MAX_TRIANGLES)break;
+  const clusters=treeFoliage(o);if(!clusters.length){yield null;continue;}
+  const bands=horizonFoliageBands(o,level,near),config=o.treeConfig;
+  let quality=horizonFoliageQuality(dist,bands),g=foliageGeometry(T,clusters,config,quality);
+  while(triangles+g.index.count/3>MAX_TRIANGLES&&quality!=='horizon-far'){
+   g.dispose();quality=quality==='horizon-high'?'horizon-low':quality==='horizon-low'?'horizon-mid':'horizon-far';g=foliageGeometry(T,clusters,config,quality);
+  }
+  const n=g.index.count/3;
+  if(triangles+n>MAX_TRIANGLES){g.dispose();break;}
+  const casts=o.shadow!==false&&config.foliageShadow!=='off',sector=Math.floor(p.x/SECTOR_SIZE)+','+Math.floor(p.y/SECTOR_SIZE),key=sector+'|'+foliageTextureKind(config)+'|'+Number(casts);
+  if(bins.has(key)&&bins.get(key).data.index.length/3+n>BATCH_TRIANGLES){const batch=pack(bins.get(key));bins.delete(key);yield batch;}
+  if(!bins.has(key))bins.set(key,{data:bin(),config,casts,sector});
+  const entry=bins.get(key);append(entry.data,g,o,p,z,origin,bands);triangles+=n;g.dispose();
+  if(entry.data.index.length/3>=BATCH_TRIANGLES){bins.delete(key);yield pack(entry);}
+  yield null;
+ }
+ for(const entry of bins.values())if(entry.data.index.length)yield pack(entry);
+}
+export function createHorizonFoliage(group,{workerFactory=null,onReady=null,preflight=null,clock=()=>performance.now()}={}){
  const materials=new Map(),uniforms={horizonViewer:{value:new T.Vector3()},horizonFactor:{value:1}};
  let meshes=[],triangles=0,origin={x:0,y:0},lastShadowViewer=new T.Vector3(Infinity,0,Infinity);
- function clear(){for(const m of meshes){group.remove(m);m.geometry.dispose()}meshes=[];triangles=0;}
+ let worker=null,unavailable=false,active=false,serial=0,key=null,input=null,queue=[],fallback=null;
+ let submitted=0,completed=0,failures=0,published=0;
+ const notify=()=>onReady?.();
+ function removeMeshes(){for(const m of meshes){group.remove(m);m.geometry.dispose()}meshes=[];triangles=0;}
+ function cancel(){serial++;if(active){worker?.terminate();worker=null;}active=false;queue=[];fallback=null;input=null;}
+ function clear(){cancel();key=null;removeMeshes();}
  function material(config){
   const kind=foliageTextureKind(config);if(materials.has(kind))return materials.get(kind);
   const color=foliageMaterial(T,config);
@@ -76,43 +116,72 @@ export function createHorizonFoliage(group){
   for(const m of [color,depth,distance]){m.shadowSide=T.DoubleSide;applyHorizonFoliageFade(m,uniforms);}
   const entry={color,depth,distance};materials.set(kind,entry);return entry;
  }
- function rebuild(trees,opts,region){
-  clear();origin={...region.origin};
-  const bins=new Map(),near=opts.map.renderSettings?.far??80,level=opts.localVideo?.lod;
-  uniforms.horizonFactor.value=horizonFoliageBands({},level,near).factor;
-  for(const {o,p,z,dist}of trees){
-   if(triangles>=MAX_TRIANGLES)break;
-   const clusters=treeFoliage(o);if(!clusters.length)continue;
-   const bands=horizonFoliageBands(o,level,near),config=o.treeConfig;
-   let quality=horizonFoliageQuality(dist,bands),g=foliageGeometry(T,clusters,config,quality);
-   while(triangles+g.index.count/3>MAX_TRIANGLES&&quality!=='horizon-far'){
-    g.dispose();quality=quality==='horizon-high'?'horizon-low':quality==='horizon-low'?'horizon-mid':'horizon-far';g=foliageGeometry(T,clusters,config,quality);
-   }
-   if(triangles+g.index.count/3>MAX_TRIANGLES){g.dispose();break;}
-   const casts=o.shadow!==false&&config.foliageShadow!=='off',key=foliageTextureKind(config)+'|'+Number(casts);
-   if(!bins.has(key))bins.set(key,{data:bin(),config,casts});
-   append(bins.get(key).data,g,o,p,z,origin,bands);triangles+=g.index.count/3;g.dispose();
-  }
-  for(const {data,config,casts}of bins.values()){
-   const g=new T.BufferGeometry();
-   for(const [k,n]of [['position',3],['normal',3],['uv',2],['color',3],['horizonRank',1],['horizonLowPosition',3],['horizonTreeCenter',3],['horizonBands',4]])g.setAttribute(k,new T.Float32BufferAttribute(data[k],n));
-   g.setIndex(data.index);g.computeBoundingBox();
-   // The enlarged target cards can extend beyond the base bounding box.
-   for(let i=0;i<g.attributes.horizonLowPosition.count;i++){const a=g.attributes.horizonLowPosition;g.boundingBox.expandByPoint(new T.Vector3(a.getX(i),a.getY(i),a.getZ(i)));}
-   g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
-   const m=material(config),mesh=new T.Mesh(g,m.color);mesh.position.set(origin.x,0,origin.y);
-   mesh.customDepthMaterial=m.depth;mesh.customDistanceMaterial=m.distance;mesh.castShadow=casts;mesh.receiveShadow=true;
-   mesh.userData.horizonProxy=true;mesh.userData.horizonFoliage=true;mesh.raycast=()=>{};group.add(mesh);meshes.push(mesh);
-  }
+ function publish(batch){
+  const g=new T.BufferGeometry();
+  for(const [k,n]of ATTRS)g.setAttribute(k,new T.BufferAttribute(batch.attributes[k],n));
+  g.setIndex(new T.BufferAttribute(batch.index,1));
+  g.boundingBox=new T.Box3(new T.Vector3(...batch.bounds.slice(0,3)),new T.Vector3(...batch.bounds.slice(3)));
+  g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
+  const m=material(batch.config),mesh=new T.Mesh(g,m.color);mesh.position.set(origin.x,0,origin.y);
+  mesh.customDepthMaterial=m.depth;mesh.customDistanceMaterial=m.distance;mesh.castShadow=batch.casts;mesh.receiveShadow=true;
+  mesh.userData.horizonProxy=true;mesh.userData.horizonFoliage=true;mesh.userData.horizonFoliageSector=batch.sector;mesh.raycast=()=>{};
+  preflight?.warm([mesh]);group.add(mesh);meshes.push(mesh);triangles+=batch.triangles;published++;
   lastShadowViewer.set(Infinity,0,Infinity);
+ }
+ function fail(w){
+  if(w!==worker||!active)return;worker?.terminate();worker=null;active=false;unavailable=true;failures++;
+  // Discard partial results, never mix worker and fallback generations.
+  queue=[];removeMeshes();fallback=buildHorizonFoliageBatches(input);notify();
+ }
+ function ensure(){
+  if(worker||unavailable||!workerFactory)return worker;
+  try{worker=workerFactory();}catch{}
+  if(!worker){unavailable=true;failures++;return null;}
+  const w=worker;
+  w.onerror=()=>fail(w);w.onmessageerror=()=>fail(w);
+  w.onmessage=({data})=>{
+   if(w!==worker||!active||data?.id!==serial)return;
+   if(data.protocol!==HORIZON_FOLIAGE_PROTOCOL||data.error||(!data.batch&&!data.done)){fail(w);return;}
+   if(data.batch){queue.push(data.batch);notify();}
+   if(data.done){active=false;input=null;completed++;notify();}
+  };
+  return worker;
+ }
+ function rebuild(trees,opts,region){
+  const next=snapshotHorizonFoliage(trees,opts,region),nextKey=JSON.stringify(next);
+  if(key===nextKey)return false;
+  // On invalidation, do not show stale leaves of hidden/destroyed trees or
+  // duplicate near geometry. Unchanged foliage survives unrelated proxy edits.
+  clear();key=nextKey;input=next;origin=next.origin;
+  uniforms.horizonFactor.value=horizonFoliageBands({},next.level,next.near).factor;
+  if(!trees.length){input=null;return true;}
+  const w=ensure();
+  if(w){active=true;try{w.postMessage({id:serial,protocol:HORIZON_FOLIAGE_PROTOCOL,input:next});submitted++;return true;}catch{fail(w);}}
+  if(!fallback)fallback=buildHorizonFoliageBatches(next);
+  if(!onReady){for(const batch of fallback)if(batch)publish(batch);fallback=null;input=null;}
+  else notify();
+  return true;
+ }
+ function advance(){
+  // At most one bounded buffer upload per rendered frame. On platforms
+  // without workers, yield between trees rather than rebuilding the forest.
+  if(fallback&&!queue.length){
+   const start=clock();
+   for(let n=0;n<2&&(n===0||clock()-start<2);n++){
+    const step=fallback.next();
+    if(step.done){fallback=null;input=null;break;}
+    if(step.value){queue.push(step.value);break;}
+   }
+  }
+  const batch=queue.shift();if(batch)publish(batch);
+  if(queue.length||fallback)notify();
+  return !!batch;
  }
  function updateViewer(camera){
   if(!camera||!meshes.length)return false;
   uniforms.horizonViewer.value.set(camera.position.x-origin.x,camera.position.y,camera.position.z-origin.y);
-  // The color pass follows every movement; refresh the cached shadows
-  // at a bounded spatial interval, not on every pointer movement.
   if(lastShadowViewer.distanceToSquared(uniforms.horizonViewer.value)<16)return false;
   lastShadowViewer.copy(uniforms.horizonViewer.value);return true;
  }
- return {rebuild,clear,updateViewer,stats:()=>({horizonFoliageTriangles:triangles,horizonFoliageBatches:meshes.length}),dispose(){clear();for(const m of materials.values())for(const a of Object.values(m))a.dispose();materials.clear();}};
+ return {rebuild,clear,advance,updateViewer,stats:()=>({horizonFoliageTriangles:triangles,horizonFoliageBatches:meshes.length,horizonFoliagePending:queue.length+Number(active||!!fallback),horizonFoliageWorkerSubmitted:submitted,horizonFoliageWorkerCompleted:completed,horizonFoliageWorkerFallbacks:failures,horizonFoliagePublished:published}),dispose(){clear();worker?.terminate();worker=null;for(const m of materials.values())for(const a of Object.values(m))a.dispose();materials.clear();}};
 }
