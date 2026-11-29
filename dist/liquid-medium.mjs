@@ -1,18 +1,28 @@
 import {liquidVolumeAt} from './liquid-flow.mjs';
 import {hasGeneratedTerrain,generatedGroundValue} from './terrain-generator.mjs';
 import {NATURAL_WATER_LEVEL} from './water-reflection.mjs';
+import {nearbyBlocks,containsBlock} from './placed-geometry.mjs';
+import {hasBlockForm,shapeIntervals} from './block-forms.mjs';
 // Camera coordinates use the actual filled volume, not a test against
 // global sea level. The procedural sea is an implicit column interval;
 // it is never expanded into blocks or added to the simulation queue.
 export function liquidMediumAt(map,W,result,x,y,z,slice=Infinity,mode='mj'){
  if(![x,y,z].every(Number.isFinite)||!W.activeCell(map,Math.floor(x),Math.floor(y)))return null;
+ // Solid volumes exclude immersion even if an old save or an implicit
+ // reservoir overlaps the placed construction geometry.
+ const visible=id=>!map.groups?.some(g=>g.id===id&&g.visible===false);
+ const base=W.blockBase(map,x,y,z),key=Math.floor(x)+','+Math.floor(y);
+ if(base!==null&&W.BLOCKS[map.blocks?.[key]?.[base]]?.solid&&visible(map.blockGroups?.[key+','+base]))return null;
+ for(const o of nearbyBlocks(map,x,y)){
+  if(o.visible===false||o.secret&&mode!=='mj'||!visible(o.group)||!W.BLOCKS[o.material]?.solid)continue;
+  const lo=W.elevation(o,map);
+  if(hasBlockForm(o)?shapeIntervals(o,x,y,lo).some(([a,b])=>z>=a&&z<b):z>=lo&&z<lo+(o.height||1)&&containsBlock(o,x,y))return null;
+ }
  const explicit=liquidVolumeAt(result,x,y,z,slice);
  const natural=()=>{
   if(!hasGeneratedTerrain(map))return null;
   const g=generatedGroundValue(map,x,y),top=g.water===null?null:Math.min(slice,g.water+NATURAL_WATER_LEVEL);
   if(top===null||!Number.isFinite(top)||z<g.height||z>=top-.0001)return null;
-  const block=W.blockAt(map,x,y,z);
-  if(block&&block!=='water'&&block!=='lava'&&W.BLOCKS[block]?.solid!==false)return null;
   return {kind:'water',bottom:g.height,surface:top,natural:true};
  };
  const fluid=explicit||natural();

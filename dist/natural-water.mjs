@@ -7,6 +7,7 @@ export function mergeNaturalWaterRects(rects){
  const rows=new Map(),merged=[];
  for(const r of rects){
   if(!Number.isFinite(r.water)||r.water<=r.height)continue;
+  if(r.waterPolygon){merged.push(r);continue;}
   for(let y=r.y;y<r.y+r.d;y++){const k=y+'|'+r.water;let list=rows.get(k);if(!list)rows.set(k,list=[]);list.push([r.x,r.x+r.w]);}
  }
  const previous=new Map();
@@ -23,6 +24,7 @@ export function mergeNaturalWaterRects(rects){
 const OCEAN_DEPTH_STEP=8;
 function* depthRects(rects){
  for(const r of rects){
+  if(r.waterPolygon){yield r;continue;}
   const endX=r.x+r.w,endY=r.y+r.d;
   for(let y=r.y;y<endY;){
    const b=Math.min(endY,(Math.floor(y/OCEAN_DEPTH_STEP)+1)*OCEAN_DEPTH_STEP);
@@ -68,6 +70,11 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
   return depthCache.get(key);
  }
  for(const r of detailed?depthRects(merged):merged){
+  if(r.waterPolygon){
+   const p=r.waterPolygon,h=r.water+NATURAL_WATER_LEVEL;
+   for(let i=1;i+1<p.length;i++)for(const [x,y]of [p[0],p[i+1],p[i]]){positions.push(x-originX,h,y-originY);if(material.userData.naturalOcean)depths.push(depth(x,y,r.water));}
+   continue;
+  }
   const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+NATURAL_WATER_LEVEL;
   positions.push(x,h,z,x,h,b,a,h,b,x,h,z,a,h,b,a,h,z);
   if(material.userData.naturalOcean)for(const [u,v]of [[x,z],[x,b],[a,b],[x,z],[a,b],[a,z]])depths.push(depth(u+originX,v+originY,r.water));

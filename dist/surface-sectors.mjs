@@ -22,7 +22,7 @@ export function nearSurfaceSpecs(map,entries,region){
   const edge=[];
   if(b.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
   const waterRects=clipNaturalWaterRects(b.rects,waterMask);
-  const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water]):null;
+  const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water,r.waterPolygon||null]):null;
   if(cut)b.waterRects=waterRects;
   b.signature=JSON.stringify([b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;return b;
  });
