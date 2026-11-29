@@ -11,6 +11,7 @@ const charts=[
  {id:'sectorQueue',name:'Secteurs · files de publication',group:'profilerStreaming',series:[series('nearSectorPending','Sol proche'),series('horizonSectorPending','Horizon'),series('reliefUploadPending','Relief'),series('treeLODWaiting','LOD arbres')]},
  {id:'workers',name:'Workers · activité simultanée',group:'profilerStreaming',series:[series('chunkWorkerBusy','Chunks actifs'),series('chunkWorkerReady','Résultats prêts'),series('horizonWorkerBusy','Horizon'),series('reliefWorkerBusy','Relief')]},
  {id:'work',name:'Travaux terminés · par frame',group:'profilerStreaming',series:[series('chunkWorkerApplied','Chunks','delta'),series('nearSectorBuilds','Sol','delta'),series('horizonSectorBuilds','Horizon','delta'),series('reliefSectorBuilds','Relief','delta')]},
+ {id:'vegetationCPU',name:'Sous-phases végétation / LOD · ms CPU (déjà incluses dans les phases)',group:'profilerPhases',series:[series('nearVegetationMs','Forêt proche'),series('horizonVegetationMs','Forêt distante'),series('horizonProxyMs','Proxies'),series('treeLODFrameMs','File LOD')]},
  {id:'lod',name:'LOD et végétation · par frame',group:'profilerStreaming',series:[series('treeLODBuilds','LOD calculés'),series('treeLODSwaps','LOD basculés'),series('treeLODCacheHits','Cache LOD'),series('forestAdded','Arbres activés','context')]},
  {id:'triangles',name:'Triangles · dernier rendu',group:'profilerRendering',series:[series('triangles','Triangles')]},
  {id:'calls',name:'Appels de dessin',group:'profilerRendering',series:[series('calls','Draw calls')]},
@@ -46,7 +47,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
  function drawChart(card,frames,end,seconds){
   const {canvas,legend,c}=card;
   const latest=frames.at(-1),all=c.series.map((s,i)=>({s,color:colors[i%colors.length],latest:latest?s.value(latest):null}));
-  text(legend,all.map(a=>a.s.label+' '+fmt(a.latest)).join('  ·  '));
+  if(legend.children.length!==all.length)legend.replaceChildren(...all.map(()=>doc.createElement('span')));all.forEach((a,i)=>{const el=legend.children[i];el.style.color=a.color;text(el,a.s.label+' '+fmt(a.latest))});
   const rect=canvas.getBoundingClientRect(),view=body.getBoundingClientRect();
   if(rect.bottom<view.top||rect.top>view.bottom||!rect.width)return;
   const w=Math.max(100,Math.round(rect.width)),h=90,d=Math.min(1.5,doc.defaultView.devicePixelRatio||1),ctx=canvas.getContext('2d');if(!ctx)return;
@@ -66,7 +67,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
    const lo=new Float64Array(n).fill(Infinity),hi=new Float64Array(n).fill(-Infinity);
    for(const f of frames){const v=s.value(f),x=Math.min(n-1,Math.floor((f.now-start)/(seconds*1000)*n));if(x<0||!Number.isFinite(v))continue;lo[x]=Math.min(lo[x],v);hi[x]=Math.max(hi[x],v)}
    ctx.strokeStyle=color;ctx.lineWidth=1.2;ctx.beginPath();
-   for(let x=0;x<n;x++)if(hi[x]!==-Infinity){const y=yy(lo[x]),z=yy(hi[x]);ctx.moveTo(left+x,y);ctx.lineTo(left+x,Math.min(y+.5,z));if(x&&hi[x-1]!==-Infinity){ctx.moveTo(left+x-1,yy(hi[x-1]));ctx.lineTo(left+x,z)}}ctx.stroke();
+   for(let x=0;x<n;x++)if(hi[x]!==-Infinity){const y=yy(lo[x]),z=yy(hi[x]);ctx.moveTo(left+x,y);ctx.lineTo(left+x,Math.min(y-.5,z));if(x&&hi[x-1]!==-Infinity){ctx.moveTo(left+x-1,yy(hi[x-1]));ctx.lineTo(left+x,z)}}ctx.stroke();
   }
  }
  function table(el,headers,rows){
@@ -81,7 +82,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
   text(status,state+' · GPU '+(v.profilerGPU?(f?.counters.profileGpuSupported===1?'mesuré (si résultat prêt)':f?.counters.profileGpuSupported===0?'non disponible':'en attente'):'désactivé')+' · '+integer(s.count)+' frames');
   text(root.querySelector('[data-profiler-pause]'),trace.paused()?'Reprendre':'Pause');
   text(summary,'FPS '+fmt(s.fps)+'  |  CPU '+fmt(s.avgCPU)+' ms  |  GPU '+fmt(s.avgGPU)+' ms\nP95 '+fmt(s.p95)+' · P99 '+fmt(s.p99)+' · max '+fmt(s.worst)+' ms · GPU '+integer(s.gpuCount)+' mesures');
-  const selected=charts.filter(c=>c.group==='base'||v[c.group]);
+  const selected=charts.filter(c=>c.group==='base'||v[c.group]);if(v.profilerPhases){const peaks=new Map();for(const f of frames)for(const [k,ms]of Object.entries(f.phases))peaks.set(k,Math.max(peaks.get(k)||0,ms));const top=[...peaks].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>series(k,k,'phase'));if(top.length)selected.splice(2,0,{id:'phaseTimeline:'+top.map(a=>a.key).sort().join('|'),name:'Phases CPU · 6 pics les plus élevés (ms)',series:top.sort((a,b)=>a.key.localeCompare(b.key))})}
   const key=selected.map(c=>c.id).join('|');if(key!==signature){signature=key;chartHost.replaceChildren();cards=new Map(selected.map(c=>[c.id,makeChart(c)]))}
   for(const c of cards.values())drawChart(c,frames,end,seconds);
   phaseTable.hidden=!v.profilerPhases;spikeTable.hidden=!v.profilerSpikes;
@@ -96,7 +97,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
     const p=Object.entries(f.phases).sort((a,b)=>b[1]-a[1])[0],d=Object.entries(f.delta).filter(([k])=>!['terrainReuses','reliefSectorHits','surfacePreflightEstimatedBytes','nearSectorReuses','horizonSectorReuses'].includes(k)).sort((a,b)=>b[1]-a[1]).slice(0,4);
     return [fmt((f.now-end)/1000)+' s',[f.interval,f.cpu,f.gpu].map(x=>fmt(x)).join(' / '),p?p[0]+' '+fmt(p[1]):'—',d.map(([k,n])=>k+' +'+n).join(', ')||'—'];
    }));
-   const note=doc.createElement('p');note.textContent='Événements navigateur longs : '+trace.events().length+' (si pris en charge). Seuil : '+threshold+' ms. Les travaux simultanés sont des corrélations, pas une preuve de causalité.';spikeTable.append(note);
+   const note=doc.createElement('p');note.textContent='Événements navigateur longs : '+trace.events().length+' (si pris en charge). Seuil : '+threshold+' ms. Les travaux simultanés sont des corrélations, pas une preuve de causalité.';spikeTable.append(note);const events=trace.events().slice(-8).reverse();if(events.length){const details=doc.createElement('div');table(details,['Événement navigateur / CPU','Durée (ms)','Début relatif'],events.map(e=>[e.type,fmt(e.duration),fmt((e.start-end)/1000)+' s']));spikeTable.append(details)}
   }
  }
  return {configure,draw,pause,reset,download};
