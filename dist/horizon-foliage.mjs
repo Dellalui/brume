@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js';
-import {foliageGeometry,foliageMaterial,treeFoliage,coarseCanopyGeometry} from './tree-foliage.mjs';
+import {foliageGeometry,foliageMaterial,treeFoliage} from './tree-foliage.mjs';
 import {foliageTextureKind} from './foliage-cards.mjs';
-import {canopyMaterial} from './canopy-impostor.mjs';
+import {canopyMaterial,canopyImpostorGeometry} from './canopy-impostor.mjs';
 import {normalizeLOD} from './render-detail.mjs';
 const MAX_TRIANGLES=700000;
 export function horizonFoliageBands(o,level,nearRadius=80){
@@ -91,7 +91,7 @@ export function* buildHorizonFoliageBatches({trees,near,level,origin,perTreeBudg
   // Never exhaust the budget on nearby crowns and leave bare distant
   // trunks. Every leafy tree gets a bounded share, with real cutout cards
   // from its surviving crown envelopes as the cheapest representation.
-  if(g.index.count/3>perTreeBudget){g.dispose();g=coarseCanopyGeometry(T,clusters,config,true);canopy=true;}
+  if(g.index.count/3>perTreeBudget){g.dispose();g=canopyImpostorGeometry(T,clusters,config,Math.max(1,Math.min(4,Math.floor(perTreeBudget/6))),true);canopy=true;}
   const n=g.index.count/3;
   if(n>perTreeBudget){g.dispose();yield null;continue;}
   const casts=o.shadow!==false&&config.foliageShadow!=='off',sector=Math.floor(p.x/SECTOR_SIZE)+','+Math.floor(p.y/SECTOR_SIZE),key=sector+'|'+foliageTextureKind(config)+'|'+Number(casts)+'|'+Number(canopy);
@@ -116,7 +116,7 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
  function clear(){cancel();for(const entry of live.values())remove(entry);live.clear();wanted.clear();requestKey=null;}
  function material(config,canopy=false){
   const kind=foliageTextureKind(config)+'|'+Number(canopy);if(materials.has(kind))return materials.get(kind);
-  const color=canopy?canopyMaterial(T,config,'broadleaf'):foliageMaterial(T,config),depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking}),distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
+  const color=canopy?canopyMaterial(T,config):foliageMaterial(T,config),depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking}),distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
   for(const m of [color,depth,distance]){m.shadowSide=T.DoubleSide;applyHorizonFoliageFade(m,uniforms);}
   const entry={color,depth,distance};materials.set(kind,entry);return entry;
  }
