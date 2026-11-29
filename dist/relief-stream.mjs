@@ -26,13 +26,12 @@ export function createReliefStream(){
   if(index&&edit?.manualRemoval&&(!edit.changes.ground||edit.changes.groundColumns?.length===edit.changes.ground)&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground){
    const removed=new Set(edit.changes.objects);
    if(removed.size)index.placed=index.placed.filter(o=>!removed.has(o.id));
-   const changedColumns=new Set(edit.changes.voxels.map(id=>id.split(',').slice(0,2).join(',')));
+   const changedColumns=new Set([...edit.changes.voxels,...(edit.changes.addedVoxels||[])].map(id=>id.split(',').slice(0,2).join(',')));
    for(const k of changedColumns){
-    const [x,y]=k.split(',').map(Number),id=chunk(x,y),list=index.columns.get(id);
-    if(!list)continue;
-    const at=list.findIndex(e=>e[0]===k);if(at<0)continue;
-    if(map.blocks[k])list[at]=[k,map.blocks[k]];
-    else{list.splice(at,1);if(!list.length)index.columns.delete(id)}
+    const [x,y]=k.split(',').map(Number),id=chunk(x,y),list=index.columns.get(id)||[];
+    const at=list.findIndex(e=>e[0]===k);
+    if(map.blocks[k]){if(at>=0)list[at]=[k,map.blocks[k]];else list.push([k,map.blocks[k]]);index.columns.set(id,list);}
+    else if(at>=0){list.splice(at,1);if(!list.length)index.columns.delete(id)}
    }
    // Verified surface cuts touch just the named columns and their wall halo.
    for(const k of edit.changes.groundColumns||[]){

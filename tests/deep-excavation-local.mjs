@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {excavate} from '../dist/creative-tools.mjs';
+import {buildBlockOcclusion,createChunkOcclusionCache} from '../dist/block-occlusion.mjs';
+import {createReliefStream} from '../dist/relief-stream.mjs';
+import {createLiquidCache,deriveLiquids} from '../dist/liquid-flow.mjs';
+const map=W.newMap('deep','Deep',128,128);W.prepareBlocks(map);map.ground={};
+for(let z=-4;z<1;z++)W.setBlock(map,15,16,z,'stone');
+for(let z=0;z<3;z++)W.setBlock(map,80,80,z,'stone');
+map.ground['16,16']=0;map.buildRevision=0;
+W.setBlock(map,16,16,-1,'glass',.5);map.ground['16,16']=0;
+const oc=createChunkOcclusionCache(),stream=createReliefStream(),liquid=createLiquidCache(),window=[0,0,128,128];let epoch=1;
+const full=()=>buildBlockOcclusion(map);
+let result=oc.collect(map,{epoch});assert.deepEqual(result,full());
+let scope=stream(map,null,epoch,window,W,liquid(map,W,'mj')),remote=scope.columns.find(([k])=>k==='80,80');
+const initial=oc.stats();
+function cut(x,y,z){
+ const token=oc.beginRemoval(map,epoch);assert(token);
+ const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[]};
+ assert(excavate(map,x,y,z,changes));map.buildRevision++;
+ const old=epoch++;let sectors;
+ assert(oc.finishRemoval(map,epoch,token,changes,s=>sectors=s));
+ const edit={map,from:old,to:epoch,manualRemoval:true,sectors,changes,previousBuildRevision:token.buildRevision,previousBlockRevision:token.blockRevision,buildRevision:map.buildRevision,blockRevision:map.blockRevision};
+ result=oc.collect(map,{epoch});assert.deepEqual(result,full());
+ const water=liquid(map,W,'mj',edit);assert.deepEqual(water,deriveLiquids(map,W,'mj'));
+ scope=stream(map,null,epoch,window,W,water,edit);
+ const fresh=createReliefStream()(map,null,epoch,window,W,water);
+ const columns=s=>s.columns.map(([k,v])=>[k,v]).sort(([a],[b])=>a.localeCompare(b));
+ assert.deepEqual(columns(scope),columns(fresh));assert.deepEqual(scope.earth,fresh.earth);
+ assert.equal(scope.columns.find(([k])=>k==='80,80'),remote);
+ return changes;
+}
+const mixed=cut(16,16,-4);assert(mixed.voxels.includes('16,16,-1'));assert(mixed.addedVoxels.includes('16,16,-1'));
+const created=cut(32,32,-5);assert.equal(created.addedVoxels.length,4);
+cut(16,16,-5);
+assert.equal(oc.stats().occlusionIndexBuilds,initial.occlusionIndexBuilds);
+assert.equal(oc.stats().occlusionExcavationUpdates,2);
+console.log('PASS: mixed deep excavation across chunk boundaries, new voxel sector, exact occlusion/stream/liquids and remote descriptor reuse.');

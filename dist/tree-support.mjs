@@ -48,7 +48,9 @@ export function removeUnsupportedTrees(map,W,{columns=null,areas=null}={}){
  if(areas!=null&&!areas.length&&!columns?.size)return [];
  const locks=new Set((map.groups||[]).filter(g=>g.locked||g.protected).map(g=>g.id)),removed=[];
  for(const o of map.objects||[]){
-  if(!needsTreeSupport(o)||o.locked||o.protected||locks.has(o.group)||!affected(foot(o,W),columns,areas))continue;
+  // Full graph validation belongs only to potentially affected trees.
+  if(o.type!=='tree'||!Number.isFinite(o.baseZ)||!Array.isArray(o.treeGraph?.[0])||o.treeGraph[0][5]==='broken'||o.locked||o.protected||locks.has(o.group)||!affected(foot(o,W),columns,areas))continue;
+  if(!needsTreeSupport(o))continue;
   if(!treeFootSupported(map,o,W))removed.push(o.id);
  }
  if(removed.length){const ids=new Set(removed);map.objects=map.objects.filter(o=>!ids.has(o.id))}
