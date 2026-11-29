@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {liquidVertexStyle} from './liquid-style.mjs';
-// Natural water shares the editable water block's shader and vertex style.
-// Oceans are implicit surfaces rather than millions of flowing sources.
+// Natural water uses an opaque, lightweight sky-reflecting material; editable
+// liquid blocks keep their own shader. Oceans are implicit surfaces.
 export function mergeNaturalWaterRects(rects){
  const rows=new Map(),merged=[];
  for(const r of rects){
@@ -16,9 +16,39 @@ export function mergeNaturalWaterRects(rects){
  }
  return merged;
 }
+// Sample bathymetry on a bounded world-aligned lattice in the detailed
+// window. A single huge merged quad otherwise interpolates its four corner
+// samples across an entire river. Distant water keeps the original merging.
+const OCEAN_DEPTH_STEP=8;
+function* depthRects(rects){
+ for(const r of rects){
+  const endX=r.x+r.w,endY=r.y+r.d;
+  for(let y=r.y;y<endY;){
+   const b=Math.min(endY,(Math.floor(y/OCEAN_DEPTH_STEP)+1)*OCEAN_DEPTH_STEP);
+   for(let x=r.x;x<endX;){
+    const a=Math.min(endX,(Math.floor(x/OCEAN_DEPTH_STEP)+1)*OCEAN_DEPTH_STEP);
+    yield {x,y,w:a-x,d:b-y,water:r.water};x=a;
+   }
+   y=b;
+  }
+ }
+}
 export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clippedDepths=[],depthAt=null){
  const positions=Array.from(clipped),depths=clippedDepths.length===positions.length/3?Array.from(clippedDepths):new Array(positions.length/3).fill(4),merged=mergeNaturalWaterRects(rects);
- for(const r of merged){const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+.002;positions.push(x,h,z,x,h,b,a,h,b,x,h,z,a,h,b,a,h,z);for(const [u,v]of [[x,z],[x,b],[a,b],[x,z],[a,b],[a,z]])depths.push(depthAt?Math.max(-1,Math.min(12,r.water+depthAt(u+originX,v+originY))):4);}
+ const detailed=!!depthAt&&!!material.userData.naturalOcean,depthCache=new Map();
+ function depth(x,y,level){
+  if(!depthAt)return 4;
+  const key=x+','+y+','+level;
+  if(!depthCache.has(key)){
+   const d=level+depthAt(x,y);depthCache.set(key,Number.isFinite(d)?Math.max(-1,Math.min(12,d)):4);
+  }
+  return depthCache.get(key);
+ }
+ for(const r of detailed?depthRects(merged):merged){
+  const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+.002;
+  positions.push(x,h,z,x,h,b,a,h,b,x,h,z,a,h,b,a,h,z);
+  if(material.userData.naturalOcean)for(const [u,v]of [[x,z],[x,b],[a,b],[x,z],[a,b],[a,z]])depths.push(depth(u+originX,v+originY,r.water));
+ }
  if(!positions.length)return null;
  const geometry=new T.BufferGeometry(),count=positions.length/3,normals=new Float32Array(positions.length),style=liquidVertexStyle('water');
  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
@@ -44,8 +74,8 @@ export function oceanNormalTexture(){
  const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;
 }
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
- const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.34,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#254d60')},oceanShallow:{value:new T.Color('#4e8483')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanNormals:{value:normalTexture}};
+ const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.49,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanNormals:{value:normalTexture}};
  m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
@@ -57,32 +87,49 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    oceanBathymetry=oceanDepth;
   `);
   shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry;
-   uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
+   uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
-   diffuseColor.rgb=mix(oceanShallow,oceanDeep,smoothstep(0.,3.5,oceanD));
-   float footprint=max(length(dFdx(oceanLocal)),length(dFdy(oceanLocal)));
-   float w=.3+clamp(oceanWind,0.,2.)*.35;
+   // Absorption is approximated in linear color space; no scene-color
+   // readback, transparent sorting or extra reflection render is required.
+   float transmission=exp(-.9*oceanD);
+   diffuseColor.rgb=mix(oceanDeep,oceanShallow,transmission);
+   vec2 oceanDx=dFdx(oceanLocal),oceanDy=dFdy(oceanLocal);
+   float footprint=max(length(oceanDx),length(oceanDy));
+   float detailFade=1.-smoothstep(.35,3.,footprint);
+   float wind=clamp(oceanWind,0.,2.);
+   float waveSpeed=.25+wind*.45;
+   float shore=1.-smoothstep(.04,.85,oceanD);
    vec2 slope=vec2(0.);
    if(footprint<3.){
-    vec2 n1=texture2D(oceanNormals,oceanLocal*.19+vec2(.021,.009)*oceanTime*w).xy*2.-1.;
-    vec2 n2=texture2D(oceanNormals,oceanLocal*.37+vec2(-.016,.027)*oceanTime*w).yx*2.-1.;
-    slope=(n1+n2*.6)*(.38*w)*(1.-smoothstep(.35,3.,footprint));
+    // Explicit gradients keep mip selection stable inside the LOD branch.
+    // Both scales have an integer number of repeats per 1000-unit anchor.
+    vec2 n1=textureGrad(oceanNormals,oceanLocal*.19+vec2(.021,.009)*oceanTime*waveSpeed,oceanDx*.19,oceanDy*.19).xy*2.-1.;
+    vec2 n2=textureGrad(oceanNormals,oceanLocal*.37+vec2(-.016,.027)*oceanTime*waveSpeed,oceanDx*.37,oceanDy*.37).yx*2.-1.;
+    slope=(n1*.75+n2*.45)*(.32+wind*.12)*detailFade;
+    float ripples=n1.x+n2.y*.6;
+    diffuseColor.rgb*=1.+ripples*.12*detailFade;
+    // Interrupted, low-contrast shore foam rather than a continuous white rim.
+    float foam=shore*shore*smoothstep(.025,.24,abs(ripples))*detailFade*.24;
+    diffuseColor.rgb=mix(diffuseColor.rgb,oceanFoam,foam);
    }
+  `);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+   roughnessFactor=clamp(.46+wind*.07+shore*.08,.46,.68);
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
    normal=normalize(mat3(viewMatrix)*normalize(vec3(-slope.x,1.,-slope.y)))*faceDirection;
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 oceanView=normalize(vViewPosition);
-   float oceanFresnel=.025+.62*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.);
+   float oceanFresnel=.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
-   vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.12+.88*oceanDay);
+   vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
    outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel);
    #include <opaque_fragment>
   `);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v3';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4';return m;
 }
