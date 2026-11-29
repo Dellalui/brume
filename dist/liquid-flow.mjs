@@ -178,7 +178,7 @@ export function liquidSurfaceProfiles(cells){
 }
 const surfaceProfileCache=new WeakMap();
 const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
-export function liquidMeshData(result,include=()=>true,slice=32){
+export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
  let cached=surfaceProfileCache.get(result);
  if(!cached||cached.slice!==slice){
   const cells=result.cells.filter(b=>b.z<slice);cached={slice,cells,...liquidSurfaceProfiles(cells)};surfaceProfileCache.set(result,cached);
@@ -197,7 +197,7 @@ export function liquidMeshData(result,include=()=>true,slice=32){
   if(!naturalCache.has(key))naturalCache.set(key,JSON.stringify(normalizeLiquidStyle('water',b.style))===standardWaterStyle);
   return naturalCache.get(key);
  };
- const batchKey=b=>b.kind+'|'+Math.floor(b.x/16)+','+Math.floor(b.y/16)+(natural(b)?'|natural':'');
+ const batchKey=b=>b.kind+'|'+Math.floor(b.x/sectorSize)+','+Math.floor(b.y/sectorSize)+(natural(b)?'|natural':'');
  const styleOf=b=>{const k=b.style||b.kind;if(!styleCache.has(k))styleCache.set(k,liquidVertexStyle(b.kind,b.style));return styleCache.get(k)};
  const length=v=>Math.hypot(...v),cross=(a,b,c)=>{const u=b.map((n,i)=>n-a[i]),v=c.map((n,i)=>n-a[i]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]};
  function triangle(b,p,ns){

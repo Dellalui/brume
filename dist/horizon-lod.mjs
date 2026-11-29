@@ -13,6 +13,7 @@ import {earthWallGeometry} from './local-surface-geometry.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {generatedHorizonPlan} from './generated-horizon.mjs';
 import {naturalWaterMesh} from './natural-water.mjs';
+import {isLiquid} from './liquid-flow.mjs';
 import {horizonTerrainKey,horizonProxyKey,residentForestAppend,createProxyObjectSignatures} from './horizon-revisions.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
 const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -107,7 +108,7 @@ function farShapes(map,region,radius,opts,woodCache){
   const [x,y]=cell.split(',').map(Number);if(!inRange(x+.5,y+.5)||region.cell(x,y)||!W.activeCell(map,x,y)||fog.has(cell))continue;
   let low=Infinity,high=-Infinity,material='';
   for(const [k,kind]of Object.entries(column)){
-   const z=Number(k),def=W.BLOCKS[kind];if(!def||z>=slice||groups.get(map.blockGroups?.[cell+','+k])===false)continue;
+   const z=Number(k),def=W.BLOCKS[kind];if(!def||isLiquid(kind)||z>=slice||groups.get(map.blockGroups?.[cell+','+k])===false)continue;
    const end=Math.min(slice,z+W.blockSize(map,x,y,z));if(end>high){high=end;material=kind}low=Math.min(low,z);
   }
   if(high<=low)continue;
@@ -122,7 +123,7 @@ function farShapes(map,region,radius,opts,woodCache){
   if(!['tree','block'].includes(o.type)||!visible(o)||region.object(o))continue;
   const p=W.center(o);if(!inRange(p.x,p.y)||!W.activeCell(map,p.x,p.y))continue;
   const z=W.elevation(o,map),dist=Math.hypot(p.x-ox,p.y-oy);
-  if(o.type==='block'&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0),'block:'+o.id);}
+  if(o.type==='block'&&!isLiquid(o.material)&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0),'block:'+o.id);}
   if(o.type==='tree')trees.push({o,p,z,dist});
  }
  shapes.sort((a,b)=>a.dist-b.dist);shapes.length=Math.min(shapes.length,MAX_BOXES);

@@ -103,5 +103,18 @@ const nearTree=r.debug().cache.get('far-tree');opts.localVideo.forestLOD='max';r
 opts.localVideo.shadowDistance='near';r.render(opts);assert(!r.debug().farSun.castShadow);
 opts.localVideo.horizon='off';r.render(opts);assert.equal(r.stats().horizonChunks,0);assert.equal(r.debug().camera.far,180);
 opts.localVideo.horizon='32';opts.mode='player';r.render(opts);assert.equal(r.stats().horizonChunks,0,'no bypass of player perception');
-const m=new T.MeshStandardMaterial(),shader={fragmentShader:'#include <lights_fragment_begin>'};installSunCascade(m);m.onBeforeCompile(shader);assert(shader.fragmentShader.includes('vDirectionalShadowCoord[1]'));assert(shader.fragmentShader.includes('mix(farShadow,nearShadow,blend)'));m.dispose();r.dispose();
+const m=new T.MeshStandardMaterial(),shader={fragmentShader:'#include <lights_fragment_begin>'};installSunCascade(m);m.onBeforeCompile(shader);assert(shader.fragmentShader.includes('vDirectionalShadowCoord[1]'));assert(shader.fragmentShader.includes('mix(farShadow,nearShadow,blend)'));m.dispose();
+// Distant constructed liquids must keep the actual propagated surface,
+// never be replaced with a solid horizon proxy cube.
+opts.mode='mj';opts.localVideo.horizon='32';map.camera.fly.x=x;map.camera.fly.y=8;r.render(opts);
+const baseProxies=r.stats().horizonInstances;
+W.setBlock(map,x+160,y+32,W.groundAt(map,x+160,y+32),'water');W.setBlock(map,x+176,y+32,W.groundAt(map,x+176,y+32),'lava');opts.terrainEpoch++;r.render(opts);
+assert.equal(r.stats().horizonInstances,baseProxies,'no liquid proxy cubes');
+assert(r.debug().farLiquids.children.some(m=>m.userData.liquidKind==='water'&&m.userData.naturalWater));
+assert(r.debug().farLiquids.children.some(m=>m.userData.liquidKind==='lava'));
+assert(r.stats().farLiquidTriangles>24,'distant meshes include derived flow');
+const farMeshes=r.debug().farLiquids.children.slice();r.render(opts);assert.deepEqual(r.debug().farLiquids.children,farMeshes,'unchanged distant water reuses its mesh');
+map.camera.fly.x=x+160;map.camera.fly.z=y+32;r.render(opts);assert.equal(r.stats().farLiquidMeshes,0);assert(r.debug().reliefGroup.children.some(m=>m.userData.liquidSurface&&m.userData.liquidKind==='water'));
+opts.mode='player';r.render(opts);assert.equal(r.stats().farLiquidMeshes,0);
+r.dispose();
 console.log('PASS: sparse quadtree horizon, finite holes, distant tree and block proxies, stable rotation, shadow coverage, local settings and player isolation.');
