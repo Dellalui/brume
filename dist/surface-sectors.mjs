@@ -45,36 +45,58 @@ function boundsFor(rects,ox,oy,wall=false){
  }
  const center=min.map((v,i)=>(v+max[i])/2);return [...center,Math.hypot(...max.map((v,i)=>v-center[i]))];
 }
-export function packGround(list,ox,oy,season,pickOnly=false){
+export function packGround(list,ox,oy,season,pickOnly=false,wire=false){
  if(!list.length)return null;
- const matrices=new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
+ const transforms=wire?new Float32Array(list.length*5):null,matrices=wire?null:new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
  for(let i=0;i<list.length;i++){
-  const p=list[i];arrayMatrix(matrices,i,p.x+p.w/2-ox,p.height,p.y+p.d/2-oy,p.w,1,p.d);types[i]=p.type;
+  const p=list[i],x=p.x+p.w/2-ox,y=p.height,z=p.y+p.d/2-oy;
+  if(wire){const k=i*5;transforms[k]=x;transforms[k+1]=y;transforms[k+2]=z;transforms[k+3]=p.w;transforms[k+4]=p.d;}else arrayMatrix(matrices,i,x,y,z,p.w,1,p.d);types[i]=p.type;
   if(colors){
    const tint=p.biome?p.tint:p.type===1?p.paint:null;let c=tint?palette.get(tint):p.type>=2?white:base;
    if(tint&&!c){c=new T.Color(tint);palette.set(tint,c)}
    colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
   }
  }
- return {matrices,types,colors,sphere:boundsFor(list,ox,oy)};
+ return {...(wire?{transforms,stride:5}:{matrices}),types,colors,sphere:boundsFor(list,ox,oy)};
 }
-export function packHorizonSector(spec,season,compact=false){
- const ground=packGround(spec.rects,spec.ox,spec.oy,season),walls=[];
+export function packHorizonSector(spec,season,compact=false,wire=false){
+ const ground=packGround(spec.rects,spec.ox,spec.oy,season,false,wire),walls=[];
  // A single oriented plane batch replaces four directional draw calls.
  if(spec.walls.length){
-  const matrices=new Float32Array(spec.walls.length*16);
+  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16);
   for(let i=0;i<spec.walls.length;i++){
    const p=spec.walls[i],k=i*16;
+   if(wire){const j=i*6;transforms[j]=p.x-spec.ox;transforms[j+1]=p.z;transforms[j+2]=p.y-spec.oy;transforms[j+3]=p.w;transforms[j+4]=p.h;transforms[j+5]=p.dx===1?1:p.dx===-1?2:p.dy===1?3:0;continue;}
    matrices[k]=-p.dy*p.w;matrices[k+2]=p.dx*p.w;matrices[k+5]=p.h;
    matrices[k+8]=-p.dx;matrices[k+10]=-p.dy;
    matrices[k+12]=p.x-spec.ox;matrices[k+13]=p.z;matrices[k+14]=p.y-spec.oy;matrices[k+15]=1;
   }
-  walls.push({key:'0,-1',matrices,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
+  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
  return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,occluders:terrainOccluderPlates(spec.rects,spec.walls,spec.ox,spec.oy,spec.sectorSize||FAR_SURFACE_SIZE),rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }
+// Wire format preserves the exact Float32 values of the old matrices.
+ // Expand only when the staged sector is built, directly into its final
+ // Three.js instance buffer. The cache retains the compact representation.
+export function packedSurfaceCount(p){return p.matrices?p.matrices.length/16:p.transforms.length/p.stride;}
+export function unpackSurfaceMatrices(p,out=new Float32Array(packedSurfaceCount(p)*16)){
+ if(p.matrices){out.set(p.matrices);return out;}
+ const a=p.transforms,stride=p.stride;
+ if((stride!==5&&stride!==6)||a.length%stride!==0||out.length!==a.length/stride*16)throw Error('Invalid packed surface transform');
+ out.fill(0);
+ for(let i=0,j=0;j<a.length;i++,j+=stride){
+  if(stride===5){arrayMatrix(out,i,a[j],a[j+1],a[j+2],a[j+3],1,a[j+4]);continue;}
+  const d=a[j+5],dx=d===1?1:d===2?-1:0,dy=d===3?1:d===0?-1:0,k=i*16;
+  out[k]=-dy*a[j+3];out[k+2]=dx*a[j+3];out[k+5]=a[j+4];out[k+8]=-dx;out[k+10]=-dy;
+  out[k+12]=a[j];out[k+13]=a[j+1];out[k+14]=a[j+2];out[k+15]=1;
+ }
+ return out;
+}
 function applyPacked(mesh,p,ox,oy){
- mesh.position.set(ox,0,oy);mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);mesh.instanceMatrix.needsUpdate=true;
+ mesh.position.set(ox,0,oy);
+ if(p.matrices)mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);
+ else unpackSurfaceMatrices(p,mesh.instanceMatrix.array);
+ mesh.instanceMatrix.needsUpdate=true;
  if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
  mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]+.001);return mesh;
 }
@@ -87,7 +109,7 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
    function ground(p,pickOnly=false){
     if(!p)return;
     const geo=plane.clone(),types=new T.InstancedBufferAttribute(p.types,1);geo.setAttribute('surfaceGroundType',types);owned.push(geo);
-    const m=applyPacked(new T.InstancedMesh(geo,floorMaterial,p.matrices.length/16),p,spec.ox,spec.oy);
+    const m=applyPacked(new T.InstancedMesh(geo,floorMaterial,packedSurfaceCount(p)),p,spec.ox,spec.oy);
     m.userData[far?'horizonGround':'groundChunk']=true;m.userData.surfaceSector=spec.key;m.userData.aerialPick=pickOnly;m.layers.set(pickOnly?1:0);m.receiveShadow=!pickOnly;m.castShadow=!pickOnly;
     if(far)m.raycast=()=>{};else accelerateInstancePicking(m);meshes.push(m);
    }
@@ -96,7 +118,7 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
    if(!far)ground(packGround(spec.pickRects,spec.ox,spec.oy,season,true),true);
    if(waterMaterial){const water=naturalWaterMesh(spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
    if(far)for(const p of packed.walls){
-    const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,p.matrices.length/16),p,spec.ox,spec.oy);
+    const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,packedSurfaceCount(p)),p,spec.ox,spec.oy);
     m.userData.horizonWall=true;m.userData.surfaceSector=spec.key;m.castShadow=m.receiveShadow=true;m.raycast=()=>{};meshes.push(m);
    }
    const occluder=meshes.find(m=>!m.userData.aerialPick&&(m.userData.horizonGround||m.userData.groundChunk||m.userData.horizonWall));
