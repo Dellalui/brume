@@ -10,3 +10,12 @@ Based on be7a4bb4540aa6b8d2c638c564709f6b7e02123a. No reduction of selected rend
 - Transmission-only water visibility search stops at the first intersecting surface; no change to framebuffer composition or reflection quality.
 
 Further work: mutation journal and persistent spatial index, delta history/storage, asynchronous basin-local liquids, independent GPU timings for reflections/foliage/shadows, and measured reflection caching. No hardware FPS claim. Run npm test and the WebGL2 browser regression on the same settings.
+
+## Follow-up: stable GPU resources and shadow preparation
+
+- Near and distant orthographic shadow projections rebuild only when their bounds actually change. Tall terrain no longer toggles the same near shadow camera between 90 and 512 every frame. Environmental light parameters are evaluated once for the main light/water setup.
+- Preserve the spatial light DataTexture when its dimensions and format are unchanged; upload the new data into the existing texture.
+- Offscreen optical lenses do not copy the framebuffer or submit a lens pass. A live but temporarily offscreen lens retains the buffer; inactive lenses still release it.
+- Update each water group's world matrix once before examining its children; empty foreground effect groups do not allocate the temporary render-order map.
+
+All selected quality and depth rules remain unchanged. The main mirror render count and full-scene water transmission copy are not reduced by this pass.

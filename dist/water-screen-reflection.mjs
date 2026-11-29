@@ -346,9 +346,10 @@ export function createScreenWaterPass(water){
   const candidates=new Map(),center=new T.Vector3(),extent=new T.Vector3();let waterVisible=false;
   waterSearch:if(!immersed)for(const g of waterGroups){
    if(!g?.visible)continue;
+   g.updateWorldMatrix(true,false);
    for(const m of g.children){
     if(!m.visible||!m.userData.naturalWater||!m.layers.test(main.layers))continue;
-    m.updateWorldMatrix(true,false);
+    m.updateWorldMatrix(false,false);
     const intersects=frustum.intersectsObject(m);
     if(intersects){waterVisible=true;if(transmissionOnly)break waterSearch;}
     if(transmissionOnly)continue;

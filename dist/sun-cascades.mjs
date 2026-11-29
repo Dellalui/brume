@@ -45,6 +45,11 @@ export function createDistantSun(){
  light.name='Ombres solaires distantes';light.visible=false;light.castShadow=false;
  light.shadow.autoUpdate=false;return light;
 }
+// A stationary orthographic shadow camera needs no projection rebuild.
+export function setShadowProjection(camera,radius,far){
+ if(camera.left===-radius&&camera.right===radius&&camera.top===radius&&camera.bottom===-radius&&camera.near===.1&&camera.far===far)return false;
+ Object.assign(camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far});camera.updateProjectionMatrix();return true;
+}
 export function configureDistantSun(far,sun,radius,quality,maxTextureSize=4096){
  const enabled=radius>0&&sun.castShadow;
  far.visible=far.castShadow=enabled;
@@ -56,6 +61,5 @@ export function configureDistantSun(far,sun,radius,quality,maxTextureSize=4096){
  far.target.position.copy(sun.target.position);far.position.copy(far.target.position).addScaledVector(direction,distance);
  far.shadow.intensity=sun.shadow.intensity;far.shadow.radius=Math.max(.8,sun.shadow.radius*.65);
  far.shadow.bias=-.00012;far.shadow.normalBias=Math.min(.18,Math.max(.025,2*radius/resolution*.18));
- Object.assign(far.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:distance*2});
- far.shadow.camera.updateProjectionMatrix();return changed;
+ setShadowProjection(far.shadow.camera,radius,distance*2);return changed;
 }

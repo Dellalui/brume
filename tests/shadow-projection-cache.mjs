@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {setShadowProjection,configureDistantSun,createDistantSun} from '../dist/sun-cascades.mjs';
+const camera=new T.OrthographicCamera(),original=camera.updateProjectionMatrix.bind(camera);let calls=0;
+camera.updateProjectionMatrix=()=>{calls++;original()};
+assert(setShadowProjection(camera,45,512));const matrix=camera.projectionMatrix.toArray();
+for(let i=0;i<240;i++)assert(!setShadowProjection(camera,45,512));
+assert.equal(calls,1);assert.deepEqual(camera.projectionMatrix.toArray(),matrix);
+assert(setShadowProjection(camera,45,90));assert.equal(calls,2);assert.notDeepEqual(camera.projectionMatrix.toArray(),matrix);
+const sun=new T.DirectionalLight();sun.castShadow=true;sun.position.set(2,10,3);
+const far=createDistantSun(),update=far.shadow.camera.updateProjectionMatrix.bind(far.shadow.camera);let farCalls=0;far.shadow.camera.updateProjectionMatrix=()=>{farCalls++;update()};
+configureDistantSun(far,sun,512,2);for(let i=0;i<120;i++)configureDistantSun(far,sun,512,2);assert.equal(farCalls,1);
+configureDistantSun(far,sun,600,2);assert.equal(farCalls,2);assert.equal(far.shadow.camera.far,(600*2+64)*2);sun.shadow.dispose();far.shadow.dispose();
+console.log('PASS: near and distant shadow projections rebuilt only when actual bounds change.');

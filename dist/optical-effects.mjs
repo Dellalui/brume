@@ -38,15 +38,21 @@ void main(){
 }`;
 const vertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
 export function createOpticalEffects(){
- const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),size=new T.Vector2(),entries=new Set();let target=null;
+ const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),size=new T.Vector2(),entries=new Set(),frustum=new T.Frustum(),projection=new T.Matrix4();let target=null;
  function create(kind,color){const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},resolution:{value:size},elapsed:{value:0},opacity:{value:0},strength:{value:1},blackHole:{value:kind==='blackhole'?1:0},tint:{value:new T.Color(color||'#ffb97a')}},vertexShader:vertex,fragmentShader:lensFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide});
   const mesh=new T.Mesh(geometry,material);mesh.name=kind==='blackhole'?'Lentille gravitationnelle':'Distorsion du décor';mesh.visible=false;scene.add(mesh);entries.add(mesh);
   return {mesh,update(position,radius,age,duration,strength,camera){mesh.position.set(position.x,position.z+radius*(kind==='blackhole'?1.7:.6),position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.setScalar(radius*1.7);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.min(1,t*12,(1-t)*8);mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
  }
  function releaseTarget(){target?.dispose();target=null}
  function render(gpu,world,camera,drawWorld=()=>gpu.render(world,camera)){
-  const active=[...entries].some(m=>m.visible),infoAuto=gpu.info?.autoReset;
+  let active=false;for(const m of entries)if(m.visible){active=true;break}
+  const infoAuto=gpu.info?.autoReset;
   if(!active||!gpu.copyFramebufferToTexture||!gpu.getDrawingBufferSize){drawWorld();if(target)releaseTarget();return}
+  // Avoid a full-frame copy for a lens Three would frustum-cull anyway.
+  // Keep its allocation while it is alive to avoid churn during camera turns.
+  camera.updateWorldMatrix(true,false);scene.updateMatrixWorld(true);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  let inView=false;for(const m of entries)if(m.visible&&m.layers.test(camera.layers)&&(!m.frustumCulled||frustum.intersectsObject(m))){inView=true;break}
+  if(!inView){drawWorld();return}
   gpu.getDrawingBufferSize(size);
   if(target&&(target.image.width!==size.x||target.image.height!==size.y))releaseTarget();
   if(!target){target=new T.FramebufferTexture(size.x,size.y);target.colorSpace=T.NoColorSpace;target.minFilter=target.magFilter=T.LinearFilter}

@@ -107,7 +107,7 @@ export function createSpatialLights(maxTextureSize=2048){
  const empty=()=>new T.DataTexture(new Float32Array(4),1,1,T.RGBAFormat,T.FloatType);
  let texture=empty();texture.needsUpdate=true;
  const uniforms={brumeLightGrid:{value:texture},brumeGridOrigin:{value:new T.Vector3()},brumeGridSize:{value:new T.Vector3(1,1,1)},brumeGridCell:{value:MIN_CELL},brumeGridWidth:{value:1},brumeGridEnabled:{value:0}};
- const wrapped=new WeakSet();let prior=null,priorNative='',signature=null,grid=null,rebuilds=0;
+ const wrapped=new WeakSet();let prior=null,priorNative='',signature=null,grid=null,rebuilds=0,textureReuses=0;
  function update(sources,native){
   const nativeIds=new Set(native.map(lightSourceId)),nativeKey=[...nativeIds].sort().join('\n');
   if(prior===sources&&priorNative===nativeKey)return false;
@@ -116,9 +116,10 @@ export function createSpatialLights(maxTextureSize=2048){
   const key=JSON.stringify(extra.map(s=>[lightSourceId(s),s.x,s.y,s.z??.85,s.radius,s.power,s.color]));
   if(key===signature)return false;
   signature=key;grid=buildSpatialLightGrid(extra,maxTextureSize);
-  const next=new T.DataTexture(grid.data,grid.width,grid.height,T.RGBAFormat,T.FloatType);
-  next.minFilter=next.magFilter=T.NearestFilter;next.generateMipmaps=false;next.needsUpdate=true;
-  texture.dispose();texture=next;uniforms.brumeLightGrid.value=texture;
+  // Preserve the GPU allocation when the grid's format and dimensions match.
+  if(texture.image.width===grid.width&&texture.image.height===grid.height){texture.image.data=grid.data;textureReuses++;}
+  else{const next=new T.DataTexture(grid.data,grid.width,grid.height,T.RGBAFormat,T.FloatType);texture.dispose();texture=next;uniforms.brumeLightGrid.value=texture;}
+  texture.minFilter=texture.magFilter=T.NearestFilter;texture.generateMipmaps=false;texture.needsUpdate=true;
   uniforms.brumeGridOrigin.value.fromArray(grid.origin);uniforms.brumeGridSize.value.fromArray(grid.dimensions);
   uniforms.brumeGridCell.value=grid.cell;uniforms.brumeGridWidth.value=grid.width;uniforms.brumeGridEnabled.value=grid.sources?1:0;
   rebuilds++;return true;
@@ -129,5 +130,5 @@ export function createSpatialLights(maxTextureSize=2048){
   material.onBeforeCompile=function(shader,renderer){before.call(this,shader,renderer);injectSpatialLighting(shader,uniforms)};
   material.customProgramCacheKey=()=>key+'|brume-spatial-lights-v1';material.needsUpdate=true;
  }
- return {apply,update,uniforms,stats:()=>({spatialLightSources:grid?.sources||0,spatialLightCells:grid?.occupied||0,spatialLightOverflow:grid?.overflow||0,spatialLightRebuilds:rebuilds}),dispose(){texture.dispose()}};
+ return {apply,update,uniforms,stats:()=>({spatialLightSources:grid?.sources||0,spatialLightCells:grid?.occupied||0,spatialLightOverflow:grid?.overflow||0,spatialLightRebuilds:rebuilds,spatialLightTextureReuses:textureReuses}),dispose(){texture.dispose()}};
 }
