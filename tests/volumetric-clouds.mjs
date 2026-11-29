@@ -7,7 +7,13 @@ for(const [x,y,z] of [[0,4,0],[131072.125,42,131072.375],[262130.999,70,262130.1
  assert(origin.cell.every(Number.isInteger));
  assert(origin.fraction.every(f=>f>=0&&f<1));
  const expected=[(x+time*wind*.24)*CLOUD_NOISE_SCALE,y*CLOUD_NOISE_SCALE,(z+time*wind*.11)*CLOUD_NOISE_SCALE];
- for(let i=0;i<3;i++)assert.equal(origin.cell[i]+origin.fraction[i],expected[i]);
+ // Recombining floor(q) and q-floor(q) can lose a few ULPs near zero,
+ // especially for negative coordinates. Keep a machine-precision bound.
+ for(let i=0;i<3;i++){
+  const reconstructed=origin.cell[i]+origin.fraction[i];
+  const tolerance=4*Number.EPSILON*Math.max(1,Math.abs(expected[i]));
+  assert(Math.abs(reconstructed-expected[i])<=tolerance,'cloud origin reconstruction');
+ }
  const next=cloudSamplingOrigin({x:x+.001,y,z},time,wind);
  assert(Math.abs((next.cell[0]-origin.cell[0])+(next.fraction[0]-origin.fraction[0])-.001*CLOUD_NOISE_SCALE)<1e-10);
 }
