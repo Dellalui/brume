@@ -1,3 +1,4 @@
+import {createSurfaceSectors,horizonSurfaceSpecs} from './surface-sectors.mjs';
 import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
@@ -150,9 +151,16 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const naturalVegetation=createBiomeVegetation(group,setupBiomeMaterial),foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
+ const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true});let stagedPlan=null;
+ function prepare(opts,region,plan,key){
+  if(opts.map.terrainGenerator?.version!==5)return true;
+  if(stagedPlan?.plan!==plan||stagedPlan.key!==key)stagedPlan={plan,key,specs:plan.packedSectors||horizonSurfaceSpecs(plan,opts.map.environment?.season)};
+  if(surfaces.prepare(opts.map,key,stagedPlan.specs))return true;
+  surfaces.advance(1,1.5);return false;
+ }
  let state=null,proxyState=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
  function clearTerrain(){
-  naturalVegetation.clear();
+  surfaces.clear();stagedPlan=null;naturalVegetation.clear();
   for(const m of [...group.children])if(!m.userData.horizonProxy){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.();}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
  }
@@ -162,15 +170,21 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  function clear(){clearTerrain();clearProxies();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null){
   const map=opts.map;
-  if(!radius||!region){if(!state)return false;clear();return true;}
+  if(!radius||!region){if(!state&&!stagedPlan)return false;clear();return true;}
   if(state&&state.map!==map)clear();
   const signature=preparedKey??horizonTerrainKey(opts,region,radius);
   const terrainChanged=!state||state.signature!==signature;
   let changed=false;
   const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
   if(terrainChanged){
-   clearTerrain();state={map,signature};counts.horizonBuilds++;changed=true;
    const plan=preparedPlan||horizonPlan(map,region,radius,edits,opts.localVideo?.lod);
+   if(map.terrainGenerator?.version===5){
+    if(state&&!state.sectorized)clearTerrain();
+    const specs=stagedPlan?.plan===plan&&stagedPlan.key===signature?stagedPlan.specs:plan.packedSectors||horizonSurfaceSpecs(plan,map.environment?.season);
+    surfaces.sync(map,signature,specs);stagedPlan=null;state={map,signature,sectorized:true,vegetationRects:plan.rects};counts.horizonBuilds++;changed=true;
+    Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
+   }else{
+   clearTerrain();state={map,signature};counts.horizonBuilds++;changed=true;
   if(plan.rects.length){
    const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
    const types=new T.InstancedBufferAttribute(new Float32Array(plan.rects.length),1);geo.setAttribute('surfaceGroundType',types);
@@ -192,6 +206,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
+  }
   if(map.terrainGenerator?.version===5&&state.vegetationRects){if(naturalVegetation.rebuild(map,state.vegetationRects,region.origin,Math.min(radius,320),3000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false))changed=true;}
   const proxyStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.objects.length,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
@@ -211,5 +226,5 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   const viewerChanged=foliage.updateViewer(camera);return changed||viewerChanged;
  }
- return {group,update,stats:()=>({...counts,...foliage.stats(),horizonBiomeVegetation:naturalVegetation.stats()}),dispose(){clear();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
+ return {group,update,prepare,pending:surfaces.pending,stats:()=>({...counts,...Object.fromEntries(Object.entries(surfaces.stats()).map(([k,v])=>['horizon'+k[0].toUpperCase()+k.slice(1),v])),...foliage.stats(),horizonBiomeVegetation:naturalVegetation.stats()}),dispose(){clear();surfaces.dispose();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }
