@@ -8,21 +8,43 @@ const batches=[...buildHorizonFoliageBatches(input)].filter(Boolean);
 assert(batches.length>=2,'spatial batches');
 const total=batches.reduce((n,b)=>n+b.triangles,0);assert(total>0&&total<=700000);
 for(const b of batches){assert(b.index.length===b.triangles*3);assert(foliageBatchTransfers(b).every(a=>a instanceof ArrayBuffer));assert(b.bounds.every(Number.isFinite));}
+// Every leafy tree must get a representation under a tight budget,
+// including the far end of the list. A deliberately bare tree stays bare.
+const crowded=Array.from({length:100},(_,i)=>tree('crowded'+i,100+i*2));
+const bare=tree('bare',500);bare.o.treeConfig={...bare.o.treeConfig,foliageStyle:'none'};
+const cover=[...buildHorizonFoliageBatches({...snapshotHorizonFoliage([...crowded,bare],opts,region),perTreeBudget:24})].filter(Boolean);
+const ids=new Set(cover.flatMap(b=>b.spans.map(s=>s.id)));
+assert(crowded.every(t=>ids.has(t.o.id)));assert(!ids.has('bare'));
+assert(cover.reduce((n,b)=>n+b.triangles,0)<=crowded.length*24);
 let worker,notified=0,warmed=0;
 const group=new T.Group(),layer=createHorizonFoliage(group,{workerFactory:()=>worker={postMessage(v){this.sent=v},terminate(){this.dead=true}},onReady:()=>notified++,preflight:{warm(ms){assert.equal(ms.length,1);assert.equal(ms[0].parent,null);warmed++;}}});
+const visibleIds=()=>new Set(group.children.filter(m=>m.visible).flatMap(m=>m.userData.horizonFoliageTreeIds));
+function complete(){
+ const w=worker,req=w.sent;assert.equal(req.protocol,HORIZON_FOLIAGE_PROTOCOL);
+ const results=[...buildHorizonFoliageBatches(req.input)].filter(Boolean);
+ const prior=warmed;for(const batch of results)w.onmessage({data:{id:req.id,protocol:req.protocol,batch}});
+ w.onmessage({data:{id:req.id,protocol:req.protocol,done:true}});
+ assert.equal(warmed,prior,'worker handler must not upload');
+ for(let i=0;i<Math.max(1,results.length);i++){const n=warmed;layer.advance();assert(warmed-n<=1);}
+}
 assert(layer.rebuild(trees,opts,region));assert.equal(group.children.length,0);
-const first=worker,req=first.sent;assert.equal(req.protocol,HORIZON_FOLIAGE_PROTOCOL);
-for(const batch of batches)first.onmessage({data:{id:req.id,protocol:req.protocol,batch}});
-first.onmessage({data:{id:req.id,protocol:req.protocol,done:true}});
-assert.equal(group.children.length,0,'worker handler must not upload');
-assert(layer.advance());assert.equal(group.children.length,1);assert.equal(warmed,1);
-assert.equal(layer.rebuild(trees,opts,region),false,'unchanged foliage survives unrelated proxy invalidation');
-while(layer.advance());assert.equal(layer.stats().horizonFoliageTriangles,total);
-assert.equal(warmed,batches.length);assert(notified>0);
-assert(layer.rebuild([trees[0]],opts,region));assert.equal(group.children.length,0);
-const second=worker.sent;
-assert(layer.rebuild([],opts,region));assert(worker.dead,'cancel stale running generation');
-worker.onmessage({data:{id:second.id,protocol:second.protocol,batch:batches[0]}});
+complete();assert(visibleIds().has('a'));const firstMesh=group.children.find(m=>m.userData.horizonFoliageTreeIds.includes('a'));
+complete();assert(visibleIds().has('b'));assert.equal(layer.stats().horizonFoliageTriangles,total);
+const shifted={origin:{x:16,y:0}};
+assert.equal(layer.rebuild(trees.map(t=>({...t,dist:t.dist-16})),opts,shifted),false,'small motion reuses stable sectors');
+const c=tree('c',370),w=worker;
+assert(layer.rebuild([...trees,c],opts,shifted));
+assert(visibleIds().has('a')&&visibleIds().has('b'),'keep unaffected canopy while worker runs');
+assert(group.children.includes(firstMesh));assert(!w.dead);
+assert(layer.rebuild([trees[0],c],opts,shifted));
+assert(!visibleIds().has('b'),'removed or near-resident tree is masked immediately');
+assert(visibleIds().has('a'));assert(!w.dead,'overlapping requests do not terminate the worker');
+complete();assert(visibleIds().has('a')&&visibleIds().has('c'));assert(!visibleIds().has('b'));
+while(layer.stats().horizonFoliagePending)complete();
+assert(group.children.includes(firstMesh));assert(notified>0);
+assert(layer.rebuild(trees,opts,region));const stale=worker.sent,staleWorker=worker;
+assert(layer.rebuild([],opts,region));assert(staleWorker.dead,'cancel wholly obsolete running generation');
+staleWorker.onmessage({data:{id:stale.id,protocol:stale.protocol,batch:batches[0]}});
 assert.equal(layer.advance(),false);assert.equal(group.children.length,0);layer.dispose();
 const fallback=createHorizonFoliage(new T.Group(),{workerFactory:()=>null,onReady:()=>{}});
 fallback.rebuild(trees,opts,region);assert.equal(fallback.stats().horizonFoliageTriangles,0);

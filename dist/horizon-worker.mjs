@@ -12,7 +12,7 @@ self.onmessage=({data})=>{
   let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
   if(plan.generationVersion===5){
    const packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius).map(s=>packHorizonSector(s,map.environment?.season,true));
-   const vegetationSites=biomeVegetationCandidates(map,plan.rects,region.origin,Math.min(radius,320));
+   const vegetationSites=biomeVegetationCandidates(map,plan.rects,region.origin,radius,true);
    // Do not structured-clone hundreds of thousands of raw terrain objects
    // as well as the packed geometry. The renderer only needs counts,
    // merged water rectangles and a small list of vegetation candidates.

@@ -4,7 +4,7 @@ import {hashSeed} from './terrain-generator.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
-import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
+import {treeFoliage,foliageGeometry,foliageMaterial,coarseCanopyGeometry} from './tree-foliage.mjs';
 export const FOREST_GRID=6;
 const GRID=FOREST_GRID;
 function hash(x,y,seed,salt=0){let h=Math.imul(x^seed,0x45d9f3b)^Math.imul(y+salt,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return (h^(h>>>16))>>>0}
@@ -39,21 +39,25 @@ export function forestFoliageLOD(distance,previous='high',site=''){
 // Candidate geometry depends only on the procedural terrain. Generate it in
 // the terrain worker; apply live edits, claims and object occupancy on the
 // renderer side, including changes made while a worker request is in flight.
-export function biomeVegetationCandidates(map,rects,origin,radius=320){
+export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=false){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
- const sites=[],density=g.vegetation/100,x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
+ const sites=[],density=g.vegetation/100,seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
  for(const r of rects){
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
    const site=at(i,j),{x,y}=site;
-   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||Math.hypot(x-origin.x,y-origin.y)>radius||site.roll>=biome.density*density)continue;
+   const dist=Math.hypot(x-origin.x,y-origin.y);
+   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||(horizon?Math.max(Math.abs(x-origin.x),Math.abs(y-origin.y)):dist)>radius||site.roll>=biome.density*density)continue;
+   // A deterministic, progressively thinner sample at extreme distance.
+   // Terrain uses a square horizon, so also cover its visible corners.
+   if(horizon&&dist>320&&hash(i,j,seed,211)/4294967296>(320/dist)**2)continue;
    sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle});
   }
  }
  return sites;
 }
-export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000){
+export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000,horizon=false){
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
  for(const o of map.objects||[]){
   if(!['block','tree','build_door','stairs','wall'].includes(o.type)||o.naturalTreeSite)continue;
@@ -64,10 +68,18 @@ export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxS
   const {x,y}=s,k=Math.floor(x)+','+Math.floor(y);
   return !occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))&&!(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y))&&map.ground?.[k]===undefined&&!map.floor?.[k]&&!map.blocks?.[k];
  });
- return sites.length>maxSites?sortSites(sites,origin).slice(0,maxSites):sites;
+ if(sites.length<=maxSites)return sites;
+ if(!horizon)return sortSites(sites,origin).slice(0,maxSites);
+ // Reserve coverage outside the old 320-unit ring. Select far sites by
+ // stable world hash, not nearest first (which would reintroduce a bare ring).
+ const inner=[],outer=[];for(const site of sites)(Math.hypot(site.x-origin.x,site.y-origin.y)<=320?inner:outer).push(site);
+ outer.sort((a,b)=>coverageOrder(a)-coverageOrder(b)||a.x-b.x||a.y-b.y);
+ const n=Math.min(outer.length,Math.floor(maxSites*.40)),near=sortSites(inner,origin).slice(0,maxSites-n);
+ return [...near,...outer.slice(0,maxSites-near.length)];
 }
-export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
- return filterBiomeVegetationSites(map,biomeVegetationCandidates(map,rects,origin,radius),origin,radius,maxSites);
+const coverageOrder=s=>hash(Math.floor(s.x),Math.floor(s.y),0x7d4b13,401);
+export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000,horizon=false){
+ return filterBiomeVegetationSites(map,biomeVegetationCandidates(map,rects,origin,radius,horizon),origin,radius,maxSites,horizon);
 }
 // Use the same species and growth grammar as the tree workshop. These
 // profiles are chosen by biome; no generated site stores a separate graph.
@@ -117,7 +129,7 @@ export function distantTreeGraph(graph,limit=24){
  return validTreeGraph(reduced)?reduced:graph;
 }
 export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
-const LEVELS=['high','low','far','distant'];
+const LEVELS=['high','low','far','distant','horizon'];
 const triangles=g=>g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
  let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
@@ -153,22 +165,22 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    entry={tree,clusters:treeFoliage(tree),levels:new Map()};models.set(recipe.key,entry);
   }
   if(entry.levels.has(level))return entry.levels.get(level);
-  const {tree,clusters}=entry,config=tree.treeConfig,far=level==='far'||level==='distant';
+  const {tree,clusters}=entry,config=tree.treeConfig,far=level==='far'||level==='distant'||level==='horizon';
   const crown=splitTreeRoots(tree.treeGraph).graph;
-  const graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
+  const graph=far?distantTreeGraph(crown,level==='far'?26:level==='horizon'?6:14):crown;
   const wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
   // Same alpha-cutout leaf cards as user-planted trees, even at the far LOD.
   // The two remote tiers retain fewer cards/branch envelopes, never a solid crown.
   // Sample every crown envelope, including the outermost and upper ones.
   // Roots are only rendered on materialized trees, where they follow soil.
-  const leaves=foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
+  const leaves=level==='horizon'?coarseCanopyGeometry(T,clusters,config):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
   const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:woodMaterialsFor(config.material),leaf:leavesFor(config),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null){
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false){
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
-  const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites):biomeVegetationSites(map,rects,origin,radius,maxSites),origin);
+  const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
   const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
@@ -179,12 +191,17 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   // triangles on higher quality. Otherwise a handful of detailed nearby
   // crowns can consume the whole budget and leave a barren ring around them.
   // Leave a guaranteed quality reserve for the first trees around the camera.
-  const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[];
-  for(const s of sites){
+  const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[],outer=horizon?sites.filter(s=>Math.hypot(s.x-origin.x,s.y-origin.y)>320):[],inner=horizon?sites.filter(s=>Math.hypot(s.x-origin.x,s.y-origin.y)<=320):sites;
+  // Process a distributed remote sample before the inner trees. Bound
+  // remote cost separately, so close trees keep a detail reserve too.
+  outer.sort((a,b)=>coverageOrder(a)-coverageOrder(b)||a.x-b.x||a.y-b.y);
+  const outerBudget=Math.floor(coverageBudget*.38);let outerSpent=0;
+  for(const s of [...outer,...inner]){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const template=model(recipe,'distant');
-    if(triangleCount+template.triangles>coverageBudget)continue;
+    const remote=horizon&&dist>320,template=model(recipe,horizon?'horizon':'distant');
+    if(triangleCount+template.triangles>coverageBudget||remote&&outerSpent+template.triangles>outerBudget)continue;
+    if(remote)outerSpent+=template.triangles;
     triangleCount+=template.triangles;count++;
     planned.push({s,recipe,dist,template});
    }else if(s.kind==='cactus'){
@@ -193,9 +210,10 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
+  planned.sort((a,b)=>a.dist-b.dist);
   for(const p of planned){
-   const wanted=casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
-   for(let lod=wanted;lod<3;lod++){
+   const wanted=horizon&&p.dist>320?4:casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
+   for(let lod=wanted;lod<(horizon?4:3);lod++){
     const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
     if(triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;break}
    }
