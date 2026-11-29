@@ -4,12 +4,14 @@ import {normalizeGeneration,primeNaturalTerrain,generatedGroundValue} from '../d
 import {deriveLiquids,createLiquidCache,liquidMeshData,liquidVolumeAt} from '../dist/liquid-flow.mjs';
 import {liquidMediumAt} from '../dist/liquid-medium.mjs';
 import {deriveReservoirFlood} from '../dist/reservoir-flood.mjs';
+import {fixture as renderFixture} from '../test-support/three-fixture.mjs';
+import {excavate} from '../dist/creative-tools.mjs';
 function fixture(head){
  const m=W.newMap('water-'+head,'Water',32,32);W.prepareBlocks(m);
- m.terrainGenerator=normalizeGeneration({version:5,seed:'reservoir-test-'+head});
+ m.terrainGenerator=normalizeGeneration({version:5,seed:'reservoir-test-'+head,vegetation:0});
  primeNaturalTerrain(m,0,0,32,32,i=>{
   const x=i%32,y=Math.floor(i/32),wet=x===10&&y===10,basin=x===13&&y===10;
-  return {height:wet?head-3:basin?head-4:head+2,water:wet?head:null,material:'grass'};
+  return {height:wet?head-3:basin?head-4:head+2,water:wet?head:null,material:'grass',biome:wet?'lake':'plains',tint:'#ffffff',temperature:.5,humidity:.5,erosion:.5,continentalness:.2,mountain:0,drainage:0};
  });
  return m;
 }
@@ -47,3 +49,21 @@ assert.equal(blocked.runs,0,'sealed opening stays dry');
 const bounded=deriveReservoirFlood({edits:['1,0'],active:(x,y)=>x>=0&&x<100&&y===0,naturalAt:x=>({height:-4,water:x===0?0:null}),blockedAt:()=>[],limit:2});
 assert.equal(bounded.runs,2);assert(bounded.limited);
 console.log('PASS: natural sea/lake frontier, dry-cache invalidation, connected cuts, dams, reopening, underpass pressure, immersion and bounded sparse intervals.');
+
+// Reproduce the actual construction stroke, not just the CPU solver.
+const map=fixture(6);Object.assign(map.camera,{mode:'fly',fly:{x:12,y:10,z:14},angle:0});
+const {r:renderer}=renderFixture();
+const opts={map,mode:'mj',building:true,selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],profileCapture:true,localVideo:{waterDecor:'off',horizon:'off'}};
+const render=()=>renderer.render(opts),surfaces=()=>renderer.debug().reliefGroup.children.filter(m=>m.userData.naturalWater&&m.userData.liquidSurface);
+render();assert.equal(surfaces().length,0);
+function cut(x,z){
+ const token=renderer.beginRemovalEdit(map,opts.terrainEpoch);assert(token);
+ assert(excavate(map,x,10,z));map.buildRevision=(map.buildRevision||0)+1;opts.terrainEpoch++;opts.lights=W.buildLights(map);
+ assert(renderer.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:[],objects:[],ground:1,groundColumns:[x+',10']}));
+ render();
+}
+cut(11,7);cut(11,6);assert.equal(surfaces().length,0);
+cut(11,5);assert(surfaces().length>0,'newly opened bank renders water in the same frame');assert.equal(renderer.stats().liquidReservoirRuns,1);
+cut(12,7);cut(12,6);cut(12,5);assert.equal(renderer.stats().liquidReservoirRuns,3,'opening the next bank extends the live mesh');
+renderer.dispose();
+console.log('PASS: actual manual excavation transaction republishes the connected water mesh immediately.');
