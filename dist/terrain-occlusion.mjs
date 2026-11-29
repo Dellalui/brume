@@ -66,18 +66,17 @@ export function createTerrainDepth(columns=64,rows=36){
 }
 // Frame-local visibility only. No change to world data, raycast, collision
 // or shadow-map contents. During a shadow update, retain every caster.
-export function createTerrainOcclusion(){
+export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,plateBudgetMs=1.5}={}){
  const raster=createTerrainDepth(),sphere=new T.Sphere(),eye=new T.Vector3(),hidden=[],plates=[];
  const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
  function begin(camera,roots,enabled,shadows){
   restore();for(const key in stats)stats[key]=0;
   if(!enabled||!camera.isPerspectiveCamera)return;
-  const start=performance.now();try{
+  const start=clock();try{
    camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
-   for(const root of roots)if(root.visible)for(const m of root.children){
+   for(const root of roots)if(root.visible&&root.position.lengthSq()===0&&root.quaternion.x===0&&root.quaternion.y===0&&root.quaternion.z===0&&root.quaternion.w===1&&root.scale.x===1&&root.scale.y===1&&root.scale.z===1)for(const m of root.children){
     if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)continue;
-    if(root.position.lengthSq()!==0||root.quaternion.angleTo(new T.Quaternion())>1e-8||root.scale.x!==1||root.scale.y!==1||root.scale.z!==1)continue;
     for(const p of m.userData.terrainOccluders){
      if(p.top!==undefined&&eye.y<=p.top+.02)continue;
      const x=(p.points[0]+p.points[6])*.5,y=(p.points[1]+p.points[7])*.5,z=(p.points[2]+p.points[8])*.5;
@@ -90,7 +89,7 @@ export function createTerrainOcclusion(){
    plates.sort((a,b)=>b.score-a.score);
    for(let i=0;i<Math.min(768,plates.length);i++){
     raster.add(plates[i].p);stats.terrainOcclusionPlates++;
-    if(raster.covered()===raster.total||i%16===15&&performance.now()-start>1.5)break;
+    if(raster.covered()===raster.total||i%16===15&&clock()-start>plateBudgetMs)break;
    }
    stats.terrainOcclusionCovered=raster.covered();
    if(!raster.covered())return;
@@ -109,11 +108,11 @@ export function createTerrainOcclusion(){
      }
      // Fail open under load. This experimental CPU pass must not become
      // the very streaming stall it is designed to remove.
-     if(stats.terrainOcclusionTested%32===0&&performance.now()-start>3)break outer;
+     if(stats.terrainOcclusionTested%32===0&&clock()-start>budgetMs)break outer;
     }
    }
   }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
-  finally{stats.terrainOcclusionMs=performance.now()-start;}
+  finally{stats.terrainOcclusionMs=clock()-start;}
  }
  return {begin,restore,stats:()=>({...stats})};
 }
