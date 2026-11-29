@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {foliageGeometry,foliageMaterial,treeFoliage,coarseCanopyGeometry} from './tree-foliage.mjs';
 import {foliageTextureKind} from './foliage-cards.mjs';
+import {canopyMaterial} from './canopy-impostor.mjs';
 import {normalizeLOD} from './render-detail.mjs';
 const MAX_TRIANGLES=700000;
 export function horizonFoliageBands(o,level,nearRadius=80){
@@ -64,13 +65,13 @@ function append(b,g,o,p,z,origin,bands){
  }
  for(const i of g.index.array)b.index.push(offset+i);
 }
-function pack({data,config,casts,sector,origin,spans}){
+function pack({data,config,casts,sector,origin,spans,canopy}){
  const attributes=Object.fromEntries(ATTRS.map(([k])=>[k,new Float32Array(data[k])]));
  const index=data.position.length/3<=65536?new Uint16Array(data.index):new Uint32Array(data.index);
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  // Both card layouts must be covered, including enlarged fading cards.
  for(const a of [attributes.position,attributes.horizonLowPosition])for(let i=0;i<a.length;i+=3)for(let j=0;j<3;j++){const v=a[i+j];if(v<min[j])min[j]=v;if(v>max[j])max[j]=v;}
- return {attributes,index,bounds:[...min,...max],triangles:index.length/3,config,casts,sector,origin,spans};
+ return {attributes,index,bounds:[...min,...max],triangles:index.length/3,config,casts,sector,origin,spans,canopy};
 }
 export function foliageBatchTransfers(batch){return [...Object.values(batch.attributes).map(a=>a.buffer),batch.index.buffer]}
 export function snapshotHorizonFoliage(trees,opts,region){
@@ -83,19 +84,19 @@ export function* buildHorizonFoliageBatches({trees,near,level,origin,perTreeBudg
  for(const {o,p,z,dist}of trees){
   const clusters=treeFoliage(o);if(!clusters.length){yield null;continue;}
   const bands=horizonFoliageBands(o,level,near),config=o.treeConfig;
-  let quality=horizonFoliageQuality(dist,bands),g=foliageGeometry(T,clusters,config,quality);
+  let canopy=false,quality=horizonFoliageQuality(dist,bands),g=foliageGeometry(T,clusters,config,quality);
   while(g.index.count/3>perTreeBudget&&quality!=='horizon-far'){
    g.dispose();quality=quality==='horizon-high'?'horizon-low':quality==='horizon-low'?'horizon-mid':'horizon-far';g=foliageGeometry(T,clusters,config,quality);
   }
   // Never exhaust the budget on nearby crowns and leave bare distant
   // trunks. Every leafy tree gets a bounded share, with real cutout cards
   // from its surviving crown envelopes as the cheapest representation.
-  if(g.index.count/3>perTreeBudget){g.dispose();g=coarseCanopyGeometry(T,clusters,config,true);}
+  if(g.index.count/3>perTreeBudget){g.dispose();g=coarseCanopyGeometry(T,clusters,config,true);canopy=true;}
   const n=g.index.count/3;
   if(n>perTreeBudget){g.dispose();yield null;continue;}
-  const casts=o.shadow!==false&&config.foliageShadow!=='off',sector=Math.floor(p.x/SECTOR_SIZE)+','+Math.floor(p.y/SECTOR_SIZE),key=sector+'|'+foliageTextureKind(config)+'|'+Number(casts);
+  const casts=o.shadow!==false&&config.foliageShadow!=='off',sector=Math.floor(p.x/SECTOR_SIZE)+','+Math.floor(p.y/SECTOR_SIZE),key=sector+'|'+foliageTextureKind(config)+'|'+Number(casts)+'|'+Number(canopy);
   if(bins.has(key)&&bins.get(key).data.index.length/3+n>BATCH_TRIANGLES){const batch=pack(bins.get(key));bins.delete(key);yield batch;}
-  if(!bins.has(key))bins.set(key,{data:bin(),config,casts,sector,origin,spans:[]});
+  if(!bins.has(key))bins.set(key,{data:bin(),config,casts,sector,origin,spans:[],canopy});
   const entry=bins.get(key),start=entry.data.index.length;
   append(entry.data,g,o,p,z,origin,bands);entry.spans.push({id:o.id,start,count:entry.data.index.length-start});g.dispose();
   if(entry.data.index.length/3>=BATCH_TRIANGLES){bins.delete(key);yield pack(entry);}
@@ -113,9 +114,9 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
  function remove(entry){if(!entry)return;for(const {mesh}of entry.meshes){group.remove(mesh);mesh.geometry.dispose();}}
  function cancel(){serial++;if(job?.active){worker?.terminate();worker=null;}if(job)remove(job);job=null;}
  function clear(){cancel();for(const entry of live.values())remove(entry);live.clear();wanted.clear();requestKey=null;}
- function material(config){
-  const kind=foliageTextureKind(config);if(materials.has(kind))return materials.get(kind);
-  const color=foliageMaterial(T,config),depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking}),distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
+ function material(config,canopy=false){
+  const kind=foliageTextureKind(config)+'|'+Number(canopy);if(materials.has(kind))return materials.get(kind);
+  const color=canopy?canopyMaterial(T,config,'broadleaf'):foliageMaterial(T,config),depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking}),distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
   for(const m of [color,depth,distance]){m.shadowSide=T.DoubleSide;applyHorizonFoliageFade(m,uniforms);}
   const entry={color,depth,distance};materials.set(kind,entry);return entry;
  }
@@ -125,7 +126,7 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   // than discarding their unaffected neighbors at the streaming boundary.
   g.setIndex(new T.BufferAttribute(batch.index.slice(),1));
   g.boundingBox=new T.Box3(new T.Vector3(...batch.bounds.slice(0,3)),new T.Vector3(...batch.bounds.slice(3)));g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
-  const m=material(batch.config),mesh=new T.Mesh(g,m.color);mesh.position.set(batch.origin.x,0,batch.origin.y);
+  const m=material(batch.config,batch.canopy),mesh=new T.Mesh(g,m.color);mesh.position.set(batch.origin.x,0,batch.origin.y);
   mesh.customDepthMaterial=m.depth;mesh.customDistanceMaterial=m.distance;mesh.castShadow=batch.casts;mesh.receiveShadow=true;
   mesh.userData.horizonProxy=true;mesh.userData.horizonFoliage=true;mesh.userData.horizonFoliageSector=batch.sector;mesh.raycast=()=>{};
   preflight?.warm([mesh]);return {mesh,batch,mask:null,triangles:batch.triangles};
