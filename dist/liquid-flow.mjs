@@ -11,11 +11,12 @@ export const MAX_FLOW_CELLS=12000;
 const EPS=0.000001,SIDES=[[1,0],[-1,0],[0,1],[0,-1]],OUTLET_SEARCH=3;
 export const isLiquid=k=>k==='water'||k==='lava';
 const col=(x,y)=>x+','+y,slot=(x,y,z)=>x+','+y+','+Math.round(z*2),aligned=n=>Math.abs(n-Math.round(n))<EPS;
-export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
+export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=null){
  const sources=[],finiteSources=[],irregular=[],flows=new Map(),slots=new Map(),columns=new Map(),bins=new Map(),groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
  const active=(x,y)=>W.activeCell(map,x,y);
  const visible=(id,secret=false)=>groups.get(id)!==false&&(!secret||mode==='mj');
- const record=(x,y,z,h,kind,object=null,finite=false)=>{if(!active(x,y))return;const s={x,y,z,h,kind,source:true,remaining:LIQUID_RANGE[kind]+1,object,style:normalizeLiquidStyle(kind,object?.liquidStyle)};(finite?finiteSources:sources).push(s);};
+ const touch=(x,y)=>dependencies?.add(col(x,y));
+ const record=(x,y,z,h,kind,object=null,finite=false)=>{touch(x,y);if(!active(x,y))return;const s={x,y,z,h,kind,source:true,remaining:LIQUID_RANGE[kind]+1,object,style:normalizeLiquidStyle(kind,object?.liquidStyle)};(finite?finiteSources:sources).push(s);};
  for(const [k,column] of Object.entries(map.blocks||{})){
   const [x,y]=k.split(',').map(Number);
   for(const [base,kind] of Object.entries(column)){
@@ -60,11 +61,11 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   }
   return columns.get(k);
  };
- const terrainEmpty=(x,y,z)=>active(x,y)&&z>=minBlockHeight(map)-EPS&&z+.5<=maxBlockHeight(map)+EPS&&z>=W.groundAt(map,x,y)-EPS&&!blockedSpans(x,y).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z);
+ const terrainEmpty=(x,y,z)=>{touch(x,y);return active(x,y)&&z>=minBlockHeight(map)-EPS&&z+.5<=maxBlockHeight(map)+EPS&&z>=W.groundAt(map,x,y)-EPS&&!blockedSpans(x,y).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z)};
  const naturalColumns=new Map(),naturalAt=(x,y)=>{
   const k=col(x,y);if(!naturalColumns.has(k))naturalColumns.set(k,generatedGroundValue(map,x,y));return naturalColumns.get(k);
  };
- const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit}):null;
+ const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
  const spillSlots=spill?createLiquidRuns(spill.cells):null;
  const naturalOccupied=(x,y,z)=>{if(!generated)return false;const g=naturalAt(x,y);return g.water!==null&&z<g.water-EPS&&z+.5>g.height+EPS;};
  const fluidEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!spillSlots?.at(x,y,z)&&!naturalOccupied(x,y,z);
@@ -370,26 +371,43 @@ function sameLiquidResult(a,b){
  const metadata=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='cells'&&k!=='irregular'));
  return JSON.stringify(metadata(a))===JSON.stringify(metadata(b))&&a.cells.every((v,i)=>sameRecord(v,b.cells[i]))&&a.irregular.every((v,i)=>sameRecord(v,b.irregular[i]));
 }
-// A fixed solid addition outside the visited fluid and its outlet-search
-// halo cannot change an unlimited ordinary source flow. Finite volumes,
-// irregular sources, active reservoir floods and capped solves use the
-// exact conservative path. Cache sparse bins, not the world's volume.
-function sourceDependencyBins(result){
- if(result.limited||result.finite||result.reservoir?.runs||result.irregular.length||!result.sourceCount)return null;
- return new Set(result.cells.map(b=>Math.floor(b.x/16)+','+Math.floor(b.y/16)));
-}
+// Exact dependencies include rejected probes, not merely wet cells. A
+// fixed solid addition can obstruct the solution only where its footprint
+// meets a previously queried column. New sources always run the solver.
 function outsideSourceDependencies(c,added,W){
- if(!c.sourceBins||!c.fixedStructures)return false;
+ if(!c.dependencies||!c.fixedStructures||!c.result.cells.length||c.result.limited||c.result.finite||c.result.irregular.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
  return added.every(o=>{
-  const b=W.bounds(o),halo=OUTLET_SEARCH+1;
-  const x0=Math.floor((b.x-halo)/16),x1=Math.floor((b.x+b.w+halo)/16),y0=Math.floor((b.y-halo)/16),y1=Math.floor((b.y+b.h+halo)/16);
+  const b=W.bounds(o),x0=Math.floor(b.x-EPS),x1=Math.floor(b.x+b.w+EPS),y0=Math.floor(b.y-EPS),y1=Math.floor(b.y+b.h+EPS);
   if(![x0,x1,y0,y1].every(Number.isFinite)||(x1-x0+1)*(y1-y0+1)>4096)return false;
-  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(c.sourceBins.has(x+','+y))return false;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(c.dependencies.has(col(x,y)))return false;
   return true;
  });
 }
+// The solver records even rejected outlet/frontier probes. A verified
+// terrain-only removal outside those dependencies cannot alter the old
+// solution, unless it creates a NEW implicit-reservoir seed. Check the
+// edited bank and all four neighbours against the current natural head.
+function outsideRemovalDependencies(c,map,W,edit){
+ const changes=edit.changes;
+ if(!c?.dependencies||!c.fixedStructures||!changes||changes.objects?.length!==0||!Array.isArray(changes.voxels)||!Array.isArray(changes.groundColumns)||changes.groundColumns.length!==changes.ground||c.result.limited||c.result.finite||c.result.irregular.length||!c.result.cells.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
+ const keys=new Set(changes.groundColumns);
+ for(const id of [...changes.voxels,...(changes.addedVoxels||[])])keys.add(id.split(',').slice(0,2).join(','));
+ if(!keys.size||keys.size>512)return false;
+ const generated=hasGeneratedTerrain(map),samples=new Map();
+ const sample=(x,y)=>{const k=col(x,y);if(!samples.has(k))samples.set(k,W.activeCell(map,x,y)?generatedGroundValue(map,x,y):null);return samples.get(k);};
+ const wet=g=>g&&Number.isFinite(g.water)&&g.height<g.water-EPS;
+ const seed=(a,b)=>wet(a)&&b&&!wet(b)&&b.height<a.water-EPS;
+ for(const k of keys){
+  const [x,y]=k.split(',').map(Number);
+  if(!Number.isInteger(x)||!Number.isInteger(y)||c.dependencies.has(k))return false;
+  // Changes at a previously unvisited bank can create a new independent
+  // flood. Existing explored or potentially blocked banks are in deps.
+  if(generated){const a=sample(x,y);for(const [dx,dy]of SIDES){const b=sample(x+dx,y+dy);if(seed(a,b)||seed(b,a))return false;}}
+ }
+ return true;
+}
 export function createLiquidCache(){
- const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0;
+ const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0;
  const get=(map,W,mode,edit=null)=>{
   const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
@@ -399,13 +417,15 @@ export function createLiquidCache(){
   // Non-liquid additions cannot open a dry reservoir; removals can.
   const placement=verified&&edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount+edit.addedObjects.length&&edit.addedObjects.every(o=>o.type==='block'&&Number.isFinite(o.baseZ)&&!isLiquid(o.material));
   const remote=placement&&outsideSourceDependencies(c,edit.addedObjects,W);
-  const reuse=remote||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map));
-  if(remote)remoteReuses++;if(!reuse)solves++;
-  const next=reuse?c.result:deriveLiquids(map,W,mode);
+  const removal=verified&&!edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.floor===map.floor&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount&&outsideRemovalDependencies(c,map,W,edit);
+  const reuse=remote||removal||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map));
+  if(remote)remoteReuses++;if(removal)removalReuses++;if(!reuse)solves++;
+  const dependencies=reuse?c.dependencies:new Set();
+  const next=reuse?c.result:deriveLiquids(map,W,mode,MAX_FLOW_CELLS,dependencies);
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableResult=!reuse&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
   if(stableResult)stableResults++;
-  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),sourceBins:result===c?.result?c.sourceBins:sourceDependencyBins(result),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
- get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults});return get;
+ get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses});return get;
 }
