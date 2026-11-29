@@ -1,7 +1,7 @@
 import * as W from './world.mjs';
 import {environmentSettings,environmentLight} from './environment.mjs';
 import {WEATHER_PRESETS,applyWeatherPreset} from './weather-presets.mjs';
-import {TERRAIN_PRESETS,TERRAIN_COLORS,createTerrainGenerator,sampleGeneratedTerrain} from './terrain-generator.mjs';
+import {TERRAIN_PRESETS,TERRAIN_COLORS,createTerrainGenerator,sampleGeneratedTerrain,landmassScale} from './terrain-generator.mjs';
 const skyPresets=[
  ['natural','Naturel','#5286b5','#d9e3e0','#f1f1e9'],
  ['twilight','Crépusculaire','#695084','#e5a786','#f0b9b4'],
@@ -46,7 +46,7 @@ export function mountWorldCreator(doc){
  function draw(){
   frame=0;const g=config();if(!g)return;
   const d=dims(),ctx=preview.getContext('2d'),w=preview.width,h=preview.height;
-  const spanX=d.infinite?Math.max(512,g.scale*4):d.w,spanY=d.infinite?spanX*h/w:d.h,ox=d.infinite?d.x-spanX/2:0,oy=d.infinite?d.y-spanY/2:0;
+  const spanX=d.infinite?Math.max(512,landmassScale(g)*4):d.w,spanY=d.infinite?spanX*h/w:d.h,ox=d.infinite?d.x-spanX/2:0,oy=d.infinite?d.y-spanY/2:0;
   const img=ctx.createImageData(w,h);
   let wet=0,min=Infinity,max=-Infinity;
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -56,7 +56,7 @@ export function mountWorldCreator(doc){
    img.data[i]=Math.round((n>>16&255)*shade);img.data[i+1]=Math.round((n>>8&255)*shade);img.data[i+2]=Math.round((n&255)*shade);img.data[i+3]=255;
   }
   ctx.putImageData(img,0,0);const px=(d.x-ox)/spanX*w,py=(d.y-oy)/spanY*h;ctx.strokeStyle='#f9e7b7';ctx.lineWidth=1;ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(px-6,py);ctx.lineTo(px+6,py);ctx.moveTo(px,py-6);ctx.lineTo(px,py+6);ctx.stroke();
-  el('newWorldPreviewInfo').textContent='Aperçu : '+Math.round(wet/(w*h)*100)+' % d’eau · relief '+min+' à '+max+' cases · repère : départ';
+  el('newWorldPreviewInfo').textContent='Aperçu : '+Math.round(wet/(w*h)*100)+' % d’eau · relief '+min+' à '+max+' cases · largeur de l’aperçu : '+Math.round(spanX)+' cases · repère : départ';
  }
  function refresh(){
   const generated=terrain.value==='generated';el('newWorldGeneration').hidden=!generated;

@@ -12,7 +12,7 @@ import {fixture} from '../test-support/three-fixture.mjs';
 const flat=W.newMap('flat','Flat',32,24);configureNewWorld(flat,{appearance:{enabled:false}});
 assert(!hasGeneratedTerrain(flat));assert.equal(W.groundAt(flat,1,1),0);assert.equal(flat.environment.enabled,false);
 const map=W.newInfiniteMap('gen','Generated'),{x,y}=W.mapSpawn(map);
-const g=createTerrainGenerator({preset:'continents',seed:'brume-test',scale:96,ocean:48},x,y);
+const g=createTerrainGenerator({version:1,preset:'continents',seed:'brume-test',scale:96,ocean:48},x,y);
 configureNewWorld(map,{generation:g,appearance:{zenith:'#123456',horizon:'#654321',cloudColor:'#c1d2e3',weather:'rain'}});
 assert(hasGeneratedTerrain(map));assert.equal(generationLabel(map),'Continents');assert.equal(map.chunks.length,0);assert.deepEqual(map.blocks,{});
 assert.equal(map.environment.zenith,'#123456');assert.equal(map.environment.weather,'rain');

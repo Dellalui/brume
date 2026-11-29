@@ -7,7 +7,7 @@ import {createNaturalOceanMaterial,naturalWaterMesh} from '../dist/natural-water
 import {createRenderRegion} from '../dist/render-region.mjs';
 import {createReliefStream} from '../dist/relief-stream.mjs';
 const map=W.newInfiniteMap('stream','Stream');W.prepareBlocks(map);const {x,y}=W.mapSpawn(map);
-map.terrainGenerator=createTerrainGenerator({seed:'stream'},x,y);
+map.terrainGenerator=createTerrainGenerator({version:1,seed:'stream'},x,y);
 const opts={map,terrainEpoch:1,localVideo:{lod:'1'}},cam=new T.PerspectiveCamera(),region=dx=>{cam.position.set(x+dx,15,y);return createRenderRegion(cam,map)};
 const a=region(0),b=region(32),c=region(64);
 let worker,notified=0,posts=0;

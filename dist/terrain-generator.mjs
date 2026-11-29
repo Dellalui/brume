@@ -1,23 +1,27 @@
 import FastNoiseLite from './vendor/fast-noise-lite.mjs';
-// Generation v1: only a seed and parameters are persistent. Natural columns
-// are implicit solid heightfields; edits override the absolute surface height.
-export const GENERATOR_VERSION=1;
+// Natural columns are implicit solid heightfields; edits override the absolute
+// surface height. Version 1 must remain bit-for-bit stable for saved worlds.
+export const GENERATOR_VERSION=2;
+export const LANDMASS_SCALE=4;
 export const TERRAIN_PRESETS=Object.freeze([
- {id:'continents',label:'Continents',scale:320,ocean:45,relief:65,roughness:45,lakes:30},
- {id:'archipelago',label:'Archipels',scale:150,ocean:68,relief:50,roughness:55,lakes:15},
+ {id:'continents',label:'Continents',scale:420,ocean:45,relief:65,roughness:45,lakes:30},
+ {id:'archipelago',label:'Archipels',scale:250,ocean:62,relief:50,roughness:55,lakes:15},
  {id:'mountains',label:'Montagnes',scale:220,ocean:12,relief:100,roughness:65,lakes:20},
  {id:'plains',label:'Grandes plaines',scale:420,ocean:15,relief:22,roughness:25,lakes:35},
  {id:'lakes',label:'Pays des lacs',scale:240,ocean:25,relief:38,roughness:35,lakes:85}
 ].map(Object.freeze));
+const LEGACY_PRESETS=TERRAIN_PRESETS.map(p=>p.id==='continents'?{...p,scale:320}:p.id==='archipelago'?{...p,scale:150,ocean:68}:p);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 const number=(v,d,a,b)=>v!==''&&v!==null&&Number.isFinite(Number(v))?clamp(Math.round(Number(v)),a,b):d;
 export function hashSeed(seed){let h=2166136261;for(const c of String(seed)){h=Math.imul(h^c.charCodeAt(0),16777619)}return h|0}
 export function normalizeGeneration(input={}){
- const p=TERRAIN_PRESETS.find(p=>p.id===input.preset)||TERRAIN_PRESETS[0];
- return {version:GENERATOR_VERSION,preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
+ const version=input.version===1?1:GENERATOR_VERSION,presets=version===1?LEGACY_PRESETS:TERRAIN_PRESETS;
+ const p=presets.find(p=>p.id===input.preset)||presets[0];
+ return {version,preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
 }
-export const hasGeneratedTerrain=map=>map?.terrainGenerator?.version===GENERATOR_VERSION;
+export const hasGeneratedTerrain=map=>map?.terrainGenerator?.version===1||map?.terrainGenerator?.version===GENERATOR_VERSION;
+export const landmassScale=g=>g.scale*(g.version===1?1:LANDMASS_SCALE);
 const contexts=new WeakMap();
 function noise(seed,freq,octaves=1,ridged=false){
  const n=new FastNoiseLite(seed);n.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);n.SetFrequency(freq);
@@ -26,19 +30,26 @@ function noise(seed,freq,octaves=1,ridged=false){
 }
 function context(g){
  let c=contexts.get(g);if(c)return c;
- const s=hashSeed(g.seed),f=1/g.scale;
- c={continent:noise(s,f,3),warpX:noise(s^0x1a2b3c4d,f*1.2,2),warpY:noise(s^0x4a6e2f13,f*1.2,2),hills:noise(s^0x235fa0d1,f*4,3),ridge:noise(s^0x71b49a23,f*2.8,4,true),basin:noise(s^0x565a3301,f*3.5,2),detail:noise(s^0x33761b22,f*22,2),chunks:new Map()};
+ const s=hashSeed(g.seed),f=1/g.scale,legacy=g.version===1,coastFrequency=legacy?f:f/LANDMASS_SCALE;
+ // Macro noise controls land/sea; regional and detail noise still control
+ // relief at their original frequencies. Fewer macro octaves avoid splitting
+ // every coast into a chain of miniature islands.
+ c={continent:noise(s,coastFrequency,legacy?3:2),warpX:noise(s^0x1a2b3c4d,coastFrequency*1.2,2),warpY:noise(s^0x4a6e2f13,coastFrequency*1.2,2),hills:noise(s^0x235fa0d1,f*4,3),ridge:noise(s^0x71b49a23,f*2.8,4,true),basin:noise(s^0x565a3301,f*3.5,2),detail:noise(s^0x33761b22,f*22,2),chunks:new Map()};
  contexts.set(g,c);return c;
 }
 // Sample at absolute integer cell centers. No chunk-local seed or wrapping.
 function rawHeight(g,x,y){
  const c=context(g),px=x-g.originX+g.offsetX,py=y-g.originY+g.offsetY;
- const wx=px+c.warpX.GetNoise(px,py)*g.scale*.23,wy=py+c.warpY.GetNoise(px,py)*g.scale*.23;
+ const macro=landmassScale(g);
+ const wx=px+c.warpX.GetNoise(px,py)*macro*.23,wy=py+c.warpY.GetNoise(px,py)*macro*.23;
+ // Keep the old terrain exactly; new worlds warp the large coastline
+ // separately from the smaller hills so relief is not stretched fourfold.
+ const rx=g.version===1?wx:px,ry=g.version===1?wy:py;
  // Offset moves the land/sea threshold; a proportion slider is a target,
  // not a promise of an exact area on every bounded map.
  const coast=c.continent.GetNoise(wx,wy)+(50-g.ocean)*.012;
  const inland=smooth(-.025,.40,coast),relief=g.relief/100,rough=g.roughness/100;
- const hills=c.hills.GetNoise(wx,wy),ridge=clamp((c.ridge.GetNoise(wx,wy)+1)*.5,0,1);
+ const hills=c.hills.GetNoise(rx,ry),ridge=clamp((c.ridge.GetNoise(rx,ry)+1)*.5,0,1);
  const land=2+inland*(relief*(5+16*Math.pow(ridge,1.7))+(hills*3+2)*rough);
  const seabed=-1-11*smooth(0,.7,-coast);
  let h=lerp(seabed,land,smooth(-.10,.12,coast));
@@ -49,8 +60,7 @@ function rawHeight(g,x,y){
  h+=c.detail.GetNoise(px,py)*rough*(.25+inland*.9);
  return clamp(h,-12,24);
 }
-// Preserve the exact v1 column generation and all saved edits. Only the
-// visual horizon uses continuous samples rather than quantized cell centers.
+// Both versions share the same sampler across the preview, gameplay and LOD.
 export function sampleSmoothHeight(g,x,y){return rawHeight(g,x,y);}
 export function sampleGeneratedTerrain(g,x,y){
  const height=clamp(Math.round(rawHeight(g,Math.floor(x)+.5,Math.floor(y)+.5)*2)/2,-12,24)||0;
@@ -71,11 +81,11 @@ export function createTerrainGenerator(input,originX,originY){
  const g=normalizeGeneration({...input,originX,originY,offsetX:0,offsetY:0});
  // Pick a deterministic dry starting area without flattening the landscape.
  // For an all-ocean configuration, a dry start is not always possible.
- const candidates=[[0,0]];
- for(let ring=1;ring<=5;ring++)for(let j=-ring;j<=ring;j++)for(let i=-ring;i<=ring;i++)if(Math.max(Math.abs(i),Math.abs(j))===ring)candidates.push([i,j]);
+ const candidates=[[0,0]],legacy=g.version===1,spawnStep=legacy?g.scale*.36:landmassScale(g)*.18;
+ for(let ring=1;ring<=(legacy?5:8);ring++)for(let j=-ring;j<=ring;j++)for(let i=-ring;i<=ring;i++)if(Math.max(Math.abs(i),Math.abs(j))===ring)candidates.push([i,j]);
  let chosen=[0,0],best=-Infinity;
  for(const [i,j]of candidates){
-  const ox=Math.round(i*g.scale*.36),oy=Math.round(j*g.scale*.36);
+  const ox=Math.round(legacy?i*g.scale*.36:i*spawnStep),oy=Math.round(legacy?j*g.scale*.36:j*spawnStep);
   const p=sampleGeneratedTerrain(g,originX+ox,originY+oy),score=p.height;
   if(score>best){best=score;chosen=[ox,oy]}
   if(p.height>=2&&p.height<=12&&[[2,0],[-2,0],[0,2],[0,-2]].every(([dx,dy])=>Math.abs(sampleGeneratedTerrain(g,originX+ox+dx,originY+oy+dy).height-p.height)<=1)){chosen=[ox,oy];break}

@@ -8,7 +8,7 @@ import {createRenderRegion} from '../dist/render-region.mjs';
 import {indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {fixture} from '../test-support/three-fixture.mjs';
 const map=W.newInfiniteMap('voxel-lod','Voxel LOD');W.prepareBlocks(map);const {x,y}=W.mapSpawn(map);
-map.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},x,y);
+map.terrainGenerator=createTerrainGenerator({version:1,seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},x,y);
 const cam=new T.PerspectiveCamera();cam.position.set(x,15,y);
 const region=createRenderRegion(cam,map),plan=horizonPlan(map,region,256,indexGroundEdits(map));
 assert(!plan.smooth&&plan.rects.length>1000&&plan.walls.length>1000);

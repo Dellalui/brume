@@ -3,7 +3,7 @@ import * as W from '../dist/world.mjs';
 import {createTerrainGenerator} from '../dist/terrain-generator.mjs';
 import {fixture} from '../test-support/three-fixture.mjs';
 const map=W.newInfiniteMap('aerial','Aerial');W.prepareBlocks(map);
-const {x,y}=W.mapSpawn(map);map.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72},x,y);
+const {x,y}=W.mapSpawn(map);map.terrainGenerator=createTerrainGenerator({version:1,seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72},x,y);
 map.camera.mode='fly';map.camera.fly={x,y:60,z:y};
 const opts={map,mode:'mj',building:true,selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'16',lod:'1'}};
 const {r}=fixture();r.render(opts);const d=r.debug(),ground=d.horizon.children.find(m=>m.userData.horizonGround),builds=r.stats().horizonBuilds;

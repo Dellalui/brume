@@ -177,7 +177,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const {createTerrainGenerator}=await import('/dist/terrain-generator.mjs');
     const {createNaturalOceanMaterial}=await import('/dist/natural-water.mjs');
     const gm=W.newInfiniteMap('generated-gpu','Generated');W.prepareBlocks(gm);const s=W.mapSpawn(gm);
-    gm.terrainGenerator=createTerrainGenerator({seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},s.x,s.y);
+    gm.terrainGenerator=createTerrainGenerator({version:1,seed:'webgl-coast',preset:'archipelago',scale:96,ocean:72,relief:70},s.x,s.y);
     const gs=new T.Scene();gs.background=new T.Color(0xff00ff);gs.add(new T.AmbientLight(0xffffff,2));
     const fm=new T.MeshStandardMaterial({roughness:1}),wm=new T.MeshStandardMaterial({color:'#795b37'}),water=createNaturalOceanMaterial({value:4});
     globalThis.Image=undefined;lib.apply(fm,{kind:'grass',face:'ground',projection:'ground',terrain:true,farTexture:true});globalThis.Image=image;fm.map=tex;
