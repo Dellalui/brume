@@ -26,3 +26,12 @@ assert.equal(retained.entries().get('b').value,b2);assert(!attached2.has(c2));as
 retained.cancel();assert(disposed2.includes(c2));assert(attached2.has(b2));
 retained.prepare(m,'later',[s('z')]);retained.advance();retained.prepare({},'other-map',[s('z')]);assert(disposed2.some(v=>v.key==='z'));retained.clear();assert.equal(attached2.size,0);
 assert.equal(new Set(disposed2).size,disposed2.length,'never dispose a staged mesh twice');
+
+// Immediate updates may patch a live entry; background preparation must not.
+let released=[],shown=new Set(),patchCalls=0;
+const local=createSectorPublication({retainPrepared:2,deferDisposal:true,retainBytes:100,sizeOf:()=>10,clock:()=>0,build:s=>({key:s.key,signature:s.signature}),attach:e=>shown.add(e),detach:e=>shown.delete(e),dispose:e=>released.push(e),updateLive(e,s){patchCalls++;if(s.signature==='large')return false;e.signature=s.signature;return true;}});
+local.sync(m,'initial',[s('a'),s('b')]);const originalA=local.entries().get('a').value;
+local.prepare(m,'future',[s('a','future'),s('b')]);local.advance();assert.equal(originalA.signature,'a');assert.equal(patchCalls,0);
+local.sync(m,'edited',[s('a','small'),s('b')]);assert.equal(local.entries().get('a').value,originalA);assert.equal(originalA.signature,'small');assert.equal(local.stats().sectorPatches,1);
+local.sync(m,'big',[s('a','large'),s('b')]);assert(!shown.has(originalA));assert(!released.includes(originalA));assert.equal(local.pendingDisposal(),1);assert.equal(local.drain(1,1.5),1);assert(released.includes(originalA));
+local.clear();assert.equal(shown.size,0);assert.equal(local.pendingDisposal(),0);assert.equal(new Set(released).size,released.length);

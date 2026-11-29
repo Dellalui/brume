@@ -11,21 +11,45 @@ function binFor(bins,x,y,size){
  let s=bins.get(key);if(!s)bins.set(key,s={key,ox,oy,rects:[],pickRects:[],walls:[],tokens:[]});return s;
 }
 const ordered=bins=>[...bins.values()].sort((a,b)=>a.ox-b.ox||a.oy-b.oy);
-export function nearSurfaceSpecs(map,entries,region){
- const bins=new Map(),waterMask=naturalWaterOccupancy(map);
+// Exact dry-sector plans share immutable chunk descriptors. Water keeps
+// the original clipping and edge-depth checks on every invalidated window.
+const dryChunks=new WeakMap();
+function dryChunk(entry){let dry=dryChunks.get(entry);if(dry===undefined){dry=!entry.rects.some(r=>Number.isFinite(r.water));dryChunks.set(entry,dry);}return dry;}
+export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=naturalWaterOccupancy(map)){
+ const bins=new Map(),season=map.environment?.season;
  for(const [id,e]of entries){
   if(!e)continue;const [cx,cy]=id.split(',').map(Number),b=binFor(bins,cx*16,cy*16,NEAR_SURFACE_SIZE);
   const pickOnly=!!region?.terrainView&&!region.terrainView.chunks.has(id);
-  (pickOnly?b.pickRects:b.rects).push(...e.rects);const edge=[];if(!pickOnly&&e.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<16;i++)for(const k of [(cx*16-1)+','+(cy*16+i),(cx*16+i)+','+(cy*16-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);b.tokens.push([id,pickOnly,e.signature,edge]);
+  (b.chunks??=[]).push({id,entry:e,pickOnly});
  }
  return ordered(bins).map(b=>{
+  const dry=b.chunks.every(c=>c.pickOnly||dryChunk(c.entry)),old=cache?.get(b.key);
+  if(dry&&old?.dry&&old.season===season&&old.chunks.length===b.chunks.length&&b.chunks.every((c,i)=>c.id===old.chunks[i].id&&c.entry===old.chunks[i].entry&&c.pickOnly===old.chunks[i].pickOnly)){cache.delete(b.key);cache.set(b.key,old);return old;}
+  for(const {id,entry:e,pickOnly}of b.chunks){
+   (pickOnly?b.pickRects:b.rects).push(...e.rects);
+   const edge=[];
+   if(!pickOnly&&!dryChunk(e)){const [cx,cy]=id.split(',').map(Number);for(let i=-1;i<16;i++)for(const k of [(cx*16-1)+','+(cy*16+i),(cx*16+i)+','+(cy*16-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);}
+   b.tokens.push([id,pickOnly,e.signature,edge]);
+  }
   const edge=[];
-  if(b.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
-  const waterRects=clipNaturalWaterRects(b.rects,waterMask);
+  if(!dry)for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
+  const waterRects=dry?b.rects:clipNaturalWaterRects(b.rects,waterMask);
   const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water,r.waterPolygon||null]):null;
   if(cut)b.waterRects=waterRects;
-  b.signature=JSON.stringify([b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;return b;
+  b.signature=JSON.stringify([season,b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;
+  b.dry=dry;b.season=season;
+  if(cache){cache.delete(b.key);if(dry){cache.set(b.key,b);while(cache.size>32)cache.delete(cache.keys().next().value);}}
+  return b;
  });
+}
+export function createNearSurfacePlanner(){
+ let owner=null;const cache=new Map();let planHits=0;
+ return {specs(map,entries,region,mask=naturalWaterOccupancy(map)){
+  if(owner!==map){cache.clear();owner=map;}
+  const previous=new Set(cache.values()),specs=nearSurfaceSpecs(map,entries,region,cache,mask);
+  for(const s of specs)if(previous.has(s))planHits++;
+  return specs;
+ },stats:()=>({nearSurfacePlanHits:planHits}),clear(){owner=null;cache.clear();}};
 }
 export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
 export function horizonSurfaceSpecs(plan,season,radius=512,greedy=false){
@@ -41,13 +65,15 @@ export function horizonSurfaceSpecs(plan,season,radius=512,greedy=false){
 }
 const arrayMatrix=(a,i,x,y,z,w,h,d)=>{const k=i*16;a[k]=w;a[k+5]=h;a[k+10]=d;a[k+12]=x;a[k+13]=y;a[k+14]=z;a[k+15]=1};
 function boundsFor(rects,ox,oy,wall=false){
- const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
  for(const p of rects){
-  const x=wall?p.x:p.x+p.w/2,y=wall?p.z:p.height,z=wall?p.y:p.y+p.d/2;
-  const half=wall?[p.dy?p.w/2:0,p.h/2,p.dx?p.w/2:0]:[p.w/2,0,p.d/2];
-  const c=[x-ox,y,z-oy];for(let j=0;j<3;j++){min[j]=Math.min(min[j],c[j]-half[j]);max[j]=Math.max(max[j],c[j]+half[j])}
+  const x=(wall?p.x:p.x+p.w/2)-ox,y=wall?p.z:p.height,z=(wall?p.y:p.y+p.d/2)-oy;
+  const hx=wall?(p.dy?p.w/2:0):p.w/2,hy=wall?p.h/2:0,hz=wall?(p.dx?p.w/2:0):p.d/2;
+  minX=Math.min(minX,x-hx);minY=Math.min(minY,y-hy);minZ=Math.min(minZ,z-hz);
+  maxX=Math.max(maxX,x+hx);maxY=Math.max(maxY,y+hy);maxZ=Math.max(maxZ,z+hz);
  }
- const center=min.map((v,i)=>(v+max[i])/2);return [...center,Math.hypot(...max.map((v,i)=>v-center[i]))];
+ const x=(minX+maxX)/2,y=(minY+maxY)/2,z=(minZ+maxZ)/2;
+ return [x,y,z,Math.hypot(maxX-x,maxY-y,maxZ-z)];
 }
 export function packGround(list,ox,oy,season,pickOnly=false,wire=false){
  if(!list.length)return null;
@@ -104,14 +130,54 @@ function applyPacked(mesh,p,ox,oy){
  if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
  mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]+.001);return mesh;
 }
-export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false,preflight=null,retainPrepared=0}){
+export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false,preflight=null,retainPrepared=0,patchLive=false}){
  const plane=new T.PlaneGeometry(1,1);plane.rotateX(-Math.PI/2);
+ const packs=new WeakMap();let chunkPacks=0,chunkPackHits=0,partialInstances=0,partialBytes=0;
+ function parts(spec,pickOnly){
+  const result=[];let count=0;
+  for(const c of spec.chunks){if(c.pickOnly!==pickOnly||!c.entry.rects.length)continue;
+   const key=JSON.stringify([spec.ox,spec.oy,spec.season,pickOnly]);let prior=packs.get(c.entry);if(!prior)packs.set(c.entry,prior=new Map());
+   let p=prior.get(key);if(p){chunkPackHits++;}else{p=packGround(c.entry.rects,spec.ox,spec.oy,spec.season,pickOnly);prior.set(key,p);chunkPacks++;if(prior.size>4)prior.delete(prior.keys().next().value);}
+   const n=packedSurfaceCount(p);result.push({id:c.id,p,start:count,n});count+=n;
+  }
+  return {parts:result,count};
+ }
+ function range(attr,start,count){
+  // A culled mesh may not upload this frame. Accumulate pending ranges;
+  // never discard a prior dirty range until Three has consumed it.
+  if(count<=0)return;
+  if(attr.updateRanges.length>=32){attr.clearUpdateRanges();attr.addUpdateRange(0,attr.array.length);}
+  else attr.addUpdateRange(start,count);
+  attr.needsUpdate=true;partialBytes+=count*attr.array.BYTES_PER_ELEMENT;
+ }
+ function writeParts(mesh,plan,previous=null){
+  const matrix=mesh.instanceMatrix,types=mesh.geometry.attributes.surfaceGroundType,colors=mesh.instanceColor;
+  const old=new Map((previous?.parts||[]).map(p=>[p.id,p]));
+  for(const {id,p,start,n}of plan.parts){const before=old.get(id);if(before?.p===p&&before.start===start)continue;
+   matrix.array.set(p.matrices,start*16);types.array.set(p.types,start);if(colors)colors.array.set(p.colors,start*3);
+   if(previous){range(matrix,start*16,n*16);range(types,start,n);if(colors)range(colors,start*3,n*3);partialInstances+=n;}
+  }
+  if(!previous){matrix.needsUpdate=types.needsUpdate=true;if(colors)colors.needsUpdate=true;}
+  mesh.count=plan.count;mesh.boundingBox=null;
+ }
+ function patch(entry,spec){
+  if(!patchLive||!entry.dry||!spec.dry||entry.season!==spec.season)return false;
+  const plans=[parts(spec,false),parts(spec,true)];
+  for(let i=0;i<2;i++){const mesh=entry.ground[i],n=plans[i].count;if(!!mesh!==!!n||mesh&&n>mesh.instanceMatrix.count)return false;}
+  for(let i=0;i<2;i++){
+   const mesh=entry.ground[i];if(!mesh)continue;
+   writeParts(mesh,plans[i],entry.parts[i]);const s=boundsFor(i?spec.pickRects:spec.rects,spec.ox,spec.oy);mesh.boundingSphere.center.set(s[0],s[1],s[2]);mesh.boundingSphere.radius=s[3]+.001;
+   if(!i)mesh.userData.terrainOccluders=terrainOccluderPlates(spec.rects,[],spec.ox,spec.oy,NEAR_SURFACE_SIZE);
+  }
+  entry.parts=plans;return true;
+ }
  const cache=createSectorPublication({
+  updateLive:patchLive?patch:null,deferDisposal:patchLive,
   retainPrepared,
   sizeOf(entry){const arrays=new Set();for(const m of entry.meshes)for(const a of [...Object.values(m.geometry.attributes),m.geometry.index,m.instanceMatrix,m.instanceColor])if(a?.array)arrays.add(a.array);let bytes=0;for(const a of arrays)bytes+=a.byteLength;return bytes;},
   preflight:preflight?entry=>preflight.warm(entry.meshes):null,
   build(spec,map){
-   const meshes=[],owned=[],season=map.environment?.season;
+   const meshes=[],owned=[],season=map.environment?.season,dry=patchLive&&spec.dry,groundMeshes=[null,null],plans=dry?[parts(spec,false),parts(spec,true)]:null;
    function ground(p,pickOnly=false){
     if(!p)return;
     const geo=plane.clone(),types=new T.InstancedBufferAttribute(p.types,1);geo.setAttribute('surfaceGroundType',types);owned.push(geo);
@@ -120,17 +186,27 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
     if(far)m.raycast=()=>{};else acceleratePlanePicking(m);meshes.push(m);
    }
    const packed=far?(spec.ground!==undefined?spec:packHorizonSector(spec,season)):null;
-   ground(far?packed.ground:packGround(spec.rects,spec.ox,spec.oy,season));
-   if(!far)ground(packGround(spec.pickRects,spec.ox,spec.oy,season,true),true);
-   if(waterMaterial){const water=naturalWaterMesh(spec.waterRects||spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
+   if(dry){
+    for(let i=0;i<2;i++){
+     const plan=plans[i];if(!plan.count)continue;
+     // Geometric growth leaves headroom for craters without drawing unused slots.
+     const capacity=Math.max(plan.count,Math.min(4096,2**Math.ceil(Math.log2(plan.count*1.25))));
+     const geo=plane.clone();owned.push(geo);geo.setAttribute('surfaceGroundType',new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage));
+     const m=new T.InstancedMesh(geo,floorMaterial,capacity);m.position.set(spec.ox,0,spec.oy);m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+     if(!i)m.instanceColor=new T.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(T.DynamicDrawUsage);
+     writeParts(m,plan);const s=boundsFor(i?spec.pickRects:spec.rects,spec.ox,spec.oy);m.boundingSphere=new T.Sphere(new T.Vector3(s[0],s[1],s[2]),s[3]+.001);
+     m.userData.groundChunk=true;m.userData.surfaceSector=spec.key;m.userData.aerialPick=!!i;m.layers.set(i?1:0);m.receiveShadow=m.castShadow=!i;acceleratePlanePicking(m);meshes.push(m);groundMeshes[i]=m;
+    }
+   }else{ground(far?packed.ground:packGround(spec.rects,spec.ox,spec.oy,season));if(!far)ground(packGround(spec.pickRects,spec.ox,spec.oy,season,true),true);}
+   if(waterMaterial&&!dry){const water=naturalWaterMesh(spec.waterRects||spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
    if(far)for(const p of packed.walls){
     const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,packedSurfaceCount(p)),p,spec.ox,spec.oy);
     m.userData.horizonWall=true;m.userData.surfaceSector=spec.key;m.castShadow=m.receiveShadow=true;m.raycast=()=>{};meshes.push(m);
    }
    const occluder=meshes.find(m=>!m.userData.aerialPick&&(m.userData.horizonGround||m.userData.groundChunk||m.userData.horizonWall));
    if(occluder)occluder.userData.terrainOccluders=far?packed.occluders||[]:terrainOccluderPlates(spec.rects,[],spec.ox,spec.oy,NEAR_SURFACE_SIZE);
-   return {meshes,owned};
+   return {meshes,owned,dry,season,ground:groundMeshes,parts:plans};
   },attach:e=>{for(const m of e.meshes)parent.add(m)},detach:e=>{for(const m of e.meshes)parent.remove(m)},dispose:e=>{for(const m of e.meshes)m.dispose?.();for(const g of e.owned)g.dispose()}
  });
- return {...cache,dispose(){cache.clear();plane.dispose()}};
+ return {...cache,stats:()=>({...cache.stats(),surfaceChunkPacks:chunkPacks,surfaceChunkPackHits:chunkPackHits,surfacePartialInstances:partialInstances,surfacePartialBytes:partialBytes}),dispose(){cache.clear();plane.dispose()}};
 }

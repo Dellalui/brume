@@ -7,14 +7,18 @@ export const CHUNK_SAMPLE_STRIDE=10;
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
 export function naturalEarthColumns(map,id,W={activeCell,groundAt}){return naturalEarthDescriptor(map,id,W).earth;}
 export function naturalEarthDescriptor(map,id,W={activeCell,groundAt}){
- const [cx,cy]=id.split(',').map(Number),earth=[],walls=[];
- for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
-  if(!W.activeCell(map,x,y))continue;
-  const low=W.groundAt(map,x,y);
+ const [cx,cy]=id.split(',').map(Number),earth=[],walls=[],ox=cx*16,oy=cy*16;
+ // Every cell previously requested up to five overlapping height samples.
+ // A single exact 18x18 tile serves the complete four-neighbor stencil.
+ const active=new Uint8Array(18*18),height=new Float64Array(18*18);
+ for(let j=0;j<18;j++)for(let i=0;i<18;i++){const x=ox+i-1,y=oy+j-1,k=j*18+i;if(W.activeCell(map,x,y)){active[k]=1;height[k]=W.groundAt(map,x,y);}}
+ for(let y=oy;y<Math.min(map.height,oy+16);y++)for(let x=ox;x<Math.min(map.width,ox+16);x++){
+  const k=(y-oy+1)*18+x-ox+1;if(!active[k])continue;
+  const low=height[k];
   let exposed=false;
   for(const [dx,dy]of dirs){
-   if(!W.activeCell(map,x+dx,y+dy))continue;
-   const high=W.groundAt(map,x+dx,y+dy);if(high<=low)continue;
+   const neighbor=k+dy*18+dx;if(!active[neighbor])continue;
+   const high=height[neighbor];if(high<=low)continue;
    exposed=true;walls.push({x:x+.5+dx*.5,y:y+.5+dy*.5,z:(low+high)/2,h:high-low,dx,dy});
   }
   if(exposed)earth.push([x+','+y,low]);
