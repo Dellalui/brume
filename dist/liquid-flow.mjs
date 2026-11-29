@@ -217,9 +217,9 @@ export function liquidVolumeAt(result,x,y,z,slice=Infinity){
 }
 export function liquidVolumeStats(result){const index=liquidVolumeIndex(result);const front=surfaceProfileCache.get(result);return {liquidVolumeColumns:index?.stats.columns||0,liquidVolumeRuns:index?.stats.runs||0,liquidBuriedCells:front?.buried.size||0,liquidBoundaryCells:front?.boundary.length||0,liquidSourceRuns:result?.sourceRuns||0,liquidFiniteUnits:result?.finite?.units||0,liquidFiniteRejected:result?.finite?.rejectedUnits||0,liquidFinitePending:result?.finite?.pending||0,liquidFiniteLimited:Number(!!result?.finite?.limited),liquidReservoirRuns:result?.reservoir?.runs||0,liquidReservoirColumns:result?.reservoir?.columns||0,liquidReservoirLimited:Number(!!result?.reservoir?.limited)};}
 const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
-export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
+export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16,selection=null){
  const cached=cachedSurfaceProfiles(result,slice);
- const {boundary,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map(),depthCache=new Map();
+ const {profiles,at,normal}=cached,boundary=selection?.boundary??cached.boundary,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map(),depthCache=new Map();
  const opticalDepth=b=>{
   if(depthCache.has(b))return depthCache.get(b);
   let floor=b.z;
@@ -335,7 +335,7 @@ export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
  }
  flushPlanes();
  // Arbitrarily rotated or scaled sources keep their explicit footprint.
- for(const b of result.irregular||[])if(b.z<slice&&include(b)){
+ for(const b of selection?.irregular??result.irregular??[])if(b.z<slice&&include(b)){
   const x=b.x,y=b.y,z=b.z,h=b.h*.88,x1=x+b.w,y1=y+b.d,cx=(x+x1)/2,cy=(y+y1)/2,c=Math.cos(b.angle||0),s=Math.sin(b.angle||0);
   const p=[[x,z+h,y],[x,z+h,y1],[x1,z+h,y1],[x1,z+h,y]],q=p.map(v=>[v[0],z,v[2]]);
   const rotate=([x,z,y])=>[cx+(x-cx)*c-(y-cy)*s,z,cy+(x-cx)*s+(y-cy)*c];
@@ -343,6 +343,29 @@ export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
   for(const {i,j}of edges)quad(b,[q[i],p[i],p[j],q[j]].map(rotate));
  }
  return [...batches.values()];
+}
+// Sector work shares the full occupancy and normals to avoid seams.
+export function* liquidMeshSectors(result,include=()=>true,slice=32,sectorSize=16,focus={x:0,y:0}){
+ const sectors=new Map();
+ function add(b,type){
+  if(!include(b))return;
+  const x=Math.floor(b.x/sectorSize),y=Math.floor(b.y/sectorSize),key=x+','+y;
+  if(!sectors.has(key))sectors.set(key,{x,y,boundary:[],irregular:[]});
+  sectors.get(key)[type].push(b);
+ }
+ for(const b of cachedSurfaceProfiles(result,slice).boundary)add(b,'boundary');
+ for(const b of result.irregular||[])if(b.z<slice)add(b,'irregular');
+ const distance=s=>((s.x+.5)*sectorSize-focus.x)**2+((s.y+.5)*sectorSize-focus.y)**2;
+ for(const sector of [...sectors.values()].sort((a,b)=>distance(a)-distance(b)||a.y-b.y||a.x-b.x)){
+  yield liquidMeshData(result,()=>true,slice,sectorSize,sector);
+ }
+}
+// Preserve render caches when an unrelated edit leaves natural spill unchanged.
+function sameNaturalSpill(a,b){
+ return a&&b&&!a.sourceCount&&!b.sourceCount&&!a.irregular.length&&!b.irregular.length&&
+  a.cells.length===b.cells.length&&a.limited===b.limited&&
+  JSON.stringify(a.reservoir??null)===JSON.stringify(b.reservoir??null)&&
+  a.cells.every((c,i)=>{const d=b.cells[i];return c.naturalSpill&&d.naturalSpill&&c.x===d.x&&c.y===d.y&&c.z===d.z&&c.h===d.h&&c.spillTop===d.spillTop&&c.reservoirHead===d.reservoirHead});
 }
 export function createLiquidCache(){
  const cache=new WeakMap();
@@ -352,7 +375,8 @@ export function createLiquidCache(){
   if(c?.key===key&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
   const dry=c&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;
   const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&edit.previousBuildRevision===c?.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
-  const reuse=dry&&verified&&!hasGeneratedTerrain(map)&&(edit.manualRemoval||edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material)));
-  const result=reuse?c.result:deriveLiquids(map,W,mode);cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  // Non-liquid additions cannot open a dry reservoir; removals can.
+  const reuse=dry&&verified&&(edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material))||edit.manualRemoval&&!hasGeneratedTerrain(map));
+  const next=reuse?c.result:deriveLiquids(map,W,mode),result=sameNaturalSpill(c?.result,next)?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
 }

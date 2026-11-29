@@ -52,7 +52,9 @@ export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX
    if((filled.get(k)||[]).some(a=>a.lo<=r.lo+EPS&&a.hi>=r.hi-EPS))continue;
    if(cells.length>=limit){limited=true;break outer;}
    if(!filled.has(k))filled.set(k,[]);filled.get(k).push(r);
-   cells.push({x:r.x,y:r.y,z:r.lo,h:r.hi-r.lo,renderH:r.hi-r.lo,kind:'water',source:false,naturalSpill:true,spillTop:Math.abs(r.hi-head)<EPS,reservoirHead:head});
+   // Water under a roof at the reservoir head has no exposed interface.
+   const exposed=Math.abs(r.hi-head)<EPS&&!blockedAt(r.x,r.y).some(([lo,hi])=>lo<=head+EPS&&hi>head+EPS);
+   cells.push({x:r.x,y:r.y,z:r.lo,h:r.hi-r.lo,renderH:r.hi-r.lo,kind:'water',source:false,naturalSpill:true,spillTop:exposed,reservoirHead:head});
    for(const [dx,dy]of DIRS){
     const x=r.x+dx,y=r.y+dy,p=sample(x,y);
     // Existing natural water already has its own implicit surface. Never

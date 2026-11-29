@@ -44,6 +44,13 @@ for(const head of [0,6]){
 const run=deriveReservoirFlood({edits:['1,0'],active:(x,y)=>x>=0&&x<5&&y===0,naturalAt:x=>({height:-4,water:x===0?0:null}),blockedAt:x=>x===1?[[-1,0]]:[],limit:10});
 assert.equal(run.runs,4);assert.equal(run.cells[0].spillTop,false,'water can pass beneath an overhang');
 assert(run.cells.some(b=>b.x===4&&b.spillTop));
+const roof=deriveReservoirFlood({edits:['1,0'],active:(x,y)=>x>=0&&x<4&&y===0,naturalAt:x=>({height:-3,water:x===0?0:null}),blockedAt:x=>x===1?[[0,1]]:[]});
+assert.equal(roof.runs,3);
+assert.equal(roof.cells.find(b=>b.x===1).spillTop,false);
+assert(roof.cells.find(b=>b.x===2).spillTop);
+const roofMesh=liquidMeshData({cells:roof.cells,irregular:[]});
+assert(roofMesh.length>0);
+assert(roofMesh.every(b=>b.positions.filter((_,i)=>i%3===0).every(x=>x>=2)),'no water triangles under a roof at the head');
 const blocked=deriveReservoirFlood({edits:['1,0'],active:(x,y)=>x>=0&&x<5&&y===0,naturalAt:x=>({height:-4,water:x===0?0:null}),blockedAt:x=>x===1?[[-4,0]]:[]});
 assert.equal(blocked.runs,0,'sealed opening stays dry');
 const bounded=deriveReservoirFlood({edits:['1,0'],active:(x,y)=>x>=0&&x<100&&y===0,naturalAt:x=>({height:-4,water:x===0?0:null}),blockedAt:()=>[],limit:2});
