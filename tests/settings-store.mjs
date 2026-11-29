@@ -37,3 +37,10 @@ for(const level of ['0','25','50','75','100','150','200']){
  assert.equal(s.get().video.waterReflection,level);
 }
 s.set('video',{waterReflection:'999'});assert.equal(s.get().video.waterReflection,'100');
+
+assert.equal(s.get().video.waterDecor,'off');
+for(const mode of ['off','soft','balanced']){
+ s.set('video',{waterDecor:mode});s=createSettingsStore(storage);
+ assert.equal(s.get().video.waterDecor,mode);
+}
+s.set('video',{waterDecor:'invalid'});assert.equal(s.get().video.waterDecor,'off');

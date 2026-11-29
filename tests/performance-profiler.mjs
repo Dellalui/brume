@@ -55,3 +55,7 @@ reflectionTrace.record(10,4,{profileFrame:1},{waterReflection:'50'});
 reflectionTrace.record(20,4,{profileFrame:2},{waterReflection:'100'});
 reflectionTrace.record(30,4,{profileFrame:3},{waterReflection:'100'});
 assert.deepEqual(reflectionTrace.report().segments.map(s=>[s.waterReflection,s.summary.count]),[['50',1],['100',2]]);
+
+reflectionTrace.record(40,4,{profileFrame:4},{waterReflection:'100',waterDecor:'soft'});
+reflectionTrace.record(50,4,{profileFrame:5},{waterReflection:'100',waterDecor:'balanced'});
+assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterDecor),['soft','balanced']);

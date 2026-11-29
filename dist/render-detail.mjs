@@ -28,6 +28,9 @@ export function normalizeTerrainOcclusion(value){return value==='on'?'on':'off'}
 export const WATER_REFLECTION_LEVELS=['0','25','50','75','100','150','200'];
 export function normalizeWaterReflection(value){return WATER_REFLECTION_LEVELS.includes(value)?value:'100'}
 export function waterReflectionStrength(value){return Number(normalizeWaterReflection(value))/100}
+// Optional planar landscape reflection; the default preserves the lightweight sky shader.
+export const WATER_DECOR_MODES=['off','soft','balanced'];
+export function normalizeWaterDecor(value){return WATER_DECOR_MODES.includes(value)?value:'off'}
 
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];

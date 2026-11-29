@@ -75,19 +75,22 @@ export function oceanNormalTexture(){
 }
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
  const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.49,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanNormals:{value:normalTexture}};
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanDecorMix:{value:0},oceanDecorMap:{value:null},oceanDecorMatrix:{value:new T.Matrix4()},oceanDecorOrigin:{value:new T.Vector3()},oceanDecorTexel:{value:new T.Vector2(1,1)},oceanNormals:{value:normalTexture}};
  m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
   tactical?.(shader,false);Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal;\n'+shader.vertexShader;
+  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal; varying vec4 oceanDecorClip; uniform mat4 oceanDecorMatrix; uniform vec3 oceanDecorOrigin;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
    vec2 anchor=floor(modelMatrix[3].xz/1000.)*1000.;
    oceanLocal=(modelMatrix[3].xz-anchor)+(mat3(modelMatrix)*transformed).xz;
    oceanBathymetry=oceanDepth;
+   // Subtract the reflection camera origin before projection to retain precision in infinite maps.
+   vec3 oceanRelative=(modelMatrix[3].xyz-oceanDecorOrigin)+mat3(modelMatrix)*transformed;
+   oceanDecorClip=oceanDecorMatrix*vec4(oceanRelative,1.);
   `);
-  shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry;
-   uniform float oceanTime,oceanWind,oceanDay,oceanReflection; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
+  shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry; varying vec4 oceanDecorClip;
+   uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanDecorMix; uniform sampler2D oceanDecorMap; uniform vec2 oceanDecorTexel; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
@@ -126,10 +129,25 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    float oceanFresnel=clamp((.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.))*oceanReflection,0.,.98);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
    vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
+   // Low-resolution landscape reflection with a broad filter and wave distortion.
+   // Empty texels are transparent, so sky remains the inexpensive fallback.
+   if(oceanDecorMix>.001&&oceanFresnel>.001&&oceanDecorClip.w>.001){
+    vec2 uv=oceanDecorClip.xy/oceanDecorClip.w*.5+.5+slope*.025;
+    float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+    if(edge>0.){
+     vec2 blur=oceanDecorTexel*(2.4+wind*.6);
+     vec4 decor=texture2D(oceanDecorMap,uv)*.36;
+     decor+=(texture2D(oceanDecorMap,uv+vec2(blur.x,0.))+texture2D(oceanDecorMap,uv-vec2(blur.x,0.))+texture2D(oceanDecorMap,uv+vec2(0.,blur.y))+texture2D(oceanDecorMap,uv-vec2(0.,blur.y)))*.16;
+     float weight=oceanDecorMix*smoothstep(0.,.035,edge);
+     // Filtered RGB is coverage-weighted. Keep at least part of the sky
+     // and water's color even at the highest user Fresnel setting.
+     reflectedSky=reflectedSky*(1.-decor.a*weight)+decor.rgb*weight;
+    }
+   }
    outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel);
    #include <opaque_fragment>
   `);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-reflection-v1';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-reflection-v2';return m;
 }
