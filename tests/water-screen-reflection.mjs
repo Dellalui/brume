@@ -8,6 +8,7 @@ assert(screenWaterFragment.includes('gl_FragDepth=d'));
 assert(screenWaterFragment.includes('validHit'));
 const water=createNaturalOceanMaterial(),pass=createScreenWaterPass(water);let renders=0;
 assert.equal(pass.render({render(){renders++}},null,null),false);assert.equal(renders,1);assert.equal(pass.stats().waterSSRComposites,0);assert.equal(water.userData.oceanUniforms.oceanSSRMask.value,0);
+assert.equal(water.depthWrite,true,'unsupported direct fallback must write depth');assert.equal(water.transparent,false,'no unordered shell blending');
 pass.dispose();water.dispose();console.log('PASS: SSR bounded ray profiles, preserved depth and direct-render fallback.');
 
 assert(projectionVertex.includes('gl_InstanceID'));assert(projectionVertex.includes('positionVS-2.*height*waterUp'));assert(screenWaterFragment.includes('projectedReflection'));assert.equal(pass.stats().waterSSPRPasses,0);
@@ -26,3 +27,5 @@ assert(screenWaterFragment.includes('planarReflection'));assert.equal(screenWate
 
 assert(screenWaterFragment.includes('abs(tag-.0625)<.015'));
 assert(screenWaterFragment.includes('texelFetch(sceneColor,cell,0).a<.5'));
+
+assert(screenWaterFragment.includes('if(reflectionMix>0.&&mediumDensity<=0.'));

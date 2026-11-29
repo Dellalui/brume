@@ -483,6 +483,40 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const modes=['off','ssr-ray','sspr','planar'].map(method=>({method,red:render(method)}));
     gpu.setRenderTarget(target);rt.dispose();open.geometry.dispose();cut.geometry.dispose();geo.dispose();mat.dispose();pass.dispose();water.dispose();return {before,modes};
    })();
+   // Effects disabled: the same source shell must look identical when
+   // submitted before or after a lower water surface. Old alpha blending
+   // was dependent on mesh order, even with no reflection passes.
+   const plainWaterOrder=await (async()=>{
+    const {createNaturalOceanMaterial,naturalWaterMesh,registerWaterSurfaces,configureNaturalWaterRendering}=await import('/dist/natural-water.mjs');
+    const {liquidMeshData}=await import('/dist/liquid-flow.mjs');
+    const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
+    const water=createNaturalOceanMaterial(),pass=createScreenWaterPass(water),world=new T.Scene(),group=new T.Group();
+    world.background=new T.Color('#436027');world.add(group,new T.AmbientLight(0xffffff,1.3));
+    const batch=liquidMeshData({cells:[{x:0,y:0,z:0,h:1,renderH:.88,kind:'water',source:true}],irregular:[]})[0];
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(batch.positions,3));
+    geometry.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));
+    geometry.setAttribute('oceanDepth',new T.Float32BufferAttribute(batch.oceanDepth,1));
+    const source=registerWaterSurfaces(new T.Mesh(geometry,water));
+    const lower=naturalWaterMesh([{x:-3,y:-3,w:7,d:7,height:-2,water:-.5}],0,0,water);group.add(source,lower);
+    const groundGeo=new T.PlaneGeometry(20,20),groundMat=new T.MeshBasicMaterial({color:0x65833c}),ground=new T.Mesh(groundGeo,groundMat);
+    ground.rotation.x=-Math.PI/2;ground.position.y=-2;world.add(ground);
+    const cam=new T.PerspectiveCamera(45,1,.05,100);cam.position.set(2,4,3);cam.lookAt(.5,0,.5);
+    const rt=new T.WebGLRenderTarget(256,256,{type:T.UnsignedByteType,format:T.RGBAFormat,samples:0});
+    let draws=0;ground.onBeforeRender=()=>draws++;
+    function render(reverse,legacy=false,zeroIntensity=false){
+     source.renderOrder=reverse?41:40;lower.renderOrder=reverse?40:41;
+     gpu.setRenderTarget(rt);draws=0;
+     if(legacy){configureNaturalWaterRendering(water,'blend');gpu.render(world,cam);}
+     else{water.userData.oceanUniforms.oceanReflection.value=zeroIntensity?0:1;pass.render(gpu,world,cam,{mode:zeroIntensity?'extreme':'off',method:'planar',waterGroups:[group]});}
+     const px=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(rt,0,0,256,256,px);
+     return {px,stats:pass.stats(),draws};
+    }
+    const diff=(a,b)=>{let n=0;for(let i=0;i<a.length;i+=4)if(Math.max(...[0,1,2].map(j=>Math.abs(a[i+j]-b[i+j])))>2)n++;return n;};
+    const oldA=render(false,true),oldB=render(true,true),a=render(false),b=render(true),zero=render(false,false,true);
+    const result={legacyDifferent:diff(oldA.px,oldB.px),different:diff(a.px,b.px),stats:a.stats,draws:a.draws,zeroStats:zero.stats,zeroDraws:zero.draws,error:gpu.getContext().getError()};
+    gpu.setRenderTarget(target);rt.dispose();geometry.dispose();lower.geometry.dispose();groundGeo.dispose();groundMat.dispose();pass.dispose();water.dispose();return result;
+   })();
    const productionWater=await (async()=>{
     const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
     const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
@@ -571,7 +605,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,waterlineCoverage,productionWater,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,waterlineCoverage,plainWaterOrder,productionWater,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -609,6 +643,10 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const cov=metrics.sourceCoverage;assert(cov.above.top>100&&cov.above.nonreflect>100&&cov.below.top===0&&cov.below.nonreflect>100,JSON.stringify(cov));console.log('PASS: real WebGL2 source reflection coverage '+JSON.stringify(cov));
    const line=metrics.waterlineCoverage;assert(line.before>100&&line.modes.every(m=>m.red>=250),JSON.stringify(line));console.log('PASS: real WebGL2 solid waterline tops stay dry '+JSON.stringify(line));
+   const plainOrder=metrics.plainWaterOrder;
+   assert(plainOrder.legacyDifferent>100&&plainOrder.different<=2&&plainOrder.draws===1&&plainOrder.zeroDraws===1&&plainOrder.error===0,JSON.stringify(plainOrder));
+   for(const stats of [plainOrder.stats,plainOrder.zeroStats])assert(stats.waterTransmissionCopies===1&&stats.waterSSRWorldRenders===1&&stats.waterSSRSteps===0&&stats.waterMirrorPasses===0&&stats.waterSSPRPasses===0,JSON.stringify(stats));
+   console.log('PASS: no-effect water is depth-correct and independent of shell draw order '+JSON.stringify(plainOrder));
    const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
   assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
   assert(prod.elevatedActive&&prod.elevatedStats.waterSSRLevel0===12.002&&prod.elevatedDraws===1&&prod.elevatedRed>prod.newRed*.8,JSON.stringify(prod));
