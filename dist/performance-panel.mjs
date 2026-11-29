@@ -25,26 +25,32 @@ const charts=[
  {id:'memory',name:'Mémoire · Mio',group:'profilerResources',series:[series('treeLODCacheBytes','Cache LOD','counter',1/1048576),series('profileHeapBytes','Heap JS (si disponible)','counter',1/1048576)]},
  {id:'entities',name:'Entités et végétation · nombre',group:'profilerResources',series:[series('objects','Objets persistants','context'),series('biomeVegetation','Instances proches'),series('horizonBiomeVegetation','Instances distantes')]},
 ];
-export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
+export function mountPerformancePanel(doc,trace,{settings,metadata,onChange,setCapture,notify=()=>{}}){
  const root=doc.getElementById('performanceProfiler'),body=root.querySelector('.profiler-body'),summary=root.querySelector('.profiler-summary'),status=root.querySelector('.profiler-status'),phaseTable=root.querySelector('.profiler-phases'),spikeTable=root.querySelector('.profiler-spikes'),chartHost=root.querySelector('.profiler-charts');
- let cards=new Map(),visible=false,signature='',lastRevision=-1,lastState='',dirty=true;
+ const dock=doc.getElementById('performanceDock'),capture=doc.getElementById('profilerCapture'),toggle=doc.getElementById('profilerToggle'),quickExport=doc.getElementById('profilerExport'),quickStatus=doc.getElementById('profilerQuickStatus');
+ let cards=new Map(),visible=false,signature='',lastRevision=-1,lastState='',dirty=true,configured=false,previousCapture=false;
+ function refreshDock(){const recording=trace.enabled(),n=trace.count();capture.setAttribute('aria-pressed',String(recording));text(capture,recording?'Arrêter capture':'Démarrer capture');toggle.setAttribute('aria-expanded',String(visible));text(toggle,visible?'Masquer':'Graphiques');quickExport.disabled=!n;quickExport.title=n?'Exporter les '+n+' frames enregistrées':'Démarrez une capture pour obtenir des mesures';root.querySelector('[data-profiler-export]').disabled=!n;root.querySelector('[data-profiler-pause]').disabled=!recording;text(quickStatus,(recording?(trace.paused()?'En pause':'Capture active'):'Capture arrêtée')+' · '+integer(n)+' frames');}
+ function show(on=true){visible=!!on;root.hidden=!visible;refreshDock();if(visible)draw(true)}
+ function togglePanel(){show(!visible)}
  body.addEventListener('scroll',()=>{dirty=true},{passive:true});
  const text=(el,v)=>{if(el.textContent!==v)el.textContent=v};
  function download(){
-  if(!trace.frames().length)return;
+  if(!trace.count()){notify('Aucune mesure. Démarrez une capture et déplacez-vous dans le monde.');return false}
   const v=settings(),report=trace.report({seconds:Number(v.profilerHistory),threshold:Number(v.profilerSpike),metadata:metadata()});
-  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=url;a.download='brume-performance-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=url;a.download='brume-performance-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Export de '+report.frames.length+' frames lancé.');return true;
  }
- function pause(){trace.pause(!trace.paused());onChange();draw(true)}
+ function pause(){if(!trace.enabled()){notify('Démarrez d’abord une capture.');return}trace.pause(!trace.paused());onChange();draw(true)}
  function reset(){trace.reset();draw(true)}
  root.querySelector('[data-profiler-pause]').onclick=pause;
  root.querySelector('[data-profiler-reset]').onclick=reset;
  root.querySelector('[data-profiler-export]').onclick=download;
- for(const name of ['pointerdown','pointerup','click','dblclick','wheel','contextmenu'])root.addEventListener(name,e=>e.stopPropagation());
+ root.querySelector('[data-profiler-close]').onclick=()=>show(false);capture.onclick=()=>setCapture(!trace.enabled());toggle.onclick=togglePanel;quickExport.onclick=download;
+ for(const el of [root,dock])for(const name of ['pointerdown','pointerup','click','dblclick','wheel','contextmenu','keydown','keyup'])el.addEventListener(name,e=>{if((name==='keydown'||name==='keyup')&&['F8','F10','Escape'].includes(e.key))return;e.stopPropagation()});
  function configure(v){
-  trace.configure(v.profiler);visible=!!v.profiler;root.hidden=!visible;
-  if(!visible){signature='';cards.clear();chartHost.replaceChildren();return}
-  draw(true);
+  const on=!!v.profiler;trace.configure(on);
+  if(on&&(!configured||!previousCapture))visible=true;
+  configured=true;previousCapture=on;root.hidden=!visible;refreshDock();
+  if(visible)draw(true);
  }
  function makeChart(c){
   const card=doc.createElement('section'),title=doc.createElement('h4'),canvas=doc.createElement('canvas'),legend=doc.createElement('div');card.className='profiler-chart';title.textContent=c.name;canvas.height=90;canvas.setAttribute('role','img');canvas.setAttribute('aria-label',c.name);legend.className='profiler-legend';card.append(title,canvas,legend);chartHost.append(card);return {card,canvas,legend,c};
@@ -81,9 +87,9 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
   for(const row of rows){const tr=doc.createElement('tr');for(const value of row){const td=doc.createElement('td');td.textContent=value;tr.append(td)}b.append(tr)}t.append(b);el.replaceChildren(t);
  }
  function draw(force=false){
-  if(!visible||doc.hidden)return;
+  if(doc.hidden)return;refreshDock();if(!visible)return;
   const v=settings(),seconds=Number(v.profilerHistory)||30,threshold=Number(v.profilerSpike)||33.3,frames=trace.window(seconds),f=frames.at(-1),end=f?.now??performance.now();
-  const state=trace.paused()?'Capture en pause':!f?'En attente de rendu':performance.now()-f.now>600?'Repos · historique conservé':'Capture en cours';
+  const state=!trace.enabled()?'Capture arrêtée · historique conservé':trace.paused()?'Capture en pause':!f?'En attente de rendu':performance.now()-f.now>600?'Repos · historique conservé':'Capture en cours';
   const revision=trace.revision();if(!force&&!dirty&&lastRevision===revision&&lastState===state)return;lastRevision=revision;lastState=state;dirty=false;
   const s=summarizeFrames(frames);
   text(status,state+' · GPU '+(v.profilerGPU?(f?.counters.profileGpuSupported===1?'mesuré (si résultat prêt)':f?.counters.profileGpuSupported===0?'non disponible':'en attente'):'désactivé')+' · '+integer(s.count)+' frames'+(v.profilerGPU&&f?.counters.profileGpuSupported===1?' · '+integer(f.counters.gpuQueriesPending)+' requêtes en attente / '+integer(f.counters.gpuQueriesDropped)+' ignorées':''));
@@ -107,5 +113,5 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
    const note=doc.createElement('p');note.textContent='Événements navigateur / CPU : '+trace.events().length+' (si pris en charge). Seuil : '+threshold+' ms. Les travaux simultanés sont des corrélations, pas une preuve de causalité.';spikeTable.append(note);const events=trace.events().slice(-8).reverse();if(events.length){const details=doc.createElement('div');table(details,['Événement navigateur / CPU','Durée (ms)','Début relatif'],events.map(e=>[e.type,fmt(e.duration),fmt((e.start-end)/1000)+' s']));spikeTable.append(details)}
   }
  }
- return {configure,draw,pause,reset,download};
+ return {configure,draw,pause,reset,download,show,togglePanel};
 }

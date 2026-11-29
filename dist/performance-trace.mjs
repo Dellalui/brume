@@ -28,7 +28,7 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
  }
  function reset(){ring=new Array(limit);head=size=0;byFrame.clear();last=null;events=[];started=clock();revision++}
  function configure(on){
-  on=!!on;if(on===enabled)return;enabled=on;stopObserver();paused=false;reset();if(on)observeLong();
+  on=!!on;if(on===enabled)return;enabled=on;stopObserver();paused=false;last=null;revision++;if(on){if(started===null)started=clock();observeLong()}
  }
  function pause(on){paused=!!on;last=null;revision++;if(paused)stopObserver();else if(enabled&&!observer)observeLong();return paused}
  function record(now,cpu,stats={},context={}){
@@ -51,5 +51,5 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
   const all=frames(),visible=window(seconds),slow=all.filter(f=>(f.interval??0)>=threshold||f.cpu>=threshold||(f.gpu??0)>=threshold).sort((a,b)=>Math.max(b.interval||0,b.cpu,b.gpu||0)-Math.max(a.interval||0,a.cpu,a.gpu||0)).slice(0,100);
   return {schema:1,generatedAt:new Date().toISOString(),metadata,limit,threshold,summary:summarizeFrames(visible),spikes:slow,browserEvents:events.slice(),frames:all};
  }
- return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,events:()=>events.slice(),revision:()=>revision,dispose(){stopObserver();enabled=false;reset()}};
+ return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,count:()=>size,events:()=>events.slice(),revision:()=>revision,dispose(){stopObserver();enabled=false;reset()}};
 }
