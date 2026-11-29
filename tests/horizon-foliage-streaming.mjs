@@ -52,9 +52,9 @@ for(let i=0;i<100&&fallback.stats().horizonFoliagePending;i++)fallback.advance()
 assert.equal(fallback.stats().horizonFoliageTriangles,total);fallback.dispose();
 const experimentalOpts={...opts,localVideo:{...opts.localVideo,forestLOD:'extreme'}};
 const fixedRoot=new T.Group(),fixed=createHorizonFoliage(fixedRoot);
-const input=snapshotHorizonFoliage(trees,experimentalOpts,region);
-assert.equal(input.extreme,true);
-const cheap=[...buildHorizonFoliageBatches({...input,perTreeBudget:12})].filter(Boolean);
+const experimentalInput=snapshotHorizonFoliage(trees,experimentalOpts,region);
+assert.equal(experimentalInput.extreme,true);
+const cheap=[...buildHorizonFoliageBatches({...experimentalInput,perTreeBudget:12})].filter(Boolean);
 assert(cheap.every(b=>b.canopy));assert(cheap.reduce((n,b)=>n+b.triangles,0)<=trees.length*12);
 assert.deepEqual(new Set(cheap.flatMap(b=>b.spans.map(s=>s.id))),new Set(trees.map(t=>t.o.id)));
 assert(fixed.rebuild(trees,experimentalOpts,region));
