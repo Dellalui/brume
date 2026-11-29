@@ -51,7 +51,15 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
  function window(seconds=30){const all=frames(),end=all.at(-1)?.now??clock();return all.filter(f=>f.now>=end-seconds*1000)}
  function report({seconds=60,threshold=33.3,metadata={}}={}){
   const all=frames(),visible=window(seconds),slow=all.filter(f=>(f.interval??0)>=threshold||f.cpu>=threshold||(f.gpu??0)>=threshold).sort((a,b)=>Math.max(b.interval||0,b.cpu,b.gpu||0)-Math.max(a.interval||0,a.cpu,a.gpu||0)).slice(0,100);
-  return {schema:1,generatedAt:new Date().toISOString(),metadata,limit,threshold,summary:summarizeFrames(visible),spikes:slow,browserEvents:events.slice(),frames:all};
+  // A capture may contain successive experiments or resumed recordings.
+  // Retain the complete trace but label its window and each contiguous
+  // setting segment, so historical spikes cannot be confused with the
+  // active mode's summary.
+  const segments=[];let run=[],runKey=null;
+  function publish(){if(!run.length)return;segments.push({forestLOD:run[0].context.forestLOD,forestClusters:run[0].context.forestClusters,startFrame:run[0].frame,endFrame:run.at(-1).frame,start:run[0].now,end:run.at(-1).now,summary:summarizeFrames(run)});run=[];}
+  for(const f of all){const k=JSON.stringify([f.context.forestLOD,f.context.forestClusters]);if(run.length&&(k!==runKey||f.interval===null))publish();runKey=k;run.push(f);}
+  publish();
+  return {schema:1,generatedAt:new Date().toISOString(),metadata,limit,threshold,summary:summarizeFrames(visible),summaryWindow:{seconds,startFrame:visible[0]?.frame??null,endFrame:visible.at(-1)?.frame??null},segments,spikes:slow,browserEvents:events.slice(),frames:all};
  }
  return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,count:()=>size,events:()=>events.slice(),revision:()=>revision,dispose(){stopObserver();enabled=false;reset()}};
 }
