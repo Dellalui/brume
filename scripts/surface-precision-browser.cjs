@@ -73,6 +73,36 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     scene.remove(mesh);mesh.dispose();geo.dispose();return data;
    };
    const compare=(a,b)=>{let sum=0,large=0,count=0;for(let y=3;y<253;y++)for(let x=3;x<253;x++){const i=(y*256+x)*4;for(let k=0;k<3;k++){const d=Math.abs(a[i+k]-b[i+k]);sum+=d;if(d>12)large++;count++;}}return {mean:sum/count,large:large/count}};
+   // Render the actual procedural forest implementation. Every species
+   // batch has instances in front of AND behind the camera. The fixed
+   // spatial version must draw fewer triangles without altering pixels.
+   const {createBiomeVegetation,biomeTreeRecipe}=await import('/dist/biome-vegetation.mjs');
+   const forestScene=new T.Scene(),forestRoot=new T.Group(),forestCamera=new T.PerspectiveCamera(60,1,.1,2000);
+   forestScene.add(forestRoot,new T.AmbientLight(0xffffff,2));
+   forestCamera.position.set(0,8,0);forestCamera.lookAt(0,8,-1);
+   const forestMap={terrainGenerator:{version:5,seed:'cluster-webgl',vegetation:100},objects:[],ground:{},floor:{},blocks:{}},forestOrigin={x:0,y:0},forestSites=[];
+   const recipeKey=biomeTreeRecipe({x:0,y:0,size:1,kind:'deciduous',biome:'temperate_forest'}).key;
+   for(const sign of [-1,1]){
+    let count=0;
+    for(let z=224;z<=288&&count<12;z+=4)for(let x=-40;x<=40&&count<12;x+=4){
+     const s={x,y:z*sign,z:0,size:1,angle:.3,kind:'deciduous',biome:'temperate_forest'};
+     if(biomeTreeRecipe(s).key===recipeKey){forestSites.push(s);count++;}
+    }
+    if(count!==12)throw Error('forest fixture incomplete');
+   }
+   const forest=createBiomeVegetation(forestRoot);
+   const forestRender=mode=>{
+    forest.rebuild(forestMap,[],forestOrigin,512,1000,'same-plan',false,forestSites,true,'max',mode);
+    gpu.setRenderTarget(target);forest.beginFrame(forestCamera,256,true);gpu.render(forestScene,forestCamera);forest.endFrame();
+    const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);
+    const details=forest.details();
+    return {data,resident:details.residentTriangles,submitted:details.cameraTriangles,draws:details.cameraCalls,gpu:gpu.info.render.triangles,batches:details.clusterBatches,count:details.count};
+   };
+   const classicForest=forestRender('off'),clusterForest=forestRender('64'),adaptiveForest=forestRender('adaptive');
+   const {data:classicPixels,...classicMetrics}=classicForest,{data:clusterPixels,...clusterMetrics}=clusterForest,{data:adaptivePixels,...adaptiveMetrics}=adaptiveForest;
+   let forestLit=0;for(let i=0;i<classicPixels.length;i+=4)if(classicPixels[i]+classicPixels[i+1]+classicPixels[i+2]>15)forestLit++;
+   const forestClusterMetrics={classic:classicMetrics,clusters:clusterMetrics,adaptive:adaptiveMetrics,parity:compare(classicPixels,clusterPixels),lit:forestLit};
+   forest.dispose();
    lib.setQuality('fast');
    const repeated=[];
    for(const type of [0,1,2,3])repeated.push({type,...compare(render(100,100,type),render(131100,131100,type))});
@@ -262,13 +292,21 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
+  const fc=metrics.forestClusterMetrics;
+  assert.equal(fc.classic.count,24);assert.equal(fc.clusters.count,24);assert.equal(fc.adaptive.count,24);
+  assert.equal(fc.classic.resident,fc.clusters.resident);
+  assert(fc.lit>50&&fc.parity.mean<.25&&fc.parity.large<.002,JSON.stringify(fc));
+  assert(fc.clusters.submitted<fc.classic.submitted*.65,JSON.stringify(fc));
+  assert(fc.adaptive.submitted>0&&fc.adaptive.submitted<fc.clusters.submitted,JSON.stringify(fc));
+  for(const m of [fc.classic,fc.clusters,fc.adaptive])assert.equal(m.submitted,m.gpu,JSON.stringify(fc));
+  console.log('PASS: real WebGL2 forest cluster pixel parity and fewer actual submitted triangles',JSON.stringify(fc));
   for(const c of metrics.canopyMetrics){const horizontal=c.angles.slice(0,3);assert(Math.min(...horizontal)>3000&&Math.max(...horizontal)<35000&&Math.min(...horizontal)/Math.max(...horizontal)>.55,JSON.stringify(c));assert(c.angles.slice(3).every(n=>n>1500),JSON.stringify(c));}
   for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
   for(const m of metrics.atlasMetrics){assert(m.coverage>0,JSON.stringify(m));assert(m.coverage+.05>=m.uncorrected,JSON.stringify(m));}

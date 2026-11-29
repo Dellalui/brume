@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
-import {normalizeForestLOD} from './render-detail.mjs';
+import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
+import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
@@ -184,7 +185,10 @@ const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
  let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map(),treeBatches=new Map();
- let batchReuses=0,batchBuilds=0,instanceWrites=0;
+ let batchReuses=0,batchBuilds=0,instanceWrites=0,adaptive=false,adaptiveTriangles=null,adaptiveSwitches=0,clusterMode='off',activeCamera=null;
+ const frameStats={residentTriangles:0,cameraTriangles:0,cameraCalls:0,fullTriangles:0,visibleClusters:0};
+ const frustum=new T.Frustum(),projection=new T.Matrix4(),sphere=new T.Sphere(),viewCenter=new T.Vector3();
+ function countCameraDraw(renderer,scene,camera,geometry,material,group){if(camera!==activeCamera)return;frameStats.cameraTriangles+=forestDrawTriangles(this,geometry,group);frameStats.cameraCalls++;}
  // Only non-tree plants use simple stems. No geometric crown or cone.
  const simpleGeometries={stem:new T.CylinderGeometry(.38,.5,1,5),cactus:new T.BoxGeometry(1,1,1)};
  const simpleMaterial=new T.MeshStandardMaterial({roughness:1,color:0xffffff});setupMaterial?.(simpleMaterial);
@@ -229,15 +233,16 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    wood=unifiedTreeGeometry(T,graph,level==='high'||level==='max'?'high':'low');
   }
   const leaves=impostor?canopyImpostorGeometry(T,clusters,config,level==='extreme'?2:level==='horizon'?4:8):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level==='max'?'high':level);
-  const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
+  const result={key:recipe.key+':'+level,level,recipe,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
- function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal'){
+ function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
-  const extreme=quality==='extreme',full=quality==='max',fixed=extreme||quality==='low'||full;
-  signature+='|forest:'+quality;
+  clusterMode=horizon?normalizeForestClusters(clusters):'off';adaptive=clusterMode==='adaptive';
+  const sectorSize=forestClusterSize(clusterMode),extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
+  signature+='|forest:'+quality+'|clusters:'+clusterMode;
   if(signature===key&&previousMap===map)return syncClaims(map);
   // Keep horizon instance buffers across plan commits. Near vegetation
   // retains its original publication path; a new map must clear everything.
@@ -247,7 +252,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    for(const m of meshes)if(!retained.has(m)){parent.remove(m);m.dispose();}
    meshes=meshes.filter(m=>retained.has(m));count=triangleCount=0;
   }
-  key=signature;previousMap=map;claimRevision=map.forestRevision||0;
+  key=signature;previousMap=map;claimRevision=map.forestRevision||0;adaptiveTriangles=null;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
   const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
@@ -263,7 +268,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,full?'max':extreme?'extreme':horizon?'horizon':'distant');
+    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -305,31 +310,32 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   for(const p of planned){
    const {template,s,recipe}=p;
-   if(!bins.has(template.key))bins.set(template.key,{template,sites:[]});
-   bins.get(template.key).sites.push({...s,scale:recipe.scale});
+   const cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
+   if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
+   bins.get(batchKey).sites.push({...s,scale:recipe.scale});
   }
   function publish(mesh,part,shadow=casts){
    mesh.position.set(origin.x,0,origin.y);mesh.receiveShadow=true;mesh.castShadow=shadow;
    mesh.userData.biomeVegetation=true;mesh.userData.biomeVegetationPart=part;mesh.raycast=()=>{};
-   mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+   mesh.onBeforeRender=countCameraDraw;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
    mesh.computeBoundingSphere();parent.add(mesh);meshes.push(mesh);
   }
   // An instance slot is identified by its world site, not the order in
   // which terrain rectangles arrive. Preserve surviving slots and write
   // only changed transforms. Capacity is fixed after first GPU upload.
   function releaseBatch(b){
-   for(const m of [b.wood,b.foliage])if(m){parent.remove(m);m.dispose();meshes=meshes.filter(x=>x!==m);}
+   for(const m of [b.wood,b.foliage])if(m){parent.remove(m);m.dispose();}
   }
   const siteKey=s=>s.x+','+s.y;
   const sameSite=(a,b)=>a&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.angle===b.angle&&a.scale===b.scale&&a.widen===b.widen;
-  function reuseTreeBatch(template,source){
+  function reuseTreeBatch(template,source,batchKey,batchOrigin){
    const list=source.map(s=>({...s,widen:full?1:s.coverageScale||1}));
-   let batch=treeBatches.get(template.key),fresh=!batch||batch.capacity<list.length||Math.max(Math.abs(origin.x-batch.origin.x),Math.abs(origin.y-batch.origin.y))>Math.max(2048,radius*2);
+   let batch=treeBatches.get(batchKey),fresh=!batch||batch.capacity<list.length||Math.max(Math.abs(batchOrigin.x-batch.origin.x),Math.abs(batchOrigin.y-batch.origin.y))>Math.max(2048,radius*2);
    if(fresh){
     if(batch)releaseBatch(batch);
     const capacity=Math.max(1,Math.ceil(list.length*1.25)),wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,capacity):null,foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,capacity):null;
-    batch={wood,foliage,capacity,origin:{...origin},sites:[],casts};
-    treeBatches.set(template.key,batch);batchBuilds++;
+    batch={wood,foliage,capacity,origin:{...batchOrigin},sites:[],casts,template,variants:adaptive?FOREST_CLUSTER_LEVELS.map(level=>model(template.recipe,level)):null};
+    treeBatches.set(batchKey,batch);batchBuilds++;
     for(const m of [wood,foliage])if(m)m.instanceMatrix.setUsage(T.DynamicDrawUsage);
    }else batchReuses++;
    const {wood,foliage,origin:anchor}=batch,owner=wood||foliage;
@@ -354,17 +360,35 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     m.count=next.length;
     if(last>=0){m.instanceMatrix.addUpdateRange?.(first*16,(last-first+1)*16);m.instanceMatrix.needsUpdate=true;}
     if(fresh){
-     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.raycast=()=>{};
+     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.userData.forestCluster=batchKey;m.raycast=()=>{};m.onBeforeRender=countCameraDraw;
      if(part==='foliage'){m.customDepthMaterial=template.leaf.depth;m.customDistanceMaterial=template.leaf.distance;}
      parent.add(m);meshes.push(m);
     }
-    if(fresh||last>=0||old.length!==next.length)m.computeBoundingSphere();
+    if(!adaptive&&(fresh||last>=0||old.length!==next.length))m.computeBoundingSphere();
+   }
+   if(adaptive&&(fresh||last>=0||old.length!==next.length)){
+    // Bounds enclose ALL representations, so selecting a coarser mesh
+    // cannot change the culling decision or hide a visible tree.
+    let reach=0,height=0,maxScale=0;
+    for(const t of batch.variants)for(const g of [t.wood,t.leaves])if(g?.attributes.position.count){
+     if(!g.boundingSphere)g.computeBoundingSphere();if(!g.boundingBox)g.computeBoundingBox();
+     reach=Math.max(reach,g.boundingSphere.center.length()+g.boundingSphere.radius);
+     height=Math.max(height,g.boundingBox.max.y-g.boundingBox.min.y);
+    }
+    const bounds=new T.Box3(),point=new T.Vector3();
+    for(const site of next){const r=reach*site.scale;maxScale=Math.max(maxScale,site.scale);
+     bounds.expandByPoint(point.set(site.x-anchor.x-r,site.z-r,site.y-anchor.y-r));
+     bounds.expandByPoint(point.set(site.x-anchor.x+r,site.z+r,site.y-anchor.y+r));
+    }
+    batch.bounds=bounds.getBoundingSphere(new T.Sphere());batch.height=height*maxScale;
+    for(const mesh of [wood,foliage])if(mesh)mesh.boundingSphere=batch.bounds.clone();
    }
    batch.sites=next;
   }
   if(horizon){
    for(const [k,b]of treeBatches)if(!bins.has(k)||b.casts!==casts){releaseBatch(b);treeBatches.delete(k);}
-   for(const {template,sites:list}of bins.values())reuseTreeBatch(template,list);
+   for(const {template,sites:list,batchKey,anchor}of bins.values())reuseTreeBatch(template,list,batchKey,anchor);
+   meshes=meshes.filter(m=>m.parent===parent);
   }else for(const {template,sites:list}of bins.values()){
    const wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,list.length):null;
    const foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,list.length):null;
@@ -399,7 +423,33 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   return changed;
  }
- return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length,batchReuses,batchBuilds,instanceWrites}),dispose(){
+ // Per-frame projected-size selection changes shared geometry references,
+ // never instance matrices, site positions or worker state.
+ function beginFrame(camera,viewportHeight,profile=false){
+  activeCamera=profile?camera:null;
+  for(const k in frameStats)frameStats[k]=0;
+  if(adaptive&&camera){
+   camera.updateMatrixWorld();parent.updateWorldMatrix(true,false);
+   frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   for(const batch of treeBatches.values()){
+    if(!batch.bounds)continue;
+    sphere.copy(batch.bounds);sphere.center.x+=batch.origin.x;sphere.center.z+=batch.origin.y;sphere.applyMatrix4(parent.matrixWorld);
+    frameStats.fullTriangles+=batch.variants[0].triangles*batch.sites.length;
+    if(!frustum.intersectsSphere(sphere))continue;
+    frameStats.visibleClusters++;
+    const depth=-viewCenter.copy(sphere.center).applyMatrix4(camera.matrixWorldInverse).z;
+    const pixels=projectedForestHeight(batch.height,depth,sphere.radius,camera.projectionMatrix.elements[5],viewportHeight,camera.isPerspectiveCamera);
+    const level=forestClusterLOD(pixels,batch.template.level),template=batch.variants[FOREST_CLUSTER_LEVELS.indexOf(level)];
+    if(batch.template===template)continue;
+    for(const [mesh,g]of [[batch.wood,template.wood],[batch.foliage,template.leaves]])if(mesh&&g){mesh.geometry=g;mesh.userData.biomeVegetationLOD=level;}
+    batch.template=template;adaptiveSwitches++;
+   }
+  }
+  if(profile||adaptive){for(const mesh of meshes)frameStats.residentTriangles+=triangles(mesh.geometry)*mesh.count;}
+  if(adaptive)adaptiveTriangles=frameStats.residentTriangles;
+ }
+ function endFrame(){activeCamera=null;}
+ return {rebuild,clear,beginFrame,endFrame,stats:()=>count,details:()=>({count,triangles:adaptiveTriangles??triangleCount,models:models.size,batches:meshes.length,batchReuses,batchBuilds,instanceWrites,clusterBatches:treeBatches.size,adaptiveSwitches,...frameStats}),dispose(){
   clear();for(const m of models.values())for(const level of m.levels.values()){level.wood?.dispose();level.leaves.dispose()}
   models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
