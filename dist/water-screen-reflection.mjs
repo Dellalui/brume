@@ -73,8 +73,14 @@ bool waterPoint(vec2 uv,float d,out vec3 point){
  vec4 clip=sceneProjection*vec4(point,1.);
  if(clip.w<=0.)return false;
  float expected=clip.z/clip.w*.5+.5;
- // Four 24-bit depth steps plus floating-point arithmetic error.
- return abs(expected-d)<.00000065;
+ // Keep the established close-range test as well. The raw-depth
+ // comparison is particularly useful for the quantized distant surface.
+ if(abs(expected-d)<.00000065)return true;
+ vec3 reconstructed=unprojectDepth(uv,d);
+ if(abs(dot(reconstructed,waterUp)+planeOffset)<max(.025,-reconstructed.z*.00012)){
+  point=reconstructed;return true;
+ }
+ return false;
 }
 float linearDepth(float d){return nearClip*farClip/(farClip-(farClip-nearClip)*d);}
 vec2 projectPoint(vec4 p){return p.xy/p.w*.5+.5;}
