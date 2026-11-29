@@ -25,7 +25,7 @@ const world={version:4,active:map.id,maps:[map]},sync=createPathSync();
 const deferred=advanceNaturalForest(map,[site],{radius:0,canPromote:()=>false});
 assert.equal(deferred.added,0);assert(deferred.pending);assert(!forestSiteClaimed(map,site.x,site.y),'unresident sites must not be claimed or destroyed');
 const state=applyPathSync(null,sync.prepare(map));
-for(let i=0;i<20;i++){const result=advanceNaturalForest(map,[site],{radius:0});assert(result.added<=1);if(!result.pending)break;}
+for(let i=0;i<20;i++){const result=advanceNaturalForest(map,[site],{radius:0});assert(result.added<=1);if(result.changed){assert(result.changedChunks.length>0);assert(result.changedChunks.every(k=>Object.hasOwn(map.naturalForest,k)));}if(!result.pending)break;}
 assert(map.objects.length>0);
 const tree=map.objects.find(o=>o.naturalTreeSite===forestCellKey(site.x,site.y));
 assert(tree&&damageableTree(tree)&&tree.blocking&&validTreeGraph(tree.treeGraph));

@@ -45,5 +45,27 @@ export function createWorldStorage(indexedDB,{detached=false}={}){
    if(!next)throw Error('Carte non sauvegardée : sauvegarde complète nécessaire');
    previous.set(key,next);return {changed,removed:0};
   };chain=chain.catch(()=>{}).then(write);return chain;
+ },saveForest(mapId,patch){
+  const snapshot=detached?patch:capture(patch),key=JSON.stringify([mapId,'head','']);
+  const write=async()=>{const d=await db;if(!initialized)seed(await readRecords());const changed=[];let failure=null;
+   await new Promise((resolve,reject)=>{const tx=d.transaction('records','readwrite'),store=tx.objectStore('records'),r=store.get(key);
+    r.onsuccess=()=>{try{
+     const old=r.result,h=old?.value,e=snapshot.expected,objects=snapshot.objects,claims=snapshot.claims;
+     if(!h||!e||!Array.isArray(h.objectIds)||h.objectIds.length!==e.length||(h.objectIds.at(-1)??null)!==e.lastId||['buildRevision','forestBuildRevision','forestRevision','blockRevision'].some(k=>(h[k]||0)!==e[k]))throw Error('Forêt sauvegardée différente : sauvegarde complète nécessaire');
+     if(!Array.isArray(objects)||!Array.isArray(claims)||!claims.length)throw Error('Journal de forêt invalide');
+     const ids=new Set(h.objectIds),newIds=[];
+     for(const o of objects){if(o?.type!=='tree'||!o.naturalTreeSite||typeof o.id!=='string'||ids.has(o.id))throw Error('Ajout de forêt invalide');ids.add(o.id);newIds.push(o.id);}
+     for(const [k,value]of claims)if(typeof k!=='string'||value!==true&&!Array.isArray(value))throw Error('Parcelle de forêt invalide');
+     const revisions={};for(const k of ['buildRevision','forestBuildRevision','forestRevision'])if(Object.hasOwn(snapshot.revisions,k))revisions[k]=snapshot.revisions[k];
+     const recordFields=[...new Set([...(h.recordFields||fields),'naturalForest'])];
+     const next={...old,value:{...h,...revisions,recordFields,objectIds:h.objectIds.concat(newIds),camera:snapshot.camera}};
+     const put=(k,r)=>{store.put(r,k);changed.push([k,r]);};
+     put(key,next);for(const o of objects)put(JSON.stringify([mapId,'objects',o.id]),{mapId,field:'objects',key:o.id,value:o});
+     for(const [k,value]of claims)put(JSON.stringify([mapId,'naturalForest',k]),{mapId,field:'naturalForest',key:k,value});
+    }catch(error){failure=error;tx.abort();}};
+    tx.oncomplete=resolve;tx.onabort=()=>reject(failure||tx.error||Error('Journal de forêt annulé'));tx.onerror=()=>reject(failure||tx.error);
+   });
+   for(const [k,r]of changed)previous.set(k,r);return {changed:changed.length,removed:0};
+  };chain=chain.catch(()=>{}).then(write);return chain;
  }};
 }

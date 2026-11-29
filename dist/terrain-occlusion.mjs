@@ -71,8 +71,8 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  // Negative-result backoff: if expensive software depth proves no hidden
  // meshes, drawing normally is both faster on the CPU and pixel-identical.
  // Never cache a positive visibility decision across frames.
- let misses=0,cooldown=0,lastRoots=[],lastPose=null,lastProjection=null;
- function resetProbe(){misses=0;cooldown=0;lastPose=lastProjection=null;lastRoots=[];}
+ let misses=0,cooldown=0,motionMisses=0,motionCooldown=0,shadowMisses=0,shadowCooldown=0,lastRoots=[],lastPose=null,lastProjection=null;
+ function resetProbe(){misses=cooldown=motionMisses=motionCooldown=shadowMisses=shadowCooldown=0;lastPose=lastProjection=null;lastRoots=[];}
  function similarView(camera,roots){
   if(!lastPose||!lastProjection||lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i]))return false;
   const m=camera.matrixWorld.elements,p=camera.projectionMatrix.elements;
@@ -85,15 +85,22 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  function rememberProbe(camera,roots){
   lastRoots=roots.slice();lastPose=camera.matrixWorld.elements.slice();lastProjection=camera.projectionMatrix.elements.slice();
  }
- const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0,terrainOcclusionCandidates:0,terrainOcclusionBudgetStops:0};
+ const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0,terrainOcclusionCandidates:0,terrainOcclusionBudgetStops:0,terrainOcclusionMotionSkipped:0,terrainOcclusionShadowSkipped:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
  function begin(camera,roots,enabled,shadows){
   restore();for(const key in stats)stats[key]=0;
   if(!enabled||!camera.isPerspectiveCamera){resetProbe();return;}
-  const start=clock();let probed=false;try{
+  const start=clock();let probed=false,similar=false;try{
    camera.updateMatrixWorld();
-   if(!similarView(camera,roots)){misses=0;cooldown=0;}
-   if(cooldown>0){cooldown--;stats.terrainOcclusionSkipped=1;return;}
+   const incompatible=lastProjection&&(lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i])||camera.projectionMatrix.elements.some((v,i)=>v!==lastProjection[i]));
+   if(incompatible)resetProbe();
+   // Moving negative probes must not reset the global probe rate. Shadow
+   // refreshes have an independent budget because casters cannot be hidden.
+   if(shadows&&shadowCooldown>0){shadowCooldown--;stats.terrainOcclusionSkipped=stats.terrainOcclusionShadowSkipped=1;return;}
+   if(!shadows&&motionCooldown>0){motionCooldown--;stats.terrainOcclusionSkipped=stats.terrainOcclusionMotionSkipped=1;return;}
+   similar=similarView(camera,roots);
+   if(!similar&&!shadows){misses=0;cooldown=0;}
+   if(!shadows&&cooldown>0){cooldown--;stats.terrainOcclusionSkipped=1;return;}
    probed=true;rememberProbe(camera,roots);
    eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
    let visited=0;
@@ -142,10 +149,15 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
   }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
   finally{
    if(probed){
-    if(stats.terrainOcclusionCulled>0){misses=0;cooldown=0;}
-    // Shadow-only probes cannot conclude that the normal camera pass
-    // has no useful occluders, because shadow casters must stay visible.
-    else if(!shadows&&++misses>=2)cooldown=Math.min(31,2**Math.min(misses,5)-1);
+    if(stats.terrainOcclusionCulled>0){if(shadows)shadowMisses=shadowCooldown=0;else misses=cooldown=motionMisses=motionCooldown=0;}
+    // Shadow-only probes cannot conclude that the normal camera pass has
+    // no useful occluders. Back them off independently instead.
+    else if(shadows){if(++shadowMisses>=2)shadowCooldown=Math.min(31,2**Math.min(shadowMisses,5)-1);}
+    else{
+     if(++misses>=2)cooldown=Math.min(31,2**Math.min(misses,5)-1);
+     if(!similar)motionMisses++;else motionMisses=Math.max(0,motionMisses-1);
+     if(motionMisses>=4)motionCooldown=Math.min(31,2**Math.min(motionMisses-1,5)-1);
+    }
    }
    stats.terrainOcclusionMs=clock()-start;
   }

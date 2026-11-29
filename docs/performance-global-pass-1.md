@@ -37,3 +37,13 @@ Reference capture: 1657 frames, 149.9 mean FPS, P95 10.7 ms, P99 30 ms and 106.7
 - Reuse complete natural earth sector lists rather than splitting every world-coordinate string again during relief planning. New counters track proxy-plan slices/commits and prewarmed earth meshes.
 
 Budgets are cooperative soft limits, not hard real-time deadlines. GPU hardware verification and a repeated trace are required to quantify the gains. No change to graphics settings or world semantics.
+
+## Follow-up: movement probes and forest-only checkpoints
+
+Trace exported at 18:29:17Z: 1,733 frames, 144.0 FPS, P95 19.7 ms, P99 29.2 ms, worst 69.3 ms. This export predates the verified previous streaming deployment; it lacks the new preparation counters. Software occlusion rasterized plates on 522 frames and removed zero triangles.
+
+- Back off repeated negative moving-view probes, and track shadow-only negative probes independently. A skipped probe draws normally. Projection/root changes and enable/disable reset the budget; positive proofs remain frame-local.
+- In MJ free flight, automatic natural tree promotion may join the existing camera-only checkpoint path. Send only appended objects, changed forest claim records, camera and revisions; atomically compare the persisted map header before writing. A stale header, other edit, replaced array, failed partial request or unconfirmed baseline forces a full save. Full snapshots remain mandatory after quiet periods, periodically during navigation, on ordinary edits and page hide. The database schema is unchanged. General world edits are not yet journaled.
+- Include an explicit profile build marker for unversioned/local runs and prefer the executing module's revision over the HTML marker. Include reflection frequency and crop settings in frame context.
+
+No quality setting or visible geometry is reduced. Repeated hardware traces are needed to validate timing and memory behavior.

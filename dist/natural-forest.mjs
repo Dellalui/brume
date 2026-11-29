@@ -78,10 +78,10 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
  }
  const jobs=[...wanted.values()].sort((a,b)=>a.dist-b.dist||a.cy-b.cy||a.cx-b.cx);
  if(!jobs.length)return {added:0,changed:false,pending:false};
- let added=0,changed=false,attempted=0,visited=0;
+ let added=0,changed=false,attempted=0,visited=0;const changedChunks=[];
  for(const j of jobs){
   if(attempted>=maxTrees||visited>=maxChunks)break;visited++;
-  const sites=candidates(map,j.cx,j.cy).filter(s=>!forestSiteClaimed(map,s.x,s.y));
+  const sites=candidates(map,j.cx,j.cy).filter(s=>!forestSiteClaimed(map,s.x,s.y));let chunkChanged=false;
   for(const s of sites){
    if(attempted>=maxTrees)break;
    // The implicit distant tree remains until its detailed region is live.
@@ -91,11 +91,12 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    const existing=map.objects.find(o=>o.id===id);
    const tree=existing?null:createNaturalTree(map,s);attempted++;
    if(tree){map.objects.push(tree);added++}
-   claim(map,s);changed=true;
+   claim(map,s);changed=chunkChanged=true;
   }
-  if(sites.every(s=>forestSiteClaimed(map,s.x,s.y))){map.naturalForest??={};map.naturalForest[j.key]=true;changed=true}
+  if(sites.every(s=>forestSiteClaimed(map,s.x,s.y))){map.naturalForest??={};map.naturalForest[j.key]=true;changed=chunkChanged=true}
+  if(chunkChanged)changedChunks.push(j.key);
  }
  if(changed)map.forestRevision=(map.forestRevision||0)+1;
  if(added){map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;}
- return {added,changed,pending:jobs.some(j=>map.naturalForest?.[j.key]!==true)};
+ return {added,changed,changedChunks,pending:jobs.some(j=>map.naturalForest?.[j.key]!==true)};
 }

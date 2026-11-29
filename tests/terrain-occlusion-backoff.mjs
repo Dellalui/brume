@@ -35,5 +35,12 @@ behind.castShadow=true;cull.begin(camera,roots,true,true);assert.equal(behind.vi
 // Huge candidate lists must not grow and sort unbounded; incomplete proofs fail open.
 const limited=createTerrainOcclusion({clock:()=>0,maxCandidates:4});wall.userData.terrainOccluders=Array.from({length:10000},()=>wall.userData.terrainOccluders[0]);
 limited.begin(camera,roots,true,false);assert.equal(limited.stats().terrainOcclusionCandidates,4);assert.equal(limited.stats().terrainOcclusionBudgetStops,1);limited.restore();assert.equal(behind.visible,true);
+// Camera movement cannot repeatedly erase an established negative-probe budget.
+const traveling=createTerrainOcclusion({clock:()=>0}),empty=new T.Group(),motion=new T.PerspectiveCamera(60,1,.1,100);let movingSkips=0,shadowSkips=0;
+for(let i=0;i<120;i++){motion.position.x=i*3;motion.updateMatrixWorld();traveling.begin(motion,[empty],true,false);movingSkips+=traveling.stats().terrainOcclusionMotionSkipped;traveling.restore();}
+assert(movingSkips>70,'moving through unproductive views backs off');
+for(let i=0;i<120;i++){motion.position.x+=3;traveling.begin(motion,[empty],true,true);shadowSkips+=traveling.stats().terrainOcclusionShadowSkipped;traveling.restore();}
+assert(shadowSkips>80,'shadow refreshes use a separate negative probe budget');
+traveling.begin(motion,[empty],false,false);traveling.begin(motion,[empty],true,false);assert.equal(traveling.stats().terrainOcclusionSkipped,0);
 geo.dispose();wall.geometry.dispose();behind.material.dispose();wall.material.dispose();
 console.log('PASS: unproductive occlusion backs off, motion reprobes, profitable views and shadow casters preserved.');

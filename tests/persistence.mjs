@@ -3,6 +3,7 @@ import {IDBFactory} from 'fake-indexeddb';
 import {capture,materialize} from '../dist/history.mjs';
 import {partition,assemble,createWorldStorage,equalStorageValue} from '../dist/world-storage.mjs';
 import {createWorkerWorldStorage} from '../dist/world-save-client.mjs';
+import {createForestSaveJournal,forestSaveStamp} from '../dist/forest-save-journal.mjs';
 import * as W from '../dist/world.mjs';
 const renamed={a:1,b:2};capture(renamed);delete renamed.a;renamed.c=3;assert.deepEqual(capture(renamed),{b:2,c:3});
 const world=W.defaultWorld();const m=world.maps[0];W.prepareBlocks(m);
@@ -39,7 +40,7 @@ workerWorld.maps[0].objects[0].name='edited worker name';
 assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,1);
 assert(equalStorageValue({a:[1,undefined]},{a:[1,undefined]}));assert(!equalStorageValue({a:undefined},{}));assert(!equalStorageValue([1,,3],[1,undefined,3]));
 const fake={
- postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():m.op==='camera'?workerStore.saveCamera(m.mapId,m.camera):workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
+ postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():m.op==='camera'?workerStore.saveCamera(m.mapId,m.camera):m.op==='forest'?workerStore.saveForest(m.mapId,m.patch):workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
  terminate(){this.dead=true;}
 };
 const client=createWorkerWorldStorage(db2,{factory:()=>fake});
@@ -50,6 +51,15 @@ assert.equal(client.stats().pending,0);
 const savedBefore=await client.load(),cm=workerWorld.maps[0];cm.camera.angle=1.25;const cameraCheckpoint=client.saveCamera(cm.id,cm.camera);cm.camera.angle=2.5;await cameraCheckpoint;const cameraSaved=await client.load();assert.deepEqual(cameraSaved,{...savedBefore,maps:savedBefore.maps.map(m=>m.id===cm.id?{...m,camera:{...m.camera,angle:1.25}}:m)},'camera checkpoint touches only the header and captures the call-time camera');
 await client.save(workerWorld);assert.deepEqual(await client.load(),workerWorld,'full save follows camera checkpoint');
 await assert.rejects(workerStore.saveCamera('missing-map',{angle:0}),/Carte non sauvegardée/);assert.deepEqual(await client.load(),workerWorld,'missing camera patch never resurrects a deleted map');
+// Forest-only checkpoint is an exact append plus sparse claims, not a replacement of other map data.
+const journal=createForestSaveJournal(),beforeForest=forestSaveStamp(cm),objectsBefore=cm.objects;
+const promoted={...W.newObject('tree',4,4,'natural-test'),naturalTreeSite:'4,4'};cm.objects.push(promoted);cm.naturalForest??={};cm.naturalForest['0,0']=['4,4'];cm.buildRevision=(cm.buildRevision||0)+1;cm.forestBuildRevision=(cm.forestBuildRevision||0)+1;cm.forestRevision=(cm.forestRevision||0)+1;
+assert(journal.record(cm,beforeForest,objectsBefore,{changed:true,added:1,changedChunks:['0,0']}));
+const forestPatch=journal.patch(cm);assert.equal(forestPatch.objects.length,1);const forestExpected=structuredClone(workerWorld);const savedForest=await client.saveForest(cm.id,forestPatch);assert.equal(savedForest.changed,3);assert.deepEqual(await client.load(),forestExpected);
+await assert.rejects(workerStore.saveForest(cm.id,forestPatch),/Forêt sauvegardée différente/);assert.deepEqual(await client.load(),forestExpected,'stale patches cannot duplicate trees or overwrite claims');
+journal.clear();const claimStamp=forestSaveStamp(cm);cm.naturalForest['0,0']=true;cm.forestRevision++;assert(journal.record(cm,claimStamp,cm.objects,{changed:true,added:0,changedChunks:['0,0']}));assert.equal((await client.saveForest(cm.id,journal.patch(cm))).changed,2);assert.deepEqual(await client.load(),workerWorld);
+await client.save(workerWorld);assert.deepEqual(await client.load(),workerWorld,'full save after patch remains exact');
+cm.objects=cm.objects.slice();assert.equal(journal.canPatch(cm),false,'array replacement invalidates partial save');
 const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},terminate(){this.dead=true}})});
 const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
 assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);
