@@ -17,3 +17,5 @@ assert(screenWaterFragment.includes('waterPoint(vUv,d,planeOffset,p)'));assert.e
 assert(screenWaterFragment.includes('projectedInlandColor'));assert.equal(pass.stats().waterSSRPlaneMask,0);
 
 assert(screenWaterFragment.includes('reflectionLOD'));assert(screenWaterFragment.includes('rayBudget'));assert(screenWaterFragment.includes('*detailFade;'));
+
+assert(screenWaterFragment.includes('slopeNormal(vUv,p,footprint)'));assert(screenWaterFragment.includes('waterNeighbour'));
