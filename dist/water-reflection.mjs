@@ -1,15 +1,22 @@
 import * as T from './vendor/three.module.min.js';
-import {normalizeWaterDecor} from './render-detail.mjs';
+import {normalizeWaterDecor,normalizeWaterReflectionRate,normalizeWaterReflectionSharpness} from './render-detail.mjs';
 
 // Generated terrain has a single horizontal water level (0 + mesh offset).
 // One bounded render target for the whole map, never one per water sector.
 export const NATURAL_WATER_LEVEL=.002;
 export const WATER_REFLECTION_PROFILES=Object.freeze({
- soft:Object.freeze({size:384,hz:10,movingHz:30,mix:.48,far:384}),
- balanced:Object.freeze({size:640,hz:15,movingHz:60,mix:.64,far:768})
+ soft:Object.freeze({size:384,hz:10,movingHz:30,mix:.48,floor:0,blur:2.4,distortion:.025,far:384}),
+ balanced:Object.freeze({size:640,hz:15,movingHz:60,mix:.64,floor:0,blur:2.4,distortion:.025,far:768}),
+ mirror:Object.freeze({size:1024,hz:20,movingHz:60,mix:.94,floor:.72,blur:.65,distortion:.007,far:Infinity}),
+ extreme:Object.freeze({size:2048,hz:30,movingHz:120,mix:1,floor:.98,blur:0,distortion:.002,far:Infinity})
 });
 
 export const REFLECTION_OVERSCAN=1.25;
+const SHARPNESS=Object.freeze({soft:{blur:3.4,distortion:.032},standard:{blur:1.6,distortion:.016},sharp:{blur:.55,distortion:.006},crisp:{blur:0,distortion:0}});
+export function reflectionSurface(profile,sharpness){return SHARPNESS[normalizeWaterReflectionSharpness(sharpness)]||profile;}
+// Fixed caps retain their phase despite fractional frame intervals. Never
+// render multiple captures in a single game frame to catch up.
+export function reflectionDeadline(now,previous,hz){const step=1000/hz;return Number.isFinite(previous)?previous+Math.max(1,Math.floor((now-previous)/step)+1)*step:now+step;}
 export function configureWaterReflectionCamera(source,mirror,level=NATURAL_WATER_LEVEL,far=768){
  if(!source?.isPerspectiveCamera)return false;
  source.updateMatrixWorld(true);
@@ -39,23 +46,28 @@ export function configureWaterReflectionCamera(source,mirror,level=NATURAL_WATER
 
 export function createWaterReflectionPass(material){
  const u=material.userData.oceanUniforms,mirror=new T.PerspectiveCamera(),frustum=new T.Frustum(),pv=new T.Matrix4(),rotation=new T.Matrix4(),oldColor=new T.Color(),lastEye=new T.Vector3(),lastDir=new T.Vector3(),dir=new T.Vector3();
- let target=null,lastTime=-Infinity,key=null,passes=0,calls=0,triangles=0,updated=0;
+ let target=null,lastTime=-Infinity,nextDue=-Infinity,key=null,passes=0,calls=0,triangles=0,updated=0;
  function release(){
-  u.oceanDecorMix.value=0;u.oceanDecorMap.value=null;target?.dispose();target=null;key=null;lastTime=-Infinity;calls=triangles=0;
+  u.oceanDecorMix.value=0;u.oceanDecorMap.value=null;target?.dispose();target=null;key=null;lastTime=-Infinity;nextDue=-Infinity;calls=triangles=0;
  }
- function update(gpu,scene,camera,{mode='off',mapId,now=0,waterGroups=[],hidden=[]}={}){
+ function update(gpu,scene,camera,{mode='off',rate='screen',sharpness='auto',mapId,now=0,waterGroups=[],hidden=[]}={}){
   updated=0;u.oceanDecorMix.value=0;
   const profile=WATER_REFLECTION_PROFILES[normalizeWaterDecor(mode)];
   if(!profile||!gpu?.isWebGLRenderer||!camera?.isPerspectiveCamera||camera.position.y<=NATURAL_WATER_LEVEL+.05||u.oceanReflection.value<=0){if(target)release();return false;}
+  const cadence=normalizeWaterReflectionRate(rate),surface=reflectionSurface(profile,sharpness);
+  u.oceanDecorFloor.value=profile.floor;u.oceanDecorBlur.value=surface.blur;u.oceanDecorDistortion.value=surface.distortion;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
   const waters=[];
   for(const group of waterGroups)if(group?.visible)for(const m of group.children)if(m.visible&&m.userData.naturalWater)waters.push(m);
   let visible=false;
   for(const m of waters){m.updateWorldMatrix(true,false);if(frustum.intersectsObject(m)){visible=true;break}}
   if(!visible){key=null;return false;}
-  const aspect=Math.max(.1,Math.min(10,camera.aspect||1)),w=aspect>=1?profile.size:Math.max(1,Math.round(profile.size*aspect)),h=aspect>=1?Math.max(1,Math.round(profile.size/aspect)):profile.size;
-  const nextKey=JSON.stringify([mapId,mode,w,h]);
-  if(key===nextKey&&target&&now-lastTime<1000/profile.hz){
+  const aspect=Math.max(.1,Math.min(10,camera.aspect||1)),size=Math.min(profile.size,gpu.capabilities?.maxTextureSize||profile.size),w=aspect>=1?size:Math.max(1,Math.round(size*aspect)),h=aspect>=1?Math.max(1,Math.round(size/aspect)):size;
+  const nextKey=JSON.stringify([mapId,mode,cadence,w,h]),sameCapture=key===nextKey&&!!target;
+  const fixed=cadence!=='screen'&&cadence!=='dynamic';
+  if(sameCapture&&fixed&&now<nextDue-.01){u.oceanDecorMix.value=profile.mix;return false;}
+  // Screen mode performs one capture per actual game render (rAF), no timer.
+  if(sameCapture&&cadence==='dynamic'&&now-lastTime<1000/profile.hz){
    camera.getWorldDirection(dir);
    // Keep reflection strength independent of motion. The old sawtooth
    // fade/reset caused visible flashes on every refresh. Instead, increase
@@ -93,6 +105,7 @@ export function createWaterReflectionPass(material){
   u.oceanDecorMatrix.value.multiplyMatrices(mirror.projectionMatrix,rotation);
   u.oceanDecorOrigin.value.copy(mirror.position);
   u.oceanDecorTexel.value.set(1/w,1/h);u.oceanDecorMap.value=target.texture;u.oceanDecorMix.value=profile.mix;
+  nextDue=fixed?reflectionDeadline(now,sameCapture?nextDue:-Infinity,Number(cadence)):-Infinity;
   key=nextKey;lastTime=now;lastEye.copy(camera.position);camera.getWorldDirection(lastDir);passes++;updated=1;return true;
  }
  return {update,dispose:release,target:()=>target,stats:()=>({waterReflectionPasses:passes,waterReflectionUpdated:updated,waterReflectionCalls:calls,waterReflectionTriangles:triangles,waterReflectionWidth:target?.width||0,waterReflectionHeight:target?.height||0})};

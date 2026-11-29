@@ -39,8 +39,14 @@ for(const level of ['0','25','50','75','100','150','200']){
 s.set('video',{waterReflection:'999'});assert.equal(s.get().video.waterReflection,'100');
 
 assert.equal(s.get().video.waterDecor,'off');
-for(const mode of ['off','soft','balanced']){
+for(const mode of ['off','soft','balanced','mirror','extreme']){
  s.set('video',{waterDecor:mode});s=createSettingsStore(storage);
  assert.equal(s.get().video.waterDecor,mode);
 }
 s.set('video',{waterDecor:'invalid'});assert.equal(s.get().video.waterDecor,'off');
+
+assert.equal(s.get().video.waterReflectionRate,'screen');
+assert.equal(s.get().video.waterReflectionSharpness,'auto');
+for(const rate of ['screen','dynamic','15','30','60','120','144','240']){s.set('video',{waterReflectionRate:rate});s=createSettingsStore(storage);assert.equal(s.get().video.waterReflectionRate,rate);}
+for(const sharpness of ['auto','soft','standard','sharp','crisp']){s.set('video',{waterReflectionSharpness:sharpness});s=createSettingsStore(storage);assert.equal(s.get().video.waterReflectionSharpness,sharpness);}
+s.set('video',{waterReflectionRate:'bad',waterReflectionSharpness:'bad'});assert.equal(s.get().video.waterReflectionRate,'screen');assert.equal(s.get().video.waterReflectionSharpness,'auto');
