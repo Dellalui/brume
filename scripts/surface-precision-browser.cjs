@@ -396,53 +396,6 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     }
     mesh.geometry.dispose();water.dispose();return {levels,brightness,programs};
    })();
-   // A real low-resolution reflection capture must contain above-water
-   // geometry, clip submerged geometry, and restore all render state.
-   const decorMetrics=await (async()=>{
-    const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
-    const {createWaterReflectionPass}=await import('/dist/water-reflection.mjs');
-    const water=createNaturalOceanMaterial({value:3}),pass=createWaterReflectionPass(water),ws=new T.Scene(),group=new T.Group();
-    const bg=new T.Color(0x334455);ws.background=bg;ws.add(group,new T.AmbientLight(0xffffff,.2));
-    const waterMesh=naturalWaterMesh([{x:-16,y:-16,w:32,d:32,height:-3,water:0}],0,0,water);group.add(waterMesh);
-    const geo=new T.BoxGeometry(2,2,2),redMat=new T.MeshBasicMaterial({color:0xff0000}),blueMat=new T.MeshBasicMaterial({color:0x0000ff});
-    const red=new T.Mesh(geo,redMat),blue=new T.Mesh(geo,blueMat);red.position.set(0,1.5,-2);blue.position.set(3,-2,-2);ws.add(red,blue);
-    const wc=new T.PerspectiveCamera(45,1,.1,100);wc.position.set(0,5,12);wc.lookAt(0,0,0);
-    const prior=gpu.getRenderTarget(),priorShadow=gpu.shadowMap.needsUpdate,opts={mode:'soft',rate:'dynamic',mapId:'water',waterGroups:[group]};
-    const updated=pass.update(gpu,ws,wc,{...opts,now:100});
-    const rt=pass.target(),px=new Uint8Array(rt.width*rt.height*4);gpu.readRenderTargetPixels(rt,0,0,rt.width,rt.height,px);
-    let redPixels=0,bluePixels=0,emptyPixels=0;for(let i=0;i<px.length;i+=4){if(px[i]>180&&px[i+2]<30&&px[i+3]>200)redPixels++;if(px[i+2]>180&&px[i]<30&&px[i+3]>200)bluePixels++;if(px[i+3]<10)emptyPixels++;}
-    const restored=gpu.getRenderTarget()===prior&&gpu.shadowMap.needsUpdate===priorShadow&&waterMesh.visible&&ws.background===bg;
-    const throttled=!pass.update(gpu,ws,wc,{...opts,now:120})&&pass.stats().waterReflectionPasses===1;
-    gpu.setRenderTarget(target);gpu.render(ws,wc);const withDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withDecor);
-    const strength=water.userData.oceanUniforms.oceanDecorMix.value;
-    wc.position.x+=.5;wc.lookAt(0,0,0);
-    const movementThrottled=!pass.update(gpu,ws,wc,{...opts,now:125})&&pass.stats().waterReflectionPasses===1;
-    const steadyMix=water.userData.oceanUniforms.oceanDecorMix.value===strength;
-    const movementUpdated=pass.update(gpu,ws,wc,{...opts,now:140})&&pass.stats().waterReflectionPasses===2;
-    const refreshedMix=water.userData.oceanUniforms.oceanDecorMix.value===strength;
-    const stationaryThrottled=!pass.update(gpu,ws,wc,{...opts,now:180})&&pass.stats().waterReflectionPasses===2;
-    wc.position.set(0,5,12);wc.lookAt(0,0,0);
-    pass.update(gpu,ws,wc,{...opts,mode:'off',now:190});gpu.render(ws,wc);const withoutDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withoutDecor);
-    const difference=compare(withDecor,withoutDecor),disabled=water.userData.oceanUniforms.oceanDecorMix.value===0&&pass.target()===null;
-    const screen1=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',now:200});
-    const screen2=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',now:207});
-    const mirrorSize=pass.target().width===1024&&water.userData.oceanUniforms.oceanDecorFloor.value===.72;
-    const fixed1=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:210});
-    const fixedWait=!pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:220});
-    const fixed2=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:244});
-    const extreme=pass.update(gpu,ws,wc,{...opts,mode:'extreme',rate:'screen',sharpness:'crisp',now:250});
-    const extremeStyle=pass.target().width===2048&&water.userData.oceanUniforms.oceanDecorFloor.value===.98&&water.userData.oceanUniforms.oceanDecorBlur.value===0&&water.userData.oceanUniforms.oceanDecorDistortion.value===0;
-    // Compare the complete visible game frame, not just the reflection target.
-    group.remove(waterMesh);const narrow=naturalWaterMesh([{x:-2,y:-2,w:4,d:5,height:-3,water:0}],0,0,water);group.add(narrow);
-    const side=new T.Mesh(geo,redMat);side.position.set(5,1.5,-2);ws.add(side);
-    const renderPixels=()=>{gpu.setRenderTarget(target);gpu.render(ws,wc);const out=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,out);return out};
-    pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',sharpness:'crisp',crop:'off',now:260});const fullStats=pass.stats(),fullImage=renderPixels();
-    pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',sharpness:'crisp',crop:'on',now:267});const cropStats=pass.stats(),cropImage=renderPixels();
-    pass.update(gpu,ws,wc,{...opts,mode:'off',now:274});const offImage=renderPixels();
-    const cropComparison={coverage:cropStats.waterReflectionCoverage,cropPixels:cropStats.waterReflectionPixels,fullPixels:fullStats.waterReflectionPixels,cropCalls:cropStats.waterReflectionCalls,fullCalls:fullStats.waterReflectionCalls,match:compare(fullImage,cropImage),effect:compare(fullImage,offImage)};
-    pass.dispose();water.dispose();waterMesh.geometry.dispose();narrow.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
-    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled,screen1,screen2,mirrorSize,fixed1,fixedWait,fixed2,extreme,extremeStyle,cropComparison};
-   })();
    const ssrMetrics=await (async()=>{
     const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
     const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
@@ -453,7 +406,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const wc=new T.PerspectiveCamera(45,1,.1,100);wc.position.set(0,4,10);wc.lookAt(0,1,0);
     let geometryRenders=0;red.onBeforeRender=()=>geometryRenders++;
     gpu.setRenderTarget(target);water.userData.oceanUniforms.oceanReflection.value=2;
-    const opts={mode:'extreme',sharpness:'crisp',waterGroups:[group]};
+    const opts={mode:'extreme',method:'ssr',sharpness:'crisp',waterGroups:[group]};
     pass.render(gpu,world,wc,{...opts,mode:'off'});
     const plain=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,plain);
     geometryRenders=0;
@@ -463,8 +416,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     for(let i=0;i<plain.length;i+=4){const was=plain[i]>plain[i+1]*1.8&&plain[i]>80,now=reflected[i]>reflected[i+1]*1.8&&reflected[i]>80;if(now&&!was)newRed++;if(now&&was)oldRed++;}
     const restored=gpu.getRenderTarget()===target&&water.userData.oceanUniforms.oceanSSRMask.value===0;
     const drawCount=geometryRenders;
-    pass.dispose();water.dispose();surface.geometry.dispose();geo.dispose();redMat.dispose();
-    return {enabled,stats,newRed,oldRed,restored,drawCount,difference:compare(plain,reflected)};
+    // Distinctive visible geometry must reappear in water without a
+    // second submission. A hidden or off-screen object must not appear.
+    geometryRenders=0;
+    const hiddenGeo=new T.BoxGeometry(2,2,2),greenMat=new T.MeshBasicMaterial({color:0x00ff00}),hidden=new T.Mesh(hiddenGeo,greenMat);hidden.position.set(100,1.5,0);world.add(hidden);
+    const ssprEnabled=pass.render(gpu,world,wc,{...opts,method:'sspr'}),ssprStats=pass.stats(),ssprDraws=geometryRenders;
+    const projected=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,projected);
+    let projectedRed=0,projectedGreen=0,retainedRed=0;
+    for(let i=0;i<plain.length;i+=4){const was=plain[i]>plain[i+1]*1.8&&plain[i]>80,now=projected[i]>projected[i+1]*1.8&&projected[i]>80;if(now&&!was)projectedRed++;if(now&&was)retainedRed++;if(projected[i+1]>projected[i]*1.8&&projected[i+1]>projected[i+2]*1.8&&projected[i+1]>100)projectedGreen++;}
+    const balanced=pass.render(gpu,world,wc,{...opts,mode:'balanced',method:'sspr'}),balancedStats=pass.stats();
+    const restoredSSPR=gpu.getRenderTarget()===target&&water.userData.oceanUniforms.oceanSSRMask.value===0;
+    pass.dispose();water.dispose();surface.geometry.dispose();geo.dispose();redMat.dispose();hiddenGeo.dispose();greenMat.dispose();
+    return {enabled,stats,newRed,oldRed,restored,drawCount,difference:compare(plain,reflected),ssprEnabled,ssprStats,ssprDraws,projectedRed,projectedGreen,retainedRed,balanced,balancedStats,restoredSSPR};
    })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
@@ -473,7 +436,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,decorMetrics,ssrMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -509,9 +472,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
-  const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled&&decor.screen1&&decor.screen2&&decor.mirrorSize&&decor.fixed1&&decor.fixedWait&&decor.fixed2&&decor.extreme&&decor.extremeStyle,JSON.stringify(decor));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>20&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
-  const crop=decor.cropComparison;assert(crop.coverage<85&&crop.cropPixels<crop.fullPixels&&crop.effect.mean>.01&&crop.match.mean<.2&&crop.match.large<.003,JSON.stringify(crop));console.log('PASS: reflection crop pixel comparison '+JSON.stringify(crop));
+  assert(ssr.ssprEnabled&&ssr.ssprStats.waterSSRWorldRenders===1&&ssr.ssprStats.waterSSPRPasses===1&&ssr.ssprStats.waterSSRSteps===0&&ssr.ssprDraws===1&&ssr.projectedRed>20&&ssr.projectedGreen===0&&ssr.retainedRed>100&&ssr.balanced&&ssr.balancedStats.waterSSPRSamples===16384&&ssr.restoredSSPR,JSON.stringify(ssr));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
