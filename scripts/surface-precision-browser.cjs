@@ -50,6 +50,26 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await dropdown.selectOption('low');assert.deepEqual(await page.evaluate(()=>settingsChanges),['max','low']);
   await page.evaluate(()=>{settingsTest.dialog.close();settingsTest.dialog.remove()});
   console.log('PASS: native settings dropdown, single selection commit, scroll, tabs and persistence.');
+  // A real dedicated worker must persist invocation-time snapshots in
+  // the same IndexedDB database, including sparse edits and deletions.
+  const storageMetrics=await page.evaluate(async()=>{
+   const {createWorkerWorldStorage}=await import('/dist/world-save-client.mjs'),{createWorldStorage}=await import('/dist/world-storage.mjs');
+   const storage=createWorkerWorldStorage(indexedDB);
+   const empty=await storage.load();
+   const world={active:'a',maps:[{id:'a',objects:[{id:'tree',type:'tree',treeGraph:[[0,0,0,1,-1],[0,0,2,.5,0]],name:'original'}],blocks:{'1,1':{'0':'stone'}}}]};
+   const first=await storage.save(world),unchanged=await storage.save(world);
+   const queued=storage.save(world);world.maps[0].objects[0].name='new';delete world.maps[0].blocks['1,1'];
+   const expected=structuredClone(world),last=storage.save(world);
+   world.maps[0].objects[0].name='unsaved';
+   const [prior,changed]=await Promise.all([queued,last]);
+   const loaded=await storage.load(),worker=storage.stats().worker;
+   storage.dispose();
+   const reopened=await createWorldStorage(indexedDB).load();
+   return {empty,first,unchanged,prior,changed,worker,parity:JSON.stringify(loaded)===JSON.stringify(expected)&&JSON.stringify(reopened)===JSON.stringify(expected)};
+  });
+  assert.equal(storageMetrics.empty,null);assert(storageMetrics.worker&&storageMetrics.parity,JSON.stringify(storageMetrics));
+  assert.equal(storageMetrics.unchanged.changed,0);assert.equal(storageMetrics.prior.changed,0);assert.equal(storageMetrics.changed.changed,1);assert.equal(storageMetrics.changed.removed,1);
+  console.log('PASS: dedicated IndexedDB save worker, ordered snapshots, sparse writes and reopened data',JSON.stringify(storageMetrics));
   const metrics=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createSurfaceLibrary}=await import('/dist/surface-textures.mjs');
    const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(256,256);
