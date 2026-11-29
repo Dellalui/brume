@@ -40,7 +40,8 @@ export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
  const sites=[],density=g.vegetation/100;
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius;
- const occupied=new Set();
+ const occupied=new Set(),gridSites=new Map();
+ const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
  for(const o of map.objects||[]){
   if(!['block','tree','build_door','stairs','wall'].includes(o.type))continue;
   // The tree's own claimed site is handled separately. Do not erase its
@@ -52,14 +53,15 @@ export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
  for(const r of rects){
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
-   const site=forestGridSite(g,i,j),{x,y}=site;
+   if(occupied.has(i+','+j))continue;
+   const site=at(i,j),{x,y}=site;
    if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||Math.hypot(x-origin.x,y-origin.y)>radius)continue;
-   if(occupied.has(i+','+j)||site.roll>=biome.density*density||isNaturalTreeKind(biome.vegetation)&&forestSiteClaimed(map,x,y))continue;
+   if(site.roll>=biome.density*density||isNaturalTreeKind(biome.vegetation)&&forestSiteClaimed(map,x,y))continue;
    const k=Math.floor(x)+','+Math.floor(y);if(map.ground?.[k]!==undefined||map.floor?.[k]||map.blocks?.[k])continue;
    sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle});
   }
  }
- if(sites.length>maxSites){sites.sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));sites.length=maxSites;}
+ if(sites.length>maxSites)return sortSites(sites,origin).slice(0,maxSites);
  return sites;
 }
 // Use the same species and growth grammar as the tree workshop. These
@@ -78,6 +80,8 @@ const speciesByBiome=Object.freeze({
  tropical_seasonal:['chestnut','willow'],savanna:['olive'],
  dunes:['young'],badlands:['olive'],tundra:['young']
 });
+const sortSites=(sites,origin)=>sites.map(s=>({s,d:Math.hypot(s.x-origin.x,s.y-origin.y)})).sort((a,b)=>a.d-b.d).map(e=>e.s);
+const recipeConfigs=new Map();
 export function biomeTreeRecipe(site){
  const pool=speciesByBiome[site.biome]||speciesByKind[site.kind];
  if(!pool)return null;
@@ -87,8 +91,9 @@ export function biomeTreeRecipe(site){
  // already deterministic, so a forest is varied without thousands of meshes.
  const tropical=site.kind==='tropical',savanna=site.kind==='savanna',shrub=site.kind==='shrub';
  const style=tropical?'tropical':savanna?'savanna':shrub?'shrub':'native';
- const config=treeTypeConfig({key:species,variation:14,...(tropical?{foliageDensity:.92,foliageSize:1.3,foliageColor:'#397c42'}:savanna?{foliageStyle:'light',foliageDensity:.58,foliageSize:1.16}:shrub?{foliageDensity:.64}:{}),foliageShadow:'simple'});
- return {key:style+':'+species+':'+variant,config,variant,scale:site.size*(shrub?.26:savanna?.8:tropical?1.12:1)};
+ const configKey=style+':'+species;let config=recipeConfigs.get(configKey);
+ if(!config){config=treeTypeConfig({key:species,variation:14,...(tropical?{foliageDensity:.92,foliageSize:1.3,foliageColor:'#397c42'}:savanna?{foliageStyle:'light',foliageDensity:.58,foliageSize:1.16}:shrub?{foliageDensity:.64}:{}),foliageShadow:'simple'});recipeConfigs.set(configKey,config)}
+ return {key:style+':'+species+':'+variant,config:{...config},variant,scale:site.size*(shrub?.26:savanna?.8:tropical?1.12:1)};
 }
 // Keep trunk and largest branches of the real graph, including ancestors.
 // Only distant wood uses this reduced graph; close wood uses the full mesh.
@@ -158,7 +163,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false){
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
-  const sites=biomeVegetationSites(map,rects,origin,radius,maxSites).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));
+  const sites=sortSites(biomeVegetationSites(map,rects,origin,radius,maxSites),origin);
   const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);

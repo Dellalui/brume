@@ -111,9 +111,10 @@ export function pointShadowResolution(distance,previous=256){return previous===1
 export function createLocalShadowQueue({interval=32,maxUploadDelay=24}={}){
  const pending=new Map(),last=new Map();
  let updates=0;
+ function request(l,now){if(l.castShadow&&!pending.has(l))pending.set(l,now)}
  function mark(spheres,sun,points,now){
   if(!spheres.length)return;
-  const add=l=>{if(l.castShadow&&!pending.has(l))pending.set(l,now)};
+  const add=l=>request(l,now);
   add(sun);
   for(const l of points)if(l.castShadow&&spheres.some(s=>!l.distance||s.center.distanceToSquared(l.position)<=(s.radius+l.distance)**2))add(l);
  }
@@ -128,5 +129,5 @@ export function createLocalShadowQueue({interval=32,maxUploadDelay=24}={}){
   if(selected){pending.delete(selected);last.set(selected,now);updates++}
   return selected;
  }
- return {mark,take,satisfy(light,now){pending.delete(light);last.set(light,now)},clear(){pending.clear();last.clear()},get size(){return pending.size},stats:()=>({localShadowUpdates:updates,localShadowPending:pending.size})};
+ return {request,mark,take,satisfy(light,now){pending.delete(light);last.set(light,now)},clear(){pending.clear();last.clear()},get size(){return pending.size},stats:()=>({localShadowUpdates:updates,localShadowPending:pending.size})};
 }

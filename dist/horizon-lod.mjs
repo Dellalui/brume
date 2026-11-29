@@ -147,11 +147,11 @@ function farShapes(map,region,radius,opts){
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
-export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null,smoothMaterial=floorMaterial,setupBiomeMaterial=null){
+export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null,smoothMaterial=floorMaterial,setupBiomeMaterial=null,preflight=null){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
  const naturalVegetation=createBiomeVegetation(group,setupBiomeMaterial),foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
- const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true});let stagedPlan=null;
+ const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true,preflight});let stagedPlan=null;
  function prepare(opts,region,plan,key,radius){
   if(opts.map.terrainGenerator?.version!==5)return true;
   if(stagedPlan?.plan!==plan||stagedPlan.key!==key)stagedPlan={plan,key,specs:plan.packedSectors||horizonSurfaceSpecs(plan,opts.map.environment?.season,radius)};

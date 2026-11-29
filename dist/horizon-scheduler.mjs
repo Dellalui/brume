@@ -55,7 +55,11 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
     current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;ready=null;
    }
   }
-  if(Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>Math.max(64,(m.renderSettings?.far??80)*.8)){
+  // V5 staging can take several frames. Do not discard all the prepared
+  // data and force a synchronous rebuild while the desired camera origin
+  // is still inside the currently resident detailed region.
+  const safeV5Wait=m.terrainGenerator.version===5&&current.region.cell(region.origin.x,region.origin.y);
+  if(!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>Math.max(64,(m.renderSettings?.far??80)*.8)){
    reset();fallbacks++;current=capture();return {region,plan:null,terrainKey:key};
   }
   if(key!==current.key&&!pending&&!ready){

@@ -75,9 +75,10 @@ function applyPacked(mesh,p,ox,oy){
  if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
  mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]+.001);return mesh;
 }
-export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false}){
+export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false,preflight=null}){
  const plane=new T.PlaneGeometry(1,1);plane.rotateX(-Math.PI/2);
  const cache=createSectorPublication({
+  preflight:preflight?entry=>preflight.warm(entry.meshes):null,
   build(spec,map){
    const meshes=[],owned=[],season=map.environment?.season;
    function ground(p,pickOnly=false){
