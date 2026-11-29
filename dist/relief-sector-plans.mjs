@@ -57,9 +57,9 @@ export function createReliefSectorPlans(){
   }
   const entries=new Map(),sources=new Map(),earthTokens=new Map(),objectSectors=new Map(),objectOrder=new Map(),groupsById=new Map(map.groups.map(g=>[g.id,g]));
   function source(k){
-   let src=sources.get(k);if(!src){src={columns:[],objects:[],earth:[]};sources.set(k,src)}return src;
+   let src=sources.get(k);if(!src){src={columns:[],objects:[],earth:[],hasBlocks:false};sources.set(k,src)}return src;
   }
-  const collect=(k,field,value)=>{const src=source(k);if(!useLocal||dirty.has(k)||!state.entries.has(k))src[field].push(value)};
+  const collect=(k,field,value)=>{const src=source(k);if(field!=='earth')src.hasBlocks=true;if(!useLocal||dirty.has(k)||!state.entries.has(k))src[field].push(value)};
   for(const e of scope.visibleColumns){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'columns',e)}
   let order=0;for(const o of scope.visibleObjects){const k=sector(o.x+o.w/2,o.y+o.d/2);objectSectors.set(o.id,k);objectOrder.set(o.id,order++);collect(k,'objects',o)}
   for(const e of scope.earth){const [x,y]=e[0].split(',').map(Number);collect(sector(x,y),'earth',e)}
@@ -67,7 +67,8 @@ export function createReliefSectorPlans(){
   const pending=[],wholeNatural=new Set();let reused=0;
   for(const [k,src]of sources){
    const token=scope.earthTokens?.get(k);
-   if(token&&!useLocal&&!src.columns.length&&!src.objects.length)earthTokens.set(k,token);
+   // Preserve natural-only tokens across incremental edits as well.
+   if(token&&!src.hasBlocks)earthTokens.set(k,token);
    // A fully included natural-only sector has no view-dependent faces:
    // its earth token captures the same ground and neighbor samples.
    // Reuse it across streaming windows, not just identical region keys.
