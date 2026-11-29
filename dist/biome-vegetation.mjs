@@ -209,7 +209,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    entry={tree,clusters:treeFoliage(tree),levels:new Map()};models.set(recipe.key,entry);
   }
   if(entry.levels.has(level))return entry.levels.get(level);
-  const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon',far=level==='far'||level==='distant';
+  const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon'||level==='extreme',far=level==='far'||level==='distant';
   let wood=null;
   if(impostor){
    // Retain a thin grounded trunk even at the last tier. This avoids
@@ -221,12 +221,13 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    const crown=splitTreeRoots(tree.treeGraph).graph,graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
    wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
   }
-  const leaves=impostor?canopyImpostorGeometry(T,clusters,config,level==='horizon'?4:8):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
+  const leaves=impostor?canopyImpostorGeometry(T,clusters,config,level==='extreme'?2:level==='horizon'?4:8):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
   const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false){
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,extreme=false){
+  extreme=!!(horizon&&extreme);signature=extreme?signature+'|fixed-extreme':signature;
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
   const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
@@ -243,7 +244,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const tier=horizon?horizonForestTier(s,origin):null,template=model(recipe,horizon?'horizon':'distant');
+    const tier=horizon?horizonForestTier(s,origin):null,template=model(recipe,extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -257,7 +258,10 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
-  if(horizon){
+  if(extreme){
+   // Diagnostic: all distant trees keep exactly the same cheap geometry,
+   // independent of range. No template upgrades or LOD transitions.
+  }else if(horizon){
    // Upgrade in successive steps across the whole visible forest rather
    // than spending the entire detail budget on one near-to-far sweep.
    // A stable per-site offset breaks the ring when a pass hits its cap.
