@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {biomeVegetationSites,biomeTreeRecipe,distantTreeGraph,createBiomeVegetation,BIOME_TREE_TRIANGLE_BUDGET} from '../dist/biome-vegetation.mjs';
+import {treeVariant} from '../dist/tree-types.mjs';
+import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
+import {validTreeGraph} from '../dist/unified-trees.mjs';
+import {FOLIAGE_ALPHA_TEST} from '../dist/foliage-cards.mjs';
+const x=131072,y=131072,origin={x,y};
+const map={terrainGenerator:{version:5,seed:'forest-test',vegetation:100},objects:[],blocks:{},ground:{},floor:{}};
+const rects=[{x:x-18,y:y-18,w:36,d:36,height:8,water:null,biome:'temperate_forest'}];
+const sites=biomeVegetationSites(map,rects,origin,50);
+assert(sites.length>12);
+const keys=new Set(TREE_GENERATOR_PROFILES.map(p=>p.key));
+for(const [biome,kind] of [['temperate_forest','deciduous'],['taiga','conifer'],['tropical_rainforest','tropical'],['savanna','savanna'],['tundra','shrub']]){
+ const s={x,y,size:1,biome,kind},r=biomeTreeRecipe(s);
+ assert(keys.has(r.config.key));assert.deepEqual(biomeTreeRecipe(s),r);
+ const {graph}=treeVariant(r.config,r.variant),far=distantTreeGraph(graph,14);
+ assert(validTreeGraph(graph)&&validTreeGraph(far));assert(far.length<=14);
+ for(const n of far)assert(graph.some(o=>o.slice(0,4).every((v,i)=>v===n[i])));
+}
+assert.equal(biomeTreeRecipe({kind:'cactus'}),null);
+const root=new T.Group(),textured=[];
+const vegetation=createBiomeVegetation(root,(m,spec)=>{if(spec)textured.push(spec)});
+assert(vegetation.rebuild(map,rects,origin,50,100,'near',true));
+assert.equal(vegetation.stats(),sites.length);
+const wood=root.children.filter(m=>m.userData.biomeVegetationPart==='wood'),leaves=root.children.filter(m=>m.userData.biomeVegetationPart==='foliage');
+assert(wood.length&&leaves.length);
+assert(wood.every(m=>m.isInstancedMesh&&m.geometry.attributes.uv&&m.geometry.index.count>100));
+assert(leaves.every(m=>m.isInstancedMesh&&m.material.map&&m.material.alphaTest===FOLIAGE_ALPHA_TEST&&m.geometry.attributes.uv&&m.customDepthMaterial.alphaTest===FOLIAGE_ALPHA_TEST));
+assert(wood.every(m=>m.castShadow)&&leaves.every(m=>m.castShadow));
+assert(textured.some(s=>s.kind==='oak'&&s.face==='side'));
+assert(root.children.length<sites.length*2,'shared template instances, not a mesh per tree');
+const oldGeom=wood[0].geometry;
+assert.equal(vegetation.rebuild(map,rects,origin,50,100,'near',true),false);
+assert(vegetation.rebuild(map,rects,origin,50,100,'edited',true));
+assert(root.children.some(m=>m.geometry===oldGeom),'geometry reused across streaming rebuild');
+assert(vegetation.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.near);
+const farRoot=new T.Group(),far=createBiomeVegetation(farRoot);
+far.rebuild(map,rects,origin,50,100,'far',false);
+assert(farRoot.children.some(m=>m.userData.biomeVegetationPart==='foliage'&&m.material.alphaTest>0));
+assert(far.details().triangles<vegetation.details().triangles);
+assert(far.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.far);
+// A dense forest must not consume its whole triangle budget on either
+// detailed crowns or distant silhouettes: reserve both coverage and detail.
+const dense=[{x:x-140,y:y-140,w:280,d:280,height:8,water:null,biome:'temperate_forest'}];
+vegetation.rebuild(map,dense,origin,140,1000,'dense',true);
+assert(vegetation.stats()>200);
+assert(root.children.some(m=>m.userData.biomeVegetationLOD==='high'));
+assert(root.children.some(m=>m.userData.biomeVegetationLOD==='distant'));
+assert(vegetation.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.near);
+far.dispose();vegetation.dispose();assert.equal(root.children.length,0);assert.equal(farRoot.children.length,0);
+console.log('PASS: biome trees use workshop species, deterministic growth graphs, real UV bark, cutout foliage, instancing, reduced distant meshes and bounded triangles.');

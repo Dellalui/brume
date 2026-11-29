@@ -1,6 +1,9 @@
 import * as T from './vendor/three.module.min.js';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
+import {treeTypeConfig,treeVariant} from './tree-types.mjs';
+import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
+import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
 const GRID=6;
 function hash(x,y,seed,salt=0){let h=Math.imul(x^seed,0x45d9f3b)^Math.imul(y+salt,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return (h^(h>>>16))>>>0}
 // Fixed world-space sites. Exact terrain and coarse LOD share the same
@@ -24,49 +27,166 @@ export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
    if(occupied.has(i+','+j)||hash(i,j,seed,73)/4294967296>=biome.density*density)continue;
    const k=Math.floor(x)+','+Math.floor(y);if(map.ground?.[k]!==undefined||map.floor?.[k]||map.blocks?.[k])continue;
    const size=.78+.55*(hash(i,j,seed,109)/4294967296);
-   sites.push({x,y,z:r.height,kind:biome.vegetation,size,angle:hash(i,j,seed,127)/4294967296*Math.PI*2});
+   sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size,angle:hash(i,j,seed,127)/4294967296*Math.PI*2});
   }
  }
  if(sites.length>maxSites){sites.sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));sites.length=maxSites;}
  return sites;
 }
+// Use the same species and growth grammar as the tree workshop. These
+// profiles are chosen by biome; no generated site stores a separate graph.
+const speciesByKind=Object.freeze({
+ conifer:['fir','spruce','scots-pine','larch'],
+ deciduous:['oak','beech','birch','maple','chestnut'],
+ tropical:['chestnut','linden','willow'],
+ savanna:['olive','cypress'],
+ shrub:['young','olive']
+});
+const speciesByBiome=Object.freeze({
+ taiga:['spruce','scots-pine'],boreal_forest:['fir','spruce','larch'],
+ alpine_forest:['larch','fir'],temperate_rainforest:['beech','chestnut','linden'],
+ mangrove:['willow','olive'],tropical_rainforest:['chestnut','linden'],
+ tropical_seasonal:['chestnut','willow'],savanna:['olive'],
+ dunes:['young'],badlands:['olive'],tundra:['young']
+});
+export function biomeTreeRecipe(site){
+ const pool=speciesByBiome[site.biome]||speciesByKind[site.kind];
+ if(!pool)return null;
+ const x=Math.floor(site.x),y=Math.floor(site.y),h=hash(x,y,0x3b3154d9,21);
+ const species=pool[h%pool.length],variant=hash(x,y,0x193a754d,91)%2;
+ // All sites of a species/variant share a model. Per-site yaw and size are
+ // already deterministic, so a forest is varied without thousands of meshes.
+ const tropical=site.kind==='tropical',savanna=site.kind==='savanna',shrub=site.kind==='shrub';
+ const style=tropical?'tropical':savanna?'savanna':shrub?'shrub':'native';
+ const config=treeTypeConfig({key:species,variation:14,...(tropical?{foliageDensity:.92,foliageSize:1.3,foliageColor:'#397c42'}:savanna?{foliageStyle:'light',foliageDensity:.58,foliageSize:1.16}:shrub?{foliageDensity:.64}:{}),foliageShadow:'simple'});
+ return {key:style+':'+species+':'+variant,config,variant,scale:site.size*(shrub?.26:savanna?.8:tropical?1.12:1)};
+}
+// Keep trunk and largest branches of the real graph, including ancestors.
+// Only distant wood uses this reduced graph; close wood uses the full mesh.
+export function distantTreeGraph(graph,limit=24){
+ if(graph.length<=limit)return graph;
+ const keep=new Set([0]),order=graph.map((n,i)=>({i,r:n[3]})).slice(1).sort((a,b)=>b.r-a.r||a.i-b.i);
+ for(const {i}of order){
+  const path=[];let n=i;while(n>=0&&!keep.has(n)){path.push(n);n=graph[n][4]}
+  if(keep.size+path.length>limit)continue;
+  for(const j of path)keep.add(j);
+  if(keep.size>=limit)break;
+ }
+ if(keep.size<2)return graph;
+ const ids=[...keep].sort((a,b)=>a-b),remap=new Map(ids.map((i,j)=>[i,j]));
+ const reduced=ids.map(i=>{const n=graph[i].slice();n[4]=i===0?-1:remap.get(n[4]);return n});
+ return validTreeGraph(reduced)?reduced:graph;
+}
+export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
+const LEVELS=['high','low','far','distant'];
+const triangles=g=>g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
- let meshes=[],key=null,previousMap=null,count=0;
- const geometries={wood:new T.CylinderGeometry(.36,.5,1,5),crown:new T.IcosahedronGeometry(.5,0),cone:new T.ConeGeometry(.5,1,6),box:new T.BoxGeometry(1,1,1)};
- const material=new T.MeshStandardMaterial({roughness:1,color:0xffffff});setupMaterial?.(material);
- function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0}
+ let meshes=[],key=null,previousMap=null,count=0,triangleCount=0;
+ const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map();
+ // Only non-tree plants use simple stems. No geometric crown or cone.
+ const simpleGeometries={stem:new T.CylinderGeometry(.38,.5,1,5),cactus:new T.BoxGeometry(1,1,1)};
+ const simpleMaterial=new T.MeshStandardMaterial({roughness:1,color:0xffffff});setupMaterial?.(simpleMaterial);
+ function woodMaterialsFor(kind){
+  if(!woodMaterials.has(kind)){
+   const materials=['side','top'].map(face=>{
+    const m=new T.MeshStandardMaterial({roughness:.92,color:setupMaterial?'#ffffff':kind==='birchwood'?'#b5a69a':'#76563c'});
+    setupMaterial?.(m,{kind,face,projection:'uv'});return m;
+   });
+   woodMaterials.set(kind,materials);
+  }
+  return woodMaterials.get(kind);
+ }
+ function leavesFor(config){
+  const key=JSON.stringify([config.key,config.foliageStyle,config.foliageColor]);
+  if(!leafMaterials.has(key)){
+   const color=foliageMaterial(T,config);setupMaterial?.(color);
+   const depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking});
+   const distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
+   leafMaterials.set(key,{color,depth,distance});
+  }
+  return leafMaterials.get(key);
+ }
+ function model(recipe,level){
+  let entry=models.get(recipe.key);
+  if(!entry){
+   const variant=treeVariant(recipe.config,recipe.variant);
+   const tree={type:'tree',treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed};
+   entry={tree,clusters:treeFoliage(tree),levels:new Map()};models.set(recipe.key,entry);
+  }
+  if(entry.levels.has(level))return entry.levels.get(level);
+  const {tree,clusters}=entry,config=tree.treeConfig,far=level==='far'||level==='distant';
+  const graph=far?distantTreeGraph(tree.treeGraph,level==='far'?26:14):tree.treeGraph;
+  const wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
+  // Same alpha-cutout leaf cards as user-planted trees, even at the far LOD.
+  // The two remote tiers retain fewer cards/branch envelopes, never a solid crown.
+  const leaves=foliageGeometry(T,level==='distant'?clusters.slice(0,12):clusters,config,far?'horizon-far':level);
+  const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:woodMaterialsFor(config.material),leaf:leavesFor(config),triangles:triangles(wood)+triangles(leaves)};
+  entry.levels.set(level,result);return result;
+ }
+ function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0}
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false){
   if(signature===key&&previousMap===map)return false;clear();key=signature;previousMap=map;
-  const sites=biomeVegetationSites(map,rects,origin,radius,maxSites);count=sites.length;
-  const bins=new Map(),dummy=new T.Object3D(),colors=new Map();
+  const sites=biomeVegetationSites(map,rects,origin,radius,maxSites).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));
+  const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
-   if(!bins.has(kind))bins.set(kind,[]);
+   if(!simpleBins.has(kind))simpleBins.set(kind,[]);
    const c=Math.cos(s.angle),si=Math.sin(s.angle);
-   bins.get(kind).push({x:s.x+x*c-y*si,y:s.y+x*si+y*c,z:s.z+z,w:w*s.size,h:h*s.size,d:d*s.size,color,angle:s.angle});
+   simpleBins.get(kind).push({x:s.x+x*c-y*si,y:s.y+x*si+y*c,z:s.z+z,w:w*s.size,h:h*s.size,d:d*s.size,color,angle:s.angle});
   }
+  // Reserve the cheapest real-tree LOD for the forest before spending
+  // triangles on higher quality. Otherwise a handful of detailed nearby
+  // crowns can consume the whole budget and leave a barren ring around them.
+  // Leave a guaranteed quality reserve for the first trees around the camera.
+  const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[];
   for(const s of sites){
-   const k=s.size;
-   if(s.kind==='conifer'){
-    shape(s,'wood',0,0,1.8*k,.30,3.6,.30,'#785a3d');
-    shape(s,'cone',0,0,3.2*k,3.3,3.6,3.3,'#315f49');shape(s,'cone',0,0,4.8*k,2.4,3.4,2.4,'#477653');
-   }else if(['deciduous','tropical','savanna'].includes(s.kind)){
-    const tropical=s.kind==='tropical',savanna=s.kind==='savanna',h=tropical?5.5:savanna?3.5:3.8;
-    shape(s,'wood',0,0,h*.5*k,tropical?.42:.34,h,tropical?.42:.34,'#73563d');
-    const color=tropical?'#398047':savanna?'#849342':'#547b43',spread=tropical?4.6:savanna?4.0:3.6;
-    shape(s,'crown',0,0,h*k,spread,savanna?1.5:2.8,spread,color);
-    if(!savanna)shape(s,'crown',.85*k,-.45*k,(h+.7)*k,spread*.65,2.1,spread*.68,tropical?'#50994c':'#719251');
+   const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
+   if(recipe){
+    const template=model(recipe,'distant');
+    if(triangleCount+template.triangles>coverageBudget)continue;
+    triangleCount+=template.triangles;count++;
+    planned.push({s,recipe,dist,template});
    }else if(s.kind==='cactus'){
-    shape(s,'box',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'box',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'box',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
+    count++;shape(s,'cactus',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'cactus',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'cactus',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
    }else if(s.kind==='reeds'){
-    for(let i=-1;i<=1;i++)shape(s,'wood',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
-   }else shape(s,'crown',0,0,.30*k,1.25,.65,1.0,'#83965b');
+    count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
+   }
   }
-  for(const [kind,list]of bins){
-   const mesh=new T.InstancedMesh(geometries[kind],material,list.length);mesh.position.set(origin.x,0,origin.y);mesh.receiveShadow=true;mesh.castShadow=casts;mesh.userData.biomeVegetation=true;mesh.raycast=()=>{};
-   for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.set(s.w,s.h,s.d);dummy.rotation.set(0,s.angle,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(!colors.has(s.color))colors.set(s.color,new T.Color(s.color));mesh.setColorAt(i,colors.get(s.color))}
-   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();parent.add(mesh);meshes.push(mesh);
+  for(const p of planned){
+   const wanted=casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
+   for(let lod=wanted;lod<3;lod++){
+    const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
+    if(triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;break}
+   }
+   const {template,s,recipe}=p;
+   if(!bins.has(template.key))bins.set(template.key,{template,sites:[]});
+   bins.get(template.key).sites.push({...s,scale:recipe.scale});
+  }
+  function publish(mesh,part,shadow=casts){
+   mesh.position.set(origin.x,0,origin.y);mesh.receiveShadow=true;mesh.castShadow=shadow;
+   mesh.userData.biomeVegetation=true;mesh.userData.biomeVegetationPart=part;mesh.raycast=()=>{};
+   mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+   mesh.computeBoundingSphere();parent.add(mesh);meshes.push(mesh);
+  }
+  for(const {template,sites:list}of bins.values()){
+   const wood=new T.InstancedMesh(template.wood,template.woodMaterials,list.length);
+   const foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,list.length):null;
+   for(let i=0;i<list.length;i++){
+    const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.setScalar(s.scale);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();
+    wood.setMatrixAt(i,dummy.matrix);foliage?.setMatrixAt(i,dummy.matrix);
+   }
+   wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage')}
+  }
+  for(const [kind,list]of simpleBins){
+   const mesh=new T.InstancedMesh(simpleGeometries[kind],simpleMaterial,list.length);
+   for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.set(s.w,s.h,s.d);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(!colors.has(s.color))colors.set(s.color,new T.Color(s.color));mesh.setColorAt(i,colors.get(s.color))}
+   publish(mesh,kind);
   }
   return true;
  }
- return {rebuild,clear,stats:()=>count,dispose(){clear();for(const g of Object.values(geometries))g.dispose();material.dispose()}};
+ return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length}),dispose(){
+  clear();for(const m of models.values())for(const level of m.levels.values()){level.wood.dispose();level.leaves.dispose()}
+  models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
+  for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
+  for(const g of Object.values(simpleGeometries))g.dispose();simpleMaterial.dispose();
+ }};
 }

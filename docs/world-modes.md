@@ -98,3 +98,7 @@ Les textures existantes (herbe, sable, terre, pierre, neige) sont partagées par
 
 ## Nuages par masses
 Les nuages utilisent un champ horizontal de grande échelle, un bruit volumétrique de forme et un bruit fin filtré, avec une épaisseur dépendant de la météo. La taille et la douceur des contours sont réglables dans Ciel astral. L'altitude reste fixe et les plafonds d'échantillons des trois niveaux de qualité ne changent pas. Le mouvement du vent est exprimé en unités du monde indépendamment de la taille des nuages. La couverture s'atténue en cas de forte brume. Le résultat visuel nécessite une vérification WebGL.
+
+
+## Végétation organique des biomes
+Les V5 existantes utilisent automatiquement les modèles du générateur d'arbres de l'atelier : profils d'espèces, variantes déterministes, maillages de branches, textures d'écorce et feuilles alpha-découpées. Les arbres naturels partagent deux variantes par profil et style, regroupées en instances GPU. Les niveaux éloignés conservent le graphe de croissance et un sous-ensemble de feuilles, sans cimes opaques en boules ou cônes. Les budgets de triangles sont distincts pour les arbres proches et l'horizon. Les profils tropicaux et de savane sont des adaptations des espèces existantes, pas de nouvelles espèces botaniques dédiées. Les arbres automatiques restent décoratifs, non destructibles et sans collision ; les recettes personnelles et arbres placés restent inchangés. Les positions de végétation et le générateur de terrain ne sont pas modifiés.
