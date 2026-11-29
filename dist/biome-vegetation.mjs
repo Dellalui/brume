@@ -36,33 +36,38 @@ export function forestFoliageLOD(distance,previous='high',site=''){
 // Fixed world-space sites. Exact terrain and coarse LOD share the same
 // candidate coordinates; use the displayed ground height to avoid floating
 // vegetation over a coarse voxel. No objects or voxel columns are saved.
-export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
+// Candidate geometry depends only on the procedural terrain. Generate it in
+// the terrain worker; apply live edits, claims and object occupancy on the
+// renderer side, including changes made while a worker request is in flight.
+export function biomeVegetationCandidates(map,rects,origin,radius=320){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
- const sites=[],density=g.vegetation/100;
- const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius;
- const occupied=new Set(),gridSites=new Map();
+ const sites=[],density=g.vegetation/100,x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
- for(const o of map.objects||[]){
-  if(!['block','tree','build_door','stairs','wall'].includes(o.type))continue;
-  // The tree's own claimed site is handled separately. Do not erase its
-  // unclaimed neighbors merely because its crown overlaps their grid cells.
-  if(o.naturalTreeSite)continue;
-  const a=Math.max(x0,o.x),b=Math.min(x1,o.x+(o.w||1)),c=Math.max(y0,o.y),d=Math.min(y1,o.y+(o.d||1));if(b<=a||d<=c)continue;
-  for(let j=Math.floor(c/GRID);j<=Math.floor(d/GRID);j++)for(let i=Math.floor(a/GRID);i<=Math.floor(b/GRID);i++)occupied.add(i+','+j);
- }
  for(const r of rects){
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
-   if(occupied.has(i+','+j))continue;
    const site=at(i,j),{x,y}=site;
-   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||Math.hypot(x-origin.x,y-origin.y)>radius)continue;
-   if(site.roll>=biome.density*density||isNaturalTreeKind(biome.vegetation)&&forestSiteClaimed(map,x,y))continue;
-   const k=Math.floor(x)+','+Math.floor(y);if(map.ground?.[k]!==undefined||map.floor?.[k]||map.blocks?.[k])continue;
+   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||Math.hypot(x-origin.x,y-origin.y)>radius||site.roll>=biome.density*density)continue;
    sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle});
   }
  }
- if(sites.length>maxSites)return sortSites(sites,origin).slice(0,maxSites);
  return sites;
+}
+export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000){
+ const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
+ for(const o of map.objects||[]){
+  if(!['block','tree','build_door','stairs','wall'].includes(o.type)||o.naturalTreeSite)continue;
+  const a=Math.max(x0,o.x),b=Math.min(x1,o.x+(o.w||1)),c=Math.max(y0,o.y),d=Math.min(y1,o.y+(o.d||1));if(b<=a||d<=c)continue;
+  for(let j=Math.floor(c/GRID);j<=Math.floor(d/GRID);j++)for(let i=Math.floor(a/GRID);i<=Math.floor(b/GRID);i++)occupied.add(i+','+j);
+ }
+ const sites=candidates.filter(s=>{
+  const {x,y}=s,k=Math.floor(x)+','+Math.floor(y);
+  return !occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))&&!(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y))&&map.ground?.[k]===undefined&&!map.floor?.[k]&&!map.blocks?.[k];
+ });
+ return sites.length>maxSites?sortSites(sites,origin).slice(0,maxSites):sites;
+}
+export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
+ return filterBiomeVegetationSites(map,biomeVegetationCandidates(map,rects,origin,radius),origin,radius,maxSites);
 }
 // Use the same species and growth grammar as the tree workshop. These
 // profiles are chosen by biome; no generated site stores a separate graph.
@@ -161,9 +166,9 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false){
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null){
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
-  const sites=sortSites(biomeVegetationSites(map,rects,origin,radius,maxSites),origin);
+  const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites):biomeVegetationSites(map,rects,origin,radius,maxSites),origin);
   const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
