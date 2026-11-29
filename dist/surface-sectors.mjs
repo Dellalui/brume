@@ -24,21 +24,26 @@ export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=natural
  }
  return ordered(bins).map(b=>{
   const dry=b.chunks.every(c=>c.pickOnly||dryChunk(c.entry)),old=cache?.get(b.key);
-  if(dry&&old?.dry&&old.season===season&&old.chunks.length===b.chunks.length&&b.chunks.every((c,i)=>c.id===old.chunks[i].id&&c.entry===old.chunks[i].entry&&c.pickOnly===old.chunks[i].pickOnly)){cache.delete(b.key);cache.set(b.key,old);return old;}
+  const sameChunks=old&&old.dry===dry&&old.season===season&&old.chunks.length===b.chunks.length&&b.chunks.every((c,i)=>c.id===old.chunks[i].id&&c.entry===old.chunks[i].entry&&c.pickOnly===old.chunks[i].pickOnly);
+  if(dry&&sameChunks){cache.delete(b.key);cache.set(b.key,old);return old;}
   for(const {id,entry:e,pickOnly}of b.chunks){
-   (pickOnly?b.pickRects:b.rects).push(...e.rects);
    const edge=[];
    if(!pickOnly&&!dryChunk(e)){const [cx,cy]=id.split(',').map(Number);for(let i=-1;i<16;i++)for(const k of [(cx*16-1)+','+(cy*16+i),(cx*16+i)+','+(cy*16-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);}
    b.tokens.push([id,pickOnly,e.signature,edge]);
   }
   const edge=[];
   if(!dry)for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
+  // Wet sectors can reuse the exact plan too, but only when the mask and
+  // all bathymetry edge dependencies match the previous chunk descriptors.
+  const edgeKey=dry?'':JSON.stringify([b.tokens.map(t=>t[3]),edge]);
+  if(!dry&&sameChunks&&old.edgeKey===edgeKey&&old.maskKey===waterMask.key){cache.delete(b.key);cache.set(b.key,old);return old;}
+  for(const {entry:e,pickOnly}of b.chunks)(pickOnly?b.pickRects:b.rects).push(...e.rects);
   const waterRects=dry?b.rects:clipNaturalWaterRects(b.rects,waterMask);
   const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water,r.waterPolygon||null]):null;
   if(cut)b.waterRects=waterRects;
   b.signature=JSON.stringify([season,b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;
-  b.dry=dry;b.season=season;
-  if(cache){cache.delete(b.key);if(dry){cache.set(b.key,b);while(cache.size>32)cache.delete(cache.keys().next().value);}}
+  b.dry=dry;b.season=season;b.edgeKey=edgeKey;b.maskKey=dry?'':waterMask.key;
+  if(cache){cache.delete(b.key);cache.set(b.key,b);while(cache.size>32)cache.delete(cache.keys().next().value);}
   return b;
  });
 }

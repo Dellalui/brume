@@ -5,20 +5,20 @@
 const EPS=1e-6,DIRS=[[1,0],[-1,0],[0,1],[0,-1]],key=(x,y)=>x+','+y;
 export const MAX_RESERVOIR_RUNS=12000;
 export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX_RESERVOIR_RUNS,touch=()=>{},canSeed=()=>true}){
- const samples=new Map(),runCache=new Map(),byHead=new Map(),filled=new Map(),cells=[];
+ const samples=new Map(),runCache=new Map(),blockedCache=new Map(),byHead=new Map(),filled=new Map(),cells=[];
+ const spansAt=(x,y)=>{const k=key(x,y);if(!blockedCache.has(k))blockedCache.set(k,blockedAt(x,y));return blockedCache.get(k);};
  let visits=0,limited=false;
  const sample=(x,y)=>{
-  if(!active(x,y))return null;
-  const k=key(x,y);if(!samples.has(k))samples.set(k,naturalAt(x,y));
+  const k=key(x,y);if(!samples.has(k))samples.set(k,active(x,y)?naturalAt(x,y):null);
   return samples.get(k);
  };
  const wet=p=>p&&Number.isFinite(p.water)&&p.height<p.water-EPS;
  function runs(x,y,head){
-  const p=sample(x,y);if(!p||p.height>=head-EPS)return [];
   const k=key(x,y)+'|'+head;if(runCache.has(k))return runCache.get(k);
+  const p=sample(x,y);if(!p||p.height>=head-EPS){const none=[];runCache.set(k,none);return none;}
   const lo=Math.ceil((p.height-EPS)*2)/2,hi=Math.floor((head+EPS)*2)/2,spans=[];
   let at=lo;
-  for(const [a,b]of blockedAt(x,y).map(([a,b])=>[Math.floor((a+EPS)*2)/2,Math.ceil((b-EPS)*2)/2]).filter(([a,b])=>a<hi-EPS&&b>lo+EPS).sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
+  for(const [a,b]of spansAt(x,y).map(([a,b])=>[Math.floor((a+EPS)*2)/2,Math.ceil((b-EPS)*2)/2]).filter(([a,b])=>a<hi-EPS&&b>lo+EPS).sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
    if(a>at+EPS)spans.push({x,y,lo:at,hi:Math.min(a,hi),head});
    at=Math.max(at,b);if(at>=hi-EPS)break;
   }
@@ -54,7 +54,7 @@ export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX
    if(cells.length>=limit){limited=true;break outer;}
    if(!filled.has(k))filled.set(k,[]);filled.get(k).push(r);
    // Water under a roof at the reservoir head has no exposed interface.
-   const exposed=Math.abs(r.hi-head)<EPS&&!blockedAt(r.x,r.y).some(([lo,hi])=>lo<=head+EPS&&hi>head+EPS);
+   const exposed=Math.abs(r.hi-head)<EPS&&!spansAt(r.x,r.y).some(([lo,hi])=>lo<=head+EPS&&hi>head+EPS);
    cells.push({x:r.x,y:r.y,z:r.lo,h:r.hi-r.lo,renderH:r.hi-r.lo,kind:'water',source:false,naturalSpill:true,spillTop:exposed,reservoirHead:head});
    for(const [dx,dy]of DIRS){
     const x=r.x+dx,y=r.y+dy;touch(x,y);const p=sample(x,y);

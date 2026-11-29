@@ -14,7 +14,7 @@ function sync(region=null){const specs=planner.specs(map,entries,region);surface
 function compare(region=null){
  const freshParent=new T.Group(),fresh=createSurfaceSectors(freshParent,{floorMaterial:floor,waterMaterial:water});
  const specs=nearSurfaceSpecs(map,entries,region);fresh.sync(map,surfaceSetKey(specs),specs);freshParent.updateMatrixWorld(true);
- const data=s=>[...s.entries()].map(([key,e])=>[key,e.value.meshes.map(m=>m.isInstancedMesh?{matrix:Array.from(m.instanceMatrix.array.slice(0,m.count*16)),types:Array.from(m.geometry.attributes.surfaceGroundType.array.slice(0,m.count)),colors:m.instanceColor?Array.from(m.instanceColor.array.slice(0,m.count*3)):null,count:m.count,sphere:m.boundingSphere.center.toArray().concat(m.boundingSphere.radius)}:{position:Array.from(m.geometry.attributes.position.array),depth:Array.from(m.geometry.attributes.oceanDepth.array)})]);
+ const data=s=>[...s.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([key,e])=>[key,e.value.meshes.map(m=>m.isInstancedMesh?{matrix:Array.from(m.instanceMatrix.array.slice(0,m.count*16)),types:Array.from(m.geometry.attributes.surfaceGroundType.array.slice(0,m.count)),colors:m.instanceColor?Array.from(m.instanceColor.array.slice(0,m.count*3)):null,count:m.count,sphere:m.boundingSphere.center.toArray().concat(m.boundingSphere.radius)}:{position:Array.from(m.geometry.attributes.position.array),depth:Array.from(m.geometry.attributes.oceanDepth.array)})]);
  assert.deepEqual(data(surface),data(fresh));fresh.dispose();
 }
 sync();compare();const key=x+','+y,mesh=surface.entries().get(key).value.meshes[0],attribute=mesh.instanceMatrix,remote=surface.entries().get((x+64)+','+y);
@@ -23,7 +23,7 @@ sync();compare();assert.equal(surface.entries().get(key).value.meshes[0],mesh);a
 const ray=new T.Raycaster(new T.Vector3(x+.5,10,y+.5),new T.Vector3(0,-1,0));assert.equal(ray.intersectObject(mesh)[0].point.y,1);
 entries[0][1]=entry('a3',[...entries[0][1].rects.slice(0,15),rect(x+15,y,1,8),rect(x+15,y+8,1,8,1)]);
 sync();compare();assert.equal(surface.entries().get(key).value.meshes[0],mesh);assert(mesh.instanceMatrix.updateRanges.length>0);
-entries[0][1]=entry('a4',[rect(x,y,16,16,1,3)]);sync();compare();assert.notEqual(surface.entries().get(key).value.meshes[0],mesh,'wet sector uses exact full fallback');assert(!mesh.parent);assert(surface.pendingDisposal()>0);surface.drain(1,1.5);
+entries[0][1]=entry('a4',[rect(x,y,16,16,1,3)]);const wet=sync();compare();assert.equal(planner.specs(map,entries,null)[0],wet[0],'unchanged wet plan is cached');map.ground[(x-1)+','+y]=1;assert.notEqual(planner.specs(map,entries,null)[0],wet[0],'wet edge height changes invalidate the plan');sync();compare();assert.notEqual(surface.entries().get(key).value.meshes[0],mesh,'wet sector uses exact full fallback');assert(!mesh.parent);assert(surface.pendingDisposal()>0);surface.drain(1,1.5);
 map.environment.season='winter';sync();compare();
 // The exact fallback also handles growth beyond the current allocation.
 entries[0][1]=entry('dry-again',[rect(x,y,16,16)]);sync();const beforeGrowth=surface.entries().get(key).value.meshes[0];entries[0][1]=entry('dense',Array.from({length:256},(_,i)=>rect(x+i%16,y+Math.floor(i/16))));sync();compare();assert.notEqual(surface.entries().get(key).value.meshes[0],beforeGrowth);

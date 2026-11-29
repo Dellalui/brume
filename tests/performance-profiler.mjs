@@ -72,3 +72,12 @@ assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterRefle
 reflectionTrace.record(110,4,{profileFrame:11},{waterReflectionMethod:'ssr-ray'});reflectionTrace.record(120,4,{profileFrame:12},{waterReflectionMethod:'sspr'});assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterReflectionMethod),['ssr-ray','sspr']);
 
 assert.equal(reflectionTrace.latest().frame,12);assert.deepEqual(reflectionTrace.window(.015).map(f=>f.frame),[11,12]);
+
+// Query availability may block in real drivers even without requesting an
+// unavailable result. Back off capture-only sampling after an expensive poll.
+let tick=0;const slowGL={...gl,getParameter(p){tick+=40;return false;}};
+const throttled=createGpuTimer({getContext:()=>slowGL},{clock:()=>tick,maxPending:2});
+throttled.setEnabled(true);assert(throttled.begin(100));throttled.end();qs.at(-1).ready=true;
+throttled.poll();assert.equal(throttled.stats().gpuPollMs,40);assert.equal(throttled.stats().gpuPollSlow,1);assert.equal(throttled.begin(101),false);
+for(let i=0;i<8;i++){throttled.poll();assert.equal(throttled.begin(102+i),false);}
+assert.equal(throttled.stats().gpuPollSkipped,8);throttled.poll();assert(throttled.begin(110));throttled.end();throttled.dispose();

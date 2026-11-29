@@ -74,3 +74,31 @@ cut(11,5);assert(surfaces().length>0,'newly opened bank renders water in the sam
 cut(12,7);cut(12,6);cut(12,5);assert.equal(renderer.stats().liquidReservoirRuns,3,'opening the next bank extends the live mesh');
 renderer.dispose();
 console.log('PASS: actual manual excavation transaction republishes the connected water mesh immediately.');
+
+// Prefilter parity, including independently opened banks, repeated edits,
+// a dam and reopened flow. Compare both result and dependency set, not
+// merely the number of visible water cells.
+import {reservoirFrontier} from '../dist/reservoir-frontier.mjs';
+import {beginImpactJournal,finishImpactJournal} from '../dist/impact-edit-journal.mjs';
+const frontierMap=fixture(6);
+for(let x=2;x<8;x++)for(let y=2;y<8;y++)W.digGround(frontierMap,x,y);
+let prior=reservoirFrontier(frontierMap,W),lastEpoch=1;assert.equal(prior.candidates.size,0);
+const frontierCache=createLiquidCache();
+function parity(){
+ const expectedDeps=new Set(),localDeps=new Set(),expected=deriveLiquids(frontierMap,W,'mj',12000,expectedDeps);
+ assert.deepEqual(deriveLiquids(frontierMap,W,'mj',12000,localDeps,prior.candidates),expected);
+ assert.deepEqual(localDeps,expectedDeps);
+ return expected;
+}
+assert.deepEqual(frontierCache(frontierMap,W,'mj'),parity());
+for(const [x,y]of [[11,10],[11,10],[11,10],[12,10],[12,10],[12,10],[9,10],[9,10],[9,10],[5,5]]){
+ const before=beginImpactJournal(frontierMap,lastEpoch);
+ assert(W.digGround(frontierMap,x,y));frontierMap.buildRevision=(frontierMap.buildRevision||0)+1;
+ const edit=finishImpactJournal(frontierMap,++lastEpoch,before,{objects:[],voxels:[],addedVoxels:[],ground:1,groundColumns:[x+','+y]});assert(edit);
+ prior=reservoirFrontier(frontierMap,W,prior.candidates,edit.changes.groundColumns);
+ assert(prior.incremental);assert(prior.checked<=5);assert.deepEqual(frontierCache(frontierMap,W,'mj',edit),parity());
+}
+assert(prior.candidates.size>0);assert(frontierCache.stats().liquidFrontierPatches>0);
+W.setBlock(frontierMap,11,10,5,'stone');assert.deepEqual(frontierCache(frontierMap,W,'mj'),parity());
+W.setBlock(frontierMap,11,10,5,null);assert.deepEqual(frontierCache(frontierMap,W,'mj'),parity());
+console.log('PASS: exact reservoir frontier pruning, local patching, dependency parity and solid dam fallback.');

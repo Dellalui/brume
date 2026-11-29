@@ -1,3 +1,4 @@
+import {reservoirFrontier} from './reservoir-frontier.mjs';
 import {deriveReservoirFlood} from './reservoir-flood.mjs';
 import {hasGeneratedTerrain,generatedGroundValue,naturalTerrainAt} from './terrain-generator.mjs';
 import {NATURAL_WATER_LEVEL} from './water-reflection.mjs';
@@ -11,7 +12,7 @@ export const MAX_FLOW_CELLS=12000;
 const EPS=0.000001,SIDES=[[1,0],[-1,0],[0,1],[0,-1]],OUTLET_SEARCH=3;
 export const isLiquid=k=>k==='water'||k==='lava';
 const col=(x,y)=>x+','+y,slot=(x,y,z)=>x+','+y+','+Math.round(z*2),aligned=n=>Math.abs(n-Math.round(n))<EPS;
-export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=null){
+export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=null,frontier=null){
  const sources=[],finiteSources=[],irregular=[],flows=new Map(),slots=new Map(),columns=new Map(),bins=new Map(),groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
  const active=(x,y)=>W.activeCell(map,x,y);
  const visible=(id,secret=false)=>groups.get(id)!==false&&(!secret||mode==='mj');
@@ -84,7 +85,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
  const naturalColumns=new Map(),naturalAt=(x,y)=>{
   const k=col(x,y);if(!naturalColumns.has(k))naturalColumns.set(k,generatedGroundValue(map,x,y));return naturalColumns.get(k);
  };
- const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,canSeed:(wx,wy,dx,dy)=>spillEdits.has(col(dx,dy))&&naturalAt(dx,dy).height<naturalTerrainAt(map,dx,dy).height-EPS,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
+ const spill=spillEdits?.size?deriveReservoirFlood({edits:frontier??spillEdits,active,naturalAt,canSeed:(wx,wy,dx,dy)=>spillEdits.has(col(dx,dy))&&naturalAt(dx,dy).height<naturalTerrainAt(map,dx,dy).height-EPS,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
  const spillSlots=spill?createLiquidRuns(spill.cells):null;
  const naturalOccupied=(x,y,z)=>{if(!generated)return false;const g=naturalAt(x,y);return g.water!==null&&z<g.water-EPS&&z+.5>g.height+EPS;};
  const fluidEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!spillSlots?.at(x,y,z)&&!naturalOccupied(x,y,z);
@@ -428,7 +429,7 @@ function outsideRemovalDependencies(c,map,W,edit){
  return true;
 }
 export function createLiquidCache(){
- const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0;
+ const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0,frontierBuilds=0,frontierPatches=0,frontierChecks=0;
  const get=(map,W,mode,edit=null)=>{
   const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
@@ -445,11 +446,21 @@ export function createLiquidCache(){
   const reuse=remote||removal||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map)&&c.dependencies?.size===0);
   if(remote)remoteReuses++;if(removal)removalReuses++;if(!reuse)solves++;
   const dependencies=reuse?c.dependencies:new Set();
-  const next=reuse?c.result:deriveLiquids(map,W,mode,MAX_FLOW_CELLS,dependencies);
+  let frontier=null;
+  if(hasGeneratedTerrain(map)){
+   // Only a complete verified journal may retain a previously computed
+   // geometric frontier. All other edits rebuild it or discard it.
+   const local=!!c?.frontier&&(placement||exactImpact&&sameRemovalContext&&Array.isArray(edit.changes.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground);
+   if(local||!reuse){
+    const updated=reservoirFrontier(map,W,local?c.frontier:null,local?(placement?[]:edit.changes.groundColumns):null);
+    frontier=updated.candidates;frontierChecks+=updated.checked;if(updated.incremental)frontierPatches++;else frontierBuilds++;
+   }
+  }
+  const next=reuse?c.result:deriveLiquids(map,W,mode,MAX_FLOW_CELLS,dependencies,frontier);
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableResult=!reuse&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
   if(stableResult)stableResults++;
-  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});return result;
+  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,frontier,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});return result;
  };
- get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses});return get;
+ get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses,liquidFrontierBuilds:frontierBuilds,liquidFrontierPatches:frontierPatches,liquidFrontierChecks:frontierChecks});return get;
 }
