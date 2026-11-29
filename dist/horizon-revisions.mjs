@@ -5,7 +5,7 @@ const cache=new WeakMap(),dirs=[[1,0],[-1,0],[0,1],[0,-1]];
 // revisions. Only edits in the far region or touching its near seam matter.
 export function horizonTerrainKey(opts,region,radius){
  const m=opts.map,v=region.terrainView||region;
- const stamp=JSON.stringify([opts.terrainEpoch,m.blockRevision,structuralBuildRevision(m),m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,radius,m.terrainGenerator]);
+ const stamp=JSON.stringify([opts.terrainEpoch,m.blockRevision,structuralBuildRevision(m),m.width,m.height,m.chunks.length,m.environment?.season,opts.localVideo?.lod,opts.localVideo?.terrainMesh==='greedy',radius,m.terrainGenerator]);
  const old=cache.get(region);
  if(old?.map===m&&old.stamp===stamp&&old.ground===m.ground&&old.floor===m.floor&&old.chunks===m.chunks)return old.key;
  const entries=[];
@@ -15,7 +15,7 @@ export function horizonTerrainKey(opts,region,radius){
   if(relevant(x,y,label==='height'))entries.push([label,k,value]);
  }
  entries.sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
- const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,m.terrainGenerator,entries]);
+ const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,opts.localVideo?.terrainMesh==='greedy',m.terrainGenerator,entries]);
  cache.set(region,{map:m,stamp,ground:m.ground,floor:m.floor,chunks:m.chunks,key});return key;
 }
 // Revision-aware exact content signatures: moving the camera does not
