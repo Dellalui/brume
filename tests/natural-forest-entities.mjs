@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import * as T from '../dist/vendor/three.module.min.js';
 import {normalizeGeneration,naturalTerrainAt,BIOMES} from '../dist/terrain-generator.mjs';
-import {FOREST_GRID,forestGridSite,forestSiteClaimed,forestChunkKey,forestCellKey,isNaturalTreeKind,biomeVegetationSites,forestFoliageLOD} from '../dist/biome-vegetation.mjs';
+import {FOREST_GRID,forestGridSite,forestSiteClaimed,forestChunkKey,forestCellKey,isNaturalTreeKind,biomeVegetationSites,forestFoliageLOD,vegetationSiteProbability} from '../dist/biome-vegetation.mjs';
 import {advanceNaturalForest,createNaturalTree} from '../dist/natural-forest.mjs';
 import {validTreeGraph} from '../dist/unified-trees.mjs';
 import {treeFootSupported} from '../dist/tree-support.mjs';
@@ -18,7 +18,7 @@ map.terrainGenerator=normalizeGeneration({version:5,preset:'continents',seed:'at
 let site=null;
 for(let j=Math.floor((y-2048)/FOREST_GRID);j<Math.ceil((y+2048)/FOREST_GRID)&&!site;j+=3)for(let i=Math.floor((x-2048)/FOREST_GRID);i<Math.ceil((x+2048)/FOREST_GRID);i+=3){
  const s=forestGridSite(map.terrainGenerator,i,j),p=naturalTerrainAt(map,s.x,s.y),b=BIOMES[p.biome];
- if(p.water===null&&isNaturalTreeKind(b.vegetation)&&s.roll<b.density){site=s;break}
+ if(p.water===null&&isNaturalTreeKind(b.vegetation)&&s.roll<vegetationSiteProbability(b,map.terrainGenerator.vegetation)){site=s;break}
 }
 assert(site,'test seed must have a forest');
 const world={version:4,active:map.id,maps:[map]},sync=createPathSync();
