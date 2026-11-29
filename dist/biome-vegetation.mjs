@@ -142,7 +142,7 @@ const speciesByBiome=Object.freeze({
  tropical_seasonal:['chestnut','willow'],savanna:['olive'],
  dunes:['young'],badlands:['olive'],tundra:['young']
 });
-const sortSites=(sites,origin)=>sites.map(s=>({s,d:Math.hypot(s.x-origin.x,s.y-origin.y)})).sort((a,b)=>a.d-b.d).map(e=>e.s);
+const sortSites=(sites,origin)=>sites.map(s=>({s,d:Math.hypot(s.x-origin.x,s.y-origin.y)})).sort((a,b)=>a.d-b.d||a.s.x-b.s.x||a.s.y-b.s.y).map(e=>e.s);
 const recipeConfigs=new Map();
 export function biomeTreeRecipe(site){
  const pool=speciesByBiome[site.biome]||speciesByKind[site.kind];
@@ -178,7 +178,8 @@ const LEVELS=['high','low','far','distant','silhouette','horizon'];
 const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
  let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
- const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map();
+ const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map(),treeBatches=new Map();
+ let batchReuses=0,batchBuilds=0,instanceWrites=0;
  // Only non-tree plants use simple stems. No geometric crown or cone.
  const simpleGeometries={stem:new T.CylinderGeometry(.38,.5,1,5),cactus:new T.BoxGeometry(1,1,1)};
  const simpleMaterial=new T.MeshStandardMaterial({roughness:1,color:0xffffff});setupMaterial?.(simpleMaterial);
@@ -226,13 +227,22 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
- function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
+ function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal'){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
   const extreme=quality==='extreme',full=quality==='max',fixed=extreme||quality==='low'||full;
   signature+='|forest:'+quality;
-  if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
+  if(signature===key&&previousMap===map)return syncClaims(map);
+  // Keep horizon instance buffers across plan commits. Near vegetation
+  // retains its original publication path; a new map must clear everything.
+  if(!horizon||previousMap!==map)clear();
+  else{
+   const retained=new Set([...treeBatches.values()].flatMap(b=>[b.wood,b.foliage]).filter(Boolean));
+   for(const m of meshes)if(!retained.has(m)){parent.remove(m);m.dispose();}
+   meshes=meshes.filter(m=>retained.has(m));count=triangleCount=0;
+  }
+  key=signature;previousMap=map;claimRevision=map.forestRevision||0;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
   const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
@@ -299,7 +309,58 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
    mesh.computeBoundingSphere();parent.add(mesh);meshes.push(mesh);
   }
-  for(const {template,sites:list}of bins.values()){
+  // An instance slot is identified by its world site, not the order in
+  // which terrain rectangles arrive. Preserve surviving slots and write
+  // only changed transforms. Capacity is fixed after first GPU upload.
+  function releaseBatch(b){
+   for(const m of [b.wood,b.foliage])if(m){parent.remove(m);m.dispose();meshes=meshes.filter(x=>x!==m);}
+  }
+  const siteKey=s=>s.x+','+s.y;
+  const sameSite=(a,b)=>a&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.angle===b.angle&&a.scale===b.scale&&a.widen===b.widen;
+  function reuseTreeBatch(template,source){
+   const list=source.map(s=>({...s,widen:full?1:s.coverageScale||1}));
+   let batch=treeBatches.get(template.key),fresh=!batch||batch.capacity<list.length||Math.max(Math.abs(origin.x-batch.origin.x),Math.abs(origin.y-batch.origin.y))>Math.max(2048,radius*2);
+   if(fresh){
+    if(batch)releaseBatch(batch);
+    const capacity=Math.max(1,Math.ceil(list.length*1.25)),wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,capacity):null,foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,capacity):null;
+    batch={wood,foliage,capacity,origin:{...origin},sites:[],casts};
+    treeBatches.set(template.key,batch);batchBuilds++;
+    for(const m of [wood,foliage])if(m)m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   }else batchReuses++;
+   const {wood,foliage,origin:anchor}=batch,owner=wood||foliage;
+   if(!owner)return;
+   const old=batch.sites,hidden=owner.userData.forestHidden||new Set(),desired=new Map(list.map(s=>[siteKey(s),s])),next=new Array(list.length);
+   // Keep each surviving site in its old slot if the new active count
+   // permits it. Holes are filled by new or displaced instances.
+   for(let i=0;i<Math.min(old.length,next.length);i++){
+    const k=siteKey(old[i]),site=desired.get(k);if(site){next[i]=site;desired.delete(k);}
+   }
+   const remaining=desired.values();for(let i=0;i<next.length;i++)if(!next[i])next[i]=remaining.next().value;
+   let first=Infinity,last=-1;
+   for(let i=0;i<next.length;i++){
+    const site=next[i];if(!fresh&&!hidden.has(i)&&sameSite(old[i],site))continue;
+    dummy.position.set(site.x-anchor.x,site.z,site.y-anchor.y);dummy.scale.setScalar(site.scale);dummy.rotation.set(0,-site.angle,0);dummy.updateMatrix();
+    wood?.setMatrixAt(i,dummy.matrix);
+    if(foliage){dummy.scale.set(site.scale*site.widen,site.scale,site.scale*site.widen);dummy.updateMatrix();foliage.setMatrixAt(i,dummy.matrix);}
+    first=Math.min(first,i);last=i;instanceWrites++;
+   }
+   owner.userData.forestSites=next;owner.userData.forestHidden=new Set();owner.userData.forestPair=wood?foliage:null;
+   for(const [m,part]of [[wood,'wood'],[foliage,'foliage']])if(m){
+    m.count=next.length;
+    if(last>=0){m.instanceMatrix.addUpdateRange?.(first*16,(last-first+1)*16);m.instanceMatrix.needsUpdate=true;}
+    if(fresh){
+     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.raycast=()=>{};
+     if(part==='foliage'){m.customDepthMaterial=template.leaf.depth;m.customDistanceMaterial=template.leaf.distance;}
+     parent.add(m);meshes.push(m);
+    }
+    if(fresh||last>=0||old.length!==next.length)m.computeBoundingSphere();
+   }
+   batch.sites=next;
+  }
+  if(horizon){
+   for(const [k,b]of treeBatches)if(!bins.has(k)||b.casts!==casts){releaseBatch(b);treeBatches.delete(k);}
+   for(const {template,sites:list}of bins.values())reuseTreeBatch(template,list);
+  }else for(const {template,sites:list}of bins.values()){
    const wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,list.length):null;
    const foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,list.length):null;
    for(let i=0;i<list.length;i++){
@@ -333,7 +394,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   return changed;
  }
- return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length}),dispose(){
+ return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length,batchReuses,batchBuilds,instanceWrites}),dispose(){
   clear();for(const m of models.values())for(const level of m.levels.values()){level.wood?.dispose();level.leaves.dispose()}
   models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
