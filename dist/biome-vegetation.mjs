@@ -1,33 +1,57 @@
 import * as T from './vendor/three.module.min.js';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
+import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
 import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
-const GRID=6;
+export const FOREST_GRID=6;
+const GRID=FOREST_GRID;
 function hash(x,y,seed,salt=0){let h=Math.imul(x^seed,0x45d9f3b)^Math.imul(y+salt,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return (h^(h>>>16))>>>0}
+// Stable sites are independent of render resolution and camera orientation.
+// A claimed cell remains claimed after deletion, damage or moving its tree.
+export const forestChunkKey=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
+export const forestCellKey=(x,y)=>Math.floor(x)+','+Math.floor(y);
+export const isNaturalTreeKind=kind=>['conifer','deciduous','tropical','savanna'].includes(kind);
+export function forestSiteClaimed(map,x,y){
+ const claims=map.naturalForest?.[forestChunkKey(x,y)];
+ return claims===true||Array.isArray(claims)&&claims.includes(forestCellKey(x,y));
+}
+export function forestGridSite(g,i,j){
+ const seed=hashSeed(g.seed);
+ return {x:i*GRID+hash(i,j,seed,17)%GRID+.5,y:j*GRID+hash(i,j,seed,39)%GRID+.5,roll:hash(i,j,seed,73)/4294967296,size:.78+.55*(hash(i,j,seed,109)/4294967296),angle:hash(i,j,seed,127)/4294967296*Math.PI*2};
+}
+export function forestFoliageLOD(distance,previous='high'){
+ const levels=['high','low','forest-far','forest-distant'],bounds=[28,58,100];
+ let i=Math.max(0,levels.indexOf(previous));
+ while(i<3&&distance>bounds[i]+5)i++;
+ while(i>0&&distance<bounds[i-1]-5)i--;
+ return levels[i];
+}
 // Fixed world-space sites. Exact terrain and coarse LOD share the same
 // candidate coordinates; use the displayed ground height to avoid floating
 // vegetation over a coarse voxel. No objects or voxel columns are saved.
 export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
- const seed=hashSeed(g.seed),sites=[],density=g.vegetation/100;
+ const sites=[],density=g.vegetation/100;
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius;
  const occupied=new Set();
  for(const o of map.objects||[]){
   if(!['block','tree','build_door','stairs','wall'].includes(o.type))continue;
+  // The tree's own claimed site is handled separately. Do not erase its
+  // unclaimed neighbors merely because its crown overlaps their grid cells.
+  if(o.naturalTreeSite)continue;
   const a=Math.max(x0,o.x),b=Math.min(x1,o.x+(o.w||1)),c=Math.max(y0,o.y),d=Math.min(y1,o.y+(o.d||1));if(b<=a||d<=c)continue;
   for(let j=Math.floor(c/GRID);j<=Math.floor(d/GRID);j++)for(let i=Math.floor(a/GRID);i<=Math.floor(b/GRID);i++)occupied.add(i+','+j);
  }
  for(const r of rects){
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
-   const x=i*GRID+hash(i,j,seed,17)%GRID+.5,y=j*GRID+hash(i,j,seed,39)%GRID+.5;
+   const site=forestGridSite(g,i,j),{x,y}=site;
    if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||Math.hypot(x-origin.x,y-origin.y)>radius)continue;
-   if(occupied.has(i+','+j)||hash(i,j,seed,73)/4294967296>=biome.density*density)continue;
+   if(occupied.has(i+','+j)||site.roll>=biome.density*density||isNaturalTreeKind(biome.vegetation)&&forestSiteClaimed(map,x,y))continue;
    const k=Math.floor(x)+','+Math.floor(y);if(map.ground?.[k]!==undefined||map.floor?.[k]||map.blocks?.[k])continue;
-   const size=.78+.55*(hash(i,j,seed,109)/4294967296);
-   sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size,angle:hash(i,j,seed,127)/4294967296*Math.PI*2});
+   sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle});
   }
  }
  if(sites.length>maxSites){sites.sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));sites.length=maxSites;}
@@ -81,7 +105,7 @@ export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
 const LEVELS=['high','low','far','distant'];
 const triangles=g=>g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
- let meshes=[],key=null,previousMap=null,count=0,triangleCount=0;
+ let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map();
  // Only non-tree plants use simple stems. No geometric crown or cone.
  const simpleGeometries={stem:new T.CylinderGeometry(.38,.5,1,5),cactus:new T.BoxGeometry(1,1,1)};
@@ -115,17 +139,20 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   if(entry.levels.has(level))return entry.levels.get(level);
   const {tree,clusters}=entry,config=tree.treeConfig,far=level==='far'||level==='distant';
-  const graph=far?distantTreeGraph(tree.treeGraph,level==='far'?26:14):tree.treeGraph;
+  const crown=splitTreeRoots(tree.treeGraph).graph;
+  const graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
   const wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
   // Same alpha-cutout leaf cards as user-planted trees, even at the far LOD.
   // The two remote tiers retain fewer cards/branch envelopes, never a solid crown.
-  const leaves=foliageGeometry(T,level==='distant'?clusters.slice(0,12):clusters,config,far?'horizon-far':level);
+  // Sample every crown envelope, including the outermost and upper ones.
+  // Roots are only rendered on materialized trees, where they follow soil.
+  const leaves=foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
   const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:woodMaterialsFor(config.material),leaf:leavesFor(config),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
- function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0}
+ function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false){
-  if(signature===key&&previousMap===map)return false;clear();key=signature;previousMap=map;
+  if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
   const sites=biomeVegetationSites(map,rects,origin,radius,maxSites).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y));
   const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
@@ -174,7 +201,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.setScalar(s.scale);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();
     wood.setMatrixAt(i,dummy.matrix);foliage?.setMatrixAt(i,dummy.matrix);
    }
-   wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage')}
+   wood.userData.forestSites=list;wood.userData.forestHidden=new Set();wood.userData.forestPair=foliage;wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage')}
   }
   for(const [kind,list]of simpleBins){
    const mesh=new T.InstancedMesh(simpleGeometries[kind],simpleMaterial,list.length);
@@ -182,6 +209,17 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    publish(mesh,kind);
   }
   return true;
+ }
+ // Hide only the promoted instance, not the entire forest batch. The next
+ // spatial rebuild naturally compacts the hidden entries. On undo a new
+ // map reference causes a full refresh so restored sites are visible again.
+ function syncClaims(map){
+  const revision=map.forestRevision||0;if(revision===claimRevision)return false;claimRevision=revision;let changed=false;
+  const zero=new T.Matrix4().makeScale(0,0,0);
+  for(const mesh of meshes){const list=mesh.userData.forestSites;if(!list)continue;const hidden=mesh.userData.forestHidden,pair=mesh.userData.forestPair;
+   for(let i=0;i<list.length;i++){const site=list[i];if(hidden.has(i)||!isNaturalTreeKind(site.kind)||!forestSiteClaimed(map,site.x,site.y))continue;hidden.add(i);mesh.setMatrixAt(i,zero);pair?.setMatrixAt(i,zero);count--;changed=true;mesh.instanceMatrix.needsUpdate=true;if(pair)pair.instanceMatrix.needsUpdate=true;}
+  }
+  return changed;
  }
  return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length}),dispose(){
   clear();for(const m of models.values())for(const level of m.levels.values()){level.wood.dispose();level.leaves.dispose()}

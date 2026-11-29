@@ -1,0 +1,94 @@
+// Natural vegetation is initially implicit. On approach, promote one
+// deterministic site at a time into an ordinary persistent tree object.
+// No full-world generation, no regeneration of claimed/deleted sites.
+import * as W from './world.mjs';
+import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
+import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe} from './biome-vegetation.mjs';
+import {treeVariant} from './tree-types.mjs';
+import {splitTreeRoots,fitTreeRoots} from './tree-roots.mjs';
+import {validTreeGraph,treeExtent} from './unified-trees.mjs';
+import {treeConstructionBoxes,boxIntersects} from './tree-construction-collision.mjs';
+const round=v=>Math.round(v*10000)/10000;
+const cell=16;
+function candidates(map,cx,cy){
+ const g=map.terrainGenerator,out=[],x0=cx*cell,y0=cy*cell,x1=Math.min(map.width,x0+cell),y1=Math.min(map.height,y0+cell);
+ for(let j=Math.floor(y0/FOREST_GRID);j<Math.ceil(y1/FOREST_GRID);j++)for(let i=Math.floor(x0/FOREST_GRID);i<Math.ceil(x1/FOREST_GRID);i++){
+  const s=forestGridSite(g,i,j);if(s.x<x0||s.x>=x1||s.y<y0||s.y>=y1||!W.activeCell(map,s.x,s.y))continue;
+  const p=naturalTerrainAt(map,s.x,s.y),b=BIOMES[p.biome];
+  if(p.water!==null||!b||!isNaturalTreeKind(b.vegetation)||s.roll>=b.density*g.vegetation/100)continue;
+  out.push({...s,z:p.height,biome:p.biome,kind:b.vegetation});
+ }
+ return out;
+}
+function claim(map,s){
+ const key=forestChunkKey(s.x,s.y),id=forestCellKey(s.x,s.y);
+ map.naturalForest??={};const prior=map.naturalForest[key];
+ if(prior!==true&&!prior?.includes(id))map.naturalForest[key]=[...(prior||[]),id];
+}
+function occupied(map,s){
+ const key=forestCellKey(s.x,s.y);
+ if(map.floor?.[key]||map.ground?.[key]!==undefined||map.blocks?.[key])return true;
+ return map.objects.some(o=>{
+  if(o.blocking===false&&!W.character(o))return false;
+  const p=W.center(o),r=o.type==='tree'?Math.max(.5,o.trunkRadius||.3)+.45:0;
+  if(o.type==='tree')return Math.hypot(p.x-s.x,p.y-s.y)<r;
+  const b=W.bounds(o);return s.x>=b.x-.45&&s.x<=b.x+b.w+.45&&s.y>=b.y-.45&&s.y<=b.y+b.h+.45;
+ });
+}
+export function createNaturalTree(map,s){
+ if(occupied(map,s))return null;
+ const recipe=biomeTreeRecipe(s);if(!recipe)return null;
+ const variant=treeVariant(recipe.config,recipe.variant),split=splitTreeRoots(variant.graph);
+ // Scale actual graph coordinates, not a render-only mesh. Bound the scale
+ // by graph limits so collision and saved geometry describe the same tree.
+ const maxZ=Math.max(...variant.graph.map(n=>n[2])),maxR=Math.max(...variant.graph.map(n=>n[3])),maxXY=Math.max(...variant.graph.map(n=>Math.max(Math.abs(n[0]),Math.abs(n[1]))));
+ const size=Math.min(recipe.scale,24.5/Math.max(1,maxZ),.46/Math.max(.013,maxR),29/Math.max(1,maxXY));
+ const scaleNode=n=>[round(n[0]*size),round(n[1]*size),round(n[2]*size),round(Math.max(.013,Math.min(.46,n[3]*size))),...n.slice(4)];
+ let graph=split.graph.map(scaleNode);
+ if(!validTreeGraph(graph))graph=split.graph.map(n=>n.slice());
+ if(!validTreeGraph(graph))return null;
+ const id='natural-tree:'+forestCellKey(s.x,s.y),extent=treeExtent(graph),z=W.groundAt(map,s.x,s.y),group=map.groups.find(g=>g.id==='decor')?.id||map.groups[0]?.id;
+ if(z+extent.height>W.maxBlockHeight(map))return null;
+ let tree={...W.newObject('tree',s.x-extent.w/2,s.y-extent.d/2,id),...extent,group,name:recipe.config.name+' · naturel',baseZ:z,facing:s.angle,treeGraph:graph,treeConfig:{...recipe.config,foliageDetail:'auto'},treeVariantSeed:variant.seed,material:recipe.config.material,canopy:0,blocking:true,blocksSight:true,naturalTreeSite:forestCellKey(s.x,s.y)};
+ // Reuse the existing terrain-aware root router, with nearby construction
+ // and other roots as obstacles. Unsupported or steep routes are shortened.
+ const near=map.objects.filter(o=>o.blocking!==false&&Math.hypot(W.center(o).x-s.x,W.center(o).y-s.y)<Math.hypot(o.w||1,o.d||1)/2+6);
+ const blockers=near.flatMap(o=>o.type==='tree'?treeConstructionBoxes(o,W.elevation(o,map)): [{...W.bounds(o),d:W.bounds(o).h,baseZ:W.elevation(o,map),height:o.height||1}]);
+ const paths=split.paths.map(path=>path.map(scaleNode));
+ const fitted=fitTreeRoots(map,tree,paths,b=>blockers.some(v=>boxIntersects(b,v)));
+ if(validTreeGraph(fitted)){const e=treeExtent(fitted);tree={...tree,...e,x:s.x-e.w/2,y:s.y-e.d/2,treeGraph:fitted};}
+ if(!W.validObject(map,tree)||W.placementError(map,tree))return null;
+ return tree;
+}
+// Generate at most one real tree per frame. Chunk claims are saved in
+// separate sparse records; empty explored chunks also get a completion bit.
+export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2}={}){
+ if(map.terrainGenerator?.version!==5||!(map.terrainGenerator.vegetation>0)||!centers.length)return {added:0,changed:false,pending:false};
+ const wanted=new Map();
+ for(const p of centers){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+  for(let cy=Math.max(0,Math.floor((p.y-radius)/cell));cy<=Math.min(Math.ceil(map.height/cell)-1,Math.floor((p.y+radius)/cell));cy++)for(let cx=Math.max(0,Math.floor((p.x-radius)/cell));cx<=Math.min(Math.ceil(map.width/cell)-1,Math.floor((p.x+radius)/cell));cx++){
+   const key=cx+','+cy,dist=Math.hypot(cx*cell+8-p.x,cy*cell+8-p.y);
+   if(map.naturalForest?.[key]===true||dist>radius+12)continue;
+   if(!wanted.has(key)||wanted.get(key).dist>dist)wanted.set(key,{key,cx,cy,dist});
+  }
+ }
+ const jobs=[...wanted.values()].sort((a,b)=>a.dist-b.dist||a.cy-b.cy||a.cx-b.cx);
+ if(!jobs.length)return {added:0,changed:false,pending:false};
+ let added=0,changed=false,attempted=0,visited=0;
+ for(const j of jobs){
+  if(attempted>=maxTrees||visited>=maxChunks)break;visited++;
+  const sites=candidates(map,j.cx,j.cy).filter(s=>!forestSiteClaimed(map,s.x,s.y));
+  for(const s of sites){
+   if(attempted>=maxTrees)break;
+   const id='natural-tree:'+forestCellKey(s.x,s.y);
+   const existing=map.objects.find(o=>o.id===id);
+   const tree=existing?null:createNaturalTree(map,s);attempted++;
+   if(tree){map.objects.push(tree);added++}
+   claim(map,s);changed=true;
+  }
+  if(sites.every(s=>forestSiteClaimed(map,s.x,s.y))){map.naturalForest??={};map.naturalForest[j.key]=true;changed=true}
+ }
+ if(changed)map.forestRevision=(map.forestRevision||0)+1;
+ if(added){map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;}
+ return {added,changed,pending:jobs.some(j=>map.naturalForest?.[j.key]!==true)};
+}

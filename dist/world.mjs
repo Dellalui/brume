@@ -228,6 +228,7 @@ export function readSavedWorld(storage){
    for(const key of ['chunks','groups','fog']){if(m[key]===undefined)m[key]=defaults[key];if(!Array.isArray(m[key]))throw Error('Liste de carte invalide')}
    if(m.groups.some(g=>!record(g)||typeof g.id!=='string')||m.chunks.some(k=>typeof k!=='string')||m.fog.some(k=>typeof k!=='string'))throw Error('Calques invalides');
    for(const key of ['floor','lighting','camera']){if(m[key]===undefined)m[key]=defaults[key];if(!record(m[key]))throw Error('Paramètres de carte invalides')}
+   if(m.naturalForest!==undefined&&(!record(m.naturalForest)||Object.entries(m.naturalForest).some(([k,v])=>!/^\d+,\d+$/.test(k)||v!==true&&(!Array.isArray(v)||v.some(id=>typeof id!=='string')))))throw Error('Index de forêt invalide');
    if(m.terrainGenerator!==undefined){if(!record(m.terrainGenerator)||!hasGeneratedTerrain(m))throw Error('Version de génération inconnue');m.terrainGenerator=normalizeGeneration(m.terrainGenerator);}
    if(isInfiniteMap(m)){m.chunks=[];m.extensions=[];}
    m.camera={...defaults.camera,...m.camera};m.lighting={...defaults.lighting,...m.lighting};

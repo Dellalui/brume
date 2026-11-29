@@ -30,7 +30,7 @@ import {createThrowVisuals} from './throw-visuals.mjs';
 import {blockCutAlpha,blockCutShader} from './block-visibility.mjs';
 import {isLiquid,deriveLiquids,liquidMeshData,createLiquidCache} from './liquid-flow.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
-import {createBiomeVegetation} from './biome-vegetation.mjs';
+import {createBiomeVegetation,forestFoliageLOD} from './biome-vegetation.mjs';
 import {naturalWaterMesh,createNaturalOceanMaterial} from './natural-water.mjs';
 import {createHorizonScheduler,advanceChunkPreparation,orderChunkWaves} from './horizon-scheduler.mjs';
 import {earthWallGeometry,localSurfacePositions,reliefBatchOrigin} from './local-surface-geometry.mjs';
@@ -97,9 +97,9 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  const reliefGroup=new T.Group();reliefGroup.name='Relief en blocs';scene.add(reliefGroup);let reliefKey='',reliefMap=null;const blockGeo=new T.BoxGeometry(1,1,1),reliefBatches=new Map(),faceGeometries=new Map(),earthWallGeometries=new Map(),transparentBatches=new Map(),earthBatches=new Map(),crystalPlans=new Map();const blockMaterials=new Map(),liquidMaterials=new Map(),liquidPickMaterial=new T.MeshBasicMaterial({visible:false}),liquidCache=createLiquidCache();
  const naturalWaterMaterial=createNaturalOceanMaterial(fogUniforms.cloudTime,applyTacticalFog),smoothHorizonMaterial=new T.MeshStandardMaterial({roughness:1});
  smoothHorizonMaterial.onBeforeCompile=applyTacticalFog;surfaces.apply(smoothHorizonMaterial,{kind:'grass',face:'ground',projection:'ground',terrain:true,farTexture:true});spatialLights.apply(smoothHorizonMaterial);
- const setupBiomeMaterial=(m,spec)=>{m.onBeforeCompile=shader=>applyTacticalFog(shader,true);if(spec)surfaces.apply(m,spec);spatialLights.apply(m)};
+ const setupBiomeMaterial=(m,spec)=>{const original=m.onBeforeCompile;m.onBeforeCompile=(shader,renderer)=>{original?.call(m,shader,renderer);applyTacticalFog(shader,true)};if(spec)surfaces.apply(m,spec);spatialLights.apply(m)};
  const naturalVegetation=createBiomeVegetation(terrainGroup,setupBiomeMaterial);
- const horizon=createHorizonLayer(scene,floorMaterial,horizonWallMaterial,naturalWaterMaterial,smoothHorizonMaterial,setupBiomeMaterial),horizonScheduler=createHorizonScheduler(horizonWorkerFactory,()=>last.onAssetReady?.());let naturalWaterBatch=null;
+ const horizon=createHorizonLayer(scene,floorMaterial,horizonWallMaterial,naturalWaterMaterial,smoothHorizonMaterial,setupBiomeMaterial),horizonScheduler=createHorizonScheduler(horizonWorkerFactory,()=>last.onAssetReady?.());let naturalWaterBatch=null,vegetationGround=null;
  let liquidCount=0,liquidBuilds=0,liquidResult=null,liquidRenderKey='',reliefBuilds=0,occlusionBuilds=0,reliefScope=null,phaseMs={};const reliefStream=createReliefStream(),chunkOcclusion=createChunkOcclusionCache(),sectorPlans=createReliefSectorPlans();let localReliefEdit=null,asyncRelief=null,pendingReliefUploads=[],reliefUploadSectors=0,reliefWorkerFallbacks=0;const reliefWorker=createReliefWorkerClient(reliefWorkerFactory);
  function markReliefShadow(mesh){
   if(!localShadowPass){shadowDirty=true;return}
@@ -363,6 +363,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  function foliageQuality(o,opts,isPreview=false,previous='high'){
   if(isPreview&&normalizeTreePreview(opts.localVideo?.treePreview)==='light')return 'low';
   const p=W.center(o),distance=camera.isPerspectiveCamera?Math.hypot(camera.position.x-p.x,camera.position.y-W.elevation(o,opts.map),camera.position.z-p.y):Math.max(0,50-view.scale);
+  if(o.naturalTreeSite&&!isPreview&&o.treeConfig?.foliageDetail==='auto')return forestFoliageLOD(lodDistance(distance,opts.localVideo?.lod),previous);
   return foliageLOD(lodDistance(distance,opts.localVideo?.lod),o.treeConfig?.foliageDetail,previous);
  }
  function previewModelKey(o,map,images){return modelKey(o,map,images)+(isUnifiedTree(o)?'|preview:'+normalizeTreePreview(last.localVideo?.treePreview):'')}
@@ -536,9 +537,12 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    if(naturalWaterBatch){terrainGroup.remove(naturalWaterBatch);naturalWaterBatch.geometry.dispose();naturalWaterBatch.dispose?.();naturalWaterBatch=null;}
    if(hasGeneratedTerrain(map)){naturalWaterBatch=naturalWaterMesh(rects,anchorX,anchorY,naturalWaterMaterial,[],[],(x,y)=>-W.groundAt(map,x-.001,y-.001));if(naturalWaterBatch)terrainGroup.add(naturalWaterBatch);shadowDirty=true;}
   }
-  if(map.terrainGenerator?.version===5){if(naturalVegetation.rebuild(map,rects,renderRegion?.origin||{x:(x0+x1)/2,y:(y0+y1)/2},Math.max(96,Math.hypot(tw,th)/2),1000,signature+'|'+(map.buildRevision||0)+'|'+(map.blockRevision||0),true))shadowDirty=true;}else naturalVegetation.clear();
+  vegetationGround={map,rects,origin:renderRegion?.origin||{x:(x0+x1)/2,y:(y0+y1)/2},radius:Math.max(96,Math.hypot(tw,th)/2),signature};
   terrain=terrainGroup;terrain.count=logicalCells;groundPlanes=rects.length;warmGround(map,renderRegion,windowKey);
  }
+ // Object/forest edits must refresh the vegetation independently of the
+ // heightfield cache. No obsolete decorative tree after promotion/deletion.
+ if(map.terrainGenerator?.version===5&&vegetationGround?.map===map){const v=vegetationGround;if(naturalVegetation.rebuild(map,v.rects,v.origin,v.radius,1000,v.signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),true))shadowDirty=true;}else naturalVegetation.clear();
  if(preserveGround)terrainEpoch=opts.terrainEpoch;
 
  let nextMaskKey=[map.id,x0,y0,tw,th,opts.mode,map.camera.mode,opts.visionEpoch,opts.terrainEpoch,map.editLevel].join('|');if(nextMaskKey!==maskKey||opts.visionTransition||maskWasTransition){maskKey=nextMaskKey;if(opts.mode==='mj'&&!map.fog.length){for(let i=0;i<sightData.length;i+=4){sightData[i]=255;sightData[i+1]=sightData[i+2]=0;sightData[i+3]=255}}else{const fog=fogSet;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){let k=W.cellKey(x,y),i=((y-y0)*tw+x-x0)*4,vis=opts.mode==='mj'?1:opts.sightDisplay?.get(k)??(opts.vision.has(k)?1:0);sightData[i]=Math.round(255*Math.max(vis,opts.explored.has(k)?.07:0));sightData[i+1]=fog.has(k)?255:0;sightData[i+2]=0;sightData[i+3]=255}}sightTexture.needsUpdate=true;}maskWasTransition=!!opts.visionTransition;fogUniforms.tacticalMode.value=opts.mode==='mj'?1:opts.map.camera.mode==='first'?2:0;fogUniforms.tacticalGrid.value=opts.showGrid?1:0;

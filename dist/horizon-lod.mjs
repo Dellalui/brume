@@ -179,7 +179,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=hasGeneratedTerrain(map);mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
   if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial);if(water)group.add(water);}
-  if(map.terrainGenerator?.version===5)naturalVegetation.rebuild(map,plan.rects,region.origin,Math.min(radius,320),3000,signature,false);
+  state.vegetationRects=plan.rects;
   const wallBins=new Map();
   for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
   for(const [k,list]of wallBins){
@@ -192,6 +192,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
+  if(map.terrainGenerator?.version===5&&state.vegetationRects){if(naturalVegetation.rebuild(map,state.vegetationRects,region.origin,Math.min(radius,320),3000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false))changed=true;}
   const proxyStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.objects.length,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
    const key=horizonProxyKey(opts,region,radius,signature)+'|'+opts.localVideo?.lod;

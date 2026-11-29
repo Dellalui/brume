@@ -166,7 +166,7 @@ export function installFoliagePicking(mesh){
 // anchor. Cards use its local frame and never exceed its unrotated bounds.
 // Low detail samples the same deterministic sequence (no crown popping from RNG).
 export function foliageCardGeometry(T,clusters,config,quality='high'){
- const pos=[],col=[],uv=[],norm=[],indices=[],lod=[],lowPos=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low',horizon=quality.startsWith('horizon-'),high=quality==='horizon-high',stride=high?1:quality==='horizon-mid'?8:quality==='horizon-far'?16:4;
+ const pos=[],col=[],uv=[],norm=[],indices=[],lod=[],lowPos=[],base=new T.Color(config.foliageColor),kind=foliageTextureKind(config),needle=['needle','spruce','pine','scale'].includes(kind),drooping=config.resolved==='drooping',low=quality==='low',horizon=quality.startsWith('horizon-'),high=quality==='horizon-high',forest=quality.startsWith('forest-'),stride=high?1:quality==='horizon-mid'?8:quality==='horizon-far'?16:quality==='forest-far'?8:quality==='forest-distant'?12:4;
  // Respect the configured hue, but lift very dark greens just enough for
  // the shadowed canopy. The lighting itself remains controlled by the scene.
  base.lerp(new T.Color('#a2b67a'),.13);
@@ -189,9 +189,9 @@ export function foliageCardGeometry(T,clusters,config,quality='high'){
    const w=(needle?.39:drooping?.31:config.resolved==='light'?.38:.40)*(.74+random()*.58);
    const l=(needle?.52:drooping?.65:config.resolved==='light'?.48:.50)*(.74+random()*.58);
    const hw=Math.min(.43,w/Math.max(.001,physical(u))),hl=Math.min(.53,l/Math.max(.001,physical(v)));
-   const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=low||horizon&&!high?1.80:1;
+   const tint=c.shade*(.85+random()*.29),offset=pos.length/3,scale=forest?(quality==='forest-far'?1.45:1.65):low||horizon&&!high?1.80:1;
    // Keep exactly the same random sequence in both LODs.
-   if((low&&i%4)||(horizon&&i%stride))continue;
+   if((low&&i%4)||((horizon||forest)&&i%stride))continue;
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>center.map((a,j)=>a+u[j]*x*hw*scale+v[j]*y*hl*scale));
    // Preserve a planar parallelogram and fitted collision bounds.
    const fit=Math.max(1,...corners.map(q=>Math.max(Math.hypot(q[0],q[2]),Math.abs(q[1]))));

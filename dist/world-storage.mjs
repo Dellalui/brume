@@ -1,5 +1,5 @@
 import {capture} from './history.mjs';
-const fields=['blocks','blockHeights','blockGroups','ground','terrain','floor'];
+const fields=['blocks','blockHeights','blockGroups','ground','terrain','floor','naturalForest'];
 export function partition(world){const records=new Map(),add=(mapId,field,key,value)=>records.set(JSON.stringify([mapId,field,key]),{mapId,field,key,value});
  const {maps,...root}=world;add(null,'world','',{...root,mapIds:maps.map(m=>m.id)});
  for(const map of maps){const head={...map,objectIds:map.objects.map(o=>o.id),recordFields:fields.filter(f=>map[f]!==undefined)};delete head.objects;for(const f of fields)delete head[f];add(map.id,'head','',head);for(const o of map.objects)add(map.id,'objects',o.id,o);for(const f of fields)if(map[f])for(const[k,v]of Object.entries(map[f]))add(map.id,f,k,v)}return records;
