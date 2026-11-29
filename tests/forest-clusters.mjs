@@ -78,6 +78,21 @@ const d=submitted();assert(d.adaptiveSwitches>c.adaptiveSwitches);assert(root.ch
 assert(adaptiveMeshes.every(m=>root.children.includes(m)));assert.equal(forest.details().instanceWrites,adaptiveWrites,'camera LOD swaps shared geometry only');
 forest.rebuild(map,[],origin,512,1000,'plan',false,sites,true,'max','off');
 assert.deepEqual(transforms(),classic);assert.equal(forest.details().triangles,a.residentTriangles);
+// Staged planning cannot mutate the currently visible instance batches.
+const beforeStage=transforms(),stageMeshes=root.children.slice(),stageWrites=forest.details().instanceWrites,stageCount=forest.stats();
+let iterations=0;
+while(!forest.prepare(map,[],origin,512,1000,'staged-plan',false,sites,true,'max','64',()=>0,2,1)){
+ iterations++;assert(iterations<500);assert.deepEqual(transforms(),beforeStage);assert.equal(forest.stats(),stageCount);assert.equal(forest.details().instanceWrites,stageWrites);assert(stageMeshes.every(m=>root.children.includes(m)));
+}
+assert(iterations>0);const fallbackCount=forest.details().planFallbacks;
+assert(forest.rebuild(map,[],origin,512,1000,'staged-plan',false,sites,true,'max','64'));
+assert.deepEqual(transforms(),classic);assert.equal(forest.details().planCommits,1);assert.equal(forest.details().planFallbacks,fallbackCount);
+while(!forest.prepare(map,[],origin,512,1000,'late-claim',false,sites,true,'max','64',()=>0,2,8)){}
+map.naturalForest={[forestChunkKey(claimed.x,claimed.y)]:[forestCellKey(claimed.x,claimed.y)]};map.forestRevision++;
+assert(forest.rebuild(map,[],origin,512,1000,'late-claim',false,sites,true,'max','64'));assert.equal(forest.stats(),31,'late materialization does not publish a duplicate procedural tree');
+assert(root.children.some(m=>m.userData.forestHidden?.size===1));
+forest.prepare(map,[],origin,512,1000,'abandoned',false,sites,true,'max','64',()=>0,2,1);const discards=forest.details().planDiscards;
+forest.cancelPreparation();assert.equal(forest.details().planDiscards,discards+1);
 forest.dispose();assert.equal(root.children.length,0);
 const geometry=new T.BoxGeometry(),mesh=new T.InstancedMesh(geometry,new T.MeshBasicMaterial(),3);
 assert.equal(forestDrawTriangles(mesh,geometry),36);

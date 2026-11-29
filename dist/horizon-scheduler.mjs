@@ -23,14 +23,16 @@ export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),
  }
  return job.cursor===job.ids.length;
 }
+let cacheSessionSerial=0;
 export function createHorizonScheduler(factory,onReady=()=>{}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
- function reset(){current=pending=ready=null;worker?.terminate();worker=null;}
+ let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0;
+ function reset(){current=pending=ready=null;cachedSectors.clear();worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
   try{worker=factory?.()||null;}catch{}
   if(!worker){unavailable=true;return null;}
-  const w=worker;
+  const w=worker;cacheSession=++cacheSessionSerial;cachedSectors.clear();
   const fail=()=>{if(worker!==w)return;unavailable=true;fallbacks++;reset();onReady();};
   w.onerror=fail;w.onmessageerror=fail;
   w.onmessage=({data})=>{
@@ -38,7 +40,19 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
    // Never replace valid procedural terrain with a flat or obsolete plan.
    // Older cached workers may silently treat an unknown generator as flat.
    if(data.error||!data.plan||data.plan.generationVersion!==pending.generationVersion){fail();return;}
-   ready={...pending,plan:data.plan};pending=null;completed++;onReady();
+   const plan=data.plan;
+   if(plan.sectorCacheSession!==undefined){
+    if(plan.sectorCacheSession!==cacheSession||!Array.isArray(plan.packedSectors)){fail();return;}
+    const next=new Map();
+    for(const sector of plan.packedSectors){
+     const packed=sector.reuseSignature?cachedSectors.get(sector.key):sector;
+     if(!packed||sector.reuseSignature&&packed.signature!==sector.reuseSignature){fail();return;}
+     next.set(sector.key,packed);
+    }
+    plan.packedSectors=[...next.values()];cachedSectors=next;
+    sectorCacheReuses+=plan.sectorCacheReuses||0;sectorTransferBytes+=plan.sectorTransferBytes||0;
+   }else cachedSectors.clear();
+   ready={...pending,plan};pending=null;completed++;onReady();
   };
   return worker;
  }
@@ -72,7 +86,7 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   if(key!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
    pending={id:++serial,region,key,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh});submitted++;}
+   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
   // Start warming incoming chunks immediately, concurrently with the worker.
@@ -80,5 +94,5 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   if(pending&&!preparing)preparePending(pending.region,pending.key);
   return {region:current.region,plan,terrainKey:current.key};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes}),dispose:reset};
 }

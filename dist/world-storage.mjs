@@ -8,12 +8,27 @@ export function assemble(records){const root=records.find(r=>r.field==='world'&&
  const objects=new Map();for(const r of records){const map=maps.get(r.mapId);if(!map)continue;if(r.field==='objects')objects.set(JSON.stringify([r.mapId,r.key]),r.value);else if(fields.includes(r.field))map[r.field][r.key]=r.value}
  world.maps=mapIds.map(id=>{const m=maps.get(id);if(!m)throw Error('Carte sauvegardée manquante');m.objects=m.objectIds.map(oid=>objects.get(JSON.stringify([id,oid])));if(m.objects.some(o=>!o))throw Error('Objet sauvegardé manquant');delete m.objectIds;delete m.recordFields;return m});return world;
 }
-export function createWorldStorage(indexedDB){
+// Detached worker messages are already point-in-time snapshots. Compare
+// plain record trees by value rather than reference; otherwise every
+// unchanged tree graph would be written again after structured cloning.
+// Unknown non-plain values conservatively count as changed.
+export function equalStorageValue(a,b){
+ if(Object.is(a,b))return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return false;
+ const aa=Array.isArray(a),ab=Array.isArray(b);
+ if(aa!==ab||aa&&a.length!==b.length)return false;
+ if(!aa&&(![Object.prototype,null].includes(Object.getPrototypeOf(a))||![Object.prototype,null].includes(Object.getPrototypeOf(b))))return false;
+ const ak=Object.keys(a),bk=Object.keys(b);
+ if(ak.length!==bk.length)return false;
+ for(const k of ak)if(!Object.hasOwn(b,k)||!equalStorageValue(a[k],b[k]))return false;
+ return true;
+}
+export function createWorldStorage(indexedDB,{detached=false}={}){
  let previous=new Map(),initialized=false,chain=Promise.resolve();const db=new Promise((resolve,reject)=>{const r=indexedDB.open('brumes-world-records',1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
  const readRecords=async()=>{const d=await db;return new Promise((resolve,reject)=>{const r=d.transaction('records').objectStore('records').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})};
  const seed=records=>{if(!initialized){previous=new Map(records.map(r=>[JSON.stringify([r.mapId,r.field,r.key]),r]));initialized=true}};
  return {async load(){const records=await readRecords(),world=assemble(records);seed(records);return world},save(world){
-  const snapshot=capture(world);const write=async()=>{const d=await db;if(!initialized)seed(await readRecords());const next=partition(snapshot),changes=[],removed=[];for(const[k,r]of next){const old=previous.get(k);if(!old||old.value!==r.value&&(r.field!=='world'&&r.field!=='head'||JSON.stringify(old.value)!==JSON.stringify(r.value)))changes.push([k,r])}for(const k of previous.keys())if(!next.has(k))removed.push(k);
+  const snapshot=detached?world:capture(world);const write=async()=>{const d=await db;if(!initialized)seed(await readRecords());const next=partition(snapshot),changes=[],removed=[];for(const[k,r]of next){const old=previous.get(k);if(!old||(detached?!equalStorageValue(old.value,r.value):old.value!==r.value&&(r.field!=='world'&&r.field!=='head'||JSON.stringify(old.value)!==JSON.stringify(r.value))))changes.push([k,r])}for(const k of previous.keys())if(!next.has(k))removed.push(k);
    if(changes.length||removed.length)await new Promise((resolve,reject)=>{const tx=d.transaction('records','readwrite'),store=tx.objectStore('records');for(const[k,r]of changes)store.put(r,k);for(const k of removed)store.delete(k);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)});previous=next;return{changed:changes.length,removed:removed.length};
   };chain=chain.catch(()=>{}).then(write);return chain;
  }};
