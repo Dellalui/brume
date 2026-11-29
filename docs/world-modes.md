@@ -90,3 +90,11 @@ La couche de nuages des cartes V4 utilise une référence fixe égale à l'altit
 
 ## Raccourcis de navigation et d'historique
 Pendant la capture souris ou la navigation en première personne, les raccourcis de déplacement sont prioritaires : Ctrl+Z et Ctrl+S ne déclenchent ni annulation ni sauvegarde. Hors capture en mode MJ, Ctrl+Z annule, Ctrl+Y ou Ctrl+Maj+Z rétablit, Ctrl+S sauvegarde. Échap libère la caméra. Les champs de saisie gardent leurs raccourcis natifs et les touches personnalisées restent compatibles.
+
+
+## Génération V5 : biomes, climat et végétation
+Le générateur V5 conserve l'enveloppe verticale V4 (océans jusqu'à −128, montagnes jusqu'à +256) et sépare la continentalité, les chaînes de montagnes, les crêtes, les collines, l'érosion, le climat, le drainage, les dépressions et le bruit de détail. Six réglages supplémentaires contrôlent la taille des régions climatiques, la température, l'humidité, l'érosion, les rivières et la végétation. Trente-cinq profils de biome associent le climat, l'altitude et l'eau à une matière et à une couleur, avec refroidissement en altitude. L'aperçu affiche les couleurs et les proportions réellement échantillonnées. Les V1 à V4 restent utilisables sans migration.
+Les textures existantes (herbe, sable, terre, pierre, neige) sont partagées par le terrain proche et l'horizon, avec une teinte propre à chaque biome. Les rivières et lacs sont des dépressions déterministes à niveau d'eau local ; ce n'est pas un solveur de bassins versants et il n'y a pas de simulation d'écoulement naturel. Les arbres, arbustes, cactus et roseaux naturels sont des instances décoratives déterministes, limitées en nombre et en distance, non destructibles et sans collision. Les arbres éditables existants ne changent pas. Les performances devront être mesurées en jeu.
+
+## Nuages par masses
+Les nuages utilisent un champ horizontal de grande échelle, un bruit volumétrique de forme et un bruit fin filtré, avec une épaisseur dépendant de la météo. La taille et la douceur des contours sont réglables dans Ciel astral. L'altitude reste fixe et les plafonds d'échantillons des trois niveaux de qualité ne changent pas. Le mouvement du vent est exprimé en unités du monde indépendamment de la taille des nuages. La couverture s'atténue en cas de forte brume. Le résultat visuel nécessite une vérification WebGL.

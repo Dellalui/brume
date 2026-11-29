@@ -18,7 +18,7 @@ export function groundChunkDescriptor(map,cx,cy,index,previous){
   const winter=map.environment?.season==='winter',signature=JSON.stringify([x,y,w,d,map.terrainGenerator,winter,edits]);
   if(previous?.signature===signature)return previous;
   const values=Array.from({length:w*d},(_,i)=>generatedGroundValue(map,x+i%w,y+Math.floor(i/w),winter));
-  const used=new Uint8Array(w*d),rects=[],same=(a,b)=>a.height===b.height&&a.type===b.type&&a.paint===b.paint&&a.water===b.water;
+  const used=new Uint8Array(w*d),rects=[],same=(a,b)=>a.height===b.height&&a.type===b.type&&a.paint===b.paint&&a.water===b.water&&a.tint===b.tint&&a.biome===b.biome;
   for(let j=0;j<d;j++)for(let i=0;i<w;i++){
    const at=j*w+i;if(used[at])continue;const value=values[at];let rw=1,rd=1;
    while(i+rw<w&&!used[at+rw]&&same(value,values[at+rw]))rw++;

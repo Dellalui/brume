@@ -1,6 +1,6 @@
 import {activeCell} from './chunk-index.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
-import {sampleGeneratedTerrain} from './terrain-generator.mjs';
+import {sampleGeneratedTerrain,terrainSurfaceValue} from './terrain-generator.mjs';
 import {groundAt} from './blocks.mjs';
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]],id=(x,y)=>x+','+y;
 export function terrainLodStep(size,quality='1'){
@@ -35,8 +35,8 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
   if(exact){const entry=groundChunkDescriptor(map,t.x,t.y,edits);if(!entry)continue;rects.push(...entry.rects);}
   else for(let j=y;j<y+d;j+=step)for(let i=x;i<x+w;i+=step){
    const rw=Math.min(step,x+w-i),rd=Math.min(step,y+d-j);
-   const p=sampleGeneratedTerrain(map.terrainGenerator,i+rw/2,j+rd/2),material=p.material;
-   const r={x:i,y:j,w:rw,d:rd,height:p.height,water:p.water,type:material==='sand'?4:material==='snow'||winter?3:material==='stone'?1:0,paint:material==='stone'?'#ffffff':''};
+   const p=sampleGeneratedTerrain(map.terrainGenerator,i+rw/2,j+rd/2);
+   const r={x:i,y:j,w:rw,d:rd,...terrainSurfaceValue(p,winter)};
    // Adjacent cells share their actual displayed height, not a smoothed mesh.
    tile.cells.set(id(i,j),r);rects.push(r);
   }

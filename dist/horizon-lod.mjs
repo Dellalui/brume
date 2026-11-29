@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
+import {createBiomeVegetation} from './biome-vegetation.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
@@ -145,12 +146,13 @@ function farShapes(map,region,radius,opts){
 }
 // Renderer-owned instance buffers; shared geometries/materials are never
 // registered in the gameplay raycast, collision, navigation or save systems.
-export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null,smoothMaterial=floorMaterial){
+export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMaterial=null,smoothMaterial=floorMaterial,setupBiomeMaterial=null){
  const group=new T.Group();group.name='Horizon LOD';scene.add(group);
- const foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
+ const naturalVegetation=createBiomeVegetation(group,setupBiomeMaterial),foliage=createHorizonFoliage(group),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
  let state=null,proxyState=null,counts={horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonInstances:0,horizonBuilds:0};
  function clearTerrain(){
+  naturalVegetation.clear();
   for(const m of [...group.children])if(!m.userData.horizonProxy){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.();}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
  }
@@ -173,10 +175,11 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    const geo=new T.PlaneGeometry(1,1);geo.rotateX(-Math.PI/2);
    const types=new T.InstancedBufferAttribute(new Float32Array(plan.rects.length),1);geo.setAttribute('surfaceGroundType',types);
    const mesh=new T.InstancedMesh(geo,smoothMaterial,plan.rects.length);mesh.position.set(region.origin.x,0,region.origin.y);
-   for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.type===1?new T.Color(p.paint):p.type>=2?white:season);types.setX(i,p.type)}
+   for(let i=0;i<plan.rects.length;i++){const p=plan.rects[i];dummy.position.set(p.x+p.w/2-region.origin.x,p.height,p.y+p.d/2-region.origin.y);dummy.scale.set(p.w,1,p.d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,p.biome?new T.Color(p.tint):p.type===1?new T.Color(p.paint):p.type>=2?white:season);types.setX(i,p.type)}
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;types.needsUpdate=true;mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=hasGeneratedTerrain(map);mesh.userData.horizonGround=true;mesh.raycast=()=>{};group.add(mesh);
   }
   if(waterMaterial){const water=naturalWaterMesh(plan.rects,region.origin.x,region.origin.y,waterMaterial);if(water)group.add(water);}
+  if(map.terrainGenerator?.version===5)naturalVegetation.rebuild(map,plan.rects,region.origin,Math.min(radius,320),3000,signature,false);
   const wallBins=new Map();
   for(const wall of plan.walls){const k=id(wall.dx,wall.dy);if(!wallBins.has(k))wallBins.set(k,[]);wallBins.get(k).push(wall);}
   for(const [k,list]of wallBins){
@@ -207,5 +210,5 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   const viewerChanged=foliage.updateViewer(camera);return changed||viewerChanged;
  }
- return {group,update,stats:()=>({...counts,...foliage.stats()}),dispose(){clear();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
+ return {group,update,stats:()=>({...counts,...foliage.stats(),horizonBiomeVegetation:naturalVegetation.stats()}),dispose(){clear();naturalVegetation.dispose();foliage.dispose();scene.remove(group);material.dispose();for(const g of Object.values(geometries))g.dispose();for(const g of wallGeometries.values())g.dispose();state=null}};
 }

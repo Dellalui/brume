@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {cloudSamplingOrigin,CLOUD_NOISE_SCALE,CLOUD_MAX_DISTANCE,createEnvironment,cloudAltitude,cloudAltitudeOffset,cloudHeightSetting,cloudRayDistance} from '../dist/environment.mjs';
+import {cloudSamplingOrigin,CLOUD_NOISE_SCALE,CLOUD_MAX_DISTANCE,createEnvironment,cloudAltitude,cloudAltitudeOffset,cloudHeightSetting,cloudRayDistance,cloudProfile} from '../dist/environment.mjs';
 const time=120.25,wind=.5;
 for(const [x,y,z] of [[0,4,0],[131072.125,42,131072.375],[262130.999,70,262130.123],[-18.5,56,-2.125]]){
  const origin=cloudSamplingOrigin({x,y,z},time,wind);
  assert(origin.cell.every(Number.isInteger));
  assert(origin.fraction.every(f=>f>=0&&f<1));
- const expected=[x*CLOUD_NOISE_SCALE+time*wind*.015,y*CLOUD_NOISE_SCALE,z*CLOUD_NOISE_SCALE+time*wind*.007];
+ const expected=[(x+time*wind*.24)*CLOUD_NOISE_SCALE,y*CLOUD_NOISE_SCALE,(z+time*wind*.11)*CLOUD_NOISE_SCALE];
  for(let i=0;i<3;i++)assert.equal(origin.cell[i]+origin.fraction[i],expected[i]);
  const next=cloudSamplingOrigin({x:x+.001,y,z},time,wind);
  assert(Math.abs((next.cell[0]-origin.cell[0])+(next.fraction[0]-origin.fraction[0])-.001*CLOUD_NOISE_SCALE)<1e-10);
@@ -25,7 +25,7 @@ for(const [quality,steps]of [['low',8],['balanced',12],['high',24],['off',12]]){
  const origin=cloudSamplingOrigin(camera.position,time,wind);assert.deepEqual(env.uniforms.cloudOriginCell.value.toArray(),origin.cell);assert.deepEqual(env.uniforms.cloudOriginFraction.value.toArray(),origin.fraction);
 }
 const shader=env.sky.material.fragmentShader;
-assert(shader.includes('int samples=int(clamp'));assert(shader.includes('i<48'));assert(shader.includes('cloudNoise(q,4'));assert(shader.includes('angularFootprint'));assert(shader.includes('floor(gl_FragCoord.xy)'));
+assert(shader.includes('int samples=int(clamp'));assert(shader.includes('i<48'));assert(shader.includes('cloudNoise(q,4'));assert(shader.includes('angularFootprint'));assert(shader.includes('float cloudBank(vec2'));assert(shader.includes('float threshold=mix(.91,.15,effective)'));assert(shader.includes('floor(gl_FragCoord.xy)'));
 assert(!shader.includes('cameraPosition+d*(a+'));
 // Existing V4 saves use the new height reference without rewriting the map.
 const highMap={terrainGenerator:{version:4,mountainHeight:256},environment:{enabled:true,quality:'balanced',clouds:.4,cloudHeight:52,wind}};
@@ -45,5 +45,9 @@ assert.equal(cloudAltitude(highMap),600);
 assert.equal(cloudAltitude({...highMap,environment:{cloudHeight:cloudHeightSetting(highMap,1201)}}),1200);
 assert.equal(cloudAltitude({...highMap,environment:{cloudHeight:cloudHeightSetting(highMap,20)}}),20);
 assert.equal(cloudRayDistance(600),3000);
+const clear=cloudProfile({weather:'clear',clouds:.4,cloudSize:1}),storm=cloudProfile({weather:'rain',clouds:1,intensity:1,cloudSize:2});
+assert(storm.thickness>clear.thickness);assert.equal(storm.scale,clear.scale/2);assert.equal(clear.scale,CLOUD_NOISE_SCALE);
+highMap.environment.cloudSize=2;highMap.environment.cloudSoftness=.8;env.update(highMap,camera,time);
+assert.equal(env.uniforms.cloudScale.value,CLOUD_NOISE_SCALE/2);assert.equal(env.uniforms.cloudSoftness.value,.8);
 env.dispose();
 console.log('PASS: cloud lattice continuity, subpixel movement, bounded adaptive ray sampling, stable uniforms and quality controls.');

@@ -150,9 +150,9 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    cloudMap.environment={enabled:true,hour:12,clouds:.68,cloudHeight:42,wind:.5,quality:'balanced',weather:'clear',stars:false,moons:[]};
    const cloudCam=new T.PerspectiveCamera(20,1,.05,3000);
    const cloudFrame=()=>{gpu.render(cloudScene,cloudCam);const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return data};
-   function cloudPose(y,dy,quality){
+   function cloudPose(y,dy,quality,angle=.245){
     cloudMap.environment.quality=quality;cloudCam.position.set(131072.125,y,131072.375);
-    cloudCam.lookAt(131072.125+12,y+dy*12,131072.375+3);
+    cloudCam.lookAt(131072.125+12*Math.cos(angle),y+dy*12,131072.375+12*Math.sin(angle));
     cloudEnv.update(cloudMap,cloudCam,120.25);
     return cloudFrame();
    }
@@ -161,8 +161,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const shift=new T.Vector3(3,-2,5);
    cloudEnv.uniforms.cloudOriginCell.value.add(shift);cloudEnv.uniforms.cloudOriginFraction.value.sub(shift);
    const reanchor=compare(highCloud,cloudFrame());
-   const aboveClear=cloudPose(70,-.55,'off'),aboveCloud=cloudPose(70,-.55,'balanced');
-   const cloudMetrics={low:compare(clearSky,lowCloud),balanced:compare(clearSky,balancedCloud),high:compare(clearSky,highCloud),stationary,reanchor,above:compare(aboveClear,aboveCloud)};
+   // Sample several headings: separated clouds deliberately leave clear areas.
+   const cloudMetrics={low:compare(clearSky,lowCloud),balanced:compare(clearSky,balancedCloud),high:compare(clearSky,highCloud),stationary,reanchor,above:{mean:0,large:0}};
+   for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
+    const clear=cloudPose(4,.55,'off',angle);
+    for(const quality of ['low','balanced','high']){
+     const m=compare(clear,cloudPose(4,.55,quality,angle));if(m.mean>cloudMetrics[quality].mean)cloudMetrics[quality]=m;
+    }
+    const aboveClear=cloudPose(110,-.55,'off',angle),aboveCloud=cloudPose(110,-.55,'balanced',angle),m=compare(aboveClear,aboveCloud);
+    if(m.mean>cloudMetrics.above.mean)cloudMetrics.above=m;
+   }
    const {applyWeatherPreset}=await import('/dist/weather-presets.mjs');
    applyWeatherPreset(cloudMap.environment,'sunny');cloudMap.environment.quality='balanced';cloudEnv.update(cloudMap,cloudCam,120.25);const sunnyFrame=cloudFrame();
    applyWeatherPreset(cloudMap.environment,'storm');cloudEnv.update(cloudMap,cloudCam,120.25);const stormFrame=cloudFrame();const stormVisible=cloudEnv.weather.visible;
@@ -255,7 +263,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const result={version:m.terrainGenerator.version,landmass:m.terrainGenerator.landmass,preset:m.terrainGenerator.preset,relief:m.terrainGenerator.relief,seed:m.terrainGenerator.seed,sky:m.environment.zenith,weather:m.environment.weather,preview:get('newWorldPreviewInfo').textContent,skyCustom:get('newWorldSkyPreset').value};
    get('newWorldDialog').remove();return result;
   });
-  assert.equal(creation.version,4);assert.equal(creation.landmass,24);assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
+  assert.equal(creation.version,5);assert.equal(creation.landmass,24);assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
   assert.deepEqual(errors,[]);console.log('PASS: real Canvas2D MJ weather controls and player isolation');
   console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}

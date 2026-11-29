@@ -3,13 +3,13 @@ import * as W from './world.mjs';
 import {normalizeWorldTime} from './world-clock.mjs';
 export const MAX_MOONS=4;
 export const DEFAULT_MOONS=[{name:'Sélène',color:'#dae8ff',size:1.25,phase:.86,orbitOffset:0,ring:false,ringWidth:.65,ringTilt:24,ringColor:'#c3ae91'}];
-export const ENV_DEFAULTS={enabled:false,hour:14,day:1,clockRunning:false,clockRate:60,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,wind:.25,quality:'balanced',weather:'clear',intensity:.55,weatherFog:0,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
+export const ENV_DEFAULTS={enabled:false,hour:14,day:1,clockRunning:false,clockRate:60,zenith:'#5286b5',horizon:'#d9e3e0',cloudColor:'#f1f1e9',clouds:.45,cloudHeight:42,cloudSize:1,cloudSoftness:.5,wind:.25,quality:'balanced',weather:'clear',intensity:.55,weatherFog:0,season:'summer',syncLight:true,cloudShadows:true,cloudShadowStrength:.42,stars:true,starDensity:.72,moons:DEFAULT_MOONS};
 export function environmentSettings(map){return {...ENV_DEFAULTS,...map.environment,...normalizeWorldTime(map.environment),weatherFog:Math.max(0,Math.min(1,Number(map.environment?.weatherFog)||0)),moons:Array.isArray(map.environment?.moons)?map.environment.moons.slice(0,MAX_MOONS):DEFAULT_MOONS};}
 export function environmentLight(e){const altitude=Math.sin((e.hour-6)/12*Math.PI),day=Math.max(0,altitude),dawn=Math.max(0,1-Math.abs(altitude)*5),wet=e.weather==='clear'?1:1-(e.weather==='rain'?.50:.32)*Math.max(0,Math.min(1,e.intensity??.55)),overcast=Math.max(0,Math.min(1,((e.clouds??.45)-.55)/.45)),haze=e.weatherFog||0;return{day,sun:Math.max(0,(altitude-.07)/.93)*wet*(1-overcast*.55)*(1-haze*.55),ambient:(.10+day*.45)*(1-(e.clouds??.45)*.15)*(1-overcast*.16),color:new T.Color(day<.30?'#ffb47a':'#fff2d8'),angle:(e.hour-6)/12*Math.PI,dawn};}
 export function seasonColor(color,season){const c=new T.Color(color);if(season==='winter')c.lerp(new T.Color('#dce6e5'),.72);if(season==='autumn')c.lerp(new T.Color('#a7763d'),.35);if(season==='spring')c.lerp(new T.Color('#67944c'),.2);return c}
 // Split the advected noise origin in CPU double precision. The lattice
 // identity stays global; only small fractional coordinates reach filtering.
-export const CLOUD_NOISE_SCALE=.065,CLOUD_LAYER_THICKNESS=14,CLOUD_MAX_DISTANCE=480;
+export const CLOUD_NOISE_SCALE=.008,CLOUD_LAYER_THICKNESS=32,CLOUD_MAX_DISTANCE=480;
 export const MIN_CLOUD_ALTITUDE=20,MAX_CLOUD_ALTITUDE=1200;
 // Weather profiles store the same relative height as before. V4 worlds
 // place their atmospheric layer above the configured natural mountain cap.
@@ -31,29 +31,33 @@ export function cloudHeightSetting(map,altitude){
 export function cloudRayDistance(altitude){
  return Math.max(CLOUD_MAX_DISTANCE,altitude*5);
 }
-export function cloudSamplingOrigin(position,time,wind){
- const q=[position.x*CLOUD_NOISE_SCALE+time*wind*.015,position.y*CLOUD_NOISE_SCALE,position.z*CLOUD_NOISE_SCALE+time*wind*.007];
+export function cloudProfile(e){
+ const size=T.MathUtils.clamp(Number(e.cloudSize)||1,.5,3),softness=T.MathUtils.clamp(Number.isFinite(e.cloudSoftness)?e.cloudSoftness:.5,0,1);
+ const wet=e.weather==='clear'?0:T.MathUtils.clamp(Number(e.intensity)||0,0,1);
+ return {scale:CLOUD_NOISE_SCALE/size,softness,thickness:18+20*T.MathUtils.clamp(e.clouds??.45,0,1)+24*wet};
+}
+export function cloudSamplingOrigin(position,time,wind,scale=CLOUD_NOISE_SCALE){
+ // Advect in world units so changing cloud size doesn't change wind speed.
+ const q=[(position.x+time*wind*.24)*scale,position.y*scale,(position.z+time*wind*.11)*scale];
  const cell=q.map(Math.floor);return {cell,fraction:q.map((v,i)=>v-cell[i])};
 }
 export function createEnvironment(scene){
  const moonDirs=Array.from({length:MAX_MOONS},()=>new T.Vector3(0,-1,0)),moonColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonRingColors=Array.from({length:MAX_MOONS},()=>new T.Color('#ffffff')),moonParams=Array.from({length:MAX_MOONS},()=>new T.Vector4());
  const atmosphericFog=new T.FogExp2('#b5c4c5',0),fogTint=new T.Color(),stormTint=new T.Color('#687887');
- const uniforms={weatherFog:{value:0},fogTint:{value:fogTint},zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},cloudMaxDistance:{value:CLOUD_MAX_DISTANCE},cloudOriginCell:{value:new T.Vector3()},cloudOriginFraction:{value:new T.Vector3()},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
+ const uniforms={weatherFog:{value:0},fogTint:{value:fogTint},zenith:{value:new T.Color()},horizon:{value:new T.Color()},cloudColor:{value:new T.Color()},time:{value:0},coverage:{value:.4},cloudHeight:{value:42},cloudMaxDistance:{value:CLOUD_MAX_DISTANCE},cloudScale:{value:CLOUD_NOISE_SCALE},cloudThickness:{value:CLOUD_LAYER_THICKNESS},cloudSoftness:{value:.5},cloudOriginCell:{value:new T.Vector3()},cloudOriginFraction:{value:new T.Vector3()},steps:{value:12},day:{value:1},night:{value:0},sunDirection:{value:new T.Vector3()},wind:{value:.25},starDensity:{value:.7},starEnabled:{value:1},moonCount:{value:1},moonDirections:{value:moonDirs},moonColors:{value:moonColors},moonParams:{value:moonParams},moonRingColors:{value:moonRingColors}};
  const material=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms,vertexShader:`varying vec3 vDirection;void main(){vDirection=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,fragmentShader:`precision highp float;
 varying vec3 vDirection;
 uniform vec3 zenith,horizon,cloudColor,sunDirection,fogTint;
 uniform float weatherFog;
 uniform vec3 moonDirections[4],moonColors[4],moonRingColors[4];
 uniform vec4 moonParams[4];
-uniform float time,coverage,cloudHeight,cloudMaxDistance,day,night,wind,starDensity,starEnabled;
+uniform float time,coverage,cloudHeight,cloudMaxDistance,cloudScale,cloudThickness,cloudSoftness,day,night,wind,starDensity,starEnabled;
 uniform int steps,moonCount;
 uniform vec3 cloudOriginCell,cloudOriginFraction;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1)),f.x),f.y),f.z);}
 // Integer hashing avoids the loss of entropy of fract(sin(largeDot)*K).
 // The existing celestial noise is left unchanged for stars and moons.
-const float cloudScale=${CLOUD_NOISE_SCALE.toFixed(3)};
-const float cloudThickness=${CLOUD_LAYER_THICKNESS.toFixed(1)};
 float cloudHash(ivec3 p){
  uint h=uint(p.x)*0x8da6b343u^uint(p.y)*0xd8163841u^uint(p.z)*0xcb1ab31fu^0x9e3779b9u;
  h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;
@@ -67,20 +71,35 @@ float cloudNoise(vec3 local,int frequency,vec3 shift){
  f=f*f*f*(f*(f*6.-15.)+10.);
  return mix(mix(mix(cloudHash(i),cloudHash(i+ivec3(1,0,0)),f.x),mix(cloudHash(i+ivec3(0,1,0)),cloudHash(i+ivec3(1,1,0)),f.x),f.y),mix(mix(cloudHash(i+ivec3(0,0,1)),cloudHash(i+ivec3(1,0,1)),f.x),mix(cloudHash(i+ivec3(0,1,1)),cloudHash(i+ivec3(1)),f.x),f.y),f.z);
 }
+// Horizontal weather banks use a separate, much coarser 2D field. This
+// avoids a uniform, perforated slab and keeps clear regions vertically clear.
+float cloudBank(vec2 local){
+ vec2 q=local+vec2(31.4,17.8),f=fract(q);
+ ivec2 i=ivec2(cloudOriginCell.xz)+ivec2(floor(q));
+ f=f*f*f*(f*(f*6.-15.)+10.);
+ return mix(mix(cloudHash(ivec3(i.x,0,i.y)),cloudHash(ivec3(i.x+1,0,i.y)),f.x),
+            mix(cloudHash(ivec3(i.x,0,i.y+1)),cloudHash(ivec3(i.x+1,0,i.y+1)),f.x),f.y);
+}
 float cloudDensity(vec3 offset,float footprint){
- float y=cameraPosition.y+offset.y;
- float edge=smoothstep(cloudHeight,cloudHeight+3.,y)*(1.-smoothstep(cloudHeight+8.,cloudHeight+cloudThickness,y));
+ float y=(cameraPosition.y+offset.y-cloudHeight)/cloudThickness;
  vec3 q=cloudOriginFraction+offset*cloudScale;
- // Suppress frequencies smaller than the ray segment/pixel footprint.
- // Attenuated octaves converge to their mean instead of adding dark stripes.
- float w0=1.-smoothstep(.4,1.5,footprint);
- float w1=1.-smoothstep(.24,.9,footprint*2.);
- float w2=1.-smoothstep(.24,.9,footprint*4.);
- float n=.5;
- if(w0>.001)n+=.65*w0*(cloudNoise(q,1,vec3(0.))-.5);
- if(w1>.001)n+=.25*w1*(cloudNoise(q,2,vec3(17.,9.,23.))-.5);
- if(w2>.001)n+=.1*w2*(cloudNoise(q,4,vec3(41.,29.,13.))-.5);
- return smoothstep(.56-coverage*.42,.65-coverage*.40,n)*edge;
+ float effective=coverage*(1.-weatherFog*.58);
+ float bankNoise=cloudBank(q.xz);
+ float threshold=mix(.91,.15,effective);
+ float softness=mix(.035,.13,cloudSoftness);
+ float bank=smoothstep(threshold-softness,threshold+softness,bankNoise);
+ if(bank<.004)return 0.;
+ // Independent volumetric shape and fine erosion sculpt each large bank.
+ float w1=1.-smoothstep(.30,1.1,footprint*2.);
+ float w2=1.-smoothstep(.18,.8,footprint*4.);
+ float shape=.5+.68*w1*(cloudNoise(q,2,vec3(17.,9.,23.))-.5);
+ shape+=.32*w2*(cloudNoise(q,4,vec3(41.,29.,13.))-.5);
+ float top=mix(.45,.85,bankNoise);
+ float edge=smoothstep(0.,.16,y)*(1.-smoothstep(top,1.,y));
+ float body=smoothstep(.32,.72,shape+.12*bank);
+ // Filtering may remove detail, but never replaces separated banks by
+ // an opaque average-density ceiling near the horizon.
+ return bank*body*edge*(.72+.28*bankNoise);
 }
 void main(){
  vec3 d=normalize(vDirection);float up=clamp(d.y,0.,1.);
@@ -159,8 +178,9 @@ void main(){
     vec3 offset=d*t;
     float footprint=max(stepSize,angularFootprint*t)*cloudScale;
     float den=cloudDensity(offset,footprint)*(1.-smoothstep(cloudMaxDistance*.625,cloudMaxDistance,t));
-    float alpha=1.-exp(-den*stepSize*.16);
-    float lit=.58+.42*smoothstep(cloudHeight,cloudHeight+12.,cameraPosition.y+offset.y);
+    float alpha=1.-exp(-den*stepSize*mix(.045,.095,coverage));
+    float height01=clamp((cameraPosition.y+offset.y-cloudHeight)/cloudThickness,0.,1.);
+    float lit=.57+.43*smoothstep(.12,.9,height01);
     cloud+=(1.-cloudOpacity)*alpha*cloudColor*lit*(.14+day*.86);
     cloudOpacity+=(1.-cloudOpacity)*alpha;
    }
@@ -197,7 +217,8 @@ void main(){
  uniforms.time.value=time;uniforms.coverage.value=e.quality==='off'?0:e.clouds;
  uniforms.steps.value=e.quality==='high'?24:e.quality==='low'?8:12;
  uniforms.cloudHeight.value=cloudAltitude(map,e);uniforms.cloudMaxDistance.value=cloudRayDistance(uniforms.cloudHeight.value);uniforms.wind.value=e.wind;uniforms.day.value=l.day;
- const cloudOrigin=cloudSamplingOrigin(camera.position,time,e.wind);
+ const profile=cloudProfile(e);uniforms.cloudScale.value=profile.scale;uniforms.cloudThickness.value=profile.thickness;uniforms.cloudSoftness.value=profile.softness;
+ const cloudOrigin=cloudSamplingOrigin(camera.position,time,e.wind,profile.scale);
  uniforms.cloudOriginCell.value.fromArray(cloudOrigin.cell);uniforms.cloudOriginFraction.value.fromArray(cloudOrigin.fraction);
  uniforms.night.value=1-T.MathUtils.smoothstep(l.day,.02,.23);
  uniforms.starEnabled.value=e.stars===false?0:1;uniforms.starDensity.value=T.MathUtils.clamp(Number(e.starDensity)||0,.0,1.);

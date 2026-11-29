@@ -43,8 +43,16 @@
     <label>Amplitude du relief <output id="newWorldReliefValue"></output><input id="newWorldRelief" type="range" min="0" max="100" step="1"></label>
     <label>Irrégularité <output id="newWorldRoughnessValue"></output><input id="newWorldRoughness" type="range" min="0" max="100" step="1"></label>
     <label>Dépressions et lacs <output id="newWorldLakesValue"></output><input id="newWorldLakes" type="range" min="0" max="100" step="1"></label>
+    <h3>Climat et biomes</h3>
+    <label>Taille des régions climatiques <output id="newWorldBiomeScaleValue"></output><input id="newWorldBiomeScale" type="range" min="2" max="24" step="1" value="6"></label>
+    <label>Température moyenne <output id="newWorldTemperatureValue"></output><input id="newWorldTemperature" type="range" min="0" max="100" step="1" value="50"></label>
+    <label>Humidité moyenne <output id="newWorldHumidityValue"></output><input id="newWorldHumidity" type="range" min="0" max="100" step="1" value="50"></label>
+    <label>Érosion du relief <output id="newWorldErosionValue"></output><input id="newWorldErosion" type="range" min="0" max="100" step="1" value="65"></label>
+    <label>Densité des rivières <output id="newWorldRiversValue"></output><input id="newWorldRivers" type="range" min="0" max="100" step="1" value="35"></label>
+    <label>Végétation naturelle décorative <output id="newWorldVegetationValue"></output><input id="newWorldVegetation" type="range" min="0" max="100" step="1" value="80"></label>
+    <p class="micro">Les climats évoluent par régions ; l'altitude refroidit les sommets et l'humidité influence les forêts, déserts et zones humides.</p>
    </div>
-   <div><canvas id="newWorldPreview" width="160" height="96" aria-label="Aperçu topographique du terrain"></canvas><p id="newWorldPreviewInfo" class="micro" aria-live="polite"></p><p class="micro">Bleu : eau · ocre : sable · vert : terres · gris/blanc : sommets.</p></div>
+   <div><canvas id="newWorldPreview" width="160" height="96" aria-label="Aperçu topographique du terrain"></canvas><p id="newWorldPreviewInfo" class="micro" aria-live="polite"></p><div id="newWorldBiomeLegend" class="micro" aria-label="Répartition des biomes"></div><p class="micro">Les couleurs distinguent les biomes réellement échantillonnés ; les pourcentages concernent cet aperçu.</p></div>
   </div>
   <p class="micro">La seed et les paramètres de génération sont définitifs après création. Le relief reste destructible et constructible. V1 : relief de −12 à +24 ; eau naturelle statique.</p>
  </section>

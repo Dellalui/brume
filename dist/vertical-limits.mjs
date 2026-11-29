@@ -1,5 +1,5 @@
 // New procedural worlds have their own vertical envelope.
-export const hasTallTerrain=map=>map?.terrainGenerator?.version===4;
+export const hasTallTerrain=map=>[4,5].includes(map?.terrainGenerator?.version);
 export const minBlockHeight=map=>hasTallTerrain(map)?-160:-16;
 export const maxBlockHeight=map=>hasTallTerrain(map)?320:32;
 export const maxGroundHeight=map=>hasTallTerrain(map)?256:24;

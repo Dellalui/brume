@@ -1,14 +1,14 @@
 import * as W from './world.mjs';
 import {environmentSettings,environmentLight} from './environment.mjs';
 import {WEATHER_PRESETS,applyWeatherPreset} from './weather-presets.mjs';
-import {TERRAIN_PRESETS,TERRAIN_COLORS,createTerrainGenerator,sampleGeneratedTerrain,landmassScale} from './terrain-generator.mjs';
+import {TERRAIN_PRESETS,TERRAIN_COLORS,BIOMES,createTerrainGenerator,sampleGeneratedTerrain,landmassScale} from './terrain-generator.mjs';
 const skyPresets=[
  ['natural','Naturel','#5286b5','#d9e3e0','#f1f1e9'],
  ['twilight','Crépusculaire','#695084','#e5a786','#f0b9b4'],
  ['fairy','Féerique','#3f618f','#b9c2ec','#e5d8ff'],
  ['grey','Gris / orageux','#52677b','#b4c0c5','#b2bec9']
 ];
-const fields=['scale','landmass','ocean','oceanDepth','relief','mountainHeight','roughness','lakes'];
+const fields=['scale','landmass','ocean','oceanDepth','relief','mountainHeight','roughness','lakes','biomeScale','temperature','humidity','erosion','rivers','vegetation'];
 const defaults=TERRAIN_PRESETS[0];
 export function configureNewWorld(map,{generation=null,appearance={}}={}){
  if(generation)map.terrainGenerator=generation;
@@ -24,7 +24,7 @@ export function configureNewWorld(map,{generation=null,appearance={}}={}){
 export function generationLabel(map){if(!map.terrainGenerator)return 'Plat';return TERRAIN_PRESETS.find(p=>p.id===map.terrainGenerator.preset)?.label||'Personnalisé'}
 export function mountWorldCreator(doc){
  const el=id=>doc.getElementById(id),terrain=el('newWorldTerrain'),preset=el('newWorldPreset'),sky=el('newWorldSkyPreset'),weather=el('newWorldWeather'),preview=el('newWorldPreview');
- const names={scale:'Scale',landmass:'Landmass',ocean:'Ocean',oceanDepth:'OceanDepth',relief:'Relief',mountainHeight:'MountainHeight',roughness:'Roughness',lakes:'Lakes'},field=k=>el('newWorld'+names[k]);
+ const names={scale:'Scale',landmass:'Landmass',ocean:'Ocean',oceanDepth:'OceanDepth',relief:'Relief',mountainHeight:'MountainHeight',roughness:'Roughness',lakes:'Lakes',biomeScale:'BiomeScale',temperature:'Temperature',humidity:'Humidity',erosion:'Erosion',rivers:'Rivers',vegetation:'Vegetation'},field=k=>el('newWorld'+names[k]);
  const option=(select,value,label)=>{const o=doc.createElement('option');o.value=value;o.textContent=label;select.append(o)};
  for(const p of TERRAIN_PRESETS)option(preset,p.id,p.label);option(preset,'custom','Personnalisé');
  for(const [id,label]of skyPresets)option(sky,id,label);option(sky,'custom','Personnalisé');
@@ -48,19 +48,21 @@ export function mountWorldCreator(doc){
   const d=dims(),ctx=preview.getContext('2d'),w=preview.width,h=preview.height;
   const spanX=d.infinite?Math.max(512,landmassScale(g)*4):d.w,spanY=d.infinite?spanX*h/w:d.h,ox=d.infinite?d.x-spanX/2:0,oy=d.infinite?d.y-spanY/2:0;
   const img=ctx.createImageData(w,h);
-  let wet=0,min=Infinity,max=-Infinity;
+  let wet=0,min=Infinity,max=-Infinity;const biomes=new Map();
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
    const p=sampleGeneratedTerrain(g,ox+(x+.5)*spanX/w,oy+(y+.5)*spanY/h);
    min=Math.min(min,p.height);max=Math.max(max,p.height);if(p.water!==null)wet++;
-   const hex=TERRAIN_COLORS[p.water!==null?'water':p.material],n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*Math.max(0,1+p.height/(g.oceanDepth||12)):.78+.22*Math.min(1,Math.max(0,p.height)/(g.mountainHeight||24)),i=(y*w+x)*4;
+   if(p.biome)biomes.set(p.biome,(biomes.get(p.biome)||0)+1);
+   const hex=BIOMES[p.biome]?.color||TERRAIN_COLORS[p.water!==null?'water':p.material]||TERRAIN_COLORS.grass,n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*Math.max(0,1+p.height/(g.oceanDepth||12)):.78+.22*Math.min(1,Math.max(0,p.height)/(g.mountainHeight||24)),i=(y*w+x)*4;
    img.data[i]=Math.round((n>>16&255)*shade);img.data[i+1]=Math.round((n>>8&255)*shade);img.data[i+2]=Math.round((n&255)*shade);img.data[i+3]=255;
   }
   ctx.putImageData(img,0,0);const px=(d.x-ox)/spanX*w,py=(d.y-oy)/spanY*h;ctx.strokeStyle='#f9e7b7';ctx.lineWidth=1;ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(px-6,py);ctx.lineTo(px+6,py);ctx.moveTo(px,py-6);ctx.lineTo(px,py+6);ctx.stroke();
-  el('newWorldPreviewInfo').textContent='Aperçu : '+Math.round(wet/(w*h)*100)+' % d’eau · relief '+min+' à '+max+' cases · échelle continentale : '+Math.round(landmassScale(g)).toLocaleString('fr-FR')+' cases · largeur de l’aperçu : '+Math.round(spanX).toLocaleString('fr-FR')+' cases · repère : départ';
+  el('newWorldPreviewInfo').textContent='Aperçu : '+Math.round(wet/(w*h)*100)+' % d’eau · relief '+min+' à '+max+' cases · échelle continentale : '+Math.round(landmassScale(g)).toLocaleString('fr-FR')+' cases · largeur de l’aperçu : '+Math.round(spanX).toLocaleString('fr-FR')+' cases · '+biomes.size+' biomes dans l’aperçu · repère : départ';
+  const legend=el('newWorldBiomeLegend');legend.replaceChildren();for(const [id,count]of [...biomes].sort((a,b)=>b[1]-a[1])){const item=doc.createElement('span');item.style.cssText='display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0';const dot=doc.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;background:'+BIOMES[id].color;item.append(dot,doc.createTextNode(BIOMES[id].label+' '+Math.round(count/(w*h)*100)+' %'));legend.append(item)}
  }
  function refresh(){
   const generated=terrain.value==='generated';el('newWorldGeneration').hidden=!generated;
-  for(const k of fields){const v=field(k);el(v.id+'Value').textContent=v.value+(['scale','oceanDepth','mountainHeight'].includes(k)?' cases':k==='landmass'?' ×':' %')}
+  for(const k of fields){const v=field(k);el(v.id+'Value').textContent=v.value+(['scale','oceanDepth','mountainHeight'].includes(k)?' cases':['landmass','biomeScale'].includes(k)?' ×':' %')}
   if(frame)cancelAnimationFrame(frame);frame=generated?requestAnimationFrame(draw):0;
  }
  function applyPreset(){const p=TERRAIN_PRESETS.find(p=>p.id===preset.value);if(p)for(const k of fields)field(k).value=p[k];refresh()}

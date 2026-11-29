@@ -7,7 +7,7 @@ import {planZone,applyBlockPlan} from '../dist/block-tools.mjs';
 import {partition,assemble} from '../dist/world-storage.mjs';
 const map=W.newInfiniteMap('v4','Tall terrain');W.prepareBlocks(map);
 const {x,y}=W.mapSpawn(map),params={preset:'mountains',seed:'vertical-relief',scale:160,landmass:8,ocean:50,relief:100,roughness:45,lakes:0,originX:x,originY:y};
-const g=normalizeGeneration(params),old=normalizeGeneration({...params,version:3});
+const g=normalizeGeneration({...params,version:4}),old=normalizeGeneration({...params,version:3});
 assert.equal(g.version,4);assert.equal(g.oceanDepth,128);assert.equal(g.mountainHeight,256);
 assert(!Object.hasOwn(old,'oceanDepth'));
 let high=null,deep=null;
