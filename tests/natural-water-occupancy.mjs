@@ -41,7 +41,7 @@ const waterArea=()=>r.debug().terrain.children.filter(m=>m.userData.naturalWater
 },0);
 r.render(opts);const initial=waterArea();assert.equal(initial,64);
 W.setBlock(map,10,10,5,'dirt');opts.terrainEpoch++;r.render(opts);assert.equal(waterArea(),initial-1);
-const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);W.setBlock(map,10,10,5,null);opts.terrainEpoch++;
+const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);W.setBlock(map,10,10,5,null);map.buildRevision=(map.buildRevision||0)+1;opts.terrainEpoch++;
 assert(r.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:['10,10,5'],objects:[],ground:0,groundColumns:[]}));
 r.render(opts);assert.equal(waterArea(),initial);
 r.dispose();console.log('PASS: waterline solid cutouts at sea and lake levels, live voxel edit and removal, submerged block stays wet.');
