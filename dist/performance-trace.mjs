@@ -1,0 +1,53 @@
+// Bounded, opt-in capture. No scene objects, map contents or asset URLs
+// are retained. Numeric counters are kept at native frame granularity.
+export const PROFILER_LIMIT=7200;
+const eventKeys=['terrainBuilds','terrainReuses','terrainPreloads','streamPrepared','streamThrottled','nearSectorBuilds','nearSectorReuses','nearSectorCommits','nearSectorDiscarded','horizonSectorBuilds','horizonSectorReuses','horizonSectorCommits','horizonSectorDiscarded','horizonBuilds','horizonWorkerSubmitted','horizonWorkerCompleted','horizonWorkerFallbacks','chunkWorkerSubmitted','chunkWorkerCompleted','chunkWorkerApplied','chunkWorkerDiscarded','chunkWorkerFailures','reliefBuilds','reliefSectorBuilds','reliefSectorHits','reliefWorkerCompleted','reliefWorkerFallbacks','reliefUploadSectors','occlusionBuilds','liquidBuilds','shadowUpdates','localShadowUpdates','surfacePreflightSectors','surfacePreflightEstimatedBytes','surfacePreflightFailures','treeLODCacheEvictions','spriteUploads','bufferResizes'];
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+export function percentile(values,p){
+ if(!values.length)return null;const a=values.slice().sort((x,y)=>x-y);return a[Math.max(0,Math.min(a.length-1,Math.ceil(a.length*p)-1))];
+}
+export function summarizeFrames(frames){
+ const intervals=frames.map(f=>f.interval).filter(finite),cpu=frames.map(f=>f.cpu).filter(finite),gpu=frames.map(f=>f.gpu).filter(finite);
+ const avg=a=>a.length?a.reduce((n,v)=>n+v,0)/a.length:null;
+ const interval=avg(intervals);
+ return {count:frames.length,gpuCount:gpu.length,fps:interval>0?1000/interval:null,avgCPU:avg(cpu),avgGPU:avg(gpu),p50:percentile(intervals,.5),p95:percentile(intervals,.95),p99:percentile(intervals,.99),worst:intervals.length?Math.max(...intervals):null,cpuP95:percentile(cpu,.95),gpuP95:percentile(gpu,.95)};
+}
+export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performance.now(),observe=globalThis.PerformanceObserver}={}){
+ limit=Math.max(1,Math.min(PROFILER_LIMIT,Math.floor(limit)||PROFILER_LIMIT));
+ let ring=new Array(limit),head=0,size=0,byFrame=new Map(),last=null,enabled=false,paused=false,started=null,observer=null,events=[],maxEvent=240;
+ function stopObserver(){observer?.disconnect();observer=null}
+ function addEvent(event){if(!enabled||paused)return;events.push(event);if(events.length>maxEvent)events.shift()}
+ function observeLong(){
+  if(!observe)return;
+  try{
+   const supported=observe.supportedEntryTypes||[],type=supported.includes('long-animation-frame')?'long-animation-frame':supported.includes('longtask')?'longtask':null;
+   if(!type)return;
+   observer=new observe(list=>{for(const e of list.getEntries())if(e.startTime>=started)addEvent({type,start:e.startTime,duration:e.duration,blocking:finite(e.blockingDuration)?e.blockingDuration:null})});
+   observer.observe({type,buffered:false});
+  }catch{stopObserver()}
+ }
+ function reset(){ring=new Array(limit);head=size=0;byFrame.clear();last=null;events=[];started=clock()}
+ function configure(on){
+  on=!!on;if(on===enabled)return;enabled=on;stopObserver();paused=false;reset();if(on)observeLong();
+ }
+ function pause(on){paused=!!on;last=null;if(paused)stopObserver();else if(enabled&&!observer)observeLong();return paused}
+ function record(now,cpu,stats={},context={}){
+  if(!enabled||paused||!finite(now)||!finite(cpu))return;
+  const interval=last&&now>last.now&&now-last.now<=600?now-last.now:null;
+  const counters={},phases={},delta={};
+  for(const [k,v]of Object.entries(stats)){if(finite(v))counters[k]=v;else if(typeof v==='boolean')counters[k]=Number(v)}
+  for(const [k,v]of Object.entries(stats.phaseMs||{}))if(finite(v)&&v>=0)phases[k]=v;
+  if(last)for(const k of eventKeys){const v=counters[k],old=last.counters[k];if(finite(v)&&finite(old)&&v>old)delta[k]=v-old}
+  const f={now,cpu,interval,gpu:null,gpuShadows:null,frame:finite(stats.profileFrame)?stats.profileFrame:null,counters,phases,delta,context:{objects:finite(context.objects)?context.objects:null,forestAdded:finite(context.forestAdded)?context.forestAdded:0,version:finite(context.version)?context.version:null,mode:typeof context.mode==='string'?context.mode:null}};
+  if(size===limit){const old=ring[head];if(old.frame!==null&&byFrame.get(old.frame)===old)byFrame.delete(old.frame)}else size++;
+  ring[head]=f;head=(head+1)%limit;if(f.frame!==null)byFrame.set(f.frame,f);last=f;return f;
+ }
+ function gpuSamples(samples){if(!enabled||paused)return;for(const s of samples||[]){const f=byFrame.get(s.frame);if(f&&finite(s.ms)&&s.ms>=0){f.gpu=s.ms;f.gpuShadows=!!s.shadows}}}
+ function frames(){const a=[];for(let i=0;i<size;i++)a.push(ring[(head-size+i+limit)%limit]);return a}
+ function window(seconds=30){const all=frames(),end=all.at(-1)?.now??clock();return all.filter(f=>f.now>=end-seconds*1000)}
+ function report({seconds=60,threshold=33.3,metadata={}}={}){
+  const all=frames(),visible=window(seconds),slow=all.filter(f=>(f.interval??0)>=threshold||f.cpu>=threshold||(f.gpu??0)>=threshold).sort((a,b)=>Math.max(b.interval||0,b.cpu,b.gpu||0)-Math.max(a.interval||0,a.cpu,a.gpu||0)).slice(0,100);
+  return {schema:1,generatedAt:new Date().toISOString(),metadata,limit,threshold,summary:summarizeFrames(visible),spikes:slow,browserEvents:events.slice(),frames:all};
+ }
+ return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,events:()=>events.slice(),dispose(){stopObserver();enabled=false;reset()}};
+}
