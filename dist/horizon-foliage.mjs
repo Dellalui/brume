@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import {foliageGeometry,foliageMaterial,treeFoliage} from './tree-foliage.mjs';
 import {foliageTextureKind} from './foliage-cards.mjs';
 import {canopyMaterial,canopyImpostorGeometry} from './canopy-impostor.mjs';
-import {normalizeLOD} from './render-detail.mjs';
+import {normalizeLOD,normalizeForestLOD} from './render-detail.mjs';
 const MAX_TRIANGLES=700000;
 export function horizonFoliageBands(o,level,nearRadius=80){
  const lod=normalizeLOD(level),factor=lod==='max'?3:Number(lod);
@@ -75,18 +75,20 @@ function pack({data,config,casts,sector,origin,spans,canopy}){
 }
 export function foliageBatchTransfers(batch){return [...Object.values(batch.attributes).map(a=>a.buffer),batch.index.buffer]}
 export function snapshotHorizonFoliage(trees,opts,region){
- return {origin:{x:region.origin.x,y:region.origin.y},near:opts.map.renderSettings?.far??80,level:opts.localVideo?.lod,extreme:opts.localVideo?.forestLOD==='extreme',trees:trees.map(({o,p,z,dist})=>({o:{id:o.id,facing:o.facing,shadow:o.shadow,treeConfig:o.treeConfig,treeGraph:o.treeGraph,treeVariantSeed:o.treeVariantSeed,foliageMask:o.foliageMask},p:{x:p.x,y:p.y},z,dist}))};
+ return {origin:{x:region.origin.x,y:region.origin.y},near:opts.map.renderSettings?.far??80,level:opts.localVideo?.forestLOD==='high'?'max':opts.localVideo?.lod,quality:normalizeForestLOD(opts.localVideo?.forestLOD),extreme:opts.localVideo?.forestLOD==='extreme',trees:trees.map(({o,p,z,dist})=>({o:{id:o.id,facing:o.facing,shadow:o.shadow,treeConfig:o.treeConfig,treeGraph:o.treeGraph,treeVariantSeed:o.treeVariantSeed,foliageMask:o.foliageMask},p:{x:p.x,y:p.y},z,dist}))};
 }
 // Pure geometry work; the worker never creates materials, WebGL resources
 // or scene objects. Null yields allow a cooperative fallback, one tree at a time.
-export function* buildHorizonFoliageBatches({trees,near,level,origin,extreme=false,perTreeBudget=Math.floor(MAX_TRIANGLES/Math.max(1,trees.length))}){
+export function* buildHorizonFoliageBatches({trees,near,level,origin,extreme=false,quality='normal',perTreeBudget=Math.floor(MAX_TRIANGLES/Math.max(1,trees.length))}){
+ if(quality==='off')return;
+ const fixed=extreme||quality==='low';
  const bins=new Map();
  for(const {o,p,z,dist}of trees){
   const clusters=treeFoliage(o);if(!clusters.length){yield null;continue;}
   const bands=horizonFoliageBands(o,level,near),config=o.treeConfig;
-  let canopy=extreme,quality=extreme?'horizon-far':horizonFoliageQuality(dist,bands),g=extreme?canopyImpostorGeometry(T,clusters,config,Math.max(1,Math.min(2,Math.floor(perTreeBudget/6))),true):foliageGeometry(T,clusters,config,quality);
-  while(g.index.count/3>perTreeBudget&&quality!=='horizon-far'){
-   g.dispose();quality=quality==='horizon-high'?'horizon-low':quality==='horizon-low'?'horizon-mid':'horizon-far';g=foliageGeometry(T,clusters,config,quality);
+  let canopy=fixed,leafLOD=fixed?'horizon-far':horizonFoliageQuality(dist,bands),g=fixed?canopyImpostorGeometry(T,clusters,config,Math.max(1,Math.min(extreme?2:4,Math.floor(perTreeBudget/6))),true):foliageGeometry(T,clusters,config,leafLOD);
+  while(g.index.count/3>perTreeBudget&&leafLOD!=='horizon-far'){
+   g.dispose();leafLOD=leafLOD==='horizon-high'?'horizon-low':leafLOD==='horizon-low'?'horizon-mid':'horizon-far';g=foliageGeometry(T,clusters,config,leafLOD);
   }
   // Never exhaust the budget on nearby crowns and leave bare distant
   // trunks. Every leafy tree gets a bounded share, with real cutout cards
@@ -168,8 +170,8 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   job={target,serial:++serial,meshes:[],queue:[],active:false,done:false,fallback:null};
   const w=ensure();
   if(w){job.active=true;try{
-   const {origin,near,level,trees,perTreeBudget,extreme}=target;
-   w.postMessage({id:job.serial,protocol:HORIZON_FOLIAGE_PROTOCOL,input:{origin,near,level,trees,perTreeBudget,extreme}});submitted++;return;
+   const {origin,near,level,trees,perTreeBudget,extreme,quality}=target;
+   w.postMessage({id:job.serial,protocol:HORIZON_FOLIAGE_PROTOCOL,input:{origin,near,level,trees,perTreeBudget,extreme,quality}});submitted++;return;
   }catch{fail(w);}}
   if(!job.fallback)job.fallback=buildHorizonFoliageBatches(target);
   notify();
@@ -184,15 +186,16 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   lastShadowViewer.set(Infinity,0,Infinity);return true;
  }
  function rebuild(trees,opts,region){
-  const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:Math.floor(MAX_TRIANGLES/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
+  if(opts.localVideo?.forestLOD==='off')trees=[];
+  const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:snapshot.quality==='low'?24:Math.floor(MAX_TRIANGLES*(snapshot.quality==='high'?2:1)/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
   for(const t of snapshot.trees){
    const sx=Math.floor(t.p.x/SECTOR_SIZE),sy=Math.floor(t.p.y/SECTOR_SIZE),sector=sx+','+sy;
-   if(!targets.has(sector))targets.set(sector,{sector,origin:{x:sx*SECTOR_SIZE,y:sy*SECTOR_SIZE},near:snapshot.near,level:snapshot.level,extreme:snapshot.extreme,trees:[],signatures:new Map(),perTreeBudget,priority:Infinity});
+   if(!targets.has(sector))targets.set(sector,{sector,origin:{x:sx*SECTOR_SIZE,y:sy*SECTOR_SIZE},near:snapshot.near,level:snapshot.level,extreme:snapshot.extreme,quality:snapshot.quality,trees:[],signatures:new Map(),perTreeBudget,priority:Infinity});
    const target=targets.get(sector);target.trees.push(t);target.signatures.set(t.o.id,JSON.stringify([t.o,t.p,t.z]));target.priority=Math.min(target.priority,t.dist);
   }
   for(const target of targets.values()){
    target.trees.sort((a,b)=>String(a.o.id).localeCompare(String(b.o.id)));
-   target.key=JSON.stringify([target.near,target.level,perTreeBudget,target.extreme,target.trees.map(t=>[target.signatures.get(t.o.id),target.extreme?'fixed':horizonFoliageQuality(t.dist,horizonFoliageBands(t.o,target.level,target.near))])]);
+   target.key=JSON.stringify([target.near,target.level,perTreeBudget,target.quality,target.trees.map(t=>[target.signatures.get(t.o.id),(target.extreme||target.quality==='low')?'fixed':horizonFoliageQuality(t.dist,horizonFoliageBands(t.o,target.level,target.near))])]);
    target.trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
   }
   const nextKey=JSON.stringify([...targets.values()].sort((a,b)=>a.sector.localeCompare(b.sector)).map(t=>[t.sector,t.key]));
