@@ -21,20 +21,28 @@ export function horizonTerrainKey(opts,region,radius){
 // Revision-aware exact content signatures: moving the camera does not
 // serialize every growth graph again. Structural edits invalidate the memo.
 export function createProxyObjectSignatures(project=o=>o){
- let entries=new WeakMap(),map=null,revision=null,serial=0,reads=0,hits=0;
+ let entries=new WeakMap(),map=null,revision=null,serial=0,reads=0,hits=0,retainedChars=0;
+ const MAX_RETAINED_CHARS=8_000_000;
  function begin(opts){
   const m=opts.map,rev=JSON.stringify([structuralBuildRevision(m),opts.terrainEpoch]);
-  if(map!==m){entries=new WeakMap();map=m;}
+  if(map!==m){entries=new WeakMap();map=m;retainedChars=0;}
   revision=rev;
  }
  function get(o){
   const old=entries.get(o),cacheable=Number.isFinite(map?.buildRevision);
-  if(cacheable&&old?.revision===revision&&old.graph===o.treeGraph&&old.config===o.treeConfig&&old.mask===o.foliageMask){hits++;return old.id;}
+  const scalar=JSON.stringify([o.id,o.type,o.x,o.y,o.w,o.d,o.baseZ,o.offsetZ,o.facing,o.shadow,o.material,o.visible,o.secret,o.opacity,o.group,o.level,o.height,o.trunkRadius,o.canopy,o.treeVariantSeed]);
+  if(cacheable&&old?.revision===revision&&old.scalar===scalar&&old.graph===o.treeGraph&&old.config===o.treeConfig&&old.mask===o.foliageMask){hits++;return old.id;}
   const content=JSON.stringify(project(o));reads++;
   const id=old?.content===content?old.id:++serial;
-  entries.set(o,{revision,graph:o.treeGraph,config:o.treeConfig,mask:o.foliageMask,content,id});return id;
+  // Keep numeric identities even if the exact serialized comparison data
+  // exceeds the cap. On a later edit, uncertain entries get fresh IDs,
+  // never a false equality. This bounds retained graph-string memory.
+  retainedChars-=old?.content?.length||0;
+  const retained=retainedChars+content.length<=MAX_RETAINED_CHARS?content:null;
+  retainedChars+=retained?.length||0;
+  entries.set(o,{revision,scalar,graph:o.treeGraph,config:o.treeConfig,mask:o.foliageMask,content:retained,id});return id;
  }
- return {begin,get,stats:()=>({reads,hits})};
+ return {begin,get,stats:()=>({reads,hits,retainedChars})};
 }
 export function horizonProxyKey(opts,region,radius,terrainKey,signatures=null){
  const m=opts.map,inRange=(x,y)=>Math.abs(x-region.origin.x)<=radius&&Math.abs(y-region.origin.y)<=radius;
