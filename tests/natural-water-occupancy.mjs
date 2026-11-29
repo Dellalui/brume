@@ -45,3 +45,24 @@ const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);W.setBlock(m
 assert(r.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:['10,10,5'],objects:[],ground:0,groundColumns:[]}));
 r.render(opts);assert.equal(waterArea(),initial);
 r.dispose();console.log('PASS: waterline solid cutouts at sea and lake levels, live voxel edit and removal, submerged block stays wet.');
+
+// The local path must agree with a forced full scan after exact impact
+// journals, including fractional placed solids and water reopened by removal.
+import {waterOccupancyStats} from '../dist/natural-water-occupancy.mjs';
+import {beginImpactJournal,finishImpactJournal} from '../dist/impact-edit-journal.mjs';
+import {blockObject} from '../dist/construction.mjs';
+const local=makeMap(6);local.ground={};local.objects=[blockObject('stone',11.25,10.25,5,1.5,1,1,.24,'placed-water')];
+W.setBlock(local,10,10,5,'stone');naturalWaterOccupancy(local);
+let ep=1;
+const edit=(col,mutate,changes)=>{
+ const token=beginImpactJournal(local,ep);mutate();local.buildRevision=(local.buildRevision||0)+1;ep++;
+ const proof=finishImpactJournal(local,ep,token,{objects:[],treesCut:[],treesRemoved:[],ground:1,groundColumns:[col],voxels:[],addedVoxels:[],...changes});
+ assert(proof);const before=waterOccupancyStats(),partial=naturalWaterOccupancy(local,proof);
+ assert.equal(waterOccupancyStats().waterOccupancyLocalPatches,before.waterOccupancyLocalPatches+1);
+ // Force a full scan on the same primed terrain, without changing content.
+ local.blocks={...local.blocks};const full=naturalWaterOccupancy(local);assert.equal(partial.key,full.key);assert.deepEqual(partial.rows,full.rows);
+};
+edit('10,10',()=>{assert(W.digGround(local,10,10));assert(W.setBlock(local,10,10,5,null));},{voxels:['10,10,5']});
+edit('11,10',()=>{assert(W.digGround(local,11,10));assert(W.setBlock(local,11,10,5.5,'dirt',.5));},{addedVoxels:['11,10,5.5']});
+edit('3,3',()=>assert(W.digGround(local,3,3)),{});
+console.log('PASS: exact local water occupancy, placed polygons, remote ground edits and forced full parity.');

@@ -38,7 +38,7 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
  const detach=(map,k,b)=>{const list=map.get(k);if(!list)return;const i=list.indexOf(b);if(i>=0)list.splice(i,1);if(!list.length)map.delete(k)};
  // Full cubes need only unit membership when there are no partial targets.
  // Build the expensive broad-phase grids once per world revision, not per view.
- const needsGrid=boxes.some(b=>!b.unit&&b.canHide);
+ let needsGrid=boxes.some(b=>!b.unit&&b.canHide);
  for(const b of boxes)if(b.opaque&&(needsGrid||!b.unit)){
   for(let x=Math.floor(b.min[0]/BUCKET);x<=Math.floor((b.max[0]-EPS)/BUCKET);x++)
    for(let y=Math.floor(b.min[1]/BUCKET);y<=Math.floor((b.max[1]-EPS)/BUCKET);y++)
@@ -80,6 +80,14 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
  // A known append can reuse the existing occupancy grids. If the first
  // partial target needs the full broad phase, fall back to a fresh index.
  function canInsert(b){return needsGrid||!!b.unit||!b.canHide}
+ // A destructive edit may expose the first partial solid. Promote the
+ // existing broad phase exactly once instead of rebuilding all sectors.
+ function enableGrid(){
+  if(needsGrid)return;needsGrid=true;const seen=new Set();
+  const include=b=>{if(seen.has(b))return;seen.add(b);for(let x=Math.floor(b.min[0]/BUCKET);x<=Math.floor((b.max[0]-EPS)/BUCKET);x++)for(let y=Math.floor(b.min[1]/BUCKET);y<=Math.floor((b.max[1]-EPS)/BUCKET);y++)for(let z=Math.floor(b.min[2]/BUCKET);z<=Math.floor((b.max[2]-EPS)/BUCKET);z++)append(grid,key(x,y,z),b);};
+  for(const list of unitOwners.values())for(const b of list)include(b);
+  for(const list of partialGrid.values())for(const b of list)include(b);
+ }
  function insert(b){
   if(b.unitKey!==undefined)append(unitOwners,b.unitKey,b);
   if(b.opaque&&(needsGrid||!b.unit)){
@@ -90,7 +98,7 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
      }
   }
  }
- return {boxes,unitOwners,hidden,remove,canInsert,insert};
+ return {boxes,unitOwners,hidden,remove,canInsert,insert,enableGrid};
 }
 // Reference implementation for callers and exact-parity tests.
 export function buildBlockOcclusion(map,options={}){
@@ -105,7 +113,7 @@ function forSectors(x0,y0,x1,y1,fn){
 // The one-cell halo includes all possible adjacent unit faces; arbitrary
 // placed volumes are indexed into every sector that their bounds overlap.
 export function createChunkOcclusionCache(){
- let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0,excavationUpdates=0;
+ let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0,excavationUpdates=0,finalColumnPatches=0,gridPromotions=0;
  const context=map=>JSON.stringify([map.width,map.height,map.groups.map(g=>[g.id,g.visible]),map.chunks.length]);
  const revisionOf=(map,slice,mode,epoch)=>JSON.stringify([map.blockRevision,structuralBuildRevision(map),epoch,slice,mode,context(map)]);
  const matches=(s,map,slice,mode,epoch)=>s&&s.map===map&&s.revision===revisionOf(map,slice,mode,epoch)&&s.chunks===map.chunks&&s.blocks===map.blocks&&s.objects===map.objects;
@@ -176,15 +184,29 @@ export function createChunkOcclusionCache(){
    // Lateral impacts may materialize surviving soil in several columns.
    // Admit only the exact final additions in the declared excavated columns.
    const columns=new Set(changes.groundColumns||[]);
-   if(!impactOnly||!changes.ground||changes.groundColumns?.length!==changes.ground||new Set(added).size!==added.length||added.some(id=>!columns.has(id.split(',').slice(0,2).join(','))))return false;
+   if(!impactOnly||!changes.ground||changes.groundColumns?.length!==changes.ground||added.some(id=>!columns.has(id.split(',').slice(0,2).join(','))))return false;
   }
   if(map.chunks!==s.chunks||map.blocks!==s.blocks||context(map)!==token.context||
      epoch!==token.epoch+1||(map.buildRevision||0)!==token.buildRevision+1||
      (map.blockRevision||0)!==token.blockRevision+(excavation?excavation.writes:changes.voxels.length+added.length)+changes.ground||
      map.objects.length!==token.objectCount-changes.objects.length)return false;
   const dirty=new Set(),removedByGroup=new Map(),sectors=new Set();
-  let additions=[];
-  if(added.length){
+  let additions=[],eraseIds=changes.voxels;
+  if(impactOnly&&!excavation&&added.length){
+   // The transaction log counts operations, not final occupants. Lateral
+   // blasts may add a half voxel and remove/replace it in the same frame.
+   // Reconcile the exact final state of the affected columns, including
+   // implicit interval replacements performed by setBlock.
+   const columns=new Set([...changes.voxels,...added].map(id=>id.split(',').slice(0,2).join(','))),oldColumns=new Map(),scanned=new Set();
+   for(const col of columns){const [x,y]=col.split(',').map(Number),sk=sector(x,y);if(!scanned.has(sk)){scanned.add(sk);for(const b of s.groups.get(sk)?.boxes||[])if(b.voxel)append(oldColumns,b.min[0]+','+b.min[1],b);}}
+   const final=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns].map(k=>[k,map.blocks[k]||{}]),objects:[]}).boxes,old=new Map();
+   for(const col of columns)for(const box of oldColumns.get(col)||[])old.set(box.id,box);
+   const same=(a,b)=>a&&a.opaque===b.opaque&&a.canHide===b.canHide&&a.min.every((v,i)=>v===b.min[i]&&a.max[i]===b.max[i]);
+   for(const box of final)if(same(old.get(box.id),box))old.delete(box.id);else additions.push(box);
+   eraseIds=[...old.keys()];
+   if(additions.some(b=>!s.index.canInsert(b))){s.index.enableGrid();gridPromotions++;}
+   finalColumnPatches+=columns.size;
+  }else if(added.length){
    const columns=new Map(),removed=new Set(changes.voxels),oldColumns=new Map();
    // Each sector can contain thousands of boxes. Index old boxes by
    // column once, instead of rescanning the sector for every new voxel.
@@ -206,7 +228,7 @@ export function createChunkOcclusionCache(){
    const g=s.groups.get(box.sector);if(g){let set=removedByGroup.get(g);if(!set)removedByGroup.set(g,set=new Set());set.add(box);dirty.add(g)}
    for(const d of dependents||[])dirty.add(d);
   };
-  for(const id of changes.voxels){
+  for(const id of eraseIds){
    const box=s.voxelById.get(id);if(!box)continue;
    erase(box,s.voxelDependents.get(box.sector));s.voxelById.delete(id);
   }
@@ -296,5 +318,5 @@ export function createChunkOcclusionCache(){
   for(const g of dirty){g.variants.clear();for(const id of g.renderSectors)sectors.add(id)}
   s.revision=revisionOf(map,s.slice,s.mode,epoch);placementUpdates++;invalidatedChunks+=dirty.size;onDirty?.(sectors);return true;
  }
- return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes,occlusionExcavationUpdates:excavationUpdates}),reset(){state=null;activeSectors=new Map()}};
+ return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes,occlusionExcavationUpdates:excavationUpdates,occlusionFinalColumnPatches:finalColumnPatches,occlusionGridPromotions:gridPromotions}),reset(){state=null;activeSectors=new Map()}};
 }

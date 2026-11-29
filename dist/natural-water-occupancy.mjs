@@ -7,6 +7,8 @@ import * as W from './world.mjs';
 // A cut can lower the implicit ground while reconstructing solid voxels
 // above it. Water at head+.002 must not cover solid tops at the head.
 const EPS=1e-6,cache=new WeakMap(),EMPTY={key:'',rows:new Map()};
+let localPatches=0,localColumns=0,fullBuilds=0;
+export const waterOccupancyStats=()=>({waterOccupancyLocalPatches:localPatches,waterOccupancyLocalColumns:localColumns,waterOccupancyFullBuilds:fullBuilds});
 const square=(x,y)=>[[x,y],[x+1,y],[x+1,y+1],[x,y+1]];
 function area(p){if(p.length<3)return 0;const [x,y]=p[0];return p.reduce((n,a,i)=>{const b=p[(i+1)%p.length];return n+(a[0]-x)*(b[1]-y)-(a[1]-y)*(b[0]-x)},0)/2;}
 const valid=p=>p.length>=3&&Math.abs(area(p))>EPS;
@@ -38,8 +40,15 @@ export function naturalWaterOccupancy(map,edit=null){
  if(old?.stamp===stamp&&old.blocks===map.blocks&&old.ground===map.ground&&old.objects===map.objects&&old.generator===map.terrainGenerator&&old.chunks===map.chunks)return old.mask;
  const context=JSON.stringify([map.width,map.height,map.groups?.map(g=>[g.id,g.visible]),map.terrainGenerator]);
  const appendOnly=old&&edit?.map===map&&edit.placementOnly&&edit.previousBlockRevision===old.blockRevision&&edit.previousBuildRevision===old.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0)&&old.context===context&&old.blocks===map.blocks&&old.ground===map.ground&&old.objects===map.objects&&old.generator===map.terrainGenerator&&old.chunks===map.chunks&&old.fixed&&map.objects.length===old.objectCount+edit.addedObjects.length&&edit.addedObjects.every(o=>o.type==='block'&&Number.isFinite(o.baseZ));
+ // An impact can change voxel occupancy only in the journal's columns.
+ // Re-evaluate every solid in those columns, including placed footprints.
+ // Unknown edits and dynamic-elevation objects keep the full path.
+ const local=old&&edit?.impactOnly&&edit.map===map&&edit.previousBlockRevision===old.blockRevision&&edit.previousStructuralBuildRevision===old.structural&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0)&&edit.previousObjects===old.objects&&old.context===context&&old.blocks===map.blocks&&old.ground===map.ground&&old.generator===map.terrainGenerator&&old.chunks===map.chunks&&old.fixed&&edit.removedTreesOnly&&Array.isArray(edit.changes.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground;
+ const dirty=local?new Set([...edit.changes.groundColumns,...[...edit.changes.voxels,...(edit.changes.addedVoxels||[])].map(k=>k.split(',').slice(0,2).join(','))]):null;
+ const dirtyCells=dirty?[...dirty].map(k=>k.split(',').map(Number)):null;
  const holes=new Map(),samples=new Map(),visible=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
- if(appendOnly)for(const row of old.mask.rows.values())for(const v of row)holes.set(v.x+','+v.y,v);
+ if(local||appendOnly)for(const row of old.mask.rows.values())for(const v of row){const k=v.x+','+v.y;if(!dirty?.has(k))holes.set(k,v);}
+ if(local){localPatches++;localColumns+=dirty.size;}else if(!appendOnly)fullBuilds++;
  const check=(x,y,lo,hi,polygon=null)=>{
   if(!W.activeCell(map,x,y))return;
   const key=x+','+y;let g=samples.get(key);
@@ -51,7 +60,7 @@ export function naturalWaterOccupancy(map,edit=null){
   if(!valid(polygon))return;
   holes.set(key,{x,y,level:g.water,polygons:[...(previous?.polygons||[]),polygon]});
  };
- if(!appendOnly)for(const [key,column]of Object.entries(map.blocks||{})){
+ if(!appendOnly)for(const [key,column]of dirty?[...dirty].map(k=>[k,map.blocks?.[k]||{}]):Object.entries(map.blocks||{})){
   const [x,y]=key.split(',').map(Number);
   for(const [base,kind]of Object.entries(column))if(BLOCKS[kind]?.solid&&visible.get(map.blockGroups?.[key+','+base])!==false){
    const z=+base;check(x,y,z,z+blockSize(map,x,y,z));
@@ -62,18 +71,18 @@ export function naturalWaterOccupancy(map,edit=null){
   if(o.type!=='block'||!BLOCKS[o.material]?.solid||o.visible===false||o.secret||visible.get(o.group)===false||hasBlockForm(o))continue;
   const b=W.bounds(o),z=W.elevation(o,map),h=o.height||1;
   if(![b.x,b.y,b.w,b.h,z,h].every(Number.isFinite))continue;
+  const x0=Math.max(0,Math.floor(b.x+EPS)),x1=Math.min(map.width,Math.ceil(b.x+b.w-EPS)),y0=Math.max(0,Math.floor(b.y+EPS)),y1=Math.min(map.height,Math.ceil(b.y+b.h-EPS));
+  const targets=dirtyCells?.filter(([x,y])=>x>=x0&&x<x1&&y>=y0&&y<y1);if(targets&&!targets.length)continue;
   let polygon=W.footprint(o).map(p=>[p.x,p.y]);if(area(polygon)<0)polygon=polygon.reverse();
   const aligned=[b.x,b.y,b.w,b.h,(o.facing||0)/(Math.PI/2)].every(v=>Math.abs(v-Math.round(v))<EPS);
-  for(let y=Math.max(0,Math.floor(b.y+EPS));y<Math.min(map.height,Math.ceil(b.y+b.h-EPS));y++)for(let x=Math.max(0,Math.floor(b.x+EPS));x<Math.min(map.width,Math.ceil(b.x+b.w-EPS));x++){
-   if(aligned){check(x,y,z,z+h);continue;}
-   const part=intersect(polygon,square(x,y));if(valid(part))check(x,y,z,z+h,part);
-  }
+  const cell=(x,y)=>{if(aligned){check(x,y,z,z+h);return;}const part=intersect(polygon,square(x,y));if(valid(part))check(x,y,z,z+h,part);};
+  if(targets){for(const [x,y]of targets)cell(x,y);}else for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)cell(x,y);
  }
  const sorted=[...holes.values()].sort((a,b)=>a.y-b.y||a.x-b.x),rows=new Map();
  for(const p of sorted){if(!rows.has(p.y))rows.set(p.y,[]);rows.get(p.y).push(p);}
  const mask=sorted.length?{key:JSON.stringify(sorted.map(p=>[p.x,p.y,p.level,p.polygons||null])),rows}:EMPTY;
  const result=old?.mask.key===mask.key?old.mask:mask;
- cache.set(map,{stamp,context,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,objectCount:map.objects.length,fixed:appendOnly||map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ)),blocks:map.blocks,ground:map.ground,objects:map.objects,generator:map.terrainGenerator,chunks:map.chunks,mask:result});
+ cache.set(map,{stamp,context,structural:structuralBuildRevision(map),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,objectCount:map.objects.length,fixed:appendOnly||map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ)),blocks:map.blocks,ground:map.ground,objects:map.objects,generator:map.terrainGenerator,chunks:map.chunks,mask:result});
  return result;
 }
 // Subtract only covered cells, preserving merged rectangles elsewhere.
