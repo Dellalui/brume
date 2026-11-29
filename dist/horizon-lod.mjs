@@ -3,7 +3,7 @@ import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
-import {createBiomeVegetation} from './biome-vegetation.mjs';
+import {HORIZON_FOREST_SITE_LIMIT,createBiomeVegetation} from './biome-vegetation.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
@@ -214,7 +214,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
   }
-  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,radius,6000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites,true))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
+  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites,true))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
   const proxyStart=profile?performance.now():0;
   const stableStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   const proxyStamp=JSON.stringify([stableStamp,map.buildRevision,map.objects.length]);

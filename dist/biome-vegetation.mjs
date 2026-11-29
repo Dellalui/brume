@@ -4,8 +4,10 @@ import {hashSeed} from './terrain-generator.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
-import {treeFoliage,foliageGeometry,foliageMaterial,coarseCanopyGeometry} from './tree-foliage.mjs';
+import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
+import {canopyImpostorGeometry,canopyMaterial} from './canopy-impostor.mjs';
 export const FOREST_GRID=6;
+export const HORIZON_FOREST_SITE_LIMIT=12000;
 const GRID=FOREST_GRID;
 function hash(x,y,seed,salt=0){let h=Math.imul(x^seed,0x45d9f3b)^Math.imul(y+salt,0x119de1f3);h=Math.imul(h^(h>>>16),0x45d9f3b);return (h^(h>>>16))>>>0}
 // Stable sites are independent of render resolution and camera orientation.
@@ -49,13 +51,17 @@ export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=fa
    const site=at(i,j),{x,y}=site;
    const dist=Math.hypot(x-origin.x,y-origin.y);
    if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||(horizon?Math.max(Math.abs(x-origin.x),Math.abs(y-origin.y)):dist)>radius||site.roll>=biome.density*density)continue;
-   // A deterministic, progressively thinner sample at extreme distance.
-   // Terrain uses a square horizon, so also cover its visible corners.
-   if(horizon&&dist>320&&hash(i,j,seed,211)/4294967296>(320/dist)**2)continue;
-   sites.push({x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle});
+   // Keep true density through the ordinary 32-chunk horizon. Only at
+   // extreme ranges sample the same world-fixed sites; compensate a little
+   // in dense forest, never in a meadow, savanna or desert.
+   const retain=horizon&&dist>640?(640/dist)**2:1;
+   if(retain<1&&hash(i,j,seed,211)/4294967296>retain)continue;
+   const s={x,y,z:r.height,kind:biome.vegetation,biome:r.biome,size:site.size,angle:site.angle};
+   if(retain<1&&isNaturalTreeKind(s.kind)&&biome.density>=.30)s.coverageScale=Math.min(1.6,1/Math.sqrt(retain));
+   sites.push(s);
   }
  }
- return sites;
+ return horizon&&sites.length>HORIZON_FOREST_SITE_LIMIT*2?sampleForestPatches(sites,origin,HORIZON_FOREST_SITE_LIMIT*2):sites;
 }
 export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000,horizon=false){
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
@@ -70,14 +76,52 @@ export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxS
  });
  if(sites.length<=maxSites)return sites;
  if(!horizon)return sortSites(sites,origin).slice(0,maxSites);
- // Reserve coverage outside the old 320-unit ring. Select far sites by
- // stable world hash, not nearest first (which would reintroduce a bare ring).
- const inner=[],outer=[];for(const site of sites)(Math.hypot(site.x-origin.x,site.y-origin.y)<=320?inner:outer).push(site);
- outer.sort((a,b)=>coverageOrder(a)-coverageOrder(b)||a.x-b.x||a.y-b.y);
- const n=Math.min(outer.length,Math.floor(maxSites*.40)),near=sortSites(inner,origin).slice(0,maxSites-n);
- return [...near,...outer.slice(0,maxSites-near.length)];
+ return sampleForestPatches(sites,origin,maxSites);
 }
 const coverageOrder=s=>hash(Math.floor(s.x),Math.floor(s.y),0x7d4b13,401);
+// Stable 48-unit world patches, independent of camera rotation. A patch
+// receives its share of the total canopy budget, proportional to the actual
+// vegetation in it. No nearest-first ring, no synthetic trees in clearings.
+export function sampleForestPatches(sites,origin,maxSites){
+ if(sites.length<=maxSites)return sites;
+ const close=[],rest=[];for(const s of sites)(Math.hypot(s.x-origin.x,s.y-origin.y)<=180?close:rest).push(s);
+ const near=sortSites(close,origin).slice(0,Math.floor(maxSites*.45));
+ rest.push(...sortSites(close,origin).slice(near.length));
+ const available=maxSites-near.length,patches=new Map();
+ for(const s of rest){
+  const px=Math.floor(s.x/48),py=Math.floor(s.y/48),key=px+','+py;
+  let p=patches.get(key);if(!p){p={order:hash(px,py,0x42a61f,82),sites:[],quota:0};patches.set(key,p);}
+  p.sites.push(s);
+ }
+ const cells=[...patches.values()].sort((a,b)=>a.order-b.order);
+ const baseline=Math.min(available,cells.length);
+ for(let i=0;i<baseline;i++)cells[i].quota=1;
+ const remaining=available-baseline,unallocated=Math.max(1,rest.length-baseline);
+ let used=baseline;
+ for(const p of cells){
+  const exact=remaining*(p.sites.length-p.quota)/unallocated,n=Math.min(p.sites.length-p.quota,Math.floor(exact));
+  p.quota+=n;used+=n;p.remainder=exact-n;
+ }
+ cells.sort((a,b)=>b.remainder-a.remainder||a.order-b.order);
+ for(const p of cells){if(used>=available)break;if(p.quota<p.sites.length){p.quota++;used++;}}
+ for(const p of cells){
+  if(!p.quota)continue;
+  p.sites.sort((a,b)=>coverageOrder(a)-coverageOrder(b)||a.x-b.x||a.y-b.y);
+  const scale=Math.sqrt(p.sites.length/p.quota);
+  for(const site of p.sites.slice(0,p.quota)){
+   // The sample remains anchored at a real tree site. Only widen dense
+   // distant crowns modestly, rather than carpeting rivers and cliffs.
+   const s=isNaturalTreeKind(site.kind)&&BIOMES[site.biome]?.density>=.30&&Math.hypot(site.x-origin.x,site.y-origin.y)>220?{...site,coverageScale:Math.min(1.65,(site.coverageScale||1)*scale)}:site;
+   near.push(s);
+  }
+ }
+ return near;
+}
+export function horizonForestTier(site,origin){
+ const dist=Math.hypot(site.x-origin.x,site.y-origin.y),offset=coverageOrder(site)/4294967296;
+ // Stagger transitions by a stable world hash, not a hard circular border.
+ return dist<150+28*offset?'far':dist<245+80*offset?'distant':dist<335+135*offset?'silhouette':'horizon';
+}
 export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000,horizon=false){
  return filterBiomeVegetationSites(map,biomeVegetationCandidates(map,rects,origin,radius,horizon),origin,radius,maxSites,horizon);
 }
@@ -129,8 +173,8 @@ export function distantTreeGraph(graph,limit=24){
  return validTreeGraph(reduced)?reduced:graph;
 }
 export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
-const LEVELS=['high','low','far','distant','horizon'];
-const triangles=g=>g.index?g.index.count/3:g.attributes.position.count/3;
+const LEVELS=['high','low','far','distant','silhouette','horizon'];
+const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
  let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map();
@@ -147,10 +191,10 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   return woodMaterials.get(kind);
  }
- function leavesFor(config){
-  const key=JSON.stringify([config.key,config.foliageStyle,config.foliageColor]);
+ function leavesFor(config,impostor=false){
+  const key=JSON.stringify([config.key,config.foliageStyle,config.foliageColor,impostor]);
   if(!leafMaterials.has(key)){
-   const color=foliageMaterial(T,config);setupMaterial?.(color);
+   const color=impostor?canopyMaterial(T,config):foliageMaterial(T,config);setupMaterial?.(color);
    const depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking});
    const distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
    leafMaterials.set(key,{color,depth,distance});
@@ -165,16 +209,22 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    entry={tree,clusters:treeFoliage(tree),levels:new Map()};models.set(recipe.key,entry);
   }
   if(entry.levels.has(level))return entry.levels.get(level);
-  const {tree,clusters}=entry,config=tree.treeConfig,far=level==='far'||level==='distant'||level==='horizon';
-  const crown=splitTreeRoots(tree.treeGraph).graph;
-  const graph=far?distantTreeGraph(crown,level==='far'?26:level==='horizon'?6:14):crown;
-  const wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
-  // Same alpha-cutout leaf cards as user-planted trees, even at the far LOD.
-  // The two remote tiers retain fewer cards/branch envelopes, never a solid crown.
-  // Sample every crown envelope, including the outermost and upper ones.
-  // Roots are only rendered on materialized trees, where they follow soil.
-  const leaves=level==='horizon'?coarseCanopyGeometry(T,clusters,config):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
-  const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:woodMaterialsFor(config.material),leaf:leavesFor(config),triangles:triangles(wood)+triangles(leaves)};
+  const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon',far=level==='far'||level==='distant';
+  let wood=null;
+  if(impostor){
+   if(level!=='horizon'||!clusters.length){
+    // Cheap tapered trunk at intermediate range. The farthest leafy
+    // trees have no exposed wood: they read as a continuous canopy.
+    const root=tree.treeGraph[0],top=clusters.length?Math.max(.4,Math.min(...clusters.map(c=>c.z-c.rz))+.8):Math.max(.4,...tree.treeGraph.map(n=>n[2]));
+    wood=new T.CylinderGeometry(Math.max(.04,root[3]*.38),Math.max(.06,root[3]),top,4,1,true);
+    wood.translate(root[0],top/2,root[1]);
+   }
+  }else{
+   const crown=splitTreeRoots(tree.treeGraph).graph,graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
+   wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
+  }
+  const leaves=impostor?canopyImpostorGeometry(T,clusters,config):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
+  const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
@@ -191,28 +241,28 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   // triangles on higher quality. Otherwise a handful of detailed nearby
   // crowns can consume the whole budget and leave a barren ring around them.
   // Leave a guaranteed quality reserve for the first trees around the camera.
-  const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[],outer=horizon?sites.filter(s=>Math.hypot(s.x-origin.x,s.y-origin.y)>320):[],inner=horizon?sites.filter(s=>Math.hypot(s.x-origin.x,s.y-origin.y)<=320):sites;
-  // Process a distributed remote sample before the inner trees. Bound
-  // remote cost separately, so close trees keep a detail reserve too.
-  outer.sort((a,b)=>coverageOrder(a)-coverageOrder(b)||a.x-b.x||a.y-b.y);
-  const outerBudget=Math.floor(coverageBudget*.38);let outerSpent=0;
-  for(const s of [...outer,...inner]){
+  const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[];
+  for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const remote=horizon&&dist>320,template=model(recipe,horizon?'horizon':'distant');
-    if(triangleCount+template.triangles>coverageBudget||remote&&outerSpent+template.triangles>outerBudget)continue;
-    if(remote)outerSpent+=template.triangles;
+    const tier=horizon?horizonForestTier(s,origin):null,template=model(recipe,horizon?(tier==='horizon'?'horizon':'silhouette'):'distant');
+    // A six-triangle distant crown reserves its coverage before detail.
+    // At the configured horizon site cap, even the intermediate cheap
+    // trunk plus crown fits comfortably in the existing triangle budget.
+    if(triangleCount+template.triangles>coverageBudget)continue;
     triangleCount+=template.triangles;count++;
-    planned.push({s,recipe,dist,template});
+    planned.push({s,recipe,dist,template,tier});
    }else if(s.kind==='cactus'){
+    const cost=triangles(simpleGeometries.cactus)*3;if(triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;shape(s,'cactus',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'cactus',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'cactus',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
    }else if(s.kind==='reeds'){
+    const cost=triangles(simpleGeometries.stem)*3;if(horizon&&dist>180||triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
   planned.sort((a,b)=>a.dist-b.dist);
   for(const p of planned){
-   const wanted=horizon&&p.dist>320?4:casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
+   const wanted=horizon?LEVELS.indexOf(p.tier):casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
    for(let lod=wanted;lod<(horizon?4:3);lod++){
     const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
     if(triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;break}
@@ -228,13 +278,20 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    mesh.computeBoundingSphere();parent.add(mesh);meshes.push(mesh);
   }
   for(const {template,sites:list}of bins.values()){
-   const wood=new T.InstancedMesh(template.wood,template.woodMaterials,list.length);
+   const wood=template.wood?new T.InstancedMesh(template.wood,template.woodMaterials,list.length):null;
    const foliage=template.leaves.index.count?new T.InstancedMesh(template.leaves,template.leaf.color,list.length):null;
    for(let i=0;i<list.length;i++){
     const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.setScalar(s.scale);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();
-    wood.setMatrixAt(i,dummy.matrix);foliage?.setMatrixAt(i,dummy.matrix);
+    wood?.setMatrixAt(i,dummy.matrix);
+    if(foliage){
+     const widen=['silhouette','horizon'].includes(template.level)?s.coverageScale||1:1;
+     dummy.scale.set(s.scale*widen,s.scale,s.scale*widen);dummy.updateMatrix();foliage.setMatrixAt(i,dummy.matrix);
+    }
    }
-   wood.userData.forestSites=list;wood.userData.forestHidden=new Set();wood.userData.forestPair=foliage;wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage')}
+   // The foliage owns claim bookkeeping when the LOD has no wood mesh.
+   const owner=wood||foliage;if(owner){owner.userData.forestSites=list;owner.userData.forestHidden=new Set();owner.userData.forestPair=wood?foliage:null;}
+   if(wood){wood.userData.biomeVegetationLOD=template.level;publish(wood,'wood');}
+   if(foliage){foliage.userData.biomeVegetationLOD=template.level;foliage.customDepthMaterial=template.leaf.depth;foliage.customDistanceMaterial=template.leaf.distance;publish(foliage,'foliage');}
   }
   for(const [kind,list]of simpleBins){
    const mesh=new T.InstancedMesh(simpleGeometries[kind],simpleMaterial,list.length);
@@ -255,7 +312,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   return changed;
  }
  return {rebuild,clear,stats:()=>count,details:()=>({count,triangles:triangleCount,models:models.size,batches:meshes.length}),dispose(){
-  clear();for(const m of models.values())for(const level of m.levels.values()){level.wood.dispose();level.leaves.dispose()}
+  clear();for(const m of models.values())for(const level of m.levels.values()){level.wood?.dispose();level.leaves.dispose()}
   models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
   for(const g of Object.values(simpleGeometries))g.dispose();simpleMaterial.dispose();

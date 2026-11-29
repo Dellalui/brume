@@ -80,6 +80,20 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const foliageFade={near:leafPixels(0),far:leafPixels(200)};
    leaf.material=leafDepth;gpu.render(leafScene,lc);
    leafGeo.dispose();leafMat.dispose();leafDepth.dispose();
+   // Real WebGL2 test of whole-crown cutouts from several angles.
+   const {canopyImpostorGeometry,canopyMaterial}=await import('/dist/canopy-impostor.mjs');
+   const canopyMetrics=[];
+   for(const species of ['oak','fir']){
+    const config={key:species,foliageColor:'#567c44'},geo=canopyImpostorGeometry(T,[{x:0,y:0,z:2,rx:1.5,ry:1.4,rz:1.4}],config),material=canopyMaterial(T,config),cs=new T.Scene(),m=new T.Mesh(geo,material);
+    cs.add(m,new T.AmbientLight(0xffffff,2));const cam=new T.OrthographicCamera(-2.5,2.5,2.5,-2.5,.1,30),angles=[];
+    for(const angle of [0,Math.PI/4,Math.PI/2]){
+     cam.position.set(Math.sin(angle)*8,2,Math.cos(angle)*8);cam.lookAt(0,2,0);gpu.render(cs,cam);
+     const pixels=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,pixels);
+     let visible=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]+pixels[i+1]+pixels[i+2]>15)visible++;
+     angles.push(visible);
+    }
+    canopyMetrics.push({species,angles});geo.dispose();material.dispose();
+   }
    // Test the actual photographic dirt at a grazing angle, using the
    // horizon's far clip and the same local instancing as the renderer.
    const dirt=await new T.TextureLoader().loadAsync('/dist/assets/materials/dirt.jpg');
@@ -207,13 +221,14 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
+  for(const c of metrics.canopyMetrics){assert(Math.min(...c.angles)>3000&&Math.max(...c.angles)<35000&&Math.min(...c.angles)/Math.max(...c.angles)>.55,JSON.stringify(c));}
   for(const m of [...metrics.photoMetrics,...metrics.photoSeams])assert(m.mean<2.5&&m.large<.025,JSON.stringify(m));
   for(const m of metrics.atlasMetrics){assert(m.coverage>0,JSON.stringify(m));assert(m.coverage+.05>=m.uncorrected,JSON.stringify(m));}
   assert(metrics.craterPixels.open>100&&metrics.craterPixels.closed<metrics.craterPixels.open*.05,JSON.stringify(metrics.craterPixels));
