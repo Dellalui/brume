@@ -1,0 +1,59 @@
+import {activeCell} from './chunk-index.mjs';
+import {groundAt} from './blocks.mjs';
+import {BIOMES,naturalTerrainAt,primeNaturalTerrain} from './terrain-generator.mjs';
+import {groundChunkDescriptor,indexGroundEdits} from './ground-rectangles.mjs';
+const names=Object.keys(BIOMES),biomeIds=new Map(names.map((name,i)=>[name,i])),waterKinds=[null,'ocean','lake','river'];
+export const CHUNK_SAMPLE_STRIDE=10;
+const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+export function naturalEarthColumns(map,id,W={activeCell,groundAt}){
+ const [cx,cy]=id.split(',').map(Number),list=[];
+ for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
+  if(!W.activeCell(map,x,y))continue;
+  const low=W.groundAt(map,x,y);
+  if(dirs.some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))list.push([x+','+y,low]);
+ }
+ return list;
+}
+// Sparse edits and membership only in the target chunk and its one-cell halo.
+export function chunkWorkerPayload(map,id,index){
+ const [cx,cy]=id.split(',').map(Number),ground={},floor={},chunks=[];
+ for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
+  const key=i+','+j;
+  if(map.worldType!=='infinite'&&activeCell(map,i*16,j*16))chunks.push(key);
+  for(const k of index.get(key)||[]){
+   const [x,y]=k.split(',').map(Number);
+   if(x<cx*16-1||x>(cx+1)*16||y<cy*16-1||y>(cy+1)*16)continue;
+   if(map.ground?.[k]!==undefined)ground[k]=map.ground[k];
+   if(map.floor?.[k]!==undefined)floor[k]=map.floor[k];
+  }
+ }
+ return {id,map:{width:map.width,height:map.height,worldType:map.worldType,chunks,ground,floor,terrainGenerator:map.terrainGenerator,environment:{season:map.environment?.season}}};
+}
+// Float64 preserves all seeded climate values. Only palette strings are
+// reconstructed on the main thread. Raw samples are independent of edits.
+export function buildNaturalChunk(payload){
+ const {id,map}=payload,[cx,cy]=id.split(',').map(Number);
+ if(map.terrainGenerator?.version!==5)throw Error('Unsupported chunk worker generation');
+ const entry=groundChunkDescriptor(map,cx,cy,indexGroundEdits(map));
+ if(!entry)return {id,generationVersion:5,entry:null,earth:[],samples:null};
+ const earth=naturalEarthColumns(map,id),samples=new Float64Array(18*18*CHUNK_SAMPLE_STRIDE);
+ for(let j=0;j<18;j++)for(let i=0;i<18;i++){
+  const p=naturalTerrainAt(map,cx*16+i-1,cy*16+j-1),at=(j*18+i)*CHUNK_SAMPLE_STRIDE;
+  samples[at]=p.height;samples[at+1]=p.water===null?NaN:p.water;
+  samples[at+2]=biomeIds.get(p.biome);samples[at+3]=waterKinds.indexOf(p.waterKind);
+  samples[at+4]=p.temperature;samples[at+5]=p.humidity;samples[at+6]=p.erosion;
+  samples[at+7]=p.continentalness;samples[at+8]=p.mountain;samples[at+9]=p.drainage;
+ }
+ return {id,generationVersion:5,entry,earth,samples};
+}
+export function validNaturalChunk(result,id){
+ return result?.id===id&&result.generationVersion===5&&Array.isArray(result.earth)&&(result.entry===null?result.samples===null:typeof result.entry?.signature==='string'&&Array.isArray(result.entry.rects)&&result.samples instanceof Float64Array&&result.samples.length===18*18*CHUNK_SAMPLE_STRIDE);
+}
+export function installNaturalChunk(map,result){
+ if(!result.entry)return;
+ const [cx,cy]=result.id.split(',').map(Number),a=result.samples;
+ primeNaturalTerrain(map,cx*16-1,cy*16-1,18,18,i=>{
+  const k=i*CHUNK_SAMPLE_STRIDE,biome=names[a[k+2]],{material,tint}=BIOMES[biome];
+  return {height:a[k],water:Number.isNaN(a[k+1])?null:a[k+1],waterKind:waterKinds[a[k+3]],material,tint,biome,temperature:a[k+4],humidity:a[k+5],erosion:a[k+6],continentalness:a[k+7],mountain:a[k+8],drainage:a[k+9]};
+ });
+}

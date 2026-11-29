@@ -86,13 +86,28 @@ export function sampleGeneratedTerrain(g,x,y){
 }
 // A bounded cache of individual cells avoids resampling the same column for
 // raycasts, neighbors and ground meshes. Distant LOD uses the uncached sampler.
+function naturalChunk(c,cx,cy){
+ const k=cx+','+cy;let chunk=c.chunks.get(k);
+ if(!chunk){chunk=new Array(256);c.chunks.set(k,chunk);if(c.chunks.size>384)c.chunks.delete(c.chunks.keys().next().value)}else if(c.lastChunk!==k){c.chunks.delete(k);c.chunks.set(k,chunk)}c.lastChunk=k;
+ return chunk;
+}
 export function naturalTerrainAt(map,x,y){
  if(!hasGeneratedTerrain(map))return {height:0,material:'grass',water:null};
- const g=map.terrainGenerator,c=context(g),ix=Math.floor(x),iy=Math.floor(y),cx=Math.floor(ix/16),cy=Math.floor(iy/16),k=cx+','+cy;
- let chunk=c.chunks.get(k);
- if(!chunk){chunk=new Array(256);c.chunks.set(k,chunk);if(c.chunks.size>384)c.chunks.delete(c.chunks.keys().next().value)}else if(c.lastChunk!==k){c.chunks.delete(k);c.chunks.set(k,chunk)}c.lastChunk=k;
+ const g=map.terrainGenerator,c=context(g),ix=Math.floor(x),iy=Math.floor(y),cx=Math.floor(ix/16),cy=Math.floor(iy/16),chunk=naturalChunk(c,cx,cy);
  const i=(iy-cy*16)*16+ix-cx*16;
  return chunk[i]??(chunk[i]=sampleGeneratedTerrain(g,ix,iy));
+}
+// Install raw, unedited samples from the identical worker generator.
+export function primeNaturalTerrain(map,x,y,w,d,decode){
+ if(map.terrainGenerator?.version!==5)return;
+ const c=context(map.terrainGenerator);
+ for(let cy=Math.floor(y/16);cy<=Math.floor((y+d-1)/16);cy++)for(let cx=Math.floor(x/16);cx<=Math.floor((x+w-1)/16);cx++){
+  const chunk=naturalChunk(c,cx,cy);
+  for(let j=Math.max(y,cy*16);j<Math.min(y+d,(cy+1)*16);j++)for(let i=Math.max(x,cx*16);i<Math.min(x+w,(cx+1)*16);i++){
+   const at=(j-cy*16)*16+i-cx*16;
+   if(chunk[at]===undefined)chunk[at]=decode((j-y)*w+i-x);
+  }
+ }
 }
 export function createTerrainGenerator(input,originX,originY){
  const g=normalizeGeneration({...input,originX,originY,offsetX:0,offsetY:0});

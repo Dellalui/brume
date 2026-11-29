@@ -1,3 +1,4 @@
+import {naturalEarthColumns} from './chunk-worker-data.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 // CPU-only descriptors for sparse 16-cell sectors. A camera turn should not
@@ -9,13 +10,7 @@ export function createReliefStream(){
  function naturalSector(map,k,W){
   let list=index.naturalEarth.get(k);
   if(list)return list;
-  const [cx,cy]=k.split(',').map(Number);
-  list=[];
-  for(let y=cy*16;y<Math.min(map.height,(cy+1)*16);y++)for(let x=cx*16;x<Math.min(map.width,(cx+1)*16);x++){
-   if(!W.activeCell(map,x,y))continue;
-   const low=W.groundAt(map,x,y);
-   if([[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>W.activeCell(map,x+dx,y+dy)&&W.groundAt(map,x+dx,y+dy)>low))list.push([x+','+y,low]);
-  }
+  list=naturalEarthColumns(map,k,W);
   index.naturalEarth.set(k,list);
   if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value);
   return list;
@@ -98,6 +93,11 @@ export function createReliefStream(){
  };
  // Only populate the live cache when its edit revision and references match.
  // The usual stream path invalidates touched chunks and their neighbors.
+ stream.acceptPrewarm=(map,epoch,k,list)=>{
+  if(!hasGeneratedTerrain(map)||index?.map!==map||index.key!==indexKey(map,epoch)||index.chunks!==map.chunks||index.ground!==map.ground||index.generator!==map.terrainGenerator)return false;
+  if(!index.naturalEarth.has(k)){index.naturalEarth.set(k,list);if(index.naturalEarth.size>512)index.naturalEarth.delete(index.naturalEarth.keys().next().value)}
+  return true;
+ };
  stream.prewarm=(map,epoch,k,W)=>{
   if(!hasGeneratedTerrain(map)||index?.map!==map||index.key!==indexKey(map,epoch)||index.chunks!==map.chunks||index.ground!==map.ground||index.generator!==map.terrainGenerator)return null;
   return naturalSector(map,k,W);
