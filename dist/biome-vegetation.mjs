@@ -16,6 +16,10 @@ function hash(x,y,seed,salt=0){let h=Math.imul(x^seed,0x45d9f3b)^Math.imul(y+sal
 export const forestChunkKey=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
 export const forestCellKey=(x,y)=>Math.floor(x)+','+Math.floor(y);
 export const isNaturalTreeKind=kind=>['conifer','deciduous','tropical','savanna'].includes(kind);
+// Reduce natural tree density, not the grid spacing or seed: survivors
+// retain their exact position, species and scale in near and far layers.
+export const NATURAL_TREE_DENSITY_FACTOR=.5;
+export const vegetationSiteProbability=(biome,vegetation)=>biome.density*vegetation/100*(isNaturalTreeKind(biome.vegetation)?NATURAL_TREE_DENSITY_FACTOR:1);
 export function forestSiteClaimed(map,x,y){
  const claims=map.naturalForest?.[forestChunkKey(x,y)];
  return claims===true||Array.isArray(claims)&&claims.includes(forestCellKey(x,y));
@@ -44,14 +48,15 @@ export function forestFoliageLOD(distance,previous='high',site=''){
 // renderer side, including changes made while a worker request is in flight.
 export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=false){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
- const sites=[],density=g.vegetation/100,seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
+ const sites=[],seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
  for(const r of rects){
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
+  const probability=vegetationSiteProbability(biome,g.vegetation);
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
    const site=at(i,j),{x,y}=site;
    const dist=Math.hypot(x-origin.x,y-origin.y);
-   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||(horizon?Math.max(Math.abs(x-origin.x),Math.abs(y-origin.y)):dist)>radius||site.roll>=biome.density*density)continue;
+   if(x<r.x||x>=r.x+r.w||y<r.y||y>=r.y+r.d||(horizon?Math.max(Math.abs(x-origin.x),Math.abs(y-origin.y)):dist)>radius||site.roll>=probability)continue;
    // Keep true density through the ordinary 32-chunk horizon. Only at
    // extreme ranges sample the same world-fixed sites; compensate a little
    // in dense forest, never in a meadow, savanna or desert.

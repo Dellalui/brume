@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {biomeVegetationSites,biomeVegetationCandidates,filterBiomeVegetationSites,sampleForestPatches,horizonForestTier,biomeTreeRecipe,distantTreeGraph,createBiomeVegetation,BIOME_TREE_TRIANGLE_BUDGET,forestChunkKey,forestCellKey,forestFoliageLOD} from '../dist/biome-vegetation.mjs';
+import {biomeVegetationSites,biomeVegetationCandidates,filterBiomeVegetationSites,sampleForestPatches,horizonForestTier,biomeTreeRecipe,distantTreeGraph,createBiomeVegetation,BIOME_TREE_TRIANGLE_BUDGET,forestChunkKey,forestCellKey,forestFoliageLOD,vegetationSiteProbability,forestGridSite,FOREST_GRID} from '../dist/biome-vegetation.mjs';
+import {BIOMES} from '../dist/terrain-biomes.mjs';
 import {treeVariant} from '../dist/tree-types.mjs';
 import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
 import {validTreeGraph} from '../dist/unified-trees.mjs';
@@ -11,7 +12,24 @@ const x=131072,y=131072,origin={x,y};
 const map={terrainGenerator:{version:5,seed:'forest-test',vegetation:100},objects:[],blocks:{},ground:{},floor:{}};
 const rects=[{x:x-18,y:y-18,w:36,d:36,height:8,water:null,biome:'temperate_forest'}];
 const sites=biomeVegetationSites(map,rects,origin,50);
-assert(sites.length>12);
+assert(sites.length>6);
+for(const b of Object.values(BIOMES)){
+ const tree=['conifer','deciduous','tropical','savanna'].includes(b.vegetation);
+ assert(Math.abs(vegetationSiteProbability(b,80)-b.density*.8*(tree?.5:1))<1e-12);
+}
+// A large square below the extra distance-thinning threshold: new trees
+// are an exact subset of the previous deterministic forest, not relocated.
+const square={x:x-240,y:y-240,w:480,d:480,height:8,water:null,biome:'temperate_forest'},previous=new Set(),expected=new Set();
+for(let j=Math.floor(square.y/FOREST_GRID);j<Math.ceil((square.y+square.d)/FOREST_GRID);j++)for(let i=Math.floor(square.x/FOREST_GRID);i<Math.ceil((square.x+square.w)/FOREST_GRID);i++){
+ const s=forestGridSite(map.terrainGenerator,i,j);
+ if(s.x<square.x||s.x>=square.x+square.w||s.y<square.y||s.y>=square.y+square.d)continue;
+ const k=s.x+','+s.y;if(s.roll<.74)previous.add(k);if(s.roll<.37)expected.add(k);
+}
+const reduced=biomeVegetationCandidates(map,[square],origin,400,true);
+assert.deepEqual(new Set(reduced.map(s=>s.x+','+s.y)),expected);
+assert(reduced.every(s=>previous.has(s.x+','+s.y)));
+assert(reduced.length/previous.size>.47&&reduced.length/previous.size<.53,'half density over a large sample');
+assert.deepEqual(biomeVegetationCandidates(map,[square],origin,400,false),reduced,'same tree sites in both render layers');
 const keys=new Set(TREE_GENERATOR_PROFILES.map(p=>p.key));
 for(const [biome,kind] of [['temperate_forest','deciduous'],['taiga','conifer'],['tropical_rainforest','tropical'],['savanna','savanna'],['tundra','shrub']]){
  const s={x,y,size:1,biome,kind},r=biomeTreeRecipe(s);
