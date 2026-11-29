@@ -3,7 +3,7 @@
 // No full-world generation, no regeneration of claimed/deleted sites.
 import * as W from './world.mjs';
 import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
-import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe} from './biome-vegetation.mjs';
+import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe,vegetationSiteProbability} from './biome-vegetation.mjs';
 import {treeVariant} from './tree-types.mjs';
 import {splitTreeRoots,fitTreeRoots} from './tree-roots.mjs';
 import {validTreeGraph,treeExtent} from './unified-trees.mjs';
@@ -19,7 +19,7 @@ function candidates(map,cx,cy){
  for(let j=Math.floor(y0/FOREST_GRID);j<Math.ceil(y1/FOREST_GRID);j++)for(let i=Math.floor(x0/FOREST_GRID);i<Math.ceil(x1/FOREST_GRID);i++){
   const s=forestGridSite(g,i,j);if(s.x<x0||s.x>=x1||s.y<y0||s.y>=y1||!W.activeCell(map,s.x,s.y))continue;
   const p=naturalTerrainAt(map,s.x,s.y),b=BIOMES[p.biome];
-  if(p.water!==null||!b||!isNaturalTreeKind(b.vegetation)||s.roll>=b.density*g.vegetation/100)continue;
+  if(p.water!==null||!b||!isNaturalTreeKind(b.vegetation)||s.roll>=vegetationSiteProbability(b,g.vegetation))continue;
   out.push({...s,z:p.height,biome:p.biome,kind:b.vegetation});
  }
  cache.sites.set(key,out);if(cache.sites.size>256)cache.sites.delete(cache.sites.keys().next().value);return out;
