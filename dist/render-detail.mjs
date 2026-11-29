@@ -24,6 +24,11 @@ export function normalizeBlockMesh(value){return value==='greedy'?'greedy':'clas
 export function normalizeTerrainMesh(value){return value==='greedy'?'greedy':'classic'}
 export function normalizeTerrainOcclusion(value){return value==='on'?'on':'off'}
 
+// Sky reflection is an artistic intensity, not a change of render quality.
+export const WATER_REFLECTION_LEVELS=['0','25','50','75','100','150','200'];
+export function normalizeWaterReflection(value){return WATER_REFLECTION_LEVELS.includes(value)?value:'100'}
+export function waterReflectionStrength(value){return Number(normalizeWaterReflection(value))/100}
+
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];
 export function normalizeHorizon(value){return HORIZON_LEVELS.includes(value)?value:'32'}
