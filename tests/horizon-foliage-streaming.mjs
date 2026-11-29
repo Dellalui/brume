@@ -86,7 +86,7 @@ assert.equal(tracked.stats().horizonFoliageSignatureReads,initialReads);
 assert.equal(tracked.stats().horizonFoliageSignatureHits,2);
 assert.equal(trackedRoot.children[0],initialMesh);
 trackedOpts.map.buildRevision++;
-moving[0].o.foliageMask=[1];
+moving[0].o.treeGraph[1][2]=2.75;
 assert(tracked.rebuild(moving,trackedOpts,region),'a structural foliage edit must be detected');
 assert.equal(tracked.stats().horizonFoliageSignatureReads,initialReads+2);
 tracked.dispose();
