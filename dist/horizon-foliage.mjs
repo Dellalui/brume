@@ -3,6 +3,7 @@ import {foliageGeometry,foliageMaterial,treeFoliage} from './tree-foliage.mjs';
 import {foliageTextureKind} from './foliage-cards.mjs';
 import {canopyMaterial,canopyImpostorGeometry} from './canopy-impostor.mjs';
 import {normalizeLOD,normalizeForestLOD} from './render-detail.mjs';
+import {createProxyObjectSignatures} from './horizon-revisions.mjs';
 const MAX_TRIANGLES=700000;
 export function horizonFoliageBands(o,level,nearRadius=80){
  const lod=normalizeLOD(level),factor=lod==='max'?3:Number(lod);
@@ -109,6 +110,7 @@ export function* buildHorizonFoliageBatches({trees,near,level,origin,extreme=fal
 // movement can change the near/far boundary, never invalidate an entire forest.
 export function createHorizonFoliage(group,{workerFactory=null,onReady=null,preflight=null,clock=()=>performance.now()}={}){
  const materials=new Map(),uniforms={horizonViewer:{value:new T.Vector3()},horizonFactor:{value:1}};
+ const signatures=createProxyObjectSignatures(o=>[o.id,o.facing,o.shadow,o.treeConfig,o.treeGraph,o.treeVariantSeed,o.foliageMask]);
  const live=new Map();let wanted=new Map(),worker=null,unavailable=false,serial=0,job=null,requestKey=null,lastShadowViewer=new T.Vector3(Infinity,0,Infinity);
  let submitted=0,completed=0,failures=0,published=0,reused=0,discarded=0;
  const notify=()=>onReady?.();
@@ -185,11 +187,12 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   lastShadowViewer.set(Infinity,0,Infinity);return true;
  }
  function rebuild(trees,opts,region){
+  signatures.begin(opts);const ids=new Map(trees.map(t=>[t.o.id,signatures.get(t.o)]));
   const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:snapshot.quality==='low'?24:Math.floor(MAX_TRIANGLES*(snapshot.quality==='high'?2:1)/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
   for(const t of snapshot.trees){
    const sx=Math.floor(t.p.x/SECTOR_SIZE),sy=Math.floor(t.p.y/SECTOR_SIZE),sector=sx+','+sy;
    if(!targets.has(sector))targets.set(sector,{sector,origin:{x:sx*SECTOR_SIZE,y:sy*SECTOR_SIZE},near:snapshot.near,level:snapshot.level,extreme:snapshot.extreme,quality:snapshot.quality,trees:[],signatures:new Map(),perTreeBudget,priority:Infinity});
-   const target=targets.get(sector);target.trees.push(t);target.signatures.set(t.o.id,JSON.stringify([t.o,t.p,t.z]));target.priority=Math.min(target.priority,t.dist);
+   const target=targets.get(sector);target.trees.push(t);target.signatures.set(t.o.id,JSON.stringify([ids.get(t.o.id),t.p.x,t.p.y,t.z]));target.priority=Math.min(target.priority,t.dist);
   }
   for(const target of targets.values()){
    target.trees.sort((a,b)=>String(a.o.id).localeCompare(String(b.o.id)));
@@ -202,7 +205,7 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   for(const [sector,entry]of live){
    const target=wanted.get(sector);
    if(!target){remove(entry);live.delete(sector);}
-   else{prune(entry,target);if(entry.target.key===target.key)reused++;}
+   else if(entry.target.key===target.key){reused++;}else prune(entry,target);
   }
   // Only cancel an entirely obsolete spatial job. Even when the desired
   // quality or boundary changes, a completed subset remains useful.
@@ -235,7 +238,7 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
  function stats(){
   let triangles=0,batches=0,pending=0;for(const entry of live.values())for(const item of entry.meshes){triangles+=item.triangles;batches+=Number(item.mesh.visible);}
   for(const t of wanted.values())pending+=Number(live.get(t.sector)?.target.key!==t.key);
-  return {horizonFoliageTriangles:triangles,horizonFoliageBatches:batches,horizonFoliagePending:pending+(job?.queue.length||0),horizonFoliageWorkerSubmitted:submitted,horizonFoliageWorkerCompleted:completed,horizonFoliageWorkerFallbacks:failures,horizonFoliagePublished:published,horizonFoliageSectorReuses:reused,horizonFoliageSectorDiscarded:discarded,horizonFoliageSectors:live.size};
+  return {horizonFoliageTriangles:triangles,horizonFoliageBatches:batches,horizonFoliagePending:pending+(job?.queue.length||0),horizonFoliageWorkerSubmitted:submitted,horizonFoliageWorkerCompleted:completed,horizonFoliageWorkerFallbacks:failures,horizonFoliagePublished:published,horizonFoliageSectorReuses:reused,horizonFoliageSectorDiscarded:discarded,horizonFoliageSectors:live.size,horizonFoliageSignatureReads:signatures.stats().reads,horizonFoliageSignatureHits:signatures.stats().hits};
  }
  return {rebuild,clear,advance,updateViewer,stats,dispose(){clear();worker?.terminate();worker=null;for(const m of materials.values())for(const a of Object.values(m))a.dispose();materials.clear();}};
 }
