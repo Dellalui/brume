@@ -5,10 +5,11 @@ import {normalizeWaterDecor} from './render-detail.mjs';
 // One bounded render target for the whole map, never one per water sector.
 export const NATURAL_WATER_LEVEL=.002;
 export const WATER_REFLECTION_PROFILES=Object.freeze({
- soft:Object.freeze({size:320,hz:10,mix:.38,far:384}),
- balanced:Object.freeze({size:512,hz:15,mix:.52,far:768})
+ soft:Object.freeze({size:384,hz:10,movingHz:30,mix:.48,far:384}),
+ balanced:Object.freeze({size:640,hz:15,movingHz:60,mix:.64,far:768})
 });
 
+export const REFLECTION_OVERSCAN=1.25;
 export function configureWaterReflectionCamera(source,mirror,level=NATURAL_WATER_LEVEL,far=768){
  if(!source?.isPerspectiveCamera)return false;
  source.updateMatrixWorld(true);
@@ -18,7 +19,12 @@ export function configureWaterReflectionCamera(source,mirror,level=NATURAL_WATER
  eye.y=2*level-eye.y;dir.y=-dir.y;up.y=-up.y;
  mirror.copy(source,false);mirror.position.copy(eye);mirror.up.copy(up);
  mirror.lookAt(eye.clone().add(dir));
- mirror.far=Math.max(mirror.near+1,Math.min(source.far,far));mirror.updateProjectionMatrix();mirror.updateMatrixWorld(true);
+ mirror.far=Math.max(mirror.near+1,Math.min(source.far,far));mirror.updateProjectionMatrix();
+ // Capture a guard band outside the visible frame. Reused projections
+ // retain valid texels when the view moves between reflection updates.
+ mirror.projectionMatrix.elements[0]/=REFLECTION_OVERSCAN;
+ mirror.projectionMatrix.elements[5]/=REFLECTION_OVERSCAN;
+ mirror.updateMatrixWorld(true);
  // Oblique near plane clips all submerged terrain without changing
  // materials, toggling the renderer's global clipping or leaking geometry.
  const plane=new T.Plane(new T.Vector3(0,1,0),-level).applyMatrix4(mirror.matrixWorldInverse);
@@ -51,9 +57,14 @@ export function createWaterReflectionPass(material){
   const nextKey=JSON.stringify([mapId,mode,w,h]);
   if(key===nextKey&&target&&now-lastTime<1000/profile.hz){
    camera.getWorldDirection(dir);
-   // Fade an older capture on rapid motion; no extra render on every FPS.
-   u.oceanDecorMix.value=profile.mix*Math.max(0,1-camera.position.distanceTo(lastEye)/12)*Math.max(0,1-(1-dir.dot(lastDir))*12);
-   return false;
+   // Keep reflection strength independent of motion. The old sawtooth
+   // fade/reset caused visible flashes on every refresh. Instead, increase
+   // capture cadence when the camera moves, with a bounded GPU budget.
+   const moving=camera.position.distanceToSquared(lastEye)>.0064||1-dir.dot(lastDir)>.00001;
+   if(!moving||now-lastTime<1000/profile.movingHz){
+    u.oceanDecorMix.value=profile.mix;
+    return false;
+   }
   }
   if(!configureWaterReflectionCamera(camera,mirror,NATURAL_WATER_LEVEL,profile.far))return false;
   if(!target||target.width!==w||target.height!==h){

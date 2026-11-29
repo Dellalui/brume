@@ -119,7 +119,9 @@ export function mountSettings(dialog,api){
   else if(['ArrowLeft','ArrowRight','Enter',' '].includes(e.key))activate(rows[focus],e.key==='ArrowLeft'?-1:1,e.key==='Enter'||e.key===' ');
  };
  dialog.querySelector('button').onclick=()=>dialog.close();
- dialog.onclose=()=>{capture=drag=null;for(const slot of choices.values()){slot.active=false;slot.select.hidden=true}api.close()};
+ // Native dialog close events are queued: a rapid reopen can occur before
+ // the preceding close event is delivered. Do not hide the new menu.
+ dialog.onclose=()=>{if(dialog.open)return;capture=drag=null;for(const slot of choices.values()){slot.active=false;slot.select.hidden=true}api.close()};
  new win.ResizeObserver(draw).observe(canvas);
  return {get open(){return dialog.open},show(){if(dialog.open)return;api.open();dialog.showModal();canvas.focus();draw()},draw};
 }

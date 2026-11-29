@@ -45,7 +45,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await page.keyboard.press('PageDown');assert.equal(await dropdown.isVisible(),false);
   await page.keyboard.press('PageUp');assert.equal(await dropdown.inputValue(),'max');
   await page.locator('dialog button').click();assert.equal(await dropdown.isVisible(),false);
-  await page.evaluate(()=>{settingsTest.menu.show()});
+  await page.evaluate(()=>{settingsTest.menu.show();settingsTest.dialog.dispatchEvent(new Event('close'))});
   assert.equal(await dropdown.inputValue(),'max');assert.equal(await dropdown.isVisible(),true);
   await dropdown.selectOption('low');assert.deepEqual(await page.evaluate(()=>settingsChanges),['max','low']);
   await page.evaluate(()=>{settingsTest.dialog.close();settingsTest.dialog.remove()});
@@ -414,10 +414,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const restored=gpu.getRenderTarget()===prior&&gpu.shadowMap.needsUpdate===priorShadow&&waterMesh.visible&&ws.background===bg;
     const throttled=!pass.update(gpu,ws,wc,{...opts,now:120})&&pass.stats().waterReflectionPasses===1;
     gpu.setRenderTarget(target);gpu.render(ws,wc);const withDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withDecor);
-    pass.update(gpu,ws,wc,{...opts,mode:'off',now:130});gpu.render(ws,wc);const withoutDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withoutDecor);
+    const strength=water.userData.oceanUniforms.oceanDecorMix.value;
+    wc.position.x+=.5;wc.lookAt(0,0,0);
+    const movementThrottled=!pass.update(gpu,ws,wc,{...opts,now:125})&&pass.stats().waterReflectionPasses===1;
+    const steadyMix=water.userData.oceanUniforms.oceanDecorMix.value===strength;
+    const movementUpdated=pass.update(gpu,ws,wc,{...opts,now:140})&&pass.stats().waterReflectionPasses===2;
+    const refreshedMix=water.userData.oceanUniforms.oceanDecorMix.value===strength;
+    const stationaryThrottled=!pass.update(gpu,ws,wc,{...opts,now:180})&&pass.stats().waterReflectionPasses===2;
+    wc.position.set(0,5,12);wc.lookAt(0,0,0);
+    pass.update(gpu,ws,wc,{...opts,mode:'off',now:190});gpu.render(ws,wc);const withoutDecor=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,withoutDecor);
     const difference=compare(withDecor,withoutDecor),disabled=water.userData.oceanUniforms.oceanDecorMix.value===0&&pass.target()===null;
     pass.dispose();water.dispose();waterMesh.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
-    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference};
+    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled};
    })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
@@ -462,7 +470,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
-  const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0,JSON.stringify(decor));
+  const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled,JSON.stringify(decor));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
