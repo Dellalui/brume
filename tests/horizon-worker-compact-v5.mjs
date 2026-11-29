@@ -23,7 +23,7 @@ try{
  const p=response.plan;
  assert.equal(p.generationVersion,5);assert.equal(p.rectCount,expected.rects.length);assert.equal(p.wallCount,expected.walls.length);assert.equal(p.tileCount,expected.tiles.length);assert.equal(p.chunks,expected.chunks);
  assert.equal(p.rects,undefined,'no duplicate raw terrain objects');assert.equal(p.walls,undefined,'no duplicate raw wall objects');
- assert.deepEqual(p.vegetationSites,biomeVegetationCandidates(map,expected.rects,region.origin,radius));
+ assert.deepEqual(p.vegetationSites,biomeVegetationCandidates(map,expected.rects,region.origin,radius,true));
  const specs=horizonSurfaceSpecs(expected,map.environment?.season,radius);
  assert.equal(p.packedSectors.length,specs.length);
  for(let i=0;i<specs.length;i++){
@@ -33,7 +33,7 @@ try{
   const order=rs=>rs.map(r=>JSON.stringify([r.x,r.y,r.w,r.d,r.water])).sort();assert.deepEqual(order(mergeNaturalWaterRects(compact.rects)),order(mergeNaturalWaterRects(full.rects)));
   if(compact.ground)assert(transfers.includes(compact.ground.matrices.buffer));
  }
- assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius),biomeVegetationSites(map,expected.rects,region.origin,radius));
+ assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius,3000,true),biomeVegetationSites(map,expected.rects,region.origin,radius,3000,true));
  // Current gameplay state is authoritative even if it changed after worker submission.
  const site=p.vegetationSites[0];
  if(site){map.ground??={};map.ground[Math.floor(site.x)+','+Math.floor(site.y)]=0;assert(!filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius).includes(site));}
