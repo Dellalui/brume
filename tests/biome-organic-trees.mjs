@@ -52,7 +52,12 @@ assert(textured.some(s=>s.kind==='oak'&&s.face==='side'));
 assert(root.children.length<sites.length*2,'shared template instances, not a mesh per tree');
 const oldGeom=wood[0].geometry;
 assert.equal(vegetation.rebuild(map,rects,origin,50,100,'near',true),false);
-assert(vegetation.rebuild(map,rects,origin,50,100,'edited',true));
+const oldMeshes=root.children.slice(),oldWrites=vegetation.details().instanceWrites;
+let nearSteps=0;while(!vegetation.prepare(map,rects,origin,50,100,'edited',true,null,false,'normal','off',()=>0,2,1)){
+ assert(++nearSteps<1000);assert.deepEqual(root.children,oldMeshes);assert.equal(vegetation.details().instanceWrites,oldWrites);
+}
+assert(nearSteps>0);assert(vegetation.rebuild(map,rects,origin,50,100,'edited',true));
+assert.equal(vegetation.details().planCommits,1);assert.equal(vegetation.details().instanceWrites,oldWrites);assert.deepEqual(root.children,oldMeshes);
 assert(root.children.some(m=>m.geometry===oldGeom),'geometry reused across streaming rebuild');
 assert(vegetation.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.near);
 const oldCount=vegetation.stats(),beforeMeshes=root.children.slice(),claimed=sites[0];
