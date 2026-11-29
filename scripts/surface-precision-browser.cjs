@@ -45,7 +45,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await page.keyboard.press('PageDown');assert.equal(await dropdown.isVisible(),false);
   await page.keyboard.press('PageUp');assert.equal(await dropdown.inputValue(),'max');
   await page.locator('dialog button').click();assert.equal(await dropdown.isVisible(),false);
-  await page.evaluate(()=>{settingsTest.menu.show()});
+  await page.evaluate(()=>{settingsTest.menu.show();settingsTest.dialog.dispatchEvent(new Event('close'))});
   assert.equal(await dropdown.inputValue(),'max');assert.equal(await dropdown.isVisible(),true);
   await dropdown.selectOption('low');assert.deepEqual(await page.evaluate(()=>settingsChanges),['max','low']);
   await page.evaluate(()=>{settingsTest.dialog.close();settingsTest.dialog.remove()});
