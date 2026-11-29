@@ -12,4 +12,6 @@ pass.dispose();water.dispose();console.log('PASS: SSR bounded ray profiles, pres
 
 assert(projectionVertex.includes('gl_InstanceID'));assert(projectionVertex.includes('positionVS-2.*height*waterUp'));assert(screenWaterFragment.includes('projectedReflection'));assert.equal(pass.stats().waterSSPRPasses,0);
 
-assert(screenWaterFragment.includes('waterPoint(vUv,d,p)'));assert.equal(pass.stats().waterSSRStatus,SCREEN_WATER_STATUS.off);assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active),'SSPR actif');assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active,'ssr-ray'),'SSR actif');
+assert(screenWaterFragment.includes('waterPoint(vUv,d,planeOffset,p)'));assert.equal(pass.stats().waterSSRStatus,SCREEN_WATER_STATUS.off);assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active),'SSPR actif');assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active,'ssr-ray'),'SSR actif');
+
+assert(screenWaterFragment.includes('projectedInlandColor'));assert.equal(pass.stats().waterSSRPlaneMask,0);

@@ -451,7 +451,24 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const active=pass.render(production,world,wc,opts),stats=pass.stats(),reflected=read();
     let newRed=0,oldRed=0;for(let i=0;i<plain.length;i+=4){const a=plain[i]>plain[i+1]*1.6&&plain[i]>80,b=reflected[i]>reflected[i+1]*1.6&&reflected[i]>80;if(b&&!a)newRed++;if(a&&b)oldRed++;}
     const result={active,stats,newRed,oldRed,draws,error:gl.getError(),alpha:gl.getContextAttributes().alpha};
-    pass.dispose();surface.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
+    // V5 rivers and lakes are generated at +6, not sea level. Recreate
+    // the exact same view translated vertically to make the regression
+    // quantitative. Both screen-space methods must still show the landmark.
+    const raised=naturalWaterMesh([{x:origin-120,y:origin-180,w:240,d:300,height:1,water:6}],origin,origin,water);
+    group.remove(surface);group.add(raised);landmark.position.y+=6;wc.position.y+=6;wc.updateMatrixWorld(true);
+    pass.render(production,world,wc,{...opts,mode:'off'});const raisedPlain=read();
+    const countRed=(a,b)=>{let n=0;for(let i=0;i<a.length;i+=4)if(!(a[i]>a[i+1]*1.6&&a[i]>80)&&b[i]>b[i+1]*1.6&&b[i]>80)n++;return n};
+    draws=0;const riverActive=pass.render(production,world,wc,opts),riverStats=pass.stats(),riverDraws=draws,riverRed=countRed(raisedPlain,read());
+    draws=0;const riverSSR=pass.render(production,world,wc,{...opts,method:'ssr-ray'}),riverSSRStats=pass.stats(),riverSSRDraws=draws,riverSSRRed=countRed(raisedPlain,read());
+    // Adjacent sea and inland surfaces in one streamed mesh share one
+    // bounded pixel budget. Neither can be replaced by the other's image.
+    group.remove(raised);
+    const mixed=naturalWaterMesh([{x:origin-120,y:origin-180,w:120,d:300,height:-5,water:0},{x:origin,y:origin-180,w:120,d:300,height:1,water:6}],origin,origin,water);group.add(mixed);
+    pass.render(production,world,wc,{...opts,mode:'off'});const mixedPlain=read();
+    draws=0;const mixedActive=pass.render(production,world,wc,opts),mixedStats=pass.stats(),mixedDraws=draws,mixedPixels=read();
+    let mixedLeft=0,mixedRight=0;for(let i=0;i<mixedPlain.length;i+=4)if(!(mixedPlain[i]>mixedPlain[i+1]*1.6&&mixedPlain[i]>80)&&mixedPixels[i]>mixedPixels[i+1]*1.6&&mixedPixels[i]>80){if(i/4%640<320)mixedLeft++;else mixedRight++;}
+    Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,finalError:gl.getError()});
+    pass.dispose();surface.geometry.dispose();raised.geometry.dispose();mixed.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
     return result;
    })();
    const workerPlan=await new Promise((resolve,reject)=>{
@@ -498,6 +515,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
+  assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
+  assert(prod.mixedActive&&prod.mixedStats.waterSSRPlaneMask===3&&prod.mixedStats.waterSSPRPasses===2&&prod.mixedStats.waterSSPRSamples<=prod.stats.waterSSPRSamples&&prod.mixedDraws===1&&prod.mixedLeft>100&&prod.mixedRight>100&&prod.finalError===0,JSON.stringify(prod));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>1000&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
   assert(ssr.ssprEnabled&&ssr.ssprStats.waterSSRWorldRenders===1&&ssr.ssprStats.waterSSPRPasses===1&&ssr.ssprStats.waterSSRSteps===0&&ssr.ssprDraws===1&&ssr.projectedRed>1000&&ssr.projectedGreen===0&&ssr.retainedRed>100&&ssr.balanced&&ssr.balancedStats.waterSSPRSamples===16384&&ssr.restoredSSPR,JSON.stringify(ssr));
   // Real Canvas2D hit testing, using the same controls as the editor.
