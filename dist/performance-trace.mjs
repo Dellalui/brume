@@ -1,7 +1,7 @@
 // Bounded, opt-in capture. No scene objects, map contents or asset URLs
 // are retained. Numeric counters are kept at native frame granularity.
 export const PROFILER_LIMIT=7200;
-const eventKeys=['terrainBuilds','terrainReuses','terrainPreloads','streamPrepared','streamThrottled','nearSectorBuilds','nearSectorReuses','nearSectorCommits','nearSectorDiscarded','horizonSectorBuilds','horizonSectorReuses','horizonSectorCommits','horizonSectorDiscarded','horizonBuilds','horizonWorkerSubmitted','horizonWorkerCompleted','horizonWorkerFallbacks','chunkWorkerSubmitted','chunkWorkerCompleted','chunkWorkerApplied','chunkWorkerDiscarded','chunkWorkerFailures','reliefBuilds','reliefSectorBuilds','reliefSectorHits','reliefWorkerCompleted','reliefWorkerFallbacks','reliefUploadSectors','occlusionBuilds','liquidBuilds','shadowUpdates','localShadowUpdates','surfacePreflightSectors','surfacePreflightEstimatedBytes','surfacePreflightFailures','treeLODCacheEvictions','spriteUploads','bufferResizes'];
+const eventKeys=['terrainBuilds','terrainReuses','terrainPreloads','streamPrepared','streamThrottled','nearSectorBuilds','nearSectorReuses','nearSectorCommits','nearSectorDiscarded','horizonSectorBuilds','horizonSectorReuses','horizonSectorCommits','horizonSectorDiscarded','horizonBuilds','horizonWorkerSubmitted','horizonWorkerCompleted','horizonWorkerFallbacks','chunkWorkerSubmitted','chunkWorkerCompleted','chunkWorkerApplied','chunkWorkerDiscarded','chunkWorkerFailures','reliefBuilds','reliefSectorBuilds','reliefSectorHits','reliefWorkerCompleted','reliefWorkerFallbacks','reliefUploadSectors','occlusionBuilds','liquidBuilds','shadowUpdates','localShadowUpdates','surfacePreflightSectors','surfacePreflightEstimatedBytes','surfacePreflightFailures','treeLODCacheEvictions','horizonFoliageWorkerSubmitted','horizonFoliageWorkerCompleted','horizonFoliageWorkerFallbacks','horizonFoliagePublished','spriteUploads','bufferResizes'];
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 export function percentile(values,p){
  if(!values.length)return null;const a=values.slice().sort((x,y)=>x-y);return a[Math.max(0,Math.min(a.length-1,Math.ceil(a.length*p)-1))];
@@ -34,7 +34,9 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
  function record(now,cpu,stats={},context={}){
   if(!enabled||paused||!finite(now)||!finite(cpu))return;
   const gap=last&&now>last.now?now-last.now:null;
-  const interval=gap!==null&&gap<=600?gap:null;
+  // The timestamp is taken after rendering: a slow current frame is part
+  // of the gap, not idle time. Preserve it even above the idle cutoff.
+  const interval=gap!==null&&(gap<=600||cpu>=gap*.5||cpu>=600)?gap:null;
   if(gap!==null&&gap>600)addEvent({type:'Interruption entre frames (repos ou blocage)',start:last.now,duration:gap});
   const counters={},phases={},delta={};
   for(const [k,v]of Object.entries(stats)){if(finite(v))counters[k]=v;else if(typeof v==='boolean')counters[k]=Number(v)}
