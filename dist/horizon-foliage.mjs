@@ -80,7 +80,6 @@ export function snapshotHorizonFoliage(trees,opts,region){
 // Pure geometry work; the worker never creates materials, WebGL resources
 // or scene objects. Null yields allow a cooperative fallback, one tree at a time.
 export function* buildHorizonFoliageBatches({trees,near,level,origin,extreme=false,quality='normal',perTreeBudget=Math.floor(MAX_TRIANGLES/Math.max(1,trees.length))}){
- if(quality==='off')return;
  const fixed=extreme||quality==='low';
  const bins=new Map();
  for(const {o,p,z,dist}of trees){
@@ -186,7 +185,6 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   lastShadowViewer.set(Infinity,0,Infinity);return true;
  }
  function rebuild(trees,opts,region){
-  if(opts.localVideo?.forestLOD==='off')trees=[];
   const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:snapshot.quality==='low'?24:Math.floor(MAX_TRIANGLES*(snapshot.quality==='high'?2:1)/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
   for(const t of snapshot.trees){
    const sx=Math.floor(t.p.x/SECTOR_SIZE),sy=Math.floor(t.p.y/SECTOR_SIZE),sector=sx+','+sy;

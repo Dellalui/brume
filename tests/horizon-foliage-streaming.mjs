@@ -64,14 +64,14 @@ assert.equal(fixed.rebuild(trees.map(t=>({...t,dist:t.dist+600})),experimentalOp
 assert.deepEqual(fixedRoot.children,previousMeshes);
 assert(fixed.rebuild(trees,opts,region),'normal mode is still available');
 assert.equal(fixed.stats().horizonFoliageTriangles,total);
-const lowOpts={...opts,localVideo:{...opts.localVideo,forestLOD:'low'}},offOpts={...opts,localVideo:{...opts.localVideo,forestLOD:'off'}};
+const lowOpts={...opts,localVideo:{...opts.localVideo,forestLOD:'low'}};
 assert(fixed.rebuild(trees,lowOpts,region));assert(fixed.stats().horizonFoliageTriangles>0&&fixed.stats().horizonFoliageTriangles<=trees.length*24);
 assert.equal(fixed.rebuild(trees.map(t=>({...t,dist:t.dist+600})),lowOpts,{origin:{x:600,y:0}}),false);
-assert(fixed.rebuild(trees,offOpts,region));assert.equal(fixedRoot.children.length,0);assert.equal(fixed.stats().horizonFoliageTriangles,0);
+assert(fixed.rebuild([],opts,region));assert.equal(fixedRoot.children.length,0);assert.equal(fixed.stats().horizonFoliageTriangles,0);
 assert(fixed.rebuild(trees,opts,region));assert.equal(fixed.stats().horizonFoliageTriangles,total);fixed.dispose();
 let pendingWorker;const pendingRoot=new T.Group(),pendingLayer=createHorizonFoliage(pendingRoot,{workerFactory:()=>pendingWorker={postMessage(v){this.sent=v},terminate(){this.dead=true}},onReady(){}});
 pendingLayer.rebuild(trees,opts,region);const inFlight=pendingWorker.sent;
-pendingLayer.rebuild(trees,offOpts,region);assert(pendingWorker.dead);
+pendingLayer.rebuild([],opts,region);assert(pendingWorker.dead);
 pendingWorker.onmessage({data:{id:inFlight.id,protocol:inFlight.protocol,batch:batches[0]}});
 assert.equal(pendingLayer.advance(),false);assert.equal(pendingRoot.children.length,0);assert.equal(pendingLayer.stats().horizonFoliagePending,0);pendingLayer.dispose();
 

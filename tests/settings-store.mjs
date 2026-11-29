@@ -8,8 +8,8 @@ assert.equal(s.get().video.horizon,'32');assert.equal(s.get().video.shadowDistan
 
 assert.equal(s.get().video.forestLOD,'normal');
 s.set('video',{lod:'max',horizon:'64',forestLOD:'off'});s=createSettingsStore(storage);
-assert.equal(s.get().video.forestLOD,'off');assert.equal(s.get().video.lod,'max');assert.equal(s.get().video.horizon,'64');
-for(const level of ['extreme','low','normal','high']){
+assert.equal(s.get().video.forestLOD,'max');assert.equal(s.get().video.lod,'max');assert.equal(s.get().video.horizon,'64');
+for(const level of ['extreme','low','normal','high','max']){
  s.set('video',{forestLOD:level});s=createSettingsStore(storage);assert.equal(s.get().video.forestLOD,level);
 }
 s.set('video',{forestLOD:'invalid'});assert.equal(s.get().video.forestLOD,'normal');
