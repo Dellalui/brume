@@ -110,5 +110,16 @@ assert(coarse.every(c=>c.radius[0]<2&&c.radius[2]<2));assert(fine.every(c=>Math.
 const low=canopyImpostorGeometry(T,separated,recipe.config,4,true),high=canopyImpostorGeometry(T,separated,recipe.config,8);
 assert.equal(low.index.count,72);assert.equal(high.index.count,144);assert.equal(low.attributes.horizonRank.count,low.attributes.position.count);
 assert(low.boundingBox.min.x<0&&low.boundingBox.max.x>0&&low.boundingBox.max.y>7);low.dispose();high.dispose();
+const normalCost=far.details().triangles;
+assert(far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true,true));
+const fixedMeshes=farRoot.children.filter(m=>m.userData.biomeVegetationLOD);
+assert(fixedMeshes.length&&fixedMeshes.every(m=>m.userData.biomeVegetationLOD==='extreme'));
+assert(fixedMeshes.filter(m=>m.userData.biomeVegetationPart==='foliage').every(m=>m.geometry.index.count<=36));
+assert(fixedMeshes.filter(m=>m.userData.biomeVegetationPart==='wood').every(m=>m.geometry.index.count===24));
+assert(far.details().triangles<normalCost,'fixed forest reduces geometry');
+assert(far.stats()>0);
+assert.equal(far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true,true),false);
+assert(far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true,false),'restore normal tier selection');
+assert(farRoot.children.every(m=>m.userData.biomeVegetationLOD!=='extreme'));
 far.dispose();vegetation.dispose();assert.equal(root.children.length,0);assert.equal(farRoot.children.length,0);
 console.log('PASS: biome trees use workshop species, deterministic growth graphs, real UV bark, cutout foliage, instancing, reduced distant meshes and bounded triangles.');
