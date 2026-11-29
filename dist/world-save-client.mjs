@@ -22,18 +22,18 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
    worker.onmessageerror=()=>fail(Error('Storage worker response could not be decoded'));
   }
  }catch{worker=null;failed=true;}
- function request(op,world){
+ function request(op,payload){
   if(failed||!worker){
    fallback??=fallbackFactory();
-   return op==='load'?fallback.load():fallback.save(world);
+   return op==='load'?fallback.load():op==='camera'?fallback.saveCamera(payload.mapId,payload.camera):fallback.save(payload);
   }
   // Do not defer a live world reference until a timer or previous write:
   // postMessage captures the world exactly at this call, including deletes.
   return new Promise((resolve,reject)=>{
    const id=++serial;pending.set(id,{resolve,reject});
-   try{worker.postMessage(op==='save'?{id,op,world}:{id,op});}
+   try{worker.postMessage(op==='save'?{id,op,world:payload}:op==='camera'?{id,op,mapId:payload.mapId,camera:payload.camera}:{id,op});}
    catch(error){pending.delete(id);reject(error);}
   });
  }
- return {load:()=>request('load'),save:world=>request('save',world),stats:()=>({worker:!!worker,pending:pending.size,fallback:failed}),dispose(){fail(Error('Storage disposed'));}};
+ return {load:()=>request('load'),save:world=>request('save',world),saveCamera:(mapId,camera)=>request('camera',{mapId,camera}),stats:()=>({worker:!!worker,pending:pending.size,fallback:failed}),dispose(){fail(Error('Storage disposed'));}};
 }

@@ -39,7 +39,7 @@ workerWorld.maps[0].objects[0].name='edited worker name';
 assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,1);
 assert(equalStorageValue({a:[1,undefined]},{a:[1,undefined]}));assert(!equalStorageValue({a:undefined},{}));assert(!equalStorageValue([1,,3],[1,undefined,3]));
 const fake={
- postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
+ postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():m.op==='camera'?workerStore.saveCamera(m.mapId,m.camera):workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
  terminate(){this.dead=true;}
 };
 const client=createWorkerWorldStorage(db2,{factory:()=>fake});
@@ -47,6 +47,9 @@ await client.load();
 const original=structuredClone(workerWorld),one=client.save(workerWorld);workerWorld.maps[0].objects[0].name='next';const two=client.save(workerWorld);
 await one;await two;assert.deepEqual(await client.load(),workerWorld);assert.notDeepEqual(original,workerWorld);
 assert.equal(client.stats().pending,0);
+const savedBefore=await client.load(),cm=workerWorld.maps[0];cm.camera.angle=1.25;const cameraCheckpoint=client.saveCamera(cm.id,cm.camera);cm.camera.angle=2.5;await cameraCheckpoint;const cameraSaved=await client.load();assert.deepEqual(cameraSaved,{...savedBefore,maps:savedBefore.maps.map(m=>m.id===cm.id?{...m,camera:{...m.camera,angle:1.25}}:m)},'camera checkpoint touches only the header and captures the call-time camera');
+await client.save(workerWorld);assert.deepEqual(await client.load(),workerWorld,'full save follows camera checkpoint');
+await assert.rejects(workerStore.saveCamera('missing-map',{angle:0}),/Carte non sauvegardée/);assert.deepEqual(await client.load(),workerWorld,'missing camera patch never resurrects a deleted map');
 const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},terminate(){this.dead=true}})});
 const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
 assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);

@@ -4,10 +4,10 @@ import {createWorldStorage} from './world-storage.mjs';
 const storage=createWorldStorage(self.indexedDB,{detached:true});
 let chain=Promise.resolve();
 self.onmessage=({data})=>{
- const {id,op,world}=data;
+ const {id,op,world,mapId,camera}=data;
  chain=chain.catch(()=>{}).then(async()=>{
   try{
-   const result=op==='load'?await storage.load():op==='save'?await storage.save(world):(()=>{throw Error('Unknown storage operation')})();
+   const result=op==='load'?await storage.load():op==='save'?await storage.save(world):op==='camera'?await storage.saveCamera(mapId,camera):(()=>{throw Error('Unknown storage operation')})();
    self.postMessage({id,result});
   }catch(error){self.postMessage({id,error:String(error)});}
  });

@@ -31,5 +31,19 @@ export function createWorldStorage(indexedDB,{detached=false}={}){
   const snapshot=detached?world:capture(world);const write=async()=>{const d=await db;if(!initialized)seed(await readRecords());const next=partition(snapshot),changes=[],removed=[];for(const[k,r]of next){const old=previous.get(k);if(!old||(detached?!equalStorageValue(old.value,r.value):old.value!==r.value&&(r.field!=='world'&&r.field!=='head'||JSON.stringify(old.value)!==JSON.stringify(r.value))))changes.push([k,r])}for(const k of previous.keys())if(!next.has(k))removed.push(k);
    if(changes.length||removed.length)await new Promise((resolve,reject)=>{const tx=d.transaction('records','readwrite'),store=tx.objectStore('records');for(const[k,r]of changes)store.put(r,k);for(const k of removed)store.delete(k);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)});previous=next;return{changed:changes.length,removed:removed.length};
   };chain=chain.catch(()=>{}).then(write);return chain;
+ },saveCamera(mapId,camera){
+  // Read the actual persisted header inside a single read/write transaction.
+  // Never recreate deleted maps or overwrite any unrelated world records.
+  const snapshot=detached?camera:capture(camera),key=JSON.stringify([mapId,'head','']);
+  const write=async()=>{const d=await db;if(!initialized)seed(await readRecords());let next=null,changed=0;
+   await new Promise((resolve,reject)=>{const tx=d.transaction('records','readwrite'),store=tx.objectStore('records'),r=store.get(key);
+    r.onsuccess=()=>{const old=r.result;if(!old)return;
+     if(equalStorageValue(old.value.camera,snapshot)){next=old;return;}
+     next={...old,value:{...old.value,camera:snapshot}};store.put(next,key);changed=1;
+    };tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+   });
+   if(!next)throw Error('Carte non sauvegardée : sauvegarde complète nécessaire');
+   previous.set(key,next);return {changed,removed:0};
+  };chain=chain.catch(()=>{}).then(write);return chain;
  }};
 }

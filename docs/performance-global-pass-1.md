@@ -23,3 +23,7 @@ All selected quality and depth rules remain unchanged. The main mirror render co
 ## Persistent natural forest index
 
 The production editor explicitly supplies its structural revision contract. Promoted, non-emitting natural trees use persistent spatial bins; ordinary mutable objects are still classified each frame. Region candidates are reused until the region or index changes. Forest-only append revisions install just the new trees; other structural edits rebuild. The exact region predicate and original object order remain authoritative. Unversioned renderer clients still take the safe full-scan path. This is a targeted spatial index, not a claim that every world subsystem is incremental.
+
+## Camera-only persistence during continuous MJ navigation
+
+Keep the existing 300 ms debounce and 1 s maximum delay. Sustained camera-only movement can checkpoint just the persisted map header's camera rather than clone the whole world. Full saves dominate all actual world changes, are required before camera checkpoints, resume at the end of movement, and remain periodic (a successful full checkpoint must be less than 5 s old). A missing header or failed partial save returns to a full save. The existing IndexedDB schema, worker ordering, legacy fallback, undo and page-hide full save are unchanged. This is deliberately a narrow differential path; general world mutations still take complete snapshots until their mutation tracking is authoritative.
