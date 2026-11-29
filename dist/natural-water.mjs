@@ -1,4 +1,4 @@
-import {NATURAL_WATER_LEVEL,NATURAL_WATER_LEVELS,naturalWaterPlaneIndex} from './water-reflection.mjs';
+import {NATURAL_WATER_LEVEL,NATURAL_WATER_LEVELS} from './water-reflection.mjs';
 import * as T from './vendor/three.module.min.js';
 import {liquidVertexStyle} from './liquid-style.mjs';
 // Natural water uses an opaque, lightweight sky-reflecting material; editable
@@ -34,6 +34,21 @@ function* depthRects(rects){
   }
  }
 }
+export function registerWaterSurfaces(mesh){
+ const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal,planes=new Map(),point=new T.Vector3();
+ let sloped=false;
+ for(let i=0;i+2<p.count;i+=3){
+  if(n.getY(i)<=.05&&n.getY(i+1)<=.05&&n.getY(i+2)<=.05)continue;
+  const a=p.getY(i),b=p.getY(i+1),c=p.getY(i+2);
+  if(Math.max(a,b,c)-Math.min(a,b,c)>.001){sloped=true;continue;}
+  const level=Math.round((a+mesh.position.y)*1000)/1000;
+  if(!planes.has(level))planes.set(level,new T.Box3());
+  const bounds=planes.get(level);for(let j=i;j<i+3;j++)bounds.expandByPoint(point.set(p.getX(j),p.getY(j),p.getZ(j)));
+ }
+ mesh.userData.naturalWater=true;mesh.userData.waterPlanes=[...planes].map(([level,bounds])=>({level,bounds}));mesh.userData.slopedWater=sloped;
+ mesh.userData.waterPlaneBounds=NATURAL_WATER_LEVELS.map(level=>planes.get(level)||null);
+ return mesh;
+}
 export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clippedDepths=[],depthAt=null){
  const positions=Array.from(clipped),depths=clippedDepths.length===positions.length/3?Array.from(clippedDepths):new Array(positions.length/3).fill(4),merged=mergeNaturalWaterRects(rects);
  const detailed=!!depthAt&&!!material.userData.naturalOcean,depthCache=new Map();
@@ -54,18 +69,13 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
  const geometry=new T.BufferGeometry(),count=positions.length/3,normals=new Float32Array(positions.length),style=liquidVertexStyle('water');
  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  const fill=values=>{const a=new Float32Array(count*3);for(let i=0;i<count;i++)a.set(values,i*3);return new T.BufferAttribute(a,3)};
- const planeBounds=NATURAL_WATER_LEVELS.map(()=>null),point=new T.Vector3();
- for(let i=0;i<count;i++){
-  normals[i*3+1]=1;
-  const k=i*3,plane=naturalWaterPlaneIndex(positions[k+1]);
-  if(plane>=0){if(!planeBounds[plane])planeBounds[plane]=new T.Box3();planeBounds[plane].expandByPoint(point.set(positions[k],positions[k+1],positions[k+2]));}
- }
+ for(let i=0;i<count;i++)normals[i*3+1]=1;
  geometry.setAttribute('normal',new T.BufferAttribute(normals,3));
  if(material.userData.naturalOcean)geometry.setAttribute('oceanDepth',new T.Float32BufferAttribute(depths,1));
  if(!material.userData.naturalOcean){geometry.setAttribute('liquidColorA',fill(style.a));geometry.setAttribute('liquidColorB',fill(style.b));geometry.setAttribute('liquidStyleParams',fill(style.params));}
  geometry.computeBoundingSphere();
- const mesh=new T.Mesh(geometry,material);mesh.position.set(originX,0,originY);mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.naturalWater=true;mesh.userData.waterPlaneBounds=planeBounds;mesh.raycast=()=>{};
- return mesh;
+ const mesh=new T.Mesh(geometry,material);mesh.position.set(originX,0,originY);mesh.receiveShadow=true;mesh.castShadow=false;mesh.raycast=()=>{};
+ return registerWaterSurfaces(mesh);
 }
 
 // A small periodic normal texture, generated once, not a world-size
@@ -81,7 +91,7 @@ export function oceanNormalTexture(){
 }
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
  const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.49,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanSSRMask:{value:0},oceanNormals:{value:normalTexture}};
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanSSRMask:{value:0},oceanSSRPlanes:{value:new T.Vector2(-1e6,-1e6)},oceanNormals:{value:normalTexture}};
  m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
@@ -94,7 +104,7 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    oceanSurfaceLevel=(modelMatrix*vec4(transformed,1.)).y;
   `);
   shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry; varying float oceanSurfaceLevel;
-   uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanSSRMask; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
+   uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanSSRMask; uniform vec2 oceanSSRPlanes; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
@@ -126,20 +136,22 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    roughnessFactor=clamp(.46+wind*.07+shore*.08,.46,.68);
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-   normal=normalize(mat3(viewMatrix)*normalize(vec3(-slope.x,1.,-slope.y)))*faceDirection;
+   float oceanUpFacing=dot(normal,normalize(mat3(viewMatrix)*vec3(0.,1.,0.)));
+   normal=normalize(mix(normal,normalize(mat3(viewMatrix)*normalize(vec3(-slope.x,1.,-slope.y))),smoothstep(.3,.98,oceanUpFacing)));
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 oceanView=normalize(vViewPosition);
    float oceanFresnel=clamp((.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.))*oceanReflection,0.,.98);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
    vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
-   outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel);
+   outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel*smoothstep(.0,.5,oceanUpFacing));
+   if(oceanUpFacing<-.5)outgoingLight=mix(outgoingLight,oceanDeep*.52,.55);
    #include <opaque_fragment>
   `);
   // The opaque water writes a private coverage tag only into the SSR source target.
   // The final display pass always restores opaque alpha.
-  shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5){gl_FragColor.a=abs(oceanSurfaceLevel-${NATURAL_WATER_LEVELS[0].toFixed(3)})<.02?0.:abs(oceanSurfaceLevel-${NATURAL_WATER_LEVELS[1].toFixed(3)})<.02?.25:1.;}`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5&&oceanUpFacing>.25){gl_FragColor.a=abs(oceanSurfaceLevel-oceanSSRPlanes.x)<.002?0.:abs(oceanSurfaceLevel-oceanSSRPlanes.y)<.002?.25:.375;}`);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v6';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v7';return m;
 }

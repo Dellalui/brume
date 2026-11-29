@@ -54,7 +54,7 @@ varying vec2 vUv;
 uniform highp sampler2D sceneColor,sceneDepth;
 uniform sampler2D oceanNormals,projectedColor,projectedInlandColor;
 uniform vec2 projectedTexel,projectedPlanes,planeOffsets;
-uniform int useProjection;
+uniform int useProjection,genericSteps;
 uniform mat4 sceneProjection,sceneInverseProjection;
 uniform mat3 viewToWorld;
 uniform vec3 waterUp;
@@ -94,7 +94,7 @@ bool validHit(vec2 uv,float depth,vec3 origin){
  // is relative to the ray origin, avoiding large map-coordinate errors.
  return dot(unprojectDepth(uv,depth)-origin,waterUp)>.045;
 }
-vec4 traceReflection(vec3 origin,vec3 direction){
+vec4 traceReflection(vec3 origin,vec3 direction,int raySteps){
  if(dot(direction,waterUp)<=.003)return vec4(0.);
  vec3 start=origin+waterUp*.055+direction*.045;
  float distanceLimit=maxDistance;
@@ -110,7 +110,7 @@ vec4 traceReflection(vec3 origin,vec3 direction){
  if(delta.y>0.)limit=min(limit,(.998-a.y)/delta.y);else if(delta.y<0.)limit=min(limit,(.002-a.y)/delta.y);
  if(limit<=0.)return vec4(0.);
  vec2 span=abs(delta*limit*resolution);
- float count=min(float(steps),max(1.,ceil(max(span.x,span.y))));
+ float count=min(float(raySteps),max(1.,ceil(max(span.x,span.y))));
  float k0=1./c0.w,k1=1./c1.w;
  vec3 q0=start*k0,q1=end*k1;
  float previous=0.;
@@ -183,12 +183,15 @@ void main(){
  vec3 col=base.rgb;
  // The material tags the actual water plane in the source alpha.
  // Keep full reflection strength at both elevations.
- float mask=1.-step(.5,base.a);
- bool inland=base.a>.125;
+ float tag=texelFetch(sceneColor,clamp(ivec2(vUv*resolution),ivec2(0),ivec2(resolution)-1),0).a;
+ bool generic=abs(tag-.375)<.015;
+ bool inland=abs(tag-.25)<.015;
+ bool tagged=abs(tag)<.015||inland||generic;
  float planeOffset=inland?planeOffsets.y:planeOffsets.x;
- if(mask>.01&&d<.9999999&&planeOffset>.05){
-  vec3 p;
-  if(waterPoint(vUv,d,planeOffset,p)){
+ if(tagged&&d<.9999999){
+  vec3 p=unprojectDepth(vUv,d);
+  bool accepted=generic?dot(p,waterUp)<-.05:planeOffset>.05&&waterPoint(vUv,d,planeOffset,p);
+  if(accepted){
    vec3 worldRelative=viewToWorld*p;
    vec2 local=worldAnchor+worldRelative.xz;
    float waveSpeed=.25+clamp(wind,0.,2.)*.45;
@@ -201,8 +204,8 @@ void main(){
    vec3 direction=reflect(normalize(p),n);
    float fresnel=clamp(max(.02+.58*pow(1.-clamp(dot(n,normalize(-p)),0.,1.),5.),reflectionFloor)*intensity,0.,.98);
    if(fresnel>.005){
-    vec4 hit=useProjection==1?projectedReflection(vUv,slope,inland):traceReflection(p,direction);
-    col=mix(col,hit.rgb,clamp(mask*hit.a*reflectionMix*fresnel,0.,1.));
+    vec4 hit=useProjection==1&&!generic?projectedReflection(vUv,slope,inland):traceReflection(p,direction,generic&&useProjection==1?genericSteps:steps);
+    col=mix(col,hit.rgb,clamp(hit.a*reflectionMix*fresnel,0.,1.));
    }
   }
  }
@@ -213,7 +216,7 @@ void main(){
 }`;
 export function createScreenWaterPass(water){
  const ocean=water.userData.oceanUniforms,frustum=new T.Frustum(),pv=new T.Matrix4(),size=new T.Vector2(),worldBox=new T.Box3(),eye=new T.Vector3(),camera=new T.Camera(),scene=new T.Scene();
- const uniforms={useProjection:{value:1},projectedColor:{value:null},projectedInlandColor:{value:null},projectedTexel:{value:new T.Vector2(1,1)},projectedPlanes:{value:new T.Vector2()},sceneColor:{value:null},sceneDepth:{value:null},oceanNormals:ocean.oceanNormals,sceneProjection:{value:new T.Matrix4()},sceneInverseProjection:{value:new T.Matrix4()},viewToWorld:{value:new T.Matrix3()},waterUp:{value:new T.Vector3()},resolution:{value:new T.Vector2(1,1)},worldAnchor:{value:new T.Vector2()},nearClip:{value:.1},farClip:{value:100},planeOffsets:{value:new T.Vector2()},time:ocean.oceanTime,wind:ocean.oceanWind,intensity:ocean.oceanReflection,reflectionMix:{value:0},reflectionFloor:{value:0},distortion:{value:0},blur:{value:0},maxDistance:{value:48},steps:{value:16}};
+ const uniforms={useProjection:{value:1},genericSteps:{value:16},projectedColor:{value:null},projectedInlandColor:{value:null},projectedTexel:{value:new T.Vector2(1,1)},projectedPlanes:{value:new T.Vector2()},sceneColor:{value:null},sceneDepth:{value:null},oceanNormals:ocean.oceanNormals,sceneProjection:{value:new T.Matrix4()},sceneInverseProjection:{value:new T.Matrix4()},viewToWorld:{value:new T.Matrix3()},waterUp:{value:new T.Vector3()},resolution:{value:new T.Vector2(1,1)},worldAnchor:{value:new T.Vector2()},nearClip:{value:.1},farClip:{value:100},planeOffsets:{value:new T.Vector2()},time:ocean.oceanTime,wind:ocean.oceanWind,intensity:ocean.oceanReflection,reflectionMix:{value:0},reflectionFloor:{value:0},distortion:{value:0},blur:{value:0},maxDistance:{value:48},steps:{value:16}};
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
  const material=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:screenWaterFragment,depthTest:true,depthFunc:T.AlwaysDepth,depthWrite:true,transparent:false,toneMapped:true});
  const mesh=new T.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
@@ -225,12 +228,12 @@ export function createScreenWaterPass(water){
  const points=new T.Points(pointGeometry,pointMaterial);points.frustumCulled=false;projectionScene.add(points);
  const savedClear=new T.Color();
  const projectionTargets=[null,null],projectionMaps=[uniforms.projectedColor,uniforms.projectedInlandColor];
- let target=null,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0;
+ let target=null,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];
  function releasePlane(i){projectionTargets[i]?.dispose();projectionTargets[i]=null;projectionMaps[i].value=null;}
  function releaseProjection(){releasePlane(0);releasePlane(1);uniforms.projectedPlanes.value.set(0,0);pointGeometry.instanceCount=0;}
  function release(){releaseProjection();target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;}
  function render(gpu,world,main,{mode='off',method='sspr',sharpness='auto',waterGroups=[]}={}){
-  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=0;status=SCREEN_WATER_STATUS.off;
+  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;
   mode=normalizeWaterDecor(mode);const profile=WATER_REFLECTION_PROFILES[mode],project=normalizeWaterReflectionMethod(method)==='sspr';
   const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;gpu.render(world,main);worldRenders=1;return false;};
   if(!profile)return fallback(SCREEN_WATER_STATUS.off);
@@ -240,23 +243,31 @@ export function createScreenWaterPass(water){
   if(gpu.capabilities?.logarithmicDepthBuffer||gpu.capabilities?.reverseDepthBuffer){unsupported=1;return fallback(SCREEN_WATER_STATUS.depthMode);}
   main.updateMatrixWorld(true);pv.multiplyMatrices(main.projectionMatrix,main.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
   main.getWorldPosition(eye);
-  if(eye.y<=NATURAL_WATER_LEVELS[0]+.05)return fallback(SCREEN_WATER_STATUS.camera);
-  const above=NATURAL_WATER_LEVELS.map(level=>eye.y>level+.05),wanted=(above[0]?1:0)|(above[1]?2:0);
-  // Test per-level bounds already computed when the streamed sector was
-  // built. Do not inspect terrain vertices or re-submit the landscape.
+  // Surface levels and their bounds were computed once at mesh creation.
+  // Rank the visible horizontal planes by approximate projected area.
+  // At most two use SSPR, the rest use bounded SSR rather than another camera.
+  const candidates=new Map(),center=new T.Vector3(),extent=new T.Vector3();
   for(const g of waterGroups){
    if(!g?.visible)continue;
    for(const m of g.children){
     if(!m.visible||!m.userData.naturalWater||!m.layers.test(main.layers))continue;
-    const bounds=m.userData.waterPlaneBounds;
-    if(!bounds)continue;
     m.updateWorldMatrix(true,false);
-    for(let i=0;i<2;i++)if(above[i]&&!(planeMask&(1<<i))&&bounds[i]&&frustum.intersectsBox(worldBox.copy(bounds[i]).applyMatrix4(m.matrixWorld)))planeMask|=1<<i;
-    if(planeMask===wanted)break;
+    if(m.userData.slopedWater&&frustum.intersectsObject(m))genericWater=1;
+    for(const {level,bounds}of m.userData.waterPlanes||[]){
+     if(eye.y<=level+.05||!frustum.intersectsBox(worldBox.copy(bounds).applyMatrix4(m.matrixWorld)))continue;
+     worldBox.getCenter(center);worldBox.getSize(extent);
+     const weight=Math.max(.01,extent.x*extent.z)/Math.max(1,center.distanceToSquared(eye));
+     candidates.set(level,(candidates.get(level)||0)+weight);
+    }
    }
-   if(planeMask===wanted)break;
   }
-  if(!planeMask)return fallback(SCREEN_WATER_STATUS.noWater);
+  visiblePlanes=candidates.size;
+  const selected=[...candidates].sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,2).map(([level])=>level);
+  for(const level of selected){const slot=NATURAL_WATER_LEVELS.indexOf(level);if(slot>=0)levels[slot]=level;}
+  for(const level of selected)if(!levels.includes(level))levels[levels.indexOf(null)]=level;
+  planeMask=(levels[0]!==null?1:0)|(levels[1]!==null?2:0);
+  if(visiblePlanes>2)genericWater=1;
+  if(!planeMask&&!genericWater)return fallback(SCREEN_WATER_STATUS.noWater);
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0;
   if(prior)size.set(prior.width,prior.height);else gpu.getDrawingBufferSize(size);
   const w=Math.floor(size.x),h=Math.floor(size.y);
@@ -277,7 +288,7 @@ export function createScreenWaterPass(water){
   const u=uniforms;u.sceneColor.value=target.texture;u.sceneDepth.value=target.depthTexture;u.sceneProjection.value.copy(main.projectionMatrix);u.sceneInverseProjection.value.copy(main.projectionMatrixInverse);
   u.viewToWorld.value.setFromMatrix4(main.matrixWorld);u.waterUp.value.set(0,1,0).transformDirection(main.matrixWorldInverse);
   u.worldAnchor.value.set(eye.x-Math.floor(eye.x/1000)*1000,eye.z-Math.floor(eye.z/1000)*1000);
-  u.nearClip.value=main.near;u.farClip.value=main.far;u.planeOffsets.value.set(eye.y-NATURAL_WATER_LEVELS[0],eye.y-NATURAL_WATER_LEVELS[1]);u.resolution.value.set(w,h);
+  u.nearClip.value=main.near;u.farClip.value=main.far;u.planeOffsets.value.set(levels[0]===null?-1:eye.y-levels[0],levels[1]===null?-1:eye.y-levels[1]);ocean.oceanSSRPlanes.value.set(levels[0]??-1e6,levels[1]??-1e6);u.resolution.value.set(w,h);
   u.reflectionMix.value=profile.mix;u.reflectionFloor.value=profile.floor;u.distortion.value=style.distortion;u.blur.value=style.blur;u.maxDistance.value=SSR_DISTANCE[mode];u.steps.value=SSR_STEPS[mode];
   u.useProjection.value=project?1:0;
   const planeCount=Number(!!(planeMask&1))+Number(!!(planeMask&2));
@@ -289,7 +300,7 @@ export function createScreenWaterPass(water){
    if(!current||current.width!==budget.w||current.height!==budget.h||current.texture.type!==type){
     releasePlane(i);
     const rt=new T.WebGLRenderTarget(budget.w,budget.h,{type,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false});
-    rt.texture.name='SSPR - visible pixels / level '+NATURAL_WATER_LEVELS[i];rt.texture.generateMipmaps=false;projectionTargets[i]=rt;
+    rt.texture.name='SSPR - visible pixels / slot '+i;rt.texture.generateMipmaps=false;projectionTargets[i]=rt;
    }
   }
   const auto=gpu.autoClear,infoAuto=gpu.info.autoReset,oldAlpha=gpu.getClearAlpha();gpu.getClearColor(savedClear);
@@ -304,7 +315,7 @@ export function createScreenWaterPass(water){
     gpu.setClearColor(0x000000,0);gpu.autoClear=false;
     for(let i=0;i<2;i++)if(planeMask&(1<<i)){
      const rt=projectionTargets[i];
-     pointUniforms.planeOffset.value=eye.y-NATURAL_WATER_LEVELS[i];
+     pointUniforms.planeOffset.value=eye.y-levels[i];
      gpu.setRenderTarget(rt);gpu.clear(true,true,false);gpu.render(projectionScene,camera);
      projectionMaps[i].value=rt.texture;projectedSamples+=budget.count;projectionPasses++;
     }
@@ -313,10 +324,10 @@ export function createScreenWaterPass(water){
     u.projectedTexel.value.set(1/budget.w,1/budget.h);projectedWidth=budget.w;projectedHeight=budget.h;
    }
    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=false;gpu.render(scene,camera);composites=1;
-   steps=project?0:u.steps.value;width=w;height=h;status=SCREEN_WATER_STATUS.active;return true;
+   steps=project?(genericWater?u.genericSteps.value:0):u.steps.value;width=w;height=h;status=SCREEN_WATER_STATUS.active;return true;
   }finally{
    ocean.oceanSSRMask.value=0;gpu.setRenderTarget(prior,face,mip);gpu.setClearColor(savedClear,oldAlpha);gpu.autoClear=auto;gpu.info.autoReset=infoAuto;
   }
  }
- return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterSSRPlaneMask:planeMask,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
+ return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterSSRPlaneMask:planeMask,waterSSRVisiblePlanes:visiblePlanes,waterSSRGeneric:genericWater,waterSSRLevel0:levels[0]??null,waterSSRLevel1:levels[1]??null,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
 }
