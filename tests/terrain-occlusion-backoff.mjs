@@ -10,6 +10,9 @@ function frame(enabled=true,shadows=false){
 let skipped=0;
 for(let i=0;i<120;i++)skipped+=frame().terrainOcclusionSkipped;
 assert(skipped>=95,'unproductive views should spend almost all frames on normal rendering');
+// The renderer replaces the Camera object when its pose changes. Small
+// moves must not restart an otherwise unproductive probe every frame.
+const equivalent=camera.clone();cull.begin(equivalent,roots,true,false);assert.equal(cull.stats().terrainOcclusionSkipped,1);cull.restore();
 camera.position.x+=3;assert.equal(frame().terrainOcclusionSkipped,0,'translation reprobes');
 camera.lookAt(20,4,0);assert.equal(frame().terrainOcclusionSkipped,0,'rotation reprobes');
 camera.fov=75;camera.updateProjectionMatrix();assert.equal(frame().terrainOcclusionSkipped,0,'projection reprobes');

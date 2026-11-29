@@ -71,10 +71,10 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  // Negative-result backoff: if expensive software depth proves no hidden
  // meshes, drawing normally is both faster on the CPU and pixel-identical.
  // Never cache a positive visibility decision across frames.
- let misses=0,cooldown=0,lastCamera=null,lastRoots=[],lastPose=null,lastProjection=null;
- function resetProbe(){misses=0;cooldown=0;lastCamera=null;lastPose=lastProjection=null;lastRoots=[];}
+ let misses=0,cooldown=0,lastRoots=[],lastPose=null,lastProjection=null;
+ function resetProbe(){misses=0;cooldown=0;lastPose=lastProjection=null;lastRoots=[];}
  function similarView(camera,roots){
-  if(lastCamera!==camera||!lastPose||!lastProjection||lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i]))return false;
+  if(!lastPose||!lastProjection||lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i]))return false;
   const m=camera.matrixWorld.elements,p=camera.projectionMatrix.elements;
   if(p.some((v,i)=>v!==lastProjection[i]))return false;
   // Reprobe promptly after translation by two cells or a meaningful turn.
@@ -83,7 +83,7 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
    (m[0]-lastPose[0])**2+(m[1]-lastPose[1])**2+(m[2]-lastPose[2])**2<=.003;
  }
  function rememberProbe(camera,roots){
-  lastCamera=camera;lastRoots=roots.slice();lastPose=camera.matrixWorld.elements.slice();lastProjection=camera.projectionMatrix.elements.slice();
+  lastRoots=roots.slice();lastPose=camera.matrixWorld.elements.slice();lastProjection=camera.projectionMatrix.elements.slice();
  }
  const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
