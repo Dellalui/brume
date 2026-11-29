@@ -9,10 +9,10 @@ export function lodDistance(distance,level='1'){
 }
 export function normalizeTreePreview(value){return value==='full'?'full':'light'}
 
-// Independent local quality of the distant vegetation layer. Off hides
-// remote proxies, not real nearby trees, gameplay or the terrain horizon.
-export const FOREST_LOD_LEVELS=['off','extreme','low','normal','high'];
-export function normalizeForestLOD(value){return FOREST_LOD_LEVELS.includes(value)?value:'normal'}
+// Max disables automatic geometric vegetation reduction, not vegetation.
+// Migrate the former misleading 'off' preference to full detail.
+export const FOREST_LOD_LEVELS=['extreme','low','normal','high','max'];
+export function normalizeForestLOD(value){return value==='off'?'max':FOREST_LOD_LEVELS.includes(value)?value:'normal'}
 
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];
