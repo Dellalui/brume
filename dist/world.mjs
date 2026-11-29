@@ -79,6 +79,21 @@ export function addChunk(map,cx,cy){if(isInfiniteMap(map))return false;if(!Numbe
 export const TYPES={hero:'Aventurier',enemy:'Ennemi',npc:'PNJ',wall:'Mur',door:'Porte',tree:'Arbre',column:'Colonne',rock:'Rocher',chest:'Coffre',light:'Lumière',image:'Image',portal:'Passage',altar:'Autel'};
 export function newObject(type,x,y,id){let actor=['hero','enemy','npc'].includes(type);return{id,type,name:TYPES[type],x,y,w:1,d:1,height:actor?1.8:type==='tree'?2.7:1,scale:1,facing:0,frameCount:1,frames:{},group:actor?'actors':'decor',color:actor?type==='enemy'?'#c58c76':'#97bca2':null,opacity:1,locked:false,visible:true,blocking:!actor&&!['light','image','portal'].includes(type),blocksSight:!actor&&!['light','image','portal'].includes(type),shadow:true,...(actor?{hp:20,max:20,init:10,vision:{range:12,angle:180,dark:2}}:{}),...(type==='light'?{light:{radius:6,power:.9,color:'#ffd294'},height:.6}:{}),...(['wall','door'].includes(type)?{x2:x+1,y2:y,height:1.6,group:'architecture',open:false}:{}),...(type==='tree'?{variant:'oak',canopy:1.35,trunkRadius:.13,height:3.2}:{} )}}
 export function newMap(id,name,w=32,h=24){return{id,name,width:w,height:h,chunks:allChunks(w,h),objects:[],floor:{},fog:[],groups:[{id:'actors',name:'Personnages',color:'#98bda3',visible:true,locked:false},{id:'architecture',name:'Architecture',color:'#9da68e',visible:true,locked:false},{id:'decor',name:'Décors',color:'#75946e',visible:true,locked:false}],lighting:{ambient:.32,bounce:true,shadows:true,sunAngle:2.4,sunPower:.45},camera:{angle:0,tilt:.5,zoom:1,panX:0,panY:0},notes:''}}
+// Remove an entire independent map without leaving dangling live portals.
+export function removeMap(world,id){
+ const at=world.maps.findIndex(m=>m.id===id);
+ if(at<0||world.maps.length<=1)return null;
+ const removed=world.maps[at];
+ world.maps.splice(at,1);
+ let disconnected=0;
+ for(const m of world.maps)for(const o of m.objects)if(o.type==='portal'&&o.target===id){
+  o.target='';delete o.spawnX;delete o.spawnY;o.spawnLevel=0;disconnected++;
+ }
+ if(world.active===id||!world.maps.some(m=>m.id===world.active)){
+  world.active=world.maps[Math.min(at,world.maps.length-1)].id;world.turn=0;
+ }
+ return {removed,disconnected,active:world.active};
+}
 // New worlds are intentionally empty and flat: no generated trees or relief.
 export function newInfiniteMap(id,name){
  const map=newMap(id,name,16,16),center=INFINITE_MAP_SIZE/2;

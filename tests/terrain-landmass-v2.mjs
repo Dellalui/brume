@@ -12,8 +12,7 @@ assert.deepEqual(oldCopy,old);
 assert(hasGeneratedTerrain({terrainGenerator:oldCopy}));
 assert(!hasGeneratedTerrain({terrainGenerator:{version:99}}));
 
-const fresh=createTerrainGenerator({preset:'archipelago',seed:'large-islands'},131072,131072);
-assert.equal(fresh.version,GENERATOR_VERSION);
+const fresh=createTerrainGenerator({version:2,preset:'archipelago',seed:'large-islands'},131072,131072);
 assert.equal(fresh.version,2);
 assert.equal(fresh.scale,250);
 assert.equal(fresh.ocean,62);

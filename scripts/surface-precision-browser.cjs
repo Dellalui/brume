@@ -247,14 +247,15 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    creator.reset();get('newWorldType').value='infinite';get('newWorldTerrain').value='generated';get('newWorldTerrain').dispatchEvent(new Event('change'));
    get('newWorldPreset').value='mountains';get('newWorldPreset').dispatchEvent(new Event('change'));
    get('newWorldRelief').value='82';get('newWorldRelief').dispatchEvent(new Event('input'));
+   get('newWorldLandmass').value='24';get('newWorldLandmass').dispatchEvent(new Event('input'));
    get('newWorldZenith').value='#123456';get('newWorldZenith').dispatchEvent(new Event('input'));
    get('newWorldWeather').value='rain';get('newWorldSeed').value='browser-seed';creator.refresh();
    const m=creator.apply(W.newInfiniteMap('preview','Preview'));
    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-   const result={preset:m.terrainGenerator.preset,relief:m.terrainGenerator.relief,seed:m.terrainGenerator.seed,sky:m.environment.zenith,weather:m.environment.weather,preview:get('newWorldPreviewInfo').textContent,skyCustom:get('newWorldSkyPreset').value};
+   const result={version:m.terrainGenerator.version,landmass:m.terrainGenerator.landmass,preset:m.terrainGenerator.preset,relief:m.terrainGenerator.relief,seed:m.terrainGenerator.seed,sky:m.environment.zenith,weather:m.environment.weather,preview:get('newWorldPreviewInfo').textContent,skyCustom:get('newWorldSkyPreset').value};
    get('newWorldDialog').remove();return result;
   });
-  assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
+  assert.equal(creation.version,3);assert.equal(creation.landmass,24);assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
   assert.deepEqual(errors,[]);console.log('PASS: real Canvas2D MJ weather controls and player isolation');
   console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
