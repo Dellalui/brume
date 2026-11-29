@@ -44,16 +44,16 @@ export function createOpticalEffects(){
   return {mesh,update(position,radius,age,duration,strength,camera){mesh.position.set(position.x,position.z+radius*(kind==='blackhole'?1.7:.6),position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.setScalar(radius*1.7);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.min(1,t*12,(1-t)*8);mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
  }
  function releaseTarget(){target?.dispose();target=null}
- function render(gpu,world,camera){
+ function render(gpu,world,camera,drawWorld=()=>gpu.render(world,camera)){
   const active=[...entries].some(m=>m.visible),infoAuto=gpu.info?.autoReset;
-  if(!active||!gpu.copyFramebufferToTexture||!gpu.getDrawingBufferSize){gpu.render(world,camera);if(target)releaseTarget();return}
+  if(!active||!gpu.copyFramebufferToTexture||!gpu.getDrawingBufferSize){drawWorld();if(target)releaseTarget();return}
   gpu.getDrawingBufferSize(size);
   if(target&&(target.image.width!==size.x||target.image.height!==size.y))releaseTarget();
   if(!target){target=new T.FramebufferTexture(size.x,size.y);target.colorSpace=T.NoColorSpace;target.minFilter=target.magFilter=T.LinearFilter}
   const auto=gpu.autoClear,shadowAuto=gpu.shadowMap?.autoUpdate;
   try{
    if(gpu.info){gpu.info.autoReset=false;gpu.info.reset?.()}
-   gpu.render(world,camera);gpu.copyFramebufferToTexture(target);
+   drawWorld();gpu.copyFramebufferToTexture(target);
    for(const mesh of entries)mesh.material.uniforms.sceneColor.value=target;
    gpu.autoClear=false;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=false;gpu.render(scene,camera);
   }finally{gpu.autoClear=auto;if(gpu.info)gpu.info.autoReset=infoAuto;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=shadowAuto}

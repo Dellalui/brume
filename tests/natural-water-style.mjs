@@ -10,7 +10,7 @@ const time={value:0},m=createNaturalOceanMaterial(time);
 assert.equal(m.transparent,false);
 assert.equal(m.depthWrite,true);
 assert.equal(m.userData.oceanUniforms.oceanTime,time);
-assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-reflection-v3');
+assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-reflection-v4-ssr');
 const x=131072,y=131072,rects=[{x,y,w:16,d:16,height:-2,water:0}];
 const far=naturalWaterMesh(rects,x,y,m);
 assert.equal(far.geometry.attributes.position.count,6,'distant water still uses a single quad');
