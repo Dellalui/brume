@@ -53,4 +53,4 @@ s.set('video',{waterReflectionRate:'bad',waterReflectionSharpness:'bad'});assert
 
 assert.equal(s.get().video.waterReflectionCrop,'on');s.set('video',{waterReflectionCrop:'off'});s=createSettingsStore(storage);assert.equal(s.get().video.waterReflectionCrop,'off');s.set('video',{waterReflectionCrop:'bad'});assert.equal(s.get().video.waterReflectionCrop,'on');
 
-assert.equal(s.get().video.waterReflectionMethod,'ssr');s.set('video',{waterReflectionMethod:'planar'});s=createSettingsStore(storage);assert.equal(s.get().video.waterReflectionMethod,'planar');s.set('video',{waterReflectionMethod:'bad'});assert.equal(s.get().video.waterReflectionMethod,'ssr');
+assert.equal(s.get().video.waterReflectionMethod,'sspr');s.set('video',{waterReflectionMethod:'ssr-ray'});s=createSettingsStore(storage);assert.equal(s.get().video.waterReflectionMethod,'ssr-ray');s.set('video',{waterReflectionMethod:'ssr'});assert.equal(s.get().video.waterReflectionMethod,'sspr');s.set('video',{waterReflectionMethod:'planar'});assert.equal(s.get().video.waterReflectionMethod,'sspr');s.set('video',{waterReflectionMethod:'bad'});assert.equal(s.get().video.waterReflectionMethod,'sspr');
