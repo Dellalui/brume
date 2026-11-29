@@ -28,3 +28,11 @@ export function reliefBatchOrigin(key,cells){
  if(coords?.length===2&&coords.every(Number.isFinite))return [coords[0]*16,0,coords[1]*16];
  const first=cells[0];return first?[Math.floor((first.x+.5)/16)*16,0,Math.floor((first.y+.5)/16)*16]:[0,0,0];
 }
+
+// All three axes must be relative to the batch origin. A vertical slab
+// carries its own Y translation; absolute block heights would add it twice.
+// Use the same transform for synchronous geometry and transferred matrices.
+export function setReliefInstanceTransform(dummy,b,anchor){
+ dummy.position.set(b.x+.5-anchor[0],b.z+b.h/2-anchor[1],b.y+.5-anchor[2]);
+ dummy.scale.set(b.w||1,b.h,b.d||1);dummy.rotation.y=-(b.angle||0);dummy.updateMatrix();
+}

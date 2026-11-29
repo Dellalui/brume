@@ -44,7 +44,7 @@ import {naturalWaterMesh,createNaturalOceanMaterial,registerWaterSurfaces} from 
 import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occupancy.mjs';
 import {createScreenWaterPass} from './water-screen-reflection.mjs';
 import {createHorizonScheduler,advanceChunkPreparation,orderChunkWaves} from './horizon-scheduler.mjs';
-import {earthWallGeometry,localSurfacePositions,reliefBatchOrigin} from './local-surface-geometry.mjs';
+import {earthWallGeometry,localSurfacePositions,reliefBatchOrigin,setReliefInstanceTransform} from './local-surface-geometry.mjs';
 import {normalizeLiquidStyle} from './liquid-style.mjs';
 import {liquidVertexHeader,liquidFragmentHeader,liquidVertexAssign,liquidColorShader,liquidEmissionShader} from './liquid-shader.mjs';
 import {createGroundMarkers} from './ground-markers.mjs';
@@ -159,7 +159,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
    if(entry.signature===signature)return;
    if(entry.signature!==null)markReliefShadow(mesh);
    const anchor=reliefBatchOrigin(key,cells);mesh.position.fromArray(anchor);if(fade)fade.position.copy(mesh.position);
-   mesh.count=cells.length;if(plan.matrices){mesh.instanceMatrix.array.set(plan.matrices);mesh.boundingSphere=new T.Sphere(new T.Vector3(...plan.sphere.slice(0,3)),plan.sphere[3])}else{for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x+.5-anchor[0],b.z+b.h/2,b.y+.5-anchor[2]);dummy.scale.set(b.w||1,b.h,b.d||1);dummy.rotation.y=-(b.angle||0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
+   mesh.count=cells.length;if(plan.matrices){mesh.instanceMatrix.array.set(plan.matrices);mesh.boundingSphere=new T.Sphere(new T.Vector3(...plan.sphere.slice(0,3)),plan.sphere[3])}else{for(let i=0;i<cells.length;i++){const b=cells[i];setReliefInstanceTransform(dummy,b,anchor);mesh.setMatrixAt(i,dummy.matrix)}
    mesh.computeBoundingSphere()}mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;if(fade){fade.count=mesh.count;fade.boundingSphere=mesh.boundingSphere}
    entry.signature=signature;markReliefShadow(mesh);
   dummy.scale.set(1,1,1);dummy.rotation.set(0,0,0);
