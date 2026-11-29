@@ -4,7 +4,7 @@
 // geometry and half-block openings. The generated reservoir itself is fixed.
 const EPS=1e-6,DIRS=[[1,0],[-1,0],[0,1],[0,-1]],key=(x,y)=>x+','+y;
 export const MAX_RESERVOIR_RUNS=12000;
-export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX_RESERVOIR_RUNS,touch=()=>{}}){
+export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX_RESERVOIR_RUNS,touch=()=>{},canSeed=()=>true}){
  const samples=new Map(),runCache=new Map(),byHead=new Map(),filled=new Map(),cells=[];
  let visits=0,limited=false;
  const sample=(x,y)=>{
@@ -28,7 +28,7 @@ export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX
  const intersects=(a,b)=>Math.min(a.hi,b.hi)-Math.max(a.lo,b.lo)>EPS;
  function seed(wx,wy,dx,dy){
   const w=sample(wx,wy),d=sample(dx,dy);
-  if(!wet(w)||!d||wet(d)||d.height>=w.water-EPS)return;
+  if(!wet(w)||!d||wet(d)||d.height>=w.water-EPS||!canSeed(wx,wy,dx,dy))return;
   touch(wx,wy);touch(dx,dy);
   const source=runs(wx,wy,w.water);if(!source.length)return;
   for(const r of runs(dx,dy,w.water)){

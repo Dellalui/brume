@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {normalizeGeneration,primeNaturalTerrain} from '../dist/terrain-generator.mjs';
+import {deriveLiquids,liquidVolumeAt,createLiquidCache} from '../dist/liquid-flow.mjs';
+import {naturalWaterOccupancy,clipNaturalWaterRects} from '../dist/natural-water-occupancy.mjs';
+import {naturalWaterMesh,createNaturalOceanMaterial} from '../dist/natural-water.mjs';
+import {liquidMediumAt} from '../dist/liquid-medium.mjs';
+import {blockObject} from '../dist/construction.mjs';
+const m=W.newMap('displacement','Displacement',32,32);W.prepareBlocks(m);m.objects=[];
+m.terrainGenerator=normalizeGeneration({version:5,seed:'displacement',vegetation:0});
+primeNaturalTerrain(m,0,0,32,32,i=>{const x=i%32,y=Math.floor(i/32),wet=x>=8&&x<12&&y>=8&&y<12,dryLow=x===12&&y===10;return {height:wet?3:dryLow?5:8,water:wet?6:null,material:'grass',biome:wet?'lake':'plains',tint:'#ffffff',temperature:.5,humidity:.5,erosion:.5,continentalness:.2,mountain:0,drainage:0};});
+const rects=[{x:8,y:8,w:4,d:4,height:3,water:6}],material=createNaturalOceanMaterial();
+const area=()=>{
+ const mesh=naturalWaterMesh(clipNaturalWaterRects(rects,naturalWaterOccupancy(m)),8,8,material);
+ const p=mesh.geometry.attributes.position;let a=0;
+ for(let i=0;i<p.count;i+=3)a+=Math.abs((p.getX(i+1)-p.getX(i))*(p.getZ(i+2)-p.getZ(i))-(p.getZ(i+1)-p.getZ(i))*(p.getX(i+2)-p.getX(i)))/2;
+ mesh.geometry.dispose();return a;
+};
+const near=(a,b)=>assert(Math.abs(a-b)<1e-5,`${a} != ${b}`);
+near(area(),16);
+const solid=blockObject('sand',9.2,9.3,5,1,1,1,0,'fractional');m.objects.push(solid);m.buildRevision=1;
+near(area(),15);assert(!liquidMediumAt(m,W,deriveLiquids(m,W),9.6,9.7,5.5));assert(liquidMediumAt(m,W,deriveLiquids(m,W),8.5,8.5,5.5));
+solid.facing=Math.PI/4;m.buildRevision++;near(area(),15);
+m.objects=[];m.buildRevision++;near(area(),16);
+// An ordinary block cannot seed a neighbouring naturally dry lowland.
+W.setBlock(m,12,10,6,'stone');assert.equal(deriveLiquids(m,W).reservoir?.runs||0,0);
+W.setBlock(m,12,10,6,null);assert.equal(deriveLiquids(m,W).reservoir?.runs||0,0);
+W.digGround(m,12,10);const get=createLiquidCache(),f=get(m,W,'mj');assert(f.reservoir.runs>0);
+W.setBlock(m,12,10,4,'sand');W.setBlock(m,12,10,5,'sand');assert.equal(get(m,W,'mj').reservoir.runs,0);
+assert(!liquidMediumAt(m,W,get(m,W,'mj'),12.5,10.5,5.5));
+const pool=W.newMap('source','Source',32,32);W.prepareBlocks(pool);pool.objects=[blockObject('water',15,15,0,1,1,1,0,'source')];
+assert.equal(deriveLiquids(pool,W).sourceCount,1);
+W.setBlock(pool,15,15,0,'sand');assert.equal(deriveLiquids(pool,W).cells.length,0);
+W.setBlock(pool,15,15,0,null);assert.equal(deriveLiquids(pool,W).sourceCount,1);
+W.setBlock(pool,15,15,0,'sand',.5);const half=deriveLiquids(pool,W);assert(half.cells.some(b=>b.source&&b.z===.5&&b.h===.5));assert(!liquidVolumeAt(half,15.5,15.5,.25));
+material.userData.oceanNormalTexture?.dispose();material.dispose();
+console.log('PASS: exact fractional/rotated lake footprints, real bank opening, dam displacement, buried source and partial solid overlap.');

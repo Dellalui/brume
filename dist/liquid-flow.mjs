@@ -1,5 +1,5 @@
 import {deriveReservoirFlood} from './reservoir-flood.mjs';
-import {hasGeneratedTerrain,generatedGroundValue} from './terrain-generator.mjs';
+import {hasGeneratedTerrain,generatedGroundValue,naturalTerrainAt} from './terrain-generator.mjs';
 import {NATURAL_WATER_LEVEL} from './water-reflection.mjs';
 import {createLiquidRuns,liquidBoundary,settleLiquidVolumes,liquidTriangleHeight} from './liquid-volume.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
@@ -28,12 +28,12 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
  // Off-grid or rotated sources keep their editable shape instead of being
  // silently snapped or replacing solid geometry.
  for(const o of map.objects||[]){
-  if(o.visible===false||o.open&&W.isDoor?.(o))continue;
+  if(o.visible===false||!visible(o.group,o.secret)||o.open&&W.isDoor?.(o))continue;
   const liquid=o.type==='block'&&isLiquid(o.material),structural=o.type==='block'||o.type==='build_door'||W.isSegment(o);
   if(!structural)continue;
   const b=W.bounds(o),z=W.elevation(o,map),h=o.height||1;
   if(![b.x,b.y,b.w,b.h,z,h].every(Number.isFinite)||h<=0)continue;
-  const bounds={x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h,z,h};
+  const bounds={x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h,z,h,solid:!liquid};
   const grid=aligned(b.x)&&aligned(b.y)&&aligned(b.w)&&aligned(b.h)&&aligned(z*2)&&aligned(h*2)&&aligned((o.facing||0)/(Math.PI/2));
   const finite=liquid&&grid&&o.liquidMode==='volume'&&visible(o.group,o.secret);
   // Broad footprint bins keep collision queries local. Rotated walls use
@@ -48,31 +48,52 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
     for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o,finite);
   }else irregular.push({x:o.x,y:o.y,z,h,kind:o.material,w:o.w,d:o.d,angle:o.facing||0,source:true,object:o,style:normalizeLiquidStyle(o.material,o.liquidStyle)});
  }
- const generated=hasGeneratedTerrain(map),spillEdits=generated?new Set([...Object.keys(map.ground||{}),...Object.keys(map.blocks||{})]):null;
+ const generated=hasGeneratedTerrain(map),spillEdits=generated?new Set(Object.keys(map.ground||{})):null;
  if(!sources.length&&!irregular.length&&!finiteSources.length&&!spillEdits?.size)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
- const sourceSlots=createLiquidRuns(sources),finiteSlots=createLiquidRuns(finiteSources);
- sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
+ const solidColumns=new Map(),groundCache=new Map();
+ const ground=(x,y)=>{const k=col(x,y);if(!groundCache.has(k))groundCache.set(k,W.groundAt(map,x,y));return groundCache.get(k);};
  const blockedSpans=(x,y)=>{
   const k=col(x,y);
   if(!columns.has(k)){
-   const spans=Object.entries(map.blocks?.[k]||{}).filter(([,kind])=>W.BLOCKS[kind]).map(([base])=>[+base,+base+W.blockSize(map,x,y,+base)]);
-   for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS)spans.push([b.z,b.z+b.h]);
-   columns.set(k,spans);
+   const spans=[],solids=[];
+   for(const [base,kind]of Object.entries(map.blocks?.[k]||{}))if(W.BLOCKS[kind]&&visible(map.blockGroups?.[k+','+base])){const s=[+base,+base+W.blockSize(map,x,y,+base)];spans.push(s);if(W.BLOCKS[kind].solid)solids.push(s);}
+   for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS){const s=[b.z,b.z+b.h];spans.push(s);if(b.solid)solids.push(s);}
+   columns.set(k,spans);solidColumns.set(k,solids);
   }
   return columns.get(k);
  };
- const terrainEmpty=(x,y,z)=>{touch(x,y);return active(x,y)&&z>=minBlockHeight(map)-EPS&&z+.5<=maxBlockHeight(map)+EPS&&z>=W.groundAt(map,x,y)-EPS&&!blockedSpans(x,y).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z)};
+ // Do not emit from half-cells occupied by solid material. Keep the
+ // source record itself in the save so undo and partial cuts remain exact.
+ function displace(list){
+  const free=[];
+  for(const b of list){
+   blockedSpans(b.x,b.y);const solid=solidColumns.get(col(b.x,b.y));
+   let start=null;
+   for(let z=b.z;z<=b.z+b.h+EPS;z+=.5){
+    const open=z<b.z+b.h-EPS&&z>=ground(b.x,b.y)-EPS&&!solid.some(([lo,hi])=>z<hi-EPS&&Math.min(z+.5,b.z+b.h)>lo+EPS);
+    if(open&&start===null)start=z;
+    if(!open&&start!==null){free.push({...b,z:start,h:Math.min(z,b.z+b.h)-start});start=null;}
+   }
+  }
+  list.length=0;list.push(...free);
+ }
+ displace(sources);displace(finiteSources);
+ const sourceSlots=createLiquidRuns(sources),finiteSlots=createLiquidRuns(finiteSources);
+ sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
+ const terrainEmpty=(x,y,z)=>{touch(x,y);return active(x,y)&&z>=minBlockHeight(map)-EPS&&z+.5<=maxBlockHeight(map)+EPS&&z>=ground(x,y)-EPS&&!blockedSpans(x,y).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z)};
  const naturalColumns=new Map(),naturalAt=(x,y)=>{
   const k=col(x,y);if(!naturalColumns.has(k))naturalColumns.set(k,generatedGroundValue(map,x,y));return naturalColumns.get(k);
  };
- const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
+ const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,canSeed:(wx,wy,dx,dy)=>spillEdits.has(col(dx,dy))&&naturalAt(dx,dy).height<naturalTerrainAt(map,dx,dy).height-EPS,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
  const spillSlots=spill?createLiquidRuns(spill.cells):null;
  const naturalOccupied=(x,y,z)=>{if(!generated)return false;const g=naturalAt(x,y);return g.water!==null&&z<g.water-EPS&&z+.5>g.height+EPS;};
  const fluidEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!spillSlots?.at(x,y,z)&&!naturalOccupied(x,y,z);
  // A source only enters the propagation queue if it can actually emit
  // into an adjacent half-cell. Keep every occupied source in the index
  // for collision, picking, editing and future recomputation after cuts.
- const legacyEmpty=(x,y,z)=>fluidEmpty(x,y,z)&&!finiteSlots.at(x,y,z);
+ // Static outlet probes are repeated for most neighbouring flow cells.
+ const openCache=new Map();
+ const legacyEmpty=(x,y,z)=>{const k=slot(x,y,z);if(openCache.has(k))return openCache.get(k);const open=fluidEmpty(x,y,z)&&!finiteSlots.at(x,y,z);openCache.set(k,open);return open;};
  const empty=(x,y,z)=>legacyEmpty(x,y,z)&&!slots.has(slot(x,y,z));
  const open=legacyEmpty;
  for(const b of sources){
@@ -396,13 +417,13 @@ function outsideRemovalDependencies(c,map,W,edit){
  const generated=hasGeneratedTerrain(map),samples=new Map();
  const sample=(x,y)=>{const k=col(x,y);if(!samples.has(k))samples.set(k,W.activeCell(map,x,y)?generatedGroundValue(map,x,y):null);return samples.get(k);};
  const wet=g=>g&&Number.isFinite(g.water)&&g.height<g.water-EPS;
- const seed=(a,b)=>wet(a)&&b&&!wet(b)&&b.height<a.water-EPS;
+ const seed=(a,b,x,y)=>wet(a)&&b&&!wet(b)&&b.height<a.water-EPS&&Number.isFinite(map.ground?.[col(x,y)])&&b.height<naturalTerrainAt(map,x,y).height-EPS;
  for(const k of keys){
   const [x,y]=k.split(',').map(Number);
   if(!Number.isInteger(x)||!Number.isInteger(y)||c.dependencies.has(k))return false;
   // Changes at a previously unvisited bank can create a new independent
   // flood. Existing explored or potentially blocked banks are in deps.
-  if(generated){const a=sample(x,y);for(const [dx,dy]of SIDES){const b=sample(x+dx,y+dy);if(seed(a,b)||seed(b,a))return false;}}
+  if(generated){const a=sample(x,y);for(const [dx,dy]of SIDES){const b=sample(x+dx,y+dy);if(seed(a,b,x+dx,y+dy)||seed(b,a,x,y))return false;}}
  }
  return true;
 }
