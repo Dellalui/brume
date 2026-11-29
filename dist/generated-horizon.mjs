@@ -63,5 +63,5 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
   }
   flush(len);
  }
- return {rects,tiles,walls,chunks};
+ return {rects,tiles,walls,chunks,generationVersion:map.terrainGenerator.version};
 }

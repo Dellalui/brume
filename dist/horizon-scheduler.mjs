@@ -35,7 +35,9 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   w.onerror=fail;w.onmessageerror=fail;
   w.onmessage=({data})=>{
    if(worker!==w||!pending||data.id!==pending.id)return;
-   if(data.error||!data.plan){fail();return;}
+   // Never replace valid procedural terrain with a flat or obsolete plan.
+   // Older cached workers may silently treat an unknown generator as flat.
+   if(data.error||!data.plan||data.plan.generationVersion!==pending.generationVersion){fail();return;}
    ready={...pending,plan:data.plan};pending=null;completed++;onReady();
   };
   return worker;
@@ -58,7 +60,7 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   }
   if(key!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region,key};const visual=region.terrainView||region;
+   pending={id:++serial,region,key,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
    try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }

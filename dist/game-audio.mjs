@@ -1,3 +1,4 @@
+import {moduleWorkerURL} from './module-worker-url.mjs';
 import {audioPreferences,spatialSound} from './impact-feedback.mjs';
 import {IMPACT_PROFILES,IMPACT_SAMPLE_RATE,renderImpactSample,renderImpactBank,impactHearing,impactSoundEvent,SOUND_SIZE_INFO} from './impact-samples.mjs';
 // Original procedural sounds. One shared noise buffer; native audio nodes
@@ -49,7 +50,7 @@ export function materialSound(material,category,remove=false){
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const level=n=>Number.isFinite(n)?clamp(n,0,1):1;
-export function createGameAudio({settings={},createContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null},createImpactWorker=()=>typeof Worker==='undefined'?null:new Worker(new URL('./impact-sound-worker.mjs',import.meta.url),{type:'module'})}={}){
+export function createGameAudio({settings={},createContext=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C?new C():null},createImpactWorker=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('impact-sound-worker.mjs'),{type:'module'})}={}){
  let prefs=audioPreferences(settings),ctx=null,master=null,effectsBus=null,ambienceBus=null,noise=null,failed=false,nextAmbient=0,paused=false,started=0,skipped=0;
  const voices=new Set(),loops=new Map(),cooldowns=new Map(),variantIndex=new Map();let worker=null,pcmBank=null,sampleBank=null,backup=null,workerFailed=false,disposed=false;
  function installBank(){

@@ -1,6 +1,7 @@
 """Give each Pages build a coherent set of browser module/cache URLs."""
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -16,10 +17,21 @@ def version_site(dist: Path, revision: str):
     # module in the main browser graph gets exactly one URL per deployment.
     # A query on bootstrap alone would leave editor.mjs and its imports cached.
     imports = {}
-    for p in sorted(dist.rglob("*")):
-        if p.is_file() and p.suffix in (".mjs", ".js"):
-            url = "./" + p.relative_to(dist).as_posix()
-            imports[url] = url + "?v=" + revision
+    modules = sorted(p for p in dist.rglob("*")
+                     if p.is_file() and p.suffix in (".mjs", ".js")
+                     and p.relative_to(dist).parts[0] != "_workers")
+    for p in modules:
+        url = "./" + p.relative_to(dist).as_posix()
+        imports[url] = url + "?v=" + revision
+    # Dedicated workers do not inherit the document import map. A query
+    # on the worker entry alone would still load stale, unversioned static
+    # imports (terrain-generator, world, etc.). Isolate the entire graph
+    # under an immutable revision path, keeping relative imports intact.
+    worker_root = dist / "_workers" / revision
+    for p in modules:
+        target = worker_root / p.relative_to(dist)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, target)
     for required in ("./bootstrap.mjs", "./editor.mjs", "./canvas-hud.mjs", "./workspace-ui.mjs"):
         if required not in imports:
             raise ValueError("Missing module: " + required)

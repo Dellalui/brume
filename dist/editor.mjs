@@ -1,3 +1,4 @@
+import {moduleWorkerURL} from './module-worker-url.mjs';
 import {ensureTreeTypes,saveTreeType,makeTreeItem,advanceTreeSequence} from './tree-types.mjs';
 import {applyTreePlanting,treePlantingPlan} from './tree-neighbors.mjs';
 import {createTreePreviewCache} from './tree-preview-cache.mjs';
@@ -72,7 +73,7 @@ const groupOf=o=>map().groups.find(g=>g.id===o.group),locked=o=>o.locked||groupO
 let effectListWorld=null,effectListKey='';
 let creativeAimDirty=false,creativeResume=false;
 let buildTab='catalog',effectClock=null,zoneStart=null,zoneEnd=null,blockClipboard=null,skipBlockContext=false;
-const pathSync=createPathSync();let pathRevision=0,pathWorker=null,pathRequest=0,pathCallback=null,pathPending=false;try{if(typeof Worker!=='undefined')pathWorker=new Worker('./path-worker.mjs',{type:'module'})}catch{}
+const pathSync=createPathSync();let pathRevision=0,pathWorker=null,pathRequest=0,pathCallback=null,pathPending=false;try{if(typeof Worker!=='undefined')pathWorker=new Worker(moduleWorkerURL('path-worker.mjs'),{type:'module'})}catch{}
 function cancelPath(){pathRequest++;pathCallback=null;pathPending=false;pathWorker?.postMessage({cancel:true})}
 function pathKey(id,p){return id+':'+W.cellKey(p.x,p.y)+':'+(p.z??'auto')}
 function requestPath(o,dest,callback){let id=++pathRequest;pathCallback=callback;if(!pathWorker){callback(W.findPath(map(),o,dest));return}const state=pathSync.prepare(map());pathRevision=state.revision;pathWorker.postMessage({...state,id,actor:collisionObject(o),destination:dest})}

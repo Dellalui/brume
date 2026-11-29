@@ -15,13 +15,13 @@ const scheduler=createHorizonScheduler(()=>worker={postMessage(data){this.messag
 assert.equal(scheduler.select(opts,a,512).region,a);
 assert.equal(scheduler.select(opts,b,512).region,a);
 assert.equal(scheduler.select(opts,c,512).region,a);assert.equal(posts,1);
-const plan={test:true};worker.onmessage({data:{id:worker.message.id,plan}});assert.equal(notified,1);
+const plan={test:true,generationVersion:1};worker.onmessage({data:{id:worker.message.id,plan}});assert.equal(notified,1);
 const result=scheduler.select(opts,c,512);assert.equal(result.region,b);assert.equal(result.plan,plan);assert.equal(posts,2);
 const old=worker;opts.terrainEpoch++;assert.equal(scheduler.select(opts,c,512).region,b);assert(!old.dead,'near revision must not restart worker');
 W.digGround(map,x+240,y,.5);opts.terrainEpoch++;
-old.onmessage({data:{id:old.message.id,plan:{stale:true}}});
+old.onmessage({data:{id:old.message.id,plan:{stale:true,generationVersion:1}}});
 const next=scheduler.select(opts,c,512);assert.equal(next.plan,null);assert.equal(next.region,b);assert.equal(posts,3);
-old.onmessage({data:{id:old.message.id,plan:{fresh:true}}});assert.equal(scheduler.select(opts,c,512).region,c);
+old.onmessage({data:{id:old.message.id,plan:{fresh:true,generationVersion:1}}});assert.equal(scheduler.select(opts,c,512).region,c);
 scheduler.dispose();
 // A ready worker result must remain staged until all incoming chunks are
 // prepared; no extra worker request or region change during staging.
@@ -51,6 +51,18 @@ worker.onmessage({data:{id:worker.message.id,plan}});
 concurrent.select(opts,c,512,publish,pending);
 assert.deepEqual(events,['pending','publish']);
 concurrent.dispose();
+// Simulate an old cached worker that thinks the procedural map is flat.
+const incompatible=createHorizonScheduler(()=>worker={postMessage(data){this.message=data},terminate(){this.dead=true}});
+incompatible.select(opts,a,512);
+incompatible.select(opts,b,512);
+const obsolete=worker;
+obsolete.onmessage({data:{id:obsolete.message.id,plan:{rects:[],tiles:[],walls:[],chunks:0}}});
+assert(obsolete.dead);
+const fallback=incompatible.select(opts,b,512);
+assert.equal(fallback.region,b);
+assert.equal(fallback.plan,null,'use current synchronous generator, never publish old worker output');
+assert.equal(incompatible.stats().horizonWorkerFallbacks,1);
+incompatible.dispose();
 const grid=[];for(let cy=-2;cy<=2;cy++)for(let cx=-2;cx<=2;cx++)grid.push(cx+','+cy);
 const wave=orderChunkWaves(grid,8,8,0,-1);
 assert.deepEqual(wave.slice(0,2),['0,0','0,-1']);
