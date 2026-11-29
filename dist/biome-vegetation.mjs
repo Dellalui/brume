@@ -3,6 +3,7 @@ import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
 import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
@@ -75,6 +76,33 @@ function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon){
   }
  }
  return horizon&&sites.length>HORIZON_FOREST_SITE_LIMIT*2?sampleForestPatches(sites,origin,HORIZON_FOREST_SITE_LIMIT*2):sites;
+}
+// Immutable terrain-worker candidates: invalidate only actual blocked sites.
+export function createVegetationDependencyKey(){
+ const indices=new WeakMap();let checks=0,hits=0;
+ const keyFor=(map,terrainKey,candidates,origin,radius)=>{
+  if(!Array.isArray(candidates))return terrainKey+'|'+structuralBuildRevision(map)+'|'+(map.blockRevision||0);
+  let index=indices.get(candidates);
+  if(!index){
+   const cells=new Set(),grid=new Map();
+   for(const s of candidates){const cell=forestCellKey(s.x,s.y),g=Math.floor(s.x/GRID)+','+Math.floor(s.y/GRID);cells.add(cell);if(!grid.has(g))grid.set(g,new Set());grid.get(g).add(cell);}
+   index={cells,grid,last:null};indices.set(candidates,index);
+  }
+  const stamp=JSON.stringify([structuralBuildRevision(map),map.blockRevision||0,origin.x,origin.y,radius,terrainKey]),old=index.last;
+  if(old?.map===map&&old.stamp===stamp&&old.objects===map.objects&&old.ground===map.ground&&old.floor===map.floor&&old.blocks===map.blocks)return old.key;
+  checks++;
+  const blocked=new Set(),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius;
+  for(const o of map.objects||[]){
+   if(!['block','tree','build_door','stairs','wall'].includes(o.type)||o.naturalTreeSite)continue;
+   const a=Math.max(x0,o.x),b=Math.min(x1,o.x+(o.w||1)),c=Math.max(y0,o.y),d=Math.min(y1,o.y+(o.d||1));if(b<=a||d<=c)continue;
+   for(let j=Math.floor(c/GRID);j<=Math.floor(d/GRID);j++)for(let i=Math.floor(a/GRID);i<=Math.floor(b/GRID);i++)for(const cell of index.grid.get(i+','+j)||[])blocked.add(cell);
+  }
+  for(const [dict,ground]of [[map.ground,true],[map.floor,false],[map.blocks,false]])for(const k of Object.keys(dict||{}))if(index.cells.has(k)&&(ground?dict[k]!==undefined:!!dict[k]))blocked.add(k);
+  const key=terrainKey+'|blocked:'+JSON.stringify([...blocked].sort());
+  if(old?.map===map&&old.key===key)hits++;
+  index.last={map,stamp,key,objects:map.objects,ground:map.ground,floor:map.floor,blocks:map.blocks};return key;
+ };
+ keyFor.stats=()=>({vegetationDependencyChecks:checks,vegetationDependencyHits:hits});return keyFor;
 }
 export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000,horizon=false){
  const iterator=filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon);let next;

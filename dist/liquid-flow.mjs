@@ -360,12 +360,15 @@ export function* liquidMeshSectors(result,include=()=>true,slice=32,sectorSize=1
   yield liquidMeshData(result,()=>true,slice,sectorSize,sector);
  }
 }
-// Preserve render caches when an unrelated edit leaves natural spill unchanged.
-function sameNaturalSpill(a,b){
- return a&&b&&!a.sourceCount&&!b.sourceCount&&!a.irregular.length&&!b.irregular.length&&
-  a.cells.length===b.cells.length&&a.limited===b.limited&&
-  JSON.stringify(a.reservoir??null)===JSON.stringify(b.reservoir??null)&&
-  a.cells.every((c,i)=>{const d=b.cells[i];return c.naturalSpill&&d.naturalSpill&&c.x===d.x&&c.y===d.y&&c.z===d.z&&c.h===d.h&&c.spillTop===d.spillTop&&c.reservoirHead===d.reservoirHead});
+// Preserve the near/far meshes when an exact solve returns identical water.
+function sameLiquidResult(a,b){
+ if(!a||!b||a.cells.length!==b.cells.length||a.irregular.length!==b.irregular.length)return false;
+ const sameRecord=(x,y)=>{
+  const keys=Object.keys(x);if(keys.length!==Object.keys(y).length)return false;
+  return keys.every(k=>Object.hasOwn(y,k)&&(k==='style'?JSON.stringify(x[k])===JSON.stringify(y[k]):x[k]===y[k]));
+ };
+ const metadata=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='cells'&&k!=='irregular'));
+ return JSON.stringify(metadata(a))===JSON.stringify(metadata(b))&&a.cells.every((v,i)=>sameRecord(v,b.cells[i]))&&a.irregular.every((v,i)=>sameRecord(v,b.irregular[i]));
 }
 // A fixed solid addition outside the visited fluid and its outlet-search
 // halo cannot change an unlimited ordinary source flow. Finite volumes,
@@ -386,7 +389,7 @@ function outsideSourceDependencies(c,added,W){
  });
 }
 export function createLiquidCache(){
- const cache=new WeakMap();let solves=0,remoteReuses=0;
+ const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0;
  const get=(map,W,mode,edit=null)=>{
   const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
@@ -400,8 +403,9 @@ export function createLiquidCache(){
   if(remote)remoteReuses++;if(!reuse)solves++;
   const next=reuse?c.result:deriveLiquids(map,W,mode);
   // Never reuse across replaced chunks, visibility contexts or map geometry.
-  const stableSpill=hasGeneratedTerrain(map)&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&next.cells.length>0&&sameNaturalSpill(c.result,next);
-  const result=stableSpill?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),sourceBins:result===c?.result?c.sourceBins:sourceDependencyBins(result),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const stableResult=!reuse&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
+  if(stableResult)stableResults++;
+  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),sourceBins:result===c?.result?c.sourceBins:sourceDependencyBins(result),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
- get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses});return get;
+ get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults});return get;
 }
