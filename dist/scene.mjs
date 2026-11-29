@@ -1,6 +1,6 @@
 import {createGpuTimer} from './gpu-timer.mjs';
 import {createChunkWorkerPool} from './chunk-worker-pool.mjs';
-import {installNaturalChunk} from './chunk-worker-data.mjs';
+import {canRetainChunkPreparation,installNaturalChunk} from './chunk-worker-data.mjs';
 import {createSurfacePreflight} from './surface-preflight.mjs';
 import {createSurfaceSectors,nearSurfaceSpecs,surfaceSetKey} from './surface-sectors.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
@@ -24,7 +24,7 @@ import {createRenderRegion} from './render-region.mjs';
 import {createReliefStream} from './relief-stream.mjs';
 import {createReliefSectorPlans} from './relief-sector-plans.mjs';
 import {createReliefWorkerClient} from './relief-worker-client.mjs';
-import {indexGroundEdits,groundChunkDescriptor} from './ground-rectangles.mjs';
+import {indexGroundEdits,patchGroundEditIndex,groundChunkDescriptor} from './ground-rectangles.mjs';
 import * as T from './vendor/three.module.min.js';
 import {perspectiveCamera,sweepCameraMotion} from './navigation.mjs';
 import * as W from './world.mjs';
@@ -50,7 +50,7 @@ import {liquidVertexHeader,liquidFragmentHeader,liquidVertexAssign,liquidColorSh
 import {createGroundMarkers} from './ground-markers.mjs';
 import {createBufferSizer} from './render-size.mjs';
 import {createSpriteResidency} from './sprite-residency.mjs';
-import {accelerateInstancePicking} from './instance-picking.mjs';
+import {accelerateInstancePicking,acceleratePlanePicking} from './instance-picking.mjs';
 import {routeMarkers,routeMarkerGeometry} from './path-markers.mjs';
 import {reliefPlan,reliefSignature,reliefHitCell} from './relief-batches.mjs';
 import {forestDrawTriangles} from './forest-clusters.mjs';
@@ -382,7 +382,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
     if(entry?.signature===signature)continue;
     if(entry){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade)}
     let geometry=earthWallGeometries.get(dir);if(!geometry){geometry=earthWallGeometry(cells[0].dx,cells[0].dy);earthWallGeometries.set(dir,geometry)}
-    const mesh=accelerateInstancePicking(new T.InstancedMesh(geometry,blockMaterial('dirt').side,cells.length));mesh.userData.earth=true;mesh.position.set(ox,0,oy);
+    const mesh=acceleratePlanePicking(new T.InstancedMesh(geometry,blockMaterial('dirt').side,cells.length));mesh.userData.earth=true;mesh.position.set(ox,0,oy);
     dummy.rotation.set(0,0,0);
     for(let i=0;i<cells.length;i++){const b=cells[i];dummy.position.set(b.x-ox,b.z,b.y-oy);dummy.scale.set(1,b.h,1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
     dummy.scale.set(1,1,1);mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;mesh.castShadow=true;mesh.computeBoundingSphere();reliefGroup.add(mesh);
@@ -575,15 +575,28 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   return job.forestCursor===job.forestModels.length;
  }
  function prepareIncomingGround(opts,region,plan,key){
-  const map=opts.map,revision=JSON.stringify([opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.width,map.height,map.environment?.season,map.terrainGenerator]);
-  if(incomingGround?.map!==map||incomingGround.key!==key||incomingGround.revision!==revision||incomingGround.region!==region||incomingGround.chunks!==map.chunks||incomingGround.ground!==map.ground||incomingGround.floor!==map.floor||incomingGround.generator!==map.terrainGenerator){
+  const map=opts.map,revision=JSON.stringify([opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.width,map.height,map.environment?.season,map.terrainGenerator]),
+   context=JSON.stringify([map.width,map.height,map.environment?.season,map.terrainGenerator]);
+  const same=incomingGround?.map===map&&incomingGround.key===key&&incomingGround.region===region&&incomingGround.chunks===map.chunks&&incomingGround.ground===map.ground&&incomingGround.floor===map.floor&&incomingGround.generator===map.terrainGenerator&&incomingGround.context===context;
+  const editing=localReliefEdit?.map===map&&localReliefEdit.to===opts.terrainEpoch&&localReliefEdit.manualRemoval;
+  if(same&&incomingGround.revision!==revision&&canRetainChunkPreparation(incomingGround,map,opts.terrainEpoch,localReliefEdit)){
+   // Keep submitted/ready worker results. Their sampled halo is unchanged.
+   patchGroundEditIndex(map,incomingGround.edits,localReliefEdit.changes.groundColumns||[]);
+   Object.assign(incomingGround,{revision,epoch:opts.terrainEpoch,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,surfaceSpecs:null,nearForest:null});
+   // Staged mesh and vegetation plans include current solids; revalidate
+   // them later, without throwing away the already sampled terrain.
+  }
+  if(!same||incomingGround.revision!==revision){
    const candidates=[...region.chunks].filter(id=>!renderRegion?.chunks.has(id)||!terrainChunks.has(id));
    const forward=camera.getWorldDirection(new T.Vector3());
    const ids=orderChunkWaves(candidates,camera.position.x,camera.position.z,forward.x,forward.z);
    cancelGroundWarm();chunkWorkers.cancel();discardPreparedForestModels();
-   incomingGround={map,key,revision,region,chunks:map.chunks,ground:map.ground,floor:map.floor,generator:map.terrainGenerator,ids,cursor:0,edits:indexGroundEdits(map),parallelDone:new Set()};
+   incomingGround={map,key,revision,context,epoch:opts.terrainEpoch,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,region,chunks:map.chunks,ground:map.ground,floor:map.floor,generator:map.terrainGenerator,ids,cursor:0,edits:indexGroundEdits(map),parallelDone:new Set()};
   }
   const job=incomingGround;
+  // Local edits have priority over unrelated incoming geometry. Resume
+  // the exact same job on the next frame that does not edit the world.
+  if(editing)return false;
   if(job.cursor>=job.ids.length)return finishIncomingSurfaces(opts,region,plan,key,job);
   // A single 16x16 chunk is the smallest preparation unit. If the previous
   // render was expensive, leave one or two frames free before doing more.
@@ -690,7 +703,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
     if(!mesh||mesh.instanceMatrix.count<list.length){
      if(mesh){terrainGroup.remove(mesh);mesh.dispose();mesh.geometry.dispose()}
      const geo=terrainGeo.clone();geo.setAttribute('surfaceGroundType',new T.InstancedBufferAttribute(new Float32Array(capacity),1));
-     mesh=accelerateInstancePicking(new T.InstancedMesh(geo,floorMaterial,capacity));mesh.userData.groundChunk=true;mesh.userData.aerialPick=pickOnly;mesh.layers.set(pickOnly?1:0);mesh.receiveShadow=!pickOnly;terrainGroup.add(mesh);
+     mesh=acceleratePlanePicking(new T.InstancedMesh(geo,floorMaterial,capacity));mesh.userData.groundChunk=true;mesh.userData.aerialPick=pickOnly;mesh.layers.set(pickOnly?1:0);mesh.receiveShadow=!pickOnly;terrainGroup.add(mesh);
     }
     mesh.position.set(anchorX,0,anchorY);mesh.castShadow=!pickOnly&&hasGeneratedTerrain(map);mesh.count=list.length;const types=mesh.geometry.attributes.surfaceGroundType,white=seasonColor('#ffffff',map.environment?.season),plain=new T.Color('#ffffff');
     for(let i=0;i<list.length;i++){const p=list[i];dummy.position.set(p.x+p.w/2-anchorX,p.height,p.y+p.d/2-anchorY);dummy.scale.set(p.w,1,p.d);dummy.rotation.set(0,0,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(!pickOnly)mesh.setColorAt(i,p.biome?new T.Color(p.tint):p.type===1?new T.Color(p.paint):p.type>=2?plain:white);types.setX(i,p.type)}

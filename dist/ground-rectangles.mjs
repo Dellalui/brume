@@ -10,6 +10,18 @@ export function indexGroundEdits(map){
  }
  return index;
 }
+// A verified excavation changes only these sparse height keys. The
+// index also contains paint keys, so never erase an independently painted cell.
+export function patchGroundEditIndex(map,index,columns){
+ for(const k of columns){
+  const [x,y]=k.split(',').map(Number),id=Math.floor(x/16)+','+Math.floor(y/16);
+  let entries=index.get(id);
+  if(Object.hasOwn(map.ground||{},k)||Object.hasOwn(map.floor||{},k)){
+   if(!entries)index.set(id,entries=new Set());entries.add(k);
+  }else if(entries){entries.delete(k);if(!entries.size)index.delete(id);}
+ }
+ return index;
+}
 export function groundChunkDescriptor(map,cx,cy,index,previous){
  const x=cx*16,y=cy*16,w=Math.min(16,map.width-x),d=Math.min(16,map.height-y);
  if(w<=0||d<=0||!activeCell(map,x,y))return null;
