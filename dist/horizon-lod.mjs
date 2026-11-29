@@ -181,8 +181,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    if(map.terrainGenerator?.version===5){
     if(state&&!state.sectorized)clearTerrain();
     const specs=stagedPlan?.plan===plan&&stagedPlan.key===signature?stagedPlan.specs:plan.packedSectors||horizonSurfaceSpecs(plan,map.environment?.season,radius);
-    surfaces.sync(map,signature,specs);stagedPlan=null;state={map,signature,sectorized:true,vegetationRects:plan.rects};counts.horizonBuilds++;changed=true;
-    Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
+    surfaces.sync(map,signature,specs);stagedPlan=null;state={map,signature,sectorized:true,vegetationRects:plan.rects,vegetationSites:plan.vegetationSites};counts.horizonBuilds++;changed=true;
+    Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tileCount??plan.tiles.length,horizonPlanes:plan.rectCount??plan.rects.length,horizonWalls:plan.wallCount??plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
    }else{
    clearTerrain();state={map,signature};counts.horizonBuilds++;changed=true;
   if(plan.rects.length){
@@ -207,7 +207,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
   }
-  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&state.vegetationRects){if(naturalVegetation.rebuild(map,state.vegetationRects,region.origin,Math.min(radius,320),3000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
+  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,Math.min(radius,320),3000,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
   const proxyStart=profile?performance.now():0;const proxyStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,map.buildRevision,map.objects.length,map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
    const key=horizonProxyKey(opts,region,radius,signature)+'|'+opts.localVideo?.lod;
