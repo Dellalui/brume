@@ -10,6 +10,46 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
   const page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url())});
   await page.goto('http://127.0.0.1:'+server.address().port);
+  // Exercise the actual native settings UI in Chromium. Selecting a
+  // distant option must commit once, not cycle through expensive values.
+  await page.evaluate(async()=>{
+   const {mountSettings}=await import('/dist/canvas-settings.mjs');
+   const dialog=document.createElement('dialog');
+   dialog.style.cssText='width:760px;height:600px;padding:0;overflow:hidden';
+   dialog.innerHTML='<button type="button">Close</button><canvas tabindex="0" style="display:block;width:100%;height:100%"></canvas>';
+   document.body.append(dialog);
+   let value='extreme';globalThis.settingsChanges=[];
+   const menu=mountSettings(dialog,{mj:()=>true,open(){},close(){},bind(){},rows(tab){
+    return tab===3?[{id:'forestLOD',label:'LOD vegetation',type:'choice',value,options:[['extreme','Extreme'],['low','Low'],['normal','Normal'],['high','High'],['max','Maximum']],set(v){value=v;settingsChanges.push(v)}},...Array.from({length:20},(_,i)=>({id:'row'+i,type:'toggle',label:'Row '+i,value:true,set(){}}))]:[];
+   }});
+   globalThis.settingsTest={dialog,menu};menu.show();
+  });
+  await page.keyboard.press('PageDown');await page.keyboard.press('PageDown');
+  const dropdown=page.locator('select[data-settings-choice="forestLOD"]');
+  await dropdown.waitFor({state:'visible'});
+  assert.equal(await dropdown.inputValue(),'extreme');
+  assert.equal(await dropdown.locator('option').count(),5);
+  await dropdown.focus();
+  assert.deepEqual(await page.evaluate(()=>settingsChanges),[]);
+  await dropdown.selectOption('max');
+  assert.deepEqual(await page.evaluate(()=>settingsChanges),['max']);
+  await page.evaluate(()=>settingsTest.menu.draw());
+  assert.equal(await dropdown.inputValue(),'max');
+  await dropdown.dispatchEvent('change');
+  assert.deepEqual(await page.evaluate(()=>settingsChanges),['max']);
+  await page.locator('dialog canvas').focus();
+  for(let i=0;i<12;i++)await page.keyboard.press('ArrowDown');
+  assert.equal(await dropdown.isVisible(),false);
+  for(let i=0;i<12;i++)await page.keyboard.press('ArrowUp');
+  assert.equal(await dropdown.isVisible(),true);
+  await page.keyboard.press('PageDown');assert.equal(await dropdown.isVisible(),false);
+  await page.keyboard.press('PageUp');assert.equal(await dropdown.inputValue(),'max');
+  await page.locator('dialog button').click();assert.equal(await dropdown.isVisible(),false);
+  await page.evaluate(()=>{settingsTest.menu.show()});
+  assert.equal(await dropdown.inputValue(),'max');assert.equal(await dropdown.isVisible(),true);
+  await dropdown.selectOption('low');assert.deepEqual(await page.evaluate(()=>settingsChanges),['max','low']);
+  await page.evaluate(()=>{settingsTest.dialog.close();settingsTest.dialog.remove()});
+  console.log('PASS: native settings dropdown, single selection commit, scroll, tabs and persistence.');
   const metrics=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createSurfaceLibrary}=await import('/dist/surface-textures.mjs');
    const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(256,256);
