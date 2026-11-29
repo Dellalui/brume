@@ -25,6 +25,10 @@ assert.equal(packed.walls.length,1);assert.equal(packed.walls[0].matrices.length
 for(let i=0;i<4;i++){mat.fromArray(packed.walls[0].matrices,i*16);p.set(0,0,1).transformDirection(mat);const {dx,dy}=plan.walls[i];assert(Math.abs(p.x+dx)<1e-6&&Math.abs(p.z+dy)<1e-6)}
 const distant=createSurfaceSectors(parent,{floorMaterial:floor,wallMaterial:wall,waterMaterial:water,wallGeometries:new Map([['0,-1',geo]]),far:true});
 distant.sync(map,'far',[packed]);assert.equal(distant.entries().size,1);assert(distant.entries().values().next().value.value.meshes.some(m=>m.userData.horizonWall));
+const original=distant.entries().values().next().value.value.meshes.filter(m=>m.isInstancedMesh).map(m=>m.instanceMatrix.array.slice());
+const wire=packHorizonSector(horizonSurfaceSpecs(plan,'summer',256)[0],'summer',true,true);wire.signature+=':wire';
+distant.sync(map,'far-wire',[wire]);
+assert.deepEqual(distant.entries().values().next().value.value.meshes.filter(m=>m.isInstancedMesh).map(m=>m.instanceMatrix.array),original,'all four wall directions and ground expand to identical matrices');
 surface.dispose();distant.dispose();assert.equal(parent.children.length,0);floor.dispose();wall.dispose();water.dispose();geo.dispose();
 // Full fixture: V5 streaming must retain unchanged sector mesh objects.
 const world=W.newInfiniteMap('v5-sector-stream','Streaming');W.prepareBlocks(world);const spawn=W.mapSpawn(world);
