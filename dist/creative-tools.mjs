@@ -13,6 +13,7 @@ export const defaultToolConfig=()=>({operation:'fill',size:3,height:1,shape:'box
 export function targetCell(p){
  if(!p||![p.x,p.y,p.z].every(Number.isFinite))return null;
  if(p.block)return{...p.block};
+ if(p.groundCell)return{...p.groundCell};
  const n=p.normal||{x:0,y:0,z:p.ground?1:0};
  return{x:Math.floor(p.x-n.x*.001),y:Math.floor(p.y-n.y*.001),z:Math.floor(p.z-n.z*.001)};
 }
