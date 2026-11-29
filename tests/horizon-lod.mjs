@@ -78,6 +78,15 @@ assert(r.stats().horizonFoliageTriangles>0&&r.stats().horizonFoliageTriangles<=1
 assert.equal(r.stats().horizonBuilds,originalTerrain);
 opts.localVideo.forestLOD='normal';r.render(opts);
 assert.equal(r.stats().horizonFoliageTriangles,originalFoliage);
+// A region shift with unchanged remote geometry preserves the same
+// world-space proxy mesh rather than allocating a new buffer.
+opts.localVideo.forestLOD='extreme';r.render(opts);
+const fixedWood=r.debug().horizon.children.find(m=>m.userData.horizonProxy&&!m.userData.horizonFoliage&&m.geometry.type==='CylinderGeometry'),oldProxyWrites=r.stats().horizonProxyInstanceWrites;
+map.camera.fly.x=x+16;r.render(opts);
+assert(r.debug().horizon.children.includes(fixedWood),'distant wood stays in the same spatial batch');
+assert(r.stats().horizonProxyBatchReuses>0);
+assert.equal(r.stats().horizonProxyInstanceWrites,oldProxyWrites,'unchanged distant geometry needs no transform writes');
+map.camera.fly.x=x;r.render(opts);opts.localVideo.forestLOD='normal';r.render(opts);
 const first=r.stats().horizonBuilds,mesh=r.debug().horizon.children[0];map.camera.angle+=1;r.render(opts);
 assert.equal(r.stats().horizonBuilds,first);assert.equal(r.debug().horizon.children[0],mesh);map.camera.fly.x+=2;r.render(opts);assert.equal(r.stats().horizonBuilds,first,'small motion updates uniforms without rebuilding');
 map.camera.fly.x=x+200;r.render(opts);assert(r.debug().cache.has('far-tree'));assert(r.stats().horizonBuilds>first);
