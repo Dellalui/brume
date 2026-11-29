@@ -1,3 +1,4 @@
+import {retainInstanceSlots} from './forest-clusters.mjs';
 import {createSurfaceSectors,horizonSurfaceSpecs} from './surface-sectors.mjs';
 import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
@@ -98,9 +99,9 @@ function farShapes(map,region,radius,opts,woodCache){
  const inRange=(x,y)=>Math.abs(x-ox)<=radius&&Math.abs(y-oy)<=radius;
  const visible=o=>o.visible!==false&&!o.secret&&(o.opacity??1)>.55&&groups.get(o.group)!==false&&W.levelOf(o)<=Math.max(map.editLevel||0,map.transitionLevel||0)&&!fog.has(W.cellKey(W.center(o).x,W.center(o).y));
  const bins=new Map(),shapes=[],trees=[],foliageTrees=[],fullTrees=[],full=normalizeForestLOD(opts.localVideo?.forestLOD)==='max';
- const addBox=(x,y,z,w,d,h,kind,casts=true,angle=0)=>{
+ const addBox=(x,y,z,w,d,h,kind,casts=true,angle=0,slot)=>{
   if(h<=0||w<=0||d<=0)return;const def=W.BLOCKS[kind]||W.BLOCKS.stone;
-  shapes.push({kind:'box',x,y,z,w,d,h,color:def.side,casts:casts&&def.opaque,angle,dist:Math.hypot(x-ox,y-oy)});
+  shapes.push({kind:'box',x,y,z,w,d,h,color:def.side,casts:casts&&def.opaque,angle,slot,dist:Math.hypot(x-ox,y-oy)});
  };
  for(const [cell,column]of Object.entries(map.blocks||{})){
   const [x,y]=cell.split(',').map(Number);if(!inRange(x+.5,y+.5)||region.cell(x,y)||!W.activeCell(map,x,y)||fog.has(cell))continue;
@@ -116,12 +117,12 @@ function farShapes(map,region,radius,opts,woodCache){
   if(b){b.x0=Math.min(b.x0,x);b.y0=Math.min(b.y0,y);b.x1=Math.max(b.x1,x+1);b.y1=Math.max(b.y1,y+1);b.low=Math.min(b.low,low);b.high=Math.max(b.high,high)}
   else bins.set(k,{x0:x,y0:y,x1:x+1,y1:y+1,low,high,material});
  }
- for(const b of bins.values())addBox((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.low+b.high)/2,b.x1-b.x0,b.y1-b.y0,b.high-b.low,b.material);
+ for(const [k,b]of bins)addBox((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.low+b.high)/2,b.x1-b.x0,b.y1-b.y0,b.high-b.low,b.material,true,0,'column:'+k);
  for(const o of map.objects){
   if(!['tree','block'].includes(o.type)||!visible(o)||region.object(o))continue;
   const p=W.center(o);if(!inRange(p.x,p.y)||!W.activeCell(map,p.x,p.y))continue;
   const z=W.elevation(o,map),dist=Math.hypot(p.x-ox,p.y-oy);
-  if(o.type==='block'&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0));}
+  if(o.type==='block'&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0),'block:'+o.id);}
   if(o.type==='tree')trees.push({o,p,z,dist});
  }
  shapes.sort((a,b)=>a.dist-b.dist);shapes.length=Math.min(shapes.length,MAX_BOXES);
@@ -135,21 +136,21 @@ function farShapes(map,region,radius,opts,woodCache){
   const start=shapes.length,real=validTreeGraph(o.treeGraph);
   const c=Math.cos(o.facing||0),s=Math.sin(o.facing||0),world=(x,y,h)=>new T.Vector3(p.x+x*c-y*s,z+h,p.y+x*s+y*c);
   const color=W.BLOCKS[o.material]?.side||'#69503a',casts=o.shadow!==false;
-  function wood(a,b,r){
+  function wood(a,b,r,edge){
    const d=b.clone().sub(a),h=d.length();if(h<.05)return;
    const mid=a.clone().add(b).multiplyScalar(.5);
-   shapes.push({kind:'wood',x:mid.x,y:mid.z,z:mid.y,w:r,d:r,h,color,casts,rotation:new T.Quaternion().setFromUnitVectors(up,d.normalize())});
+   shapes.push({kind:'wood',slot:'tree:'+o.id+':'+edge,x:mid.x,y:mid.z,z:mid.y,w:r,d:r,h,color,casts,rotation:new T.Quaternion().setFromUnitVectors(up,d.normalize())});
   }
   if(real){
    const graph=o.treeGraph,edges=graph.map((n,i)=>({n,i})).filter(({n,i})=>i>0&&n[6]!=='root').sort((a,b)=>b.n[3]-a.n[3]).slice(0,limit);
-   for(const {n}of edges){const a=graph[n[4]];wood(world(a[0],a[1],a[2]),world(n[0],n[1],n[2]),Math.max(.035,(a[3]+n[3])*.5))}
+   for(const {n,i}of edges){const a=graph[n[4]];wood(world(a[0],a[1],a[2]),world(n[0],n[1],n[2]),Math.max(.035,(a[3]+n[3])*.5),i)}
    // Keep the real leaf layout, including pruned and destroyed branches.
    // A coarse tree never becomes a stack of opaque crown volumes.
    foliageTrees.push({o,p,z,dist});
   }else{
    const h=o.height||4,r=Math.max(.12,o.trunkRadius||.16),w=Math.max(.5,(o.canopy||o.w||1.5)*.5);
-   wood(world(0,0,0),world(0,0,h*.85),r);
-   shapes.push({kind:'crown',x:p.x,y:p.y,z:z+h*.72,w,d:w,h:h*.35,color:'#58743c',casts});
+   wood(world(0,0,0),world(0,0,h*.85),r,'trunk');
+   shapes.push({kind:'crown',slot:'tree:'+o.id+':crown',x:p.x,y:p.y,z:z+h*.72,w,d:w,h:h*.35,color:'#58743c',casts});
   }
   woodCache.set(o,{token,graph:o.treeGraph,real,shapes:shapes.slice(start)});
  }
@@ -243,24 +244,29 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   for(const [k,b]of proxyBatches)if(!bins.has(k)){group.remove(b.mesh);b.mesh.dispose();proxyBatches.delete(k);}
   const colorCache=new Map();
   const same=(a,b)=>a===b||!!a&&a.kind===b.kind&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.w===b.w&&a.h===b.h&&a.d===b.d&&a.color===b.color&&a.angle===b.angle&&(!a.rotation&&!b.rotation||a.rotation&&b.rotation&&a.rotation.equals(b.rotation));
-  for(const [k,{x,y,list}]of bins){
-   let b=proxyBatches.get(k),fresh=!b||b.capacity<list.length;
-   // Fixed ordering within a spatial batch, including tied distances.
-   list.sort((a,b)=>a.x-b.x||a.y-b.y||a.z-b.z||a.w-b.w||a.h-b.h||a.d-b.d);
+  for(const [k,{x,y,list:desired}]of bins){
+   let b=proxyBatches.get(k),fresh=!b||b.capacity<desired.length;
+   // Stable edge identities keep the old GPU slots when other trees enter
+   // or leave the region. Never shift every matrix after a single insertion.
+   const list=fresh?desired:retainInstanceSlots(b.list,desired,s=>s.slot);
    if(fresh){
     if(b){group.remove(b.mesh);b.mesh.dispose();}
     const capacity=Math.ceil(list.length*1.25),mesh=new T.InstancedMesh(geometries[list[0].kind],material,capacity);
     mesh.position.set(x,0,y);mesh.castShadow=list[0].casts;mesh.receiveShadow=true;mesh.userData.horizonProxy=true;mesh.raycast=()=>{};
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);b={mesh,capacity,list:[]};proxyBatches.set(k,b);proxyBatchBuilds++;
    }else proxyBatchReuses++;
-   const m=b.mesh;let first=Infinity,last=-1;
+   const m=b.mesh;let first=Infinity,last=-1,spanStart=-1,spanEnd=-1;
+   function flushSpan(){if(spanStart<0)return;m.instanceMatrix.addUpdateRange?.(spanStart*16,(spanEnd-spanStart+1)*16);m.instanceColor.addUpdateRange?.(spanStart*3,(spanEnd-spanStart+1)*3);spanStart=spanEnd=-1;}
    for(let i=0;i<list.length;i++){
     const s=list[i];if(!fresh&&same(b.list[i],s))continue;
     dummy.position.set(s.x-x,s.z,s.y-y);dummy.scale.set(s.w,s.h,s.d);if(s.rotation)dummy.quaternion.copy(s.rotation);else dummy.rotation.set(0,s.angle||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
     if(!colorCache.has(s.color))colorCache.set(s.color,new T.Color(s.color));m.setColorAt(i,colorCache.get(s.color));first=Math.min(first,i);last=i;proxyInstanceWrites++;
+    // Merge short gaps, but do not upload the whole batch if a few scattered
+    // branches changed. Limit range fragmentation by coalescing nearby slots.
+    if(spanStart>=0&&i-spanEnd>16)flushSpan();if(spanStart<0)spanStart=i;spanEnd=i;
    }
    m.count=list.length;
-   if(last>=0){m.instanceMatrix.addUpdateRange?.(first*16,(last-first+1)*16);m.instanceMatrix.needsUpdate=true;m.instanceColor.addUpdateRange?.(first*3,(last-first+1)*3);m.instanceColor.needsUpdate=true;}
+   if(last>=0){flushSpan();m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;}
    if(fresh||last>=0||b.list.length!==list.length)m.computeBoundingSphere();
    if(fresh)group.add(m);b.list=list;
   }
