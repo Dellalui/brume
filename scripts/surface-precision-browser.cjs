@@ -103,6 +103,39 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    let forestLit=0;for(let i=0;i<classicPixels.length;i+=4)if(classicPixels[i]+classicPixels[i+1]+classicPixels[i+2]>15)forestLit++;
    const forestClusterMetrics={classic:classicMetrics,clusters:clusterMetrics,adaptive:adaptiveMetrics,parity:compare(classicPixels,clusterPixels),lit:forestLit};
    forest.dispose();
+   // Compare exact regular voxel faces and their greedy rectangles in
+   // WebGL2 with the real projected texture shader, at a large world
+   // coordinate spanning a texture anchor. Check both texture quality modes.
+   const {reliefPlan}=await import('/dist/relief-batches.mjs');
+   const blockScene=new T.Scene(),blockCamera=new T.OrthographicCamera(-7,7,7,-7,.1,60),blockBase=new T.BoxGeometry(1,1,1),blockFaces=[];
+   blockScene.add(new T.AmbientLight(0xffffff,2));
+   for(const group of blockBase.groups){const g=blockBase.clone();g.clearGroups();g.setIndex(Array.from(blockBase.index.array.slice(group.start,group.start+group.count)));blockFaces.push(g);}
+   const blockMat=new T.MeshStandardMaterial({roughness:1});
+   globalThis.Image=undefined;lib.apply(blockMat,{kind:'stone',face:'side',projection:'box'});globalThis.Image=image;blockMat.map=tex;
+   const blockOrigin=131096,blockCells=[],blockUnits=new Set();
+   for(let x=0;x<8;x++)for(let y=0;y<8;y++)for(let z=0;z<4;z++){
+    const b={x:blockOrigin+x,y:blockOrigin+y,z,h:1};blockCells.push(b);blockUnits.add(b.x+','+b.y+','+b.z);
+   }
+   blockCamera.position.set(blockOrigin+17,15,blockOrigin+19);blockCamera.lookAt(blockOrigin+4,2,blockOrigin+4);
+   function renderBlocks(greedy){
+    const plans=reliefPlan(new Map([['stone',blockCells]]),blockUnits,false,()=>true,true,greedy),meshes=[];
+    for(const p of plans){
+     const m=new T.InstancedMesh(blockFaces[p.face],blockMat,p.cells.length);m.position.set(blockOrigin,0,blockOrigin);
+     for(let i=0;i<p.cells.length;i++){const b=p.cells[i];dummy.position.set(b.x+.5-blockOrigin,b.z+b.h/2,b.y+.5-blockOrigin);dummy.scale.set(b.w||1,b.h,b.d||1);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);}
+     blockScene.add(m);meshes.push(m);
+    }
+    gpu.setRenderTarget(target);gpu.render(blockScene,blockCamera);const triangles=gpu.info.render.triangles,calls=gpu.info.render.calls;
+    const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);
+    for(const m of meshes){blockScene.remove(m);m.dispose();}
+    return {data,triangles,calls};
+   }
+   const blockMergeMetrics=[];
+   for(const quality of ['fast','detail']){
+    lib.setQuality(quality);const a=renderBlocks(false),b=renderBlocks(true);let lit=0;
+    for(let i=0;i<a.data.length;i+=4)if(a.data[i]+a.data[i+1]+a.data[i+2]>15)lit++;
+    blockMergeMetrics.push({quality,classic:a.triangles,greedy:b.triangles,classicCalls:a.calls,greedyCalls:b.calls,parity:compare(a.data,b.data),lit});
+   }
+   for(const g of blockFaces)g.dispose();blockBase.dispose();blockMat.dispose();
    lib.setQuality('fast');
    const repeated=[];
    for(const type of [0,1,2,3])repeated.push({type,...compare(render(100,100,type),render(131100,131100,type))});
@@ -292,13 +325,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
   for(const w of metrics.walls)assert(w.lit>60000&&w.mean<2.5&&w.large<.025,JSON.stringify(w));
   assert(metrics.cascades.darkened>50,JSON.stringify(metrics.cascades));assert(metrics.cascades.energy.mean<1,JSON.stringify(metrics.cascades));
   assert(metrics.foliageFade.near>10000&&metrics.foliageFade.far===0,JSON.stringify(metrics.foliageFade));
+  for(const b of metrics.blockMergeMetrics){
+   assert.equal(b.classic,512);assert.equal(b.greedy,12);assert.equal(b.classicCalls,b.greedyCalls);
+   assert(b.lit>10000&&b.parity.mean<.5&&b.parity.large<.005,JSON.stringify(b));
+  }
+  console.log('PASS: real WebGL2 greedy voxel faces and world texture parity',JSON.stringify(metrics.blockMergeMetrics));
   const fc=metrics.forestClusterMetrics;
   assert.equal(fc.classic.count,24);assert.equal(fc.clusters.count,24);assert.equal(fc.adaptive.count,24);
   assert.equal(fc.classic.resident,fc.clusters.resident);

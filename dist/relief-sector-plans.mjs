@@ -9,7 +9,7 @@ const opaque=k=>W.BLOCKS[k]?.opaque&&W.BLOCKS[k]?.opacity===1;
 function add(groups,kind,cell){let cells=groups.get(kind);if(!cells)groups.set(kind,cells=[]);cells.push(cell)}
 // The exact same sector builder runs on the main thread and in the worker.
 export function buildReliefSector(src,args){
- const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById}=args;
+ const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById,greedy=false}=args;
  const inWindow=(x,y)=>x>=origin.x&&y>=origin.y&&x<origin.x+size.x&&y<origin.y+size.y;
    const cells=new Map(),earth=[];
    for(const [key,low]of src.earth){
@@ -32,7 +32,7 @@ export function buildReliefSector(src,args){
     add(cells,o.material||'stone',{id:o.id,object:o,x:o.x+o.w/2-.5,y:o.y+o.d/2-.5,z,h:o.height,w:o.w,d:o.d,angle:o.facing||0});
    }
    const solid=new Map([...cells].filter(([kind])=>!special.has(kind)));
-   const plans=large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null;
+   const plans=large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null;
  return {cells,earth,plans};
 }
 // Retain the actual CPU face plans, not just the GPU instance buffers.
@@ -40,11 +40,11 @@ export function buildReliefSector(src,args){
 export function createReliefSectorPlans(){
  let state=null,builds=0,hits=0;
  function prepare(opts,scope,occ,region,origin,size,cut,edit,imageKey){
-  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map);
+  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map),greedy=opts.localVideo?.blockMesh==='greedy';
   // New and legacy maps may omit revision counters. Impact tokens use zero
   // for missing counters, so compare and store the same canonical values.
   const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0;
-  const context=JSON.stringify([region?.key??null,origin.x,origin.y,size.x,size.y,cut,slice,opts.mode,map.width,map.height,map.worldType,imageKey,map.groups.map(g=>[g.id,g.visible])]);
+  const context=JSON.stringify([region?.key??null,origin.x,origin.y,size.x,size.y,cut,greedy,slice,opts.mode,map.width,map.height,map.worldType,imageKey,map.groups.map(g=>[g.id,g.visible])]);
   const useLocal=state&&state.map===map&&state.context===context&&edit?.map===map&&edit.from===state.epoch&&edit.to===epoch&&edit.blockRevision===blockRevision&&edit.buildRevision===buildRevision&&edit.previousBlockRevision===state.blockRevision&&edit.previousBuildRevision===state.buildRevision;
   const dirty=new Set(useLocal?edit.sectors:[]);
   if(useLocal){
@@ -75,12 +75,12 @@ export function createReliefSectorPlans(){
    if(prior){entries.set(k,prior);reused++;continue}
    entries.set(k,null);pending.push({key:k,src});
   }
-  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,images:opts.images,groupsById}};
+  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
  }
  function finish(job,results){
   if(job.base!==state||results.length!==job.pending.length)throw Error('Outdated relief sector result');
   const {map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large}=job;
-  const {occ,cut}=job.args,objects=new Map(map.objects.map(o=>[o.id,o]));
+  const {occ,cut,greedy}=job.args,objects=new Map(map.objects.map(o=>[o.id,o]));
   for(let i=0;i<results.length;i++){
    const {key,entry}=results[i];if(key!==job.pending[i].key)throw Error('Unexpected relief sector');
    // Worker clones must not replace the live editable source object.
@@ -102,7 +102,7 @@ export function createReliefSectorPlans(){
    for(const list of all.values()){
     const voxels=list.filter(c=>c.id===undefined),placed=list.filter(c=>c.id!==undefined).sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));list.splice(0,list.length,...voxels,...placed);
    }
-   for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false))plans.push({...plan,signature:reliefSignature(plan.cells)});
+   for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false,greedy))plans.push({...plan,signature:reliefSignature(plan.cells)});
   }
   state={map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,specialGroups};
   return {groups:new Map(specialGroups),plans,earth:new Map([...entries].filter(([,e])=>e.earth.length).map(([k,e])=>[k,e.earth]))};
@@ -113,7 +113,7 @@ export function createReliefSectorPlans(){
  // Send only dirty columns, their metadata, the neighboring face membership
  // and local ground samples. Never clone the whole world or global unit set.
  function workerPayload(job,sectorResults){
-  const {map,occ,region,origin,size,cut,slice,mode,large,images}=job.args;
+  const {map,occ,region,origin,size,cut,slice,mode,large,greedy,images}=job.args;
   const snapshot={width:map.width,height:map.height,worldType:map.worldType||'limited',terrainGenerator:map.terrainGenerator,chunks:map.chunks,groups:map.groups.map(g=>({id:g.id,visible:g.visible})),ground:{},blockHeights:{},blockGroups:{}};
   const imageIds=new Set(),tasks=[];
   for(const {key,src} of job.pending){
@@ -131,7 +131,7 @@ export function createReliefSectorPlans(){
    for(let y=cy-1;y<=cy+1;y++)for(let x=cx-1;x<=cx+1;x++)for(const unit of sectorResults.get(x+','+y)?.fullUnits||EMPTY)fullUnits.push(unit);
    tasks.push({key,src,fullUnits,hiddenVoxels:sectorResults.get(key)?.hiddenVoxels||EMPTY,hiddenObjects:src.objects.filter(o=>occ.hiddenObjects.has(o.id)).map(o=>o.id)});
   }
-  return {map:snapshot,region:region?{chunks:[...region.chunks]}:null,origin,size,cut,slice,mode,large,imageIds:[...imageIds],tasks};
+  return {map:snapshot,region:region?{chunks:[...region.chunks]}:null,origin,size,cut,slice,mode,large,greedy,imageIds:[...imageIds],tasks};
  }
  return {build,buildPrepared,prepare,finish,workerPayload,reset(){state=null},stats:()=>({reliefSectorBuilds:builds,reliefSectorHits:hits})};
 }

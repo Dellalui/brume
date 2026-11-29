@@ -13,12 +13,12 @@ function pack(plan){
  plan.matrices=matrices;plan.sphere=[sphere.center.x,sphere.center.y,sphere.center.z,sphere.radius];return matrices.buffer;
 }
 export function buildReliefWorkerResult(payload){
- const {map,origin,size,cut,slice,mode,large,tasks,imageIds}=payload,chunks=payload.region?new Set(payload.region.chunks):null;
+ const {map,origin,size,cut,slice,mode,large,greedy,tasks,imageIds}=payload,chunks=payload.region?new Set(payload.region.chunks):null;
  const region=chunks?{cell:(x,y)=>chunks.has(Math.floor(x/16)+','+Math.floor(y/16))}:null;
  const images=new Map(imageIds.map(id=>[id,true])),groupsById=new Map(map.groups.map(g=>[g.id,g])),results=[],transfer=[];
  for(const task of tasks){
   const occ={hiddenObjects:new Set(task.hiddenObjects),hiddenVoxels:new Set(task.hiddenVoxels),fullUnits:new Set(task.fullUnits)};
-  const entry=buildReliefSector(task.src,{map,occ,region,origin,size,cut,slice,mode,large,images,groupsById});
+  const entry=buildReliefSector(task.src,{map,occ,region,origin,size,cut,slice,mode,large,greedy,images,groupsById});
   for(const plan of entry.plans)transfer.push(pack(plan));
   results.push({key:task.key,entry});
  }
