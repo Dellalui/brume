@@ -406,7 +406,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const wc=new T.PerspectiveCamera(45,1,.1,100);wc.position.set(0,4,10);wc.lookAt(0,1,0);
     let geometryRenders=0;red.onBeforeRender=()=>geometryRenders++;
     gpu.setRenderTarget(target);water.userData.oceanUniforms.oceanReflection.value=2;
-    const opts={mode:'extreme',method:'ssr',sharpness:'crisp',waterGroups:[group]};
+    const opts={mode:'extreme',method:'ssr-ray',sharpness:'crisp',waterGroups:[group]};
     pass.render(gpu,world,wc,{...opts,mode:'off'});
     const plain=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,plain);
     geometryRenders=0;

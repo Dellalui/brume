@@ -24,12 +24,14 @@ void main(){
  ivec2 source=clamp(ivec2(uv*vec2(textureSize(sceneDepth,0))),ivec2(0),textureSize(sceneDepth,0)-1);
  uv=(vec2(source)+.5)/vec2(textureSize(sceneDepth,0));
  float depth=texelFetch(sceneDepth,source,0).r;
+ gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;sampleColor=vec4(0.);
+ if(depth>=.9999999)return;
  vec4 p=sceneInverseProjection*vec4(uv*2.-1.,depth*2.-1.,1.);
  vec3 positionVS=p.xyz/p.w;
  float height=dot(positionVS,waterUp)+planeOffset;
+ if(height<.045)return;
  vec4 projected=sceneProjection*vec4(positionVS-2.*height*waterUp,1.);
- gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;sampleColor=vec4(0.);
- if(depth>=.9999999||height<.045||projected.w<=0.||abs(projected.z)>projected.w)return;
+ if(projected.w<=0.||abs(projected.z)>projected.w)return;
  vec2 xy=projected.xy/projected.w;
  if(any(greaterThan(abs(xy),vec2(1.015))))return;
  vec4 color=texelFetch(sceneColor,source,0);
