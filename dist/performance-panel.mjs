@@ -25,6 +25,7 @@ const charts=[
  {id:'memory',name:'Mémoire · Mio',group:'profilerResources',series:[series('treeLODCacheBytes','Cache LOD','counter',1/1048576),series('profileHeapBytes','Heap JS (si disponible)','counter',1/1048576)]},
  {id:'entities',name:'Entités et végétation · nombre',group:'profilerResources',series:[series('objects','Objets persistants','context'),series('biomeVegetation','Instances proches'),series('horizonBiomeVegetation','Instances distantes')]},
  {id:'forestTriangles',name:'Végétation distante · triangles',group:'profilerRendering',series:[series('horizonBiomeVegetationTriangles','Végétation naturelle'),series('horizonFoliageTriangles','Feuillage des arbres matérialisés')]},
+ {id:'blockMeshTriangles',name:'Blocs opaques · triangles',group:'profilerRendering',series:[series('reliefSourceTriangles','Faces individuelles'),series('reliefResidentTriangles','Triangles résidents'),series('reliefCameraTriangles','Soumis caméra')]},
  {id:'forestClusters',name:'Forêt naturelle distante · triangles',group:'profilerRendering',series:[series('horizonForestResidentTriangles','Résidents'),series('horizonForestCameraTriangles','Soumis caméra'),series('horizonForestFullTriangles','Équivalent détail maximal (adaptatif)')]},
  {id:'forestClusterCalls',name:'Forêt naturelle distante · lots et dessins',group:'profilerRendering',series:[series('horizonForestClusterBatches','Lots'),series('horizonForestCameraCalls','Dessins caméra'),series('horizonForestVisibleClusters','Lots adaptatifs visibles')]},
 ];
