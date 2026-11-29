@@ -377,6 +377,9 @@ export function createLiquidCache(){
   const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&edit.previousBuildRevision===c?.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
   // Non-liquid additions cannot open a dry reservoir; removals can.
   const reuse=dry&&verified&&(edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material))||edit.manualRemoval&&!hasGeneratedTerrain(map));
-  const next=reuse?c.result:deriveLiquids(map,W,mode),result=sameNaturalSpill(c?.result,next)?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const next=reuse?c.result:deriveLiquids(map,W,mode);
+  // Never reuse across replaced chunks, visibility contexts or map geometry.
+  const stableSpill=hasGeneratedTerrain(map)&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&next.cells.length>0&&sameNaturalSpill(c.result,next);
+  const result=stableSpill?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
 }
