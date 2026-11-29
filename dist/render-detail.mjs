@@ -21,6 +21,9 @@ export function normalizeForestClusters(value){return FOREST_CLUSTER_MODES.inclu
 // Optional exact visible-face consolidation for ordinary voxel blocks.
 export function normalizeBlockMesh(value){return value==='greedy'?'greedy':'classic'}
 
+export function normalizeTerrainMesh(value){return value==='greedy'?'greedy':'classic'}
+export function normalizeTerrainOcclusion(value){return value==='on'?'on':'off'}
+
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];
 export function normalizeHorizon(value){return HORIZON_LEVELS.includes(value)?value:'32'}
