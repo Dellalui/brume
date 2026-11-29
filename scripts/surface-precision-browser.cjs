@@ -264,6 +264,35 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    get('newWorldDialog').remove();return result;
   });
   assert.equal(creation.version,5);assert.equal(creation.landmass,24);assert.equal(creation.preset,'custom');assert.equal(creation.relief,82);assert.equal(creation.seed,'browser-seed');assert.equal(creation.sky,'#123456');assert.equal(creation.weather,'rain');assert.equal(creation.skyCustom,'custom');assert(creation.preview.includes('Aperçu'));
+  const profilerPage=await browser.newPage({acceptDownloads:true,viewport:{width:1280,height:800}});
+  profilerPage.on('pageerror',e=>errors.push(String(e)));
+  await profilerPage.goto('http://127.0.0.1:'+server.address().port);
+  await profilerPage.evaluate(async()=>{
+   const html=await (await fetch('/dist/index.html')).text(),parsed=new DOMParser().parseFromString(html,'text/html');
+   const style=document.createElement('style');style.textContent=await (await fetch('/dist/editor.css')).text();document.head.append(style);
+   const workspace=document.createElement('style');workspace.textContent=await (await fetch('/dist/workspace.css')).text();document.head.append(workspace);
+   document.body.className='workspace-ui native-canvas-ui';
+   const viewport=document.createElement('main');viewport.id='viewport';viewport.style.cssText='position:fixed;inset:0';document.body.append(viewport);
+   for(const id of ['performanceDock','performanceProfiler'])viewport.append(document.importNode(parsed.getElementById(id),true));
+   const {createPerformanceTrace}=await import('/dist/performance-trace.mjs'),{mountPerformancePanel}=await import('/dist/performance-panel.mjs');
+   const trace=createPerformanceTrace({observe:null});let video={profiler:false,profilerHistory:'30',profilerSpike:'33.3',profilerGPU:false};
+   const ui=mountPerformancePanel(document,trace,{settings:()=>video,metadata:()=>({fixture:true}),onChange(){},setCapture:on=>{video={...video,profiler:on};ui.configure(video)}});
+   ui.configure(video);document.getElementById('performanceHud').hidden=true;
+   globalThis.profilerFixture={trace,ui};
+  });
+  assert(await profilerPage.locator('#profilerCapture').isVisible());
+  assert(!(await profilerPage.locator('#performanceProfiler').isVisible()));
+  await profilerPage.locator('#profilerCapture').click();
+  assert(await profilerPage.locator('#performanceProfiler').isVisible());
+  await profilerPage.evaluate(()=>{const {trace,ui}=profilerFixture;trace.record(16,3,{profileFrame:1});trace.record(80,45,{profileFrame:2,phaseMs:{relief:40}});ui.draw(true)});
+  await profilerPage.locator('#profilerToggle').click();
+  assert(!(await profilerPage.locator('#performanceProfiler').isVisible()));
+  await profilerPage.locator('#profilerCapture').click();
+  assert.equal(await profilerPage.evaluate(()=>profilerFixture.trace.count()),2);
+  const [download]=await Promise.all([profilerPage.waitForEvent('download'),profilerPage.locator('#profilerExport').click()]);
+  const report=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(report.frames.length,2);assert.equal(report.frames[1].cpu,45);assert.equal(report.spikes.length,1);
+  await profilerPage.close();
+  console.log('PASS: visible profiler dock, real browser controls and JSON export after capture is stopped');
   assert.deepEqual(errors,[]);console.log('PASS: real Canvas2D MJ weather controls and player isolation');
   console.log('PASS: real WebGL2 texture projection at large coordinates and across merged chunk boundaries',JSON.stringify(metrics));
  }finally{await browser?.close();server.close();}
