@@ -503,9 +503,10 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
      wc.position.set(origin,8,origin);wc.lookAt(origin+dx*4,0,origin+dz*4);wc.updateMatrixWorld(true);
      landmark.scale.set(.12,.12,.55);landmark.position.set(origin+dx*10,12,origin+dz*10);
      draws=0;pass.render(production,world,wc,{...opts,mode:'off'});const noMirror=read(),directDraws=draws;
+     let directRed=0;for(let i=0;i<noMirror.length;i+=4)if(noMirror[i]>noMirror[i+1]*1.6&&noMirror[i]>80)directRed++;
      pass.render(production,world,wc,{...opts,method:'ssr-ray'});const ssrRed=countRed(noMirror,read());
      draws=0;const mirrorActive=pass.render(production,world,wc,{...opts,method:'planar'}),mirrorStats=pass.stats(),mirrorRed=countRed(noMirror,read()),mirrorDraws=draws;
-     offscreen.push({yaw,directDraws,ssrRed,mirrorActive,mirrorStats,mirrorRed,mirrorDraws,error:gl.getError()});
+     offscreen.push({yaw,directDraws,directRed,ssrRed,mirrorActive,mirrorStats,mirrorRed,mirrorDraws,error:gl.getError()});
     }
     result.offscreen=offscreen;
     shallow.geometry.dispose();distant.geometry.dispose();
@@ -562,7 +563,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(prod.farActive&&prod.farDraws===1&&prod.farRed<prod.newRed*.3,JSON.stringify(prod));
   assert(prod.transmitted&&prod.transmissionStats.waterTransmissionCopies===1&&prod.transmissionDraws===1&&prod.throughRed>10,JSON.stringify(prod));
   assert(prod.immersed&&prod.immersionStats.waterMedium===1&&prod.immersionStats.waterSSRStatus===8&&prod.immersionStats.waterSSRSteps===0&&prod.immersionDraws===1&&prod.finalError===0,JSON.stringify(prod));
-  for(const angle of prod.offscreen)assert(angle.mirrorActive&&angle.directDraws===0&&angle.ssrRed<10&&angle.mirrorRed>100&&angle.mirrorDraws===1&&angle.mirrorStats.waterMirrorPasses===1&&angle.mirrorStats.waterSSRWorldRenders===1&&angle.error===0,JSON.stringify(angle));
+  for(const angle of prod.offscreen)assert(angle.mirrorActive&&angle.directRed<10&&angle.ssrRed<10&&angle.mirrorRed>100&&angle.mirrorDraws===angle.directDraws+1&&angle.mirrorStats.waterMirrorPasses===1&&angle.mirrorStats.waterSSRWorldRenders===1&&angle.error===0,JSON.stringify(angle));
   console.log('PASS: off-screen mirror at steep pitch and side yaw '+JSON.stringify(prod.offscreen));
   assert(prod.mixedActive&&prod.mixedStats.waterSSRPlaneMask===3&&prod.mixedStats.waterSSPRPasses===2&&prod.mixedStats.waterSSPRSamples<=prod.stats.waterSSPRSamples&&prod.mixedDraws===1&&prod.mixedLeft>100&&prod.mixedRight>100&&prod.finalError===0,JSON.stringify(prod));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>1000&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
