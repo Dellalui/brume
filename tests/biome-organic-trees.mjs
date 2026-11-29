@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {biomeVegetationSites,biomeTreeRecipe,distantTreeGraph,createBiomeVegetation,BIOME_TREE_TRIANGLE_BUDGET,forestChunkKey,forestCellKey,forestFoliageLOD} from '../dist/biome-vegetation.mjs';
+import {biomeVegetationSites,biomeVegetationCandidates,filterBiomeVegetationSites,biomeTreeRecipe,distantTreeGraph,createBiomeVegetation,BIOME_TREE_TRIANGLE_BUDGET,forestChunkKey,forestCellKey,forestFoliageLOD} from '../dist/biome-vegetation.mjs';
 import {treeVariant} from '../dist/tree-types.mjs';
 import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
 import {validTreeGraph} from '../dist/unified-trees.mjs';
@@ -61,5 +61,17 @@ assert(vegetation.stats()>200);
 assert(root.children.some(m=>m.userData.biomeVegetationLOD==='high'));
 assert(root.children.some(m=>m.userData.biomeVegetationLOD==='distant'));
 assert(vegetation.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.near);
+// A dense landscape extends its forest past the old hard 320-unit ring,
+// including the horizon corners, without creating persistent tree objects.
+const landscape=[{x:x-512,y:y-512,w:1024,d:1024,height:8,water:null,biome:'temperate_forest'}];
+const candidates=biomeVegetationCandidates(map,landscape,origin,512,true);
+assert(candidates.some(s=>Math.abs(s.x-x)>450&&Math.abs(s.y-y)>450),'candidate coverage includes horizon corners');
+const selected=filterBiomeVegetationSites(map,candidates,origin,512,600,true);
+assert(selected.some(s=>Math.hypot(s.x-x,s.y-y)>600),'limited budget retains far coverage');
+far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true);
+const remoteWood=farRoot.children.filter(m=>m.userData.biomeVegetationPart==='wood'&&m.userData.biomeVegetationLOD==='horizon');
+assert(remoteWood.some(m=>m.userData.forestSites.some(s=>Math.hypot(s.x-x,s.y-y)>450)));
+assert(farRoot.children.some(m=>m.userData.biomeVegetationPart==='foliage'&&m.userData.biomeVegetationLOD==='horizon'&&m.material.alphaTest>0));
+assert(far.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.far);assert.equal(map.objects.length,0);
 far.dispose();vegetation.dispose();assert.equal(root.children.length,0);assert.equal(farRoot.children.length,0);
 console.log('PASS: biome trees use workshop species, deterministic growth graphs, real UV bark, cutout foliage, instancing, reduced distant meshes and bounded triangles.');
