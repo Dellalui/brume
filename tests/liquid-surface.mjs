@@ -15,7 +15,7 @@ const checkGeometry=batches=>{for(const m of batches){assert.equal(m.positions.l
 checkGeometry(mesh);
 assert.deepEqual(liquidMeshData(result,x=>x.x>=16),mesh.filter(m=>m.positions.every((v,i)=>i%3!==0||v>=16)),'region boundaries do not alter corner normals');
 const flat=[b(0,0,0,1,.88,{source:true}),b(1,0,0,1,.88,{source:true})];
-assert.equal(liquidMeshData({cells:flat,irregular:[]}).reduce((n,m)=>n+m.positions.length,0),180,'interior sides omitted');
+assert.equal(liquidMeshData({cells:flat,irregular:[]}).reduce((n,m)=>n+m.positions.length,0),108,'two flat cells merge into one exterior prism');
 const diagonal=[b(0,0,0,1,.8),b(1,1,0,1,.2)],d=liquidSurfaceProfiles(diagonal);
 assert.notEqual(d.profiles.get(diagonal[0]).p[2][1],d.profiles.get(diagonal[1]).p[0][1]);
 const stack=[b(0,0,0,1,1,{falling:true}),b(0,0,1,1,.88,{source:true}),b(1,0,0,1,.4)];

@@ -21,3 +21,15 @@ const cache=createLiquidCache();result=cache(m,W,'mj');assert.equal(cache(m,W,'m
 m=make();W.setBlock(m,16,16,0,'water');assert.equal(deriveLiquids(m,W,'mj',10).generated,10);
 m=make();m.objects.push({...blockObject('water',16,16,0,1,1,1,0,'secret'),secret:true});assert.equal(deriveLiquids(m,W,'player').cells.length,0);
 console.log('PASS: liquid sources, gravity, basin, range, obstacle, source deletion, cache, budget and exterior faces.');
+
+for(const kind of ['water','lava']){
+ const pool=W.newMap('pool','Pool',48,48);W.prepareBlocks(pool);
+ for(let y=8;y<24;y++)for(let x=8;x<24;x++)W.setBlock(pool,x,y,0,kind);
+ const packed=deriveLiquids(pool,W);
+ assert.equal(packed.sourceCount,256);assert.equal(packed.activeSources,60);assert.equal(packed.passiveSources,196);
+ assert(packed.cells.some(b=>b.x===16&&b.y===16&&b.source));
+ W.setBlock(pool,16,16,0,null);
+ const cut=deriveLiquids(pool,W);
+ assert(cut.activeSources>packed.activeSources,'removing an interior block wakes its neighbours');
+ assert(cut.cells.some(b=>b.x===16&&b.y===16&&!b.source),'the opening is filled by the frontier');
+}

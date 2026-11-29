@@ -467,7 +467,13 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     pass.render(production,world,wc,{...opts,mode:'off'});const mixedPlain=read();
     draws=0;const mixedActive=pass.render(production,world,wc,opts),mixedStats=pass.stats(),mixedDraws=draws,mixedPixels=read();
     let mixedLeft=0,mixedRight=0;for(let i=0;i<mixedPlain.length;i+=4)if(!(mixedPlain[i]>mixedPlain[i+1]*1.6&&mixedPlain[i]>80)&&mixedPixels[i]>mixedPixels[i+1]*1.6&&mixedPixels[i]>80){if(i/4%640<320)mixedLeft++;else mixedRight++;}
-    Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,finalError:gl.getError()});
+    // A player-built reservoir is not constrained to either generator level.
+    group.remove(mixed);const elevated=naturalWaterMesh([{x:origin-120,y:origin-180,w:240,d:300,height:7,water:12}],origin,origin,water);group.add(elevated);
+    landmark.position.y+=6;wc.position.y+=6;wc.updateMatrixWorld(true);
+    pass.render(production,world,wc,{...opts,mode:'off'});const elevatedPlain=read();
+    draws=0;const elevatedActive=pass.render(production,world,wc,opts),elevatedStats=pass.stats(),elevatedDraws=draws,elevatedRed=countRed(elevatedPlain,read());
+    Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,elevatedActive,elevatedStats,elevatedDraws,elevatedRed,finalError:gl.getError()});
+    elevated.geometry.dispose();
     pass.dispose();surface.geometry.dispose();raised.geometry.dispose();mixed.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
     return result;
    })();
@@ -516,6 +522,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
   assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
+  assert(prod.elevatedActive&&prod.elevatedStats.waterSSRLevel0===12.002&&prod.elevatedDraws===1&&prod.elevatedRed>prod.newRed*.8,JSON.stringify(prod));
   assert(prod.mixedActive&&prod.mixedStats.waterSSRPlaneMask===3&&prod.mixedStats.waterSSPRPasses===2&&prod.mixedStats.waterSSPRSamples<=prod.stats.waterSSPRSamples&&prod.mixedDraws===1&&prod.mixedLeft>100&&prod.mixedRight>100&&prod.finalError===0,JSON.stringify(prod));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>1000&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
   assert(ssr.ssprEnabled&&ssr.ssprStats.waterSSRWorldRenders===1&&ssr.ssprStats.waterSSPRPasses===1&&ssr.ssprStats.waterSSRSteps===0&&ssr.ssprDraws===1&&ssr.projectedRed>1000&&ssr.projectedGreen===0&&ssr.retainedRed>100&&ssr.balanced&&ssr.balancedStats.waterSSPRSamples===16384&&ssr.restoredSSPR,JSON.stringify(ssr));

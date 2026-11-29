@@ -41,8 +41,8 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
     for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o);
   }else irregular.push({x:o.x,y:o.y,z,h,kind:o.material,w:o.w,d:o.d,angle:o.facing||0,source:true,object:o,style:normalizeLiquidStyle(o.material,o.liquidStyle)});
  }
- if(!sources.length&&!irregular.length)return {cells:[],irregular:[],generated:0,limited:false};
- const queue=sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind)).slice();
+ if(!sources.length&&!irregular.length)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
+ sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
  const empty=(x,y,z)=>{
   if(!active(x,y)||z<minBlockHeight(map)-EPS||z+.5>maxBlockHeight(map)+EPS||z<W.groundAt(map,x,y)-EPS)return false;
   const k=col(x,y);
@@ -53,6 +53,18 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   }
   return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!slots.has(slot(x,y,z));
  };
+ // A source only enters the propagation queue if it can actually emit
+ // into an adjacent half-cell. Keep every occupied source in the index
+ // for collision, picking, editing and future recomputation after cuts.
+ const open=(x,y,z)=>!sourceSlots.has(slot(x,y,z))&&empty(x,y,z);
+ for(const b of sources){
+  const {x,y,z,kind}=b;
+  // Preserve the established rule for a source sitting on the same liquid.
+  if(sourceSlots.get(slot(x,y,z-.5))?.kind===kind)continue;
+  if(open(x,y,z-.5)||SIDES.some(([dx,dy])=>open(x+dx,y+dy,z)))queue.push(b);
+ }
+ const activeSources=queue.length;
+ let queueVisits=0;
  function strengthen(b,remaining,falling,style){
   const changed=remaining>b.remaining||falling&&!b.falling;
   if(changed){if(remaining>b.remaining)b.style=style;b.remaining=Math.max(b.remaining,remaining);b.falling||=falling;queue.push(b)}
@@ -66,7 +78,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   flows.set(k,b);for(let t=z;t<z+h-EPS;t+=.5)slots.set(slot(x,y,t),b);queue.push(b);return true;
  }
  for(let i=0;i<queue.length&&i<sources.length+limit*8;i++){
-  const b=queue[i],{x,y,z,kind,remaining}=b,below=slot(x,y,z-.5),existing=slots.get(below);
+  queueVisits++;const b=queue[i],{x,y,z,kind,remaining}=b,below=slot(x,y,z-.5),existing=slots.get(below);
   if(sourceSlots.get(below)?.kind===kind)continue;
   if(existing?.kind===kind){strengthen(existing,remaining,true,b.style);continue}
   if(empty(x,y,z-.5)){
@@ -81,7 +93,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   const above=slot(b.x,b.y,b.z+b.h);
   b.renderH=sourceSlots.get(above)?.kind===b.kind||slots.get(above)?.kind===b.kind||b.falling?b.h:Math.min(b.h,b.source?b.h*.88:Math.max(.10,.88*b.remaining/(LIQUID_RANGE[b.kind]+1)));
  }
- return {cells,irregular,generated:flows.size,limited:flows.size>=limit};
+ return {cells,irregular,generated:flows.size,limited:flows.size>=limit,sourceCount:sources.length,activeSources,passiveSources:sources.length-activeSources,queueVisits};
 }
 // Smooth only the render mesh; the source/flow simulation remains grid-based.
 const CORNERS=[[0,0],[0,1],[1,1],[1,0]];
@@ -139,19 +151,71 @@ export function liquidSurfaceProfiles(cells){
  function normal(id){const n=normalSums.get(id)||[0,1,0],length=Math.hypot(...n)||1;return n.map(x=>x/length)}
  return {profiles,at,normal};
 }
+const surfaceProfileCache=new WeakMap();
+const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
 export function liquidMeshData(result,include=()=>true,slice=32){
- const cells=result.cells.filter(b=>b.z<slice),batches=new Map();
- const {profiles,at,normal}=liquidSurfaceProfiles(cells),styleCache=new Map();
+ let cached=surfaceProfileCache.get(result);
+ if(!cached||cached.slice!==slice){
+  const cells=result.cells.filter(b=>b.z<slice);cached={slice,cells,...liquidSurfaceProfiles(cells)};surfaceProfileCache.set(result,cached);
+ }
+ const {cells,profiles,at,normal}=cached,batches=new Map(),styleCache=new Map(),naturalCache=new Map(),planes=new Map();
+ const natural=b=>{
+  if(b.kind!=='water')return false;
+  const key=b.style||'water';
+  if(!naturalCache.has(key))naturalCache.set(key,JSON.stringify(normalizeLiquidStyle('water',b.style))===standardWaterStyle);
+  return naturalCache.get(key);
+ };
+ const batchKey=b=>b.kind+'|'+Math.floor(b.x/16)+','+Math.floor(b.y/16)+(natural(b)?'|natural':'');
  const styleOf=b=>{const k=b.style||b.kind;if(!styleCache.has(k))styleCache.set(k,liquidVertexStyle(b.kind,b.style));return styleCache.get(k)};
  const length=v=>Math.hypot(...v),cross=(a,b,c)=>{const u=b.map((n,i)=>n-a[i]),v=c.map((n,i)=>n-a[i]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]};
  function triangle(b,p,ns){
   const n=cross(...p),l=length(n);if(l<EPS)return;
-  const k=b.kind+'|'+Math.floor(b.x/16)+','+Math.floor(b.y/16);
-  if(!batches.has(k))batches.set(k,{kind:b.kind,positions:[],normals:[],colorA:[],colorB:[],styleParams:[]});
+  const k=batchKey(b);
+  if(!batches.has(k))batches.set(k,{kind:b.kind,natural:natural(b),positions:[],normals:[],colorA:[],colorB:[],styleParams:[],oceanDepth:[]});
   const batch=batches.get(k),flat=n.map(x=>x/l),style=styleOf(b);
-  for(let i=0;i<3;i++){batch.positions.push(...p[i]);batch.normals.push(...(ns?.[i]||flat));batch.colorA.push(...style.a);batch.colorB.push(...style.b);batch.styleParams.push(...style.params)}
+  for(let i=0;i<3;i++){batch.positions.push(...p[i]);batch.normals.push(...(ns?.[i]||flat));batch.colorA.push(...style.a);batch.colorB.push(...style.b);batch.styleParams.push(...style.params);batch.oceanDepth.push(Math.max(.1,b.h||1))}
  }
- function quad(b,p,ns){for(const indices of [[0,1,2],[0,2,3]])triangle(b,indices.map(i=>p[i]),ns&&indices.map(i=>ns[i]))}
+ function rawQuad(b,p,ns){for(const indices of [[0,1,2],[0,2,3]])triangle(b,indices.map(i=>p[i]),ns&&indices.map(i=>ns[i]))}
+ // Greedy coplanar rectangles, scoped by sector, kind, visual style,
+ // face direction and depth. Sloping faces and smooth corner normals
+ // keep their original triangles. No merges across material boundaries.
+ const q=n=>Math.round(n*1e6)/1e6;
+ function quad(b,p,ns){
+  if(b.w)return rawQuad(b,p,ns);
+  const normal=cross(p[0],p[1],p[2]),len=length(normal);
+  if(len<EPS)return;
+  const axis=normal.findIndex(x=>Math.abs(x/len)>1-EPS);
+  if(axis<0||p.some(v=>Math.abs(v[axis]-p[0][axis])>EPS)||ns?.some(n=>n.some((v,i)=>Math.abs(v-normal[i]/len)>EPS)))return rawQuad(b,p,ns);
+  const [u,v]=axis===1?[0,2]:axis===0?[2,1]:[0,1],sign=Math.sign(normal[axis]);
+  const u0=q(Math.min(...p.map(a=>a[u]))),u1=q(Math.max(...p.map(a=>a[u]))),v0=q(Math.min(...p.map(a=>a[v]))),v1=q(Math.max(...p.map(a=>a[v])));
+  if(u1-u0<EPS||v1-v0<EPS||p.some(a=>Math.min(Math.abs(a[u]-u0),Math.abs(a[u]-u1))>EPS||Math.min(Math.abs(a[v]-v0),Math.abs(a[v]-v1))>EPS))return rawQuad(b,p,ns);
+  const plane=q(p[0][axis]),key=JSON.stringify([batchKey(b),styleOf(b),natural(b)?b.h:0,axis,sign,plane]);
+  if(!planes.has(key))planes.set(key,{b,axis,u,v,sign,plane,rows:new Map()});
+  const rows=planes.get(key).rows,rk=v0+','+v1;
+  if(!rows.has(rk))rows.set(rk,{v0,v1,spans:[]});
+  rows.get(rk).spans.push([u0,u1]);
+ }
+ function flushPlanes(){
+  for(const {b,axis,u,v,sign,plane,rows}of planes.values()){
+   const rectangles=[],last=new Map();
+   for(const {v0,v1,spans}of [...rows.values()].sort((a,b)=>a.v0-b.v0||a.v1-b.v1)){
+    spans.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let span=null;
+    function emit(){
+     if(!span)return;const key=span.join(','),prior=last.get(key);
+     if(prior&&Math.abs(prior.v1-v0)<EPS)prior.v1=v1;
+     else{const rect={u0:span[0],u1:span[1],v0,v1};last.set(key,rect);rectangles.push(rect);}
+    }
+    for(const pair of spans){if(span&&pair[0]<=span[1]+EPS)span[1]=Math.max(span[1],pair[1]);else{emit();span=pair.slice()}}
+    emit();
+   }
+   const point=(a,c)=>{const p=[0,0,0];p[axis]=plane;p[u]=a;p[v]=c;return p};
+   for(const r of rectangles){
+    const p=[point(r.u0,r.v0),point(r.u1,r.v0),point(r.u1,r.v1),point(r.u0,r.v1)];
+    if(Math.sign(cross(p[0],p[1],p[2])[axis])!==sign)p.reverse();
+    rawQuad(b,p);
+   }
+  }
+ }
  const flat=y=>[y,y],value=(l,t)=>l[0]+(l[1]-l[0])*t;
  // For side profiles, split only where two edge lines intersect. Emit the
  // vertical intervals not covered by the neighbouring liquid. This handles
@@ -198,6 +262,7 @@ export function liquidMeshData(result,include=()=>true,slice=32){
    side(b,p[i],p[j],neighbours);
   }
  }
+ flushPlanes();
  // Arbitrarily rotated or scaled sources keep their explicit footprint.
  for(const b of result.irregular||[])if(b.z<slice&&include(b)){
   const x=b.x,y=b.y,z=b.z,h=b.h*.88,x1=x+b.w,y1=y+b.d,cx=(x+x1)/2,cy=(y+y1)/2,c=Math.cos(b.angle||0),s=Math.sin(b.angle||0);
