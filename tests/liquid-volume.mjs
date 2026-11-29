@@ -21,3 +21,11 @@ for(const kind of ['water','lava']){
  assert.equal(placement({kind:'block',material:kind,w:1,d:1,h:1,step:1,liquidMode:'volume'},{x:16.5,y:16.5,z:0},{},()=>kind)[0].liquidMode,'volume');
 }
 console.log('PASS: compressed column intervals, buried-cell shell, exact surface sampling, finite water/lava mass, deterministic bounded gravity and placement.');
+
+// A liquid is a volume at arbitrary altitude, not an infinite sea plane.
+const {liquidMediumAt}=await import('../dist/liquid-medium.mjs');
+const pool=W.newMap('immersion','Immersion',32,32);W.prepareBlocks(pool);
+const waterResult={cells:[full(10,10,2),full(10,10,3)],irregular:[]};
+const medium=liquidMediumAt(pool,W,waterResult,10.5,10.5,2.5);
+assert.equal(medium.kind,'water');assert.equal(medium.surface,4);
+assert(!liquidMediumAt(pool,W,waterResult,10.5,10.5,4.1));assert(!liquidMediumAt(pool,W,waterResult,11.5,10.5,2.5));

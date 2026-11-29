@@ -479,7 +479,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     pass.render(production,world,wc,{...opts,mode:'off'});const farPlain=read();
     draws=0;const farActive=pass.render(production,world,wc,opts),farDraws=draws,farRed=countRed(farPlain,read());
     const farStats=pass.stats();
-    Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,elevatedActive,elevatedStats,elevatedDraws,elevatedRed,farActive,farDraws,farRed,farStats,finalError:gl.getError()});
+    // Immersion and surface transmission use the main image even with
+    // reflections switched off. A visible object behind water must retain
+    // color contrast and the landscape must still be submitted only once.
+    group.remove(distant);group.add(surface);
+    landmark.scale.setScalar(.12);landmark.position.set(origin,-3,origin-12);
+    wc.position.set(origin,3,origin+7);wc.lookAt(origin,-2,origin-12);wc.updateMatrixWorld(true);
+    water.userData.oceanUniforms.oceanReflection.value=.25;
+    draws=0;const transmitted=pass.render(production,world,wc,{...opts,mode:'balanced',method:'ssr-ray'}),transmissionStats=pass.stats(),transmissionDraws=draws;
+    const through=read();let throughRed=0;for(let i=0;i<through.length;i+=4)if(through[i]>through[i+1]*1.3&&through[i]>through[i+2]*1.1&&through[i]>45)throughRed++;
+    wc.position.set(origin,-1,origin+7);wc.lookAt(origin,-2,origin-12);wc.updateMatrixWorld(true);
+    draws=0;const immersed=pass.render(production,world,wc,{...opts,mode:'off',medium:{kind:'water',density:.17,color:'#3e7582',surface:.002,bottom:-5,bounds:[-80,-80,80,80]}}),immersionStats=pass.stats(),immersionDraws=draws;
+    Object.assign(result,{riverActive,riverStats,riverDraws,riverRed,riverSSR,riverSSRStats,riverSSRDraws,riverSSRRed,mixedActive,mixedStats,mixedDraws,mixedLeft,mixedRight,elevatedActive,elevatedStats,elevatedDraws,elevatedRed,farActive,farDraws,farRed,farStats,transmitted,transmissionStats,transmissionDraws,throughRed,immersed,immersionStats,immersionDraws,finalError:gl.getError()});
     distant.geometry.dispose();
     elevated.geometry.dispose();
     pass.dispose();surface.geometry.dispose();raised.geometry.dispose();mixed.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
@@ -532,6 +543,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(prod.riverActive&&prod.riverStats.waterSSRPlaneMask===2&&prod.riverStats.waterSSPRPasses===1&&prod.riverDraws===1&&prod.riverRed>prod.newRed*.8&&prod.riverSSR&&prod.riverSSRStats.waterSSRPlaneMask===2&&prod.riverSSRDraws===1&&prod.riverSSRRed>100,JSON.stringify(prod));
   assert(prod.elevatedActive&&prod.elevatedStats.waterSSRLevel0===12.002&&prod.elevatedDraws===1&&prod.elevatedRed>prod.newRed*.8,JSON.stringify(prod));
   assert(prod.farActive&&prod.farDraws===1&&prod.farRed<prod.newRed*.3,JSON.stringify(prod));
+  assert(prod.transmitted&&prod.transmissionStats.waterTransmissionCopies===1&&prod.transmissionDraws===1&&prod.throughRed>10,JSON.stringify(prod));
+  assert(prod.immersed&&prod.immersionStats.waterMedium===1&&prod.immersionStats.waterSSRStatus===8&&prod.immersionStats.waterSSRSteps===0&&prod.immersionDraws===1&&prod.finalError===0,JSON.stringify(prod));
   assert(prod.mixedActive&&prod.mixedStats.waterSSRPlaneMask===3&&prod.mixedStats.waterSSPRPasses===2&&prod.mixedStats.waterSSPRSamples<=prod.stats.waterSSPRSamples&&prod.mixedDraws===1&&prod.mixedLeft>100&&prod.mixedRight>100&&prod.finalError===0,JSON.stringify(prod));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>1000&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
   assert(ssr.ssprEnabled&&ssr.ssprStats.waterSSRWorldRenders===1&&ssr.ssprStats.waterSSPRPasses===1&&ssr.ssprStats.waterSSRSteps===0&&ssr.ssprDraws===1&&ssr.projectedRed>1000&&ssr.projectedGreen===0&&ssr.retainedRed>100&&ssr.balanced&&ssr.balancedStats.waterSSPRSamples===16384&&ssr.restoredSSPR,JSON.stringify(ssr));

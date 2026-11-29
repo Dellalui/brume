@@ -19,3 +19,5 @@ assert(screenWaterFragment.includes('projectedInlandColor'));assert.equal(pass.s
 assert(screenWaterFragment.includes('reflectionLOD'));assert(screenWaterFragment.includes('rayBudget'));assert(screenWaterFragment.includes('*detailFade;'));
 
 assert(screenWaterFragment.includes('slopeNormal(vUv,p,footprint)'));assert(screenWaterFragment.includes('waterNeighbour'));
+
+assert(screenWaterFragment.includes('mediumDensity'));assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.immersed),'immersion');

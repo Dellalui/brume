@@ -45,7 +45,7 @@ export function registerWaterSurfaces(mesh){
   if(!planes.has(level))planes.set(level,new T.Box3());
   const bounds=planes.get(level);for(let j=i;j<i+3;j++)bounds.expandByPoint(point.set(p.getX(j),p.getY(j),p.getZ(j)));
  }
- mesh.userData.naturalWater=true;mesh.userData.waterPlanes=[...planes].map(([level,bounds])=>({level,bounds}));mesh.userData.slopedWater=sloped;
+ mesh.renderOrder=40;mesh.userData.naturalWater=true;mesh.userData.waterPlanes=[...planes].map(([level,bounds])=>({level,bounds}));mesh.userData.slopedWater=sloped;
  mesh.userData.waterPlaneBounds=NATURAL_WATER_LEVELS.map(level=>planes.get(level)||null);
  return mesh;
 }
@@ -91,7 +91,7 @@ export function oceanNormalTexture(){
 }
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
  const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.49,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanSSRMask:{value:0},oceanSSRPlanes:{value:new T.Vector2(-1e6,-1e6)},oceanNormals:{value:normalTexture}};
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanSSRMask:{value:0},oceanSceneColor:{value:null},oceanSceneSize:{value:new T.Vector2(1,1)},oceanSceneReady:{value:0},oceanTransmissionMode:{value:0},oceanImmersed:{value:0},oceanSSRPlanes:{value:new T.Vector2(-1e6,-1e6)},oceanNormals:{value:normalTexture}};
  m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
@@ -104,12 +104,12 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    oceanSurfaceLevel=(modelMatrix*vec4(transformed,1.)).y;
   `);
   shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry; varying float oceanSurfaceLevel;
-   uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanSSRMask; uniform vec2 oceanSSRPlanes; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
+   uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanSSRMask,oceanSceneReady,oceanTransmissionMode,oceanImmersed; uniform sampler2D oceanSceneColor; uniform vec2 oceanSceneSize; uniform vec2 oceanSSRPlanes; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
-   // Absorption is approximated in linear color space; no scene-color
-   // readback, transparent sorting or extra reflection render is required.
+   // Absorption is evaluated in linear color space. The capture pass
+   // can also supply the scene already drawn behind the interface.
    float transmission=exp(-.9*oceanD);
    diffuseColor.rgb=mix(oceanDeep,oceanShallow,transmission);
    vec2 oceanDx=dFdx(oceanLocal),oceanDy=dFdy(oceanLocal);
@@ -149,8 +149,22 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    float oceanFresnel=clamp((.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.))*oceanReflection,0.,.98);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
    vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
-   outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel*smoothstep(.0,.5,oceanUpFacing)*(1.-.30*distantWater));
-   if(oceanUpFacing<-.5)outgoingLight=mix(outgoingLight,oceanDeep*.52,.55);
+   float opticalPath=mix(oceanD,min(oceanD,.55),wallFacing)/max(.30,abs(dot(normal,oceanView)));
+   float clarity=exp(-.32*opticalPath);
+   float interfaceReflect=oceanFresnel*smoothstep(.0,.5,oceanUpFacing)*(1.-.30*distantWater)*(1.-oceanImmersed);
+   // Late water draw: read the opaque landscape already rendered at this
+   // pixel. No mirrored camera, raymarch through world geometry or CPU readback.
+   if(oceanSceneReady>.5){
+    vec3 background=texture2D(oceanSceneColor,gl_FragCoord.xy/oceanSceneSize).rgb;
+    vec3 attenuated=background*exp(-vec3(.34,.13,.075)*min(opticalPath,10.));
+    float through=mix(.78*clarity*(1.-interfaceReflect),.88,oceanImmersed);
+    outgoingLight=mix(outgoingLight,mix(attenuated,background,oceanImmersed*.8),through);
+   }else if(oceanTransmissionMode>1.5){
+    diffuseColor.a=clamp(.14+.72*(1.-clarity)+.35*interfaceReflect,.12,.96);
+    diffuseColor.a=mix(diffuseColor.a,.16,oceanImmersed);
+   }
+   outgoingLight=mix(outgoingLight,reflectedSky,interfaceReflect);
+   if(oceanUpFacing<-.5&&oceanImmersed<.5&&oceanSceneReady<.5)outgoingLight=mix(outgoingLight,oceanDeep*.52,.55);
    #include <opaque_fragment>
   `);
   // The opaque water writes a private coverage tag only into the SSR source target.
@@ -158,5 +172,16 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5&&oceanUpFacing>.25){gl_FragColor.a=abs(oceanSurfaceLevel-oceanSSRPlanes.x)<.002?0.:abs(oceanSurfaceLevel-oceanSSRPlanes.y)<.002?.25:.375;}`);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v8';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v9';return m;
+}
+
+export function configureNaturalWaterRendering(water,mode,immersed=false){
+ const u=water.userData.oceanUniforms;
+ const capture=mode==='capture',blend=mode==='blend';
+ const transparent=capture||blend,depthWrite=!blend,blending=capture?T.NoBlending:T.NormalBlending;
+ if(water.transparent!==transparent||water.depthWrite!==depthWrite||water.blending!==blending){
+  water.transparent=transparent;water.depthWrite=depthWrite;water.blending=blending;water.forceSinglePass=true;water.needsUpdate=true;
+ }
+ u.oceanTransmissionMode.value=capture?1:blend?2:0;
+ u.oceanImmersed.value=immersed?1:0;
 }
