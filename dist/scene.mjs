@@ -40,6 +40,7 @@ import {isLiquid,deriveLiquids,liquidMeshData,liquidMeshSectors,createLiquidCach
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {createBiomeVegetation,forestFoliageLOD} from './biome-vegetation.mjs';
 import {naturalWaterMesh,createNaturalOceanMaterial,registerWaterSurfaces} from './natural-water.mjs';
+import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occupancy.mjs';
 import {createScreenWaterPass} from './water-screen-reflection.mjs';
 import {createHorizonScheduler,advanceChunkPreparation,orderChunkWaves} from './horizon-scheduler.mjs';
 import {earthWallGeometry,localSurfacePositions,reliefBatchOrigin} from './local-surface-geometry.mjs';
@@ -649,7 +650,8 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // A verified block append or pure removal changes neither ground nor paint.
  const preserveGround=(localReliefEdit?.placementOnly||localReliefEdit?.manualRemoval&&!localReliefEdit.changes.ground)&&localReliefEdit.map===map&&localReliefEdit.from===terrainEpoch&&localReliefEdit.to===opts.terrainEpoch&&terrainMap===map&&terrainChunksRef===map.chunks&&groundEditIndex;
  const dataKey=preserveGround?groundDataKey:[opts.terrainEpoch,map.blockRevision,map.width,map.height].join('|');
- const windowKey=[map.id,x0,y0,x1,y1,map.chunks.length,renderRegion?.key,map.environment?.season,dataKey].join('|');
+ const waterMask=naturalWaterOccupancy(map);
+  const windowKey=[map.id,x0,y0,x1,y1,map.chunks.length,renderRegion?.key,map.environment?.season,dataKey,waterMask.key].join('|');
  if(terrainMap!==map||terrainKey!==windowKey||terrainChunksRef!==map.chunks){
   if(terrainMap!==map){terrainChunks.clear();groundBatchKey=''}
   if(terrainMap!==map||groundDataKey!==dataKey||!groundEditIndex){groundEditIndex=indexGroundEdits(map);groundDataKey=dataKey}
@@ -674,8 +676,8 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    groundBatchKey=signature;
   }else{
    if(nearSurfaces.entries().size||nearSurfaces.pending())nearSurfaces.clear();
-  if(groundBatchKey!==signature||!groundBatch){
-   groundBatchKey=signature;
+  if(groundBatchKey!==signature+'|'+waterMask.key||!groundBatch){
+    groundBatchKey=signature+'|'+waterMask.key;
    function syncGround(mesh,list,pickOnly){
     if(pickOnly&&!list.length){if(mesh){terrainGroup.remove(mesh);mesh.dispose();mesh.geometry.dispose()}return null;}
     const capacity=Math.max(1,2**Math.ceil(Math.log2(Math.max(1,list.length))));
@@ -690,7 +692,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    }
    groundBatch=syncGround(groundBatch,rects,false);groundPickBatch=syncGround(groundPickBatch,pickRects,true);
    if(naturalWaterBatch){terrainGroup.remove(naturalWaterBatch);naturalWaterBatch.geometry.dispose();naturalWaterBatch.dispose?.();naturalWaterBatch=null;}
-   if(hasGeneratedTerrain(map)){naturalWaterBatch=naturalWaterMesh(rects,anchorX,anchorY,naturalWaterMaterial,[],[],(x,y)=>-W.groundAt(map,x-.001,y-.001));if(naturalWaterBatch)terrainGroup.add(naturalWaterBatch);shadowDirty=true;}
+   if(hasGeneratedTerrain(map)){naturalWaterBatch=naturalWaterMesh(clipNaturalWaterRects(rects,waterMask),anchorX,anchorY,naturalWaterMaterial,[],[],(x,y)=>-W.groundAt(map,x-.001,y-.001));if(naturalWaterBatch)terrainGroup.add(naturalWaterBatch);shadowDirty=true;}
   }
   }
   vegetationGround={map,rects,origin:renderRegion?.origin||{x:(x0+x1)/2,y:(y0+y1)/2},radius:Math.max(96,Math.hypot(tw,th)/2),signature};

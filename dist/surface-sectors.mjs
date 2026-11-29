@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {seasonColor} from './environment.mjs';
 import {naturalWaterMesh,mergeNaturalWaterRects} from './natural-water.mjs';
+import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occupancy.mjs';
 import {accelerateInstancePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
 import {mergeTerrainRects,mergeTerrainWalls,terrainOccluderPlates} from './terrain-mesh-optimization.mjs';
@@ -11,7 +12,7 @@ function binFor(bins,x,y,size){
 }
 const ordered=bins=>[...bins.values()].sort((a,b)=>a.ox-b.ox||a.oy-b.oy);
 export function nearSurfaceSpecs(map,entries,region){
- const bins=new Map();
+ const bins=new Map(),waterMask=naturalWaterOccupancy(map);
  for(const [id,e]of entries){
   if(!e)continue;const [cx,cy]=id.split(',').map(Number),b=binFor(bins,cx*16,cy*16,NEAR_SURFACE_SIZE);
   const pickOnly=!!region?.terrainView&&!region.terrainView.chunks.has(id);
@@ -20,7 +21,10 @@ export function nearSurfaceSpecs(map,entries,region){
  return ordered(bins).map(b=>{
   const edge=[];
   if(b.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<=NEAR_SURFACE_SIZE;i++)for(const k of [(b.ox-1)+','+(b.oy+i),(b.ox+i)+','+(b.oy-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);
-  b.signature=JSON.stringify([b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge]);delete b.tokens;return b;
+  const waterRects=clipNaturalWaterRects(b.rects,waterMask);
+  const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water]):null;
+  if(cut)b.waterRects=waterRects;
+  b.signature=JSON.stringify([b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;return b;
  });
 }
 export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
@@ -116,7 +120,7 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
    const packed=far?(spec.ground!==undefined?spec:packHorizonSector(spec,season)):null;
    ground(far?packed.ground:packGround(spec.rects,spec.ox,spec.oy,season));
    if(!far)ground(packGround(spec.pickRects,spec.ox,spec.oy,season,true),true);
-   if(waterMaterial){const water=naturalWaterMesh(spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
+   if(waterMaterial){const water=naturalWaterMesh(spec.waterRects||spec.rects,spec.ox,spec.oy,waterMaterial,[],[],depthAt?(x,y)=>depthAt(map,x,y):null);if(water){water.userData.surfaceSector=spec.key;meshes.push(water);owned.push(water.geometry)}}
    if(far)for(const p of packed.walls){
     const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,packedSurfaceCount(p)),p,spec.ox,spec.oy);
     m.userData.horizonWall=true;m.userData.surfaceSector=spec.key;m.castShadow=m.receiveShadow=true;m.raycast=()=>{};meshes.push(m);
