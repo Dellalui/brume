@@ -61,7 +61,7 @@ export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=fa
    sites.push(s);
   }
  }
- return sites;
+ return horizon&&sites.length>HORIZON_FOREST_SITE_LIMIT*2?sampleForestPatches(sites,origin,HORIZON_FOREST_SITE_LIMIT*2):sites;
 }
 export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxSites=3000,horizon=false){
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
@@ -253,8 +253,10 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     triangleCount+=template.triangles;count++;
     planned.push({s,recipe,dist,template,tier});
    }else if(s.kind==='cactus'){
+    const cost=triangles(simpleGeometries.cactus)*3;if(triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;shape(s,'cactus',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'cactus',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'cactus',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
    }else if(s.kind==='reeds'){
+    const cost=triangles(simpleGeometries.stem)*3;if(horizon&&dist>180||triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
