@@ -37,6 +37,7 @@ import {createThrowVisuals} from './throw-visuals.mjs';
 import {blockCutAlpha,blockCutShader} from './block-visibility.mjs';
 import {liquidMediumAt} from './liquid-medium.mjs';
 import {isLiquid,deriveLiquids,liquidMeshData,liquidMeshSectors,createLiquidCache,liquidVolumeStats} from './liquid-flow.mjs';
+import {createLiquidPublication} from './liquid-publication.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {createBiomeVegetation,forestFoliageLOD} from './biome-vegetation.mjs';
 import {naturalWaterMesh,createNaturalOceanMaterial,registerWaterSurfaces} from './natural-water.mjs';
@@ -118,7 +119,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  const surfacePreflight=createSurfacePreflight(gpu),terrainOcclusion=createTerrainOcclusion();
  const horizon=createHorizonLayer(scene,floorMaterial,horizonWallMaterial,naturalWaterMaterial,smoothHorizonMaterial,setupBiomeMaterial,surfacePreflight,{workerFactory:horizonFoliageWorkerFactory,onReady:typeof Worker==='undefined'?null:()=>last.onAssetReady?.()}),horizonScheduler=createHorizonScheduler(horizonWorkerFactory,()=>last.onAssetReady?.());let naturalWaterBatch=null,vegetationGround=null;
  const nearSurfaces=createSurfaceSectors(terrainGroup,{floorMaterial,waterMaterial:naturalWaterMaterial,depthAt:(map,x,y)=>-W.groundAt(map,x-.001,y-.001),preflight:surfacePreflight});
- let liquidCount=0,liquidBuilds=0,liquidResult=null,liquidRenderKey='',nearLiquidWork=null,farLiquidWork=null,reliefBuilds=0,occlusionBuilds=0,reliefScope=null,phaseMs={};const reliefStream=createReliefStream(),chunkOcclusion=createChunkOcclusionCache(),sectorPlans=createReliefSectorPlans();let localReliefEdit=null,asyncRelief=null,pendingReliefUploads=[],reliefUploadSectors=0,reliefWorkerFallbacks=0;const reliefWorker=createReliefWorkerClient(reliefWorkerFactory);
+ let liquidCount=0,liquidBuilds=0,liquidResult=null,liquidRenderKey='',nearLiquidContext='',nearLiquidWork=null,farLiquidWork=null,reliefBuilds=0,occlusionBuilds=0,reliefScope=null,phaseMs={};const reliefStream=createReliefStream(),chunkOcclusion=createChunkOcclusionCache(),sectorPlans=createReliefSectorPlans();let localReliefEdit=null,asyncRelief=null,pendingReliefUploads=[],reliefUploadSectors=0,reliefWorkerFallbacks=0;const reliefWorker=createReliefWorkerClient(reliefWorkerFactory);
  function requestShadow(light,paced,now){
   if(!light.castShadow)return;
   // New or resized shadow textures must be initialized immediately. Existing
@@ -136,9 +137,9 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   mesh.updateWorldMatrix(true,false);changedShadowBounds.push(mesh.boundingSphere.clone().applyMatrix4(mesh.matrixWorld));
  }
  function removeReliefMesh(m){if(localShadowPass&&m.parent===reliefGroup&&m.castShadow)markReliefShadow(m);reliefGroup.remove(m);if(m.userData.liquidSurface||m.userData.transparentShell)m.geometry.dispose();else m.dispose()}
- function clearRelief(){localShadows.clear();changedShadowBounds.length=0;nearLiquidWork=null;liquidCount=0;liquidResult=null;liquidRenderKey='';for(const [key,entry]of reliefBatches)dropBatch(key,entry);for(let m of [...reliefGroup.children])removeReliefMesh(m);transparentBatches.clear();earthBatches.clear();crystalPlans.clear();sectorPlans.reset();localReliefEdit=null;asyncRelief=null;pendingReliefUploads=[];reliefWorker.cancel()}
+ function clearRelief(){localShadows.clear();changedShadowBounds.length=0;nearLiquidPublication.clear();nearLiquidWork=null;liquidCount=0;liquidResult=null;liquidRenderKey='';nearLiquidContext='';for(const [key,entry]of reliefBatches)dropBatch(key,entry);for(let m of [...reliefGroup.children])removeReliefMesh(m);transparentBatches.clear();earthBatches.clear();crystalPlans.clear();sectorPlans.reset();localReliefEdit=null;asyncRelief=null;pendingReliefUploads=[];reliefWorker.cancel()}
  function beginRelief(){for(const m of [...reliefGroup.children])if(!m.userData.reliefBatch&&!m.userData.transparentShell&&!m.userData.liquidSurface&&!m.userData.liquidSource&&!m.userData.earth)removeReliefMesh(m)}
- function clearLiquidMeshes(){nearLiquidWork=null;for(const m of [...reliefGroup.children])if(m.userData.liquidSurface||m.userData.liquidSource)removeReliefMesh(m);liquidCount=0;liquidResult=null;liquidRenderKey=''}
+ function clearLiquidMeshes(){nearLiquidPublication.clear();nearLiquidWork=null;for(const m of [...reliefGroup.children])if(m.userData.liquidSource)removeReliefMesh(m);liquidCount=0;liquidResult=null;liquidRenderKey='';nearLiquidContext=''}
  function faceGeometry(face){let g=faceGeometries.get(face);if(g)return g;const group=blockGeo.groups[face];g=blockGeo.clone();g.clearGroups();g.setIndex(Array.from(blockGeo.index.array.slice(group.start,group.start+group.count)));faceGeometries.set(face,g);return g}
  function dropBatch(key,entry){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade);reliefBatches.delete(key)}
  function applyReliefPlan(plan){
@@ -219,11 +220,10 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   };
   m.customProgramCacheKey=()=> 'brumes-liquid-v3-procedural-'+kind;spatialLights.apply(m);liquidMaterials.set(kind,m);return m;
  }
- let farLiquidResult=null,farLiquidKey='',farLiquidTriangles=0;
+ let farLiquidResult=null,farLiquidMap=null,farLiquidKey='',farLiquidTriangles=0;
  function clearFarLiquidMeshes(){
-  farLiquidWork=null;
-  for(const m of [...farLiquidGroup.children]){farLiquidGroup.remove(m);m.geometry.dispose();}
-  farLiquidResult=null;farLiquidKey='';farLiquidTriangles=0;
+  farLiquidPublication.clear();farLiquidWork=null;
+  farLiquidResult=null;farLiquidMap=null;farLiquidKey='';farLiquidTriangles=0;
  }
  function makeLiquidSurface(batch){
   const local=localSurfacePositions(batch.positions),geo=new T.BufferGeometry();
@@ -238,49 +238,53 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  // Small edits stay immediate; large floods publish complete sectors
  // nearest to the camera first. Edits discard superseded iterators.
  const LARGE_LIQUID_RESULT=512,LIQUID_UPLOAD_BUDGET_MS=2;
- function publishLiquidBatch(batch,far){
-  if(!batch.positions.length)return;
-  const mesh=makeLiquidSurface(batch);
-  if(far){mesh.userData.farLiquid=true;farLiquidGroup.add(mesh);farLiquidTriangles+=batch.positions.length/9;}
-  else{reliefGroup.add(mesh);liquidCount++;}
- }
- function startLiquidWork(result,include,slice,sectorSize,far){
+ const nearLiquidPublication=createLiquidPublication({
+  make:makeLiquidSurface,add:m=>{reliefGroup.add(m);liquidCount++},
+  remove:m=>{removeReliefMesh(m);liquidCount--},dispose:m=>m.geometry.dispose()
+ });
+ const farLiquidPublication=createLiquidPublication({
+  make:batch=>{const m=makeLiquidSurface(batch);m.userData.farLiquid=true;return m},
+  add:m=>{farLiquidGroup.add(m);farLiquidTriangles+=m.geometry.attributes.position.count/3},
+  remove:m=>{farLiquidGroup.remove(m);farLiquidTriangles-=m.geometry.attributes.position.count/3;m.geometry.dispose()},dispose:m=>m.geometry.dispose()
+ });
+ function startLiquidWork(result,include,slice,sectorSize,far,retain=false){
+  const publication=far?farLiquidPublication:nearLiquidPublication;
   if(result.cells.length+(result.irregular?.length||0)<=LARGE_LIQUID_RESULT){
-   for(const batch of liquidMeshData(result,include,slice,sectorSize))publishLiquidBatch(batch,far);
-   return null;
+   publication.start([liquidMeshData(result,include,slice,sectorSize)][Symbol.iterator](),retain);
+   publication.drain(Infinity);return null;
   }
   const focus=camera.isPerspectiveCamera?{x:camera.position.x,y:camera.position.z}:{x:view.cx,y:view.cy};
-  return liquidMeshSectors(result,include,slice,sectorSize,focus);
+  publication.start(liquidMeshSectors(result,include,slice,sectorSize,focus),retain);return true;
  }
  function drainLiquidWork(work,far){
   if(!work)return null;
-  const start=performance.now();
-  // Soft budget: one exceptionally dense sector may exceed it.
-  do{
-   const step=work.next();if(step.done)return null;
-   for(const batch of step.value)publishLiquidBatch(batch,far);
-  }while(performance.now()-start<LIQUID_UPLOAD_BUDGET_MS);
-  return work;
+  return (far?farLiquidPublication:nearLiquidPublication).drain(LIQUID_UPLOAD_BUDGET_MS)||null;
  }
  function syncFarLiquidMeshes(opts,radius){
   const result=reliefScope?.liquids;
   if(opts.mode!=='mj'||!renderRegion||!radius||!result||!result.cells.length&&!result.irregular.length){if(farLiquidResult)clearFarLiquidMeshes();return;}
   const slice=opts.blockSlice??32,key=JSON.stringify([renderRegion.key,renderRegion.origin.x,renderRegion.origin.y,radius,slice,opts.map.fog]);
-  if(result===farLiquidResult&&key===farLiquidKey)return;
-  clearFarLiquidMeshes();farLiquidResult=result;farLiquidKey=key;
+  if(result===farLiquidResult&&key===farLiquidKey&&farLiquidMap===opts.map)return;
+  const retain=farLiquidMap===opts.map&&key===farLiquidKey;
+  farLiquidResult=result;farLiquidMap=opts.map;farLiquidKey=key;
   const fog=new Set(opts.map.fog||[]),{x:ox,y:oy}=renderRegion.origin;
   // Render the same fluid shell outside the resident region. Larger
   // sectors merge compatible faces and avoid one proxy cube per source.
   const include=b=>!reliefScope.includeLiquid(b)&&Math.abs(b.x+.5-ox)<=radius&&Math.abs(b.y+.5-oy)<=radius&&!fog.has(Math.floor(b.x)+','+Math.floor(b.y))&&!b.object?.secret;
-  farLiquidWork=startLiquidWork(result,include,slice,64,true);
+  farLiquidWork=startLiquidWork(result,include,slice,64,true,retain);
  }
  function renderLiquids(opts,groups,origin,size){
   const result=reliefScope?.liquids||liquidCache(opts.map,W,opts.mode),slice=opts.blockSlice??32;
   const key=JSON.stringify([slice,reliefScope?.liquidKey,reliefSignature(groups.get('water')||[]),reliefSignature(groups.get('lava')||[])]);
   if(result===liquidResult&&key===liquidRenderKey){groups.delete('water');groups.delete('lava');return}
-  clearLiquidMeshes();liquidResult=result;liquidRenderKey=key;liquidBuilds++;
+  const context=JSON.stringify([opts.mode,slice,renderRegion?.key,renderRegion?.origin,origin.x,origin.y,size.x,size.y,opts.map.groups.map(g=>[g.id,g.visible])]);
+  const retain=opts.mode==='mj'&&nearLiquidContext===context;
+  // Source picking follows the current simulation immediately. The visible
+  // surface is swapped only after the complete replacement is prepared.
+  for(const m of [...reliefGroup.children])if(m.userData.liquidSource)removeReliefMesh(m);
+  liquidResult=result;liquidRenderKey=key;nearLiquidContext=context;liquidBuilds++;
   const include=b=>b.object?(!renderRegion||renderRegion.object(b.object)):(!renderRegion||renderRegion.cell(b.x,b.y))&&b.x>=origin.x&&b.y>=origin.y&&b.x<origin.x+size.x&&b.y<origin.y+size.y;
-  nearLiquidWork=startLiquidWork(result,include,slice,16,false);
+  nearLiquidWork=startLiquidWork(result,include,slice,16,false,retain);
   // Picking retains only the original editable source volume. Flow meshes
   // cannot be mined, selected or stored as thousands of extra blocks.
   for(const kind of ['water','lava']){
@@ -897,5 +901,5 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   if(localReliefEdit||asyncRelief||pendingReliefUploads.length){localReliefEdit=null;return false}
   if(!token)return false;
   return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{localReliefEdit={map,from:token.epoch,to:epoch,sectors,manualRemoval:true,changes,previousBlockRevision:token.blockRevision,previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})
- },finishImpactEdit:(map,epoch,token,changes)=>{const previous=localReliefEdit;localReliefEdit=null;pendingReliefUploads=[];return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{const chain=previous?.map===map&&previous.to===token.epoch&&previous.blockRevision===token.blockRevision&&previous.buildRevision===token.buildRevision;localReliefEdit={map,from:chain?previous.from:token.epoch,to:epoch,sectors:chain?new Set([...previous.sectors,...sectors]):sectors,changes:chain?{voxels:[...previous.changes.voxels,...changes.voxels],objects:[...previous.changes.objects,...changes.objects],ground:previous.changes.ground+changes.ground,groundColumns:[...previous.changes.groundColumns,...changes.groundColumns]}:changes,previousBlockRevision:chain?previous.previousBlockRevision:token.blockRevision,previousBuildRevision:chain?previous.previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})},setProfilerEnabled:on=>gpuTimer.setEnabled(on),takeGpuSamples:()=>gpuTimer.take(),stats:()=>({...(profiling?{profileFrame:frame,profileGpuSupported:Number(gpuTimer.stats().gpuTimerStatus==='ready'),...gpuTimer.stats(),profileGeometries:gpu.info?.memory?.geometries,profileTextures:gpu.info?.memory?.textures,profilePrograms:gpu.info?.programs?.length,profileHeapBytes,nearVegetationMs,...reliefMetrics(),...terrainOcclusion.stats()}:{}),triangles:gpu.info?.render?.triangles??0,calls:gpu.info?.render?.calls??0,shadowUpdates,...screenWaterPass.stats(),...localShadows.stats(),...surfacePreflight.stats(),pointIllumination:pointLights.filter(l=>l.visible).length,...spatialLights.stats(),pointShadows:pointLights.filter(l=>l.castShadow).length,...bufferSizer.stats(),...spriteResidency.stats(),terrainBuilds,terrainReuses,terrainPreloads,streamPrepared,streamThrottled,streamFrameMs,...chunkWorkers.stats(),streamPending:incomingGround?incomingGround.ids.length-incomingGround.cursor:0,reliefBuilds,...sectorPlans.stats(),...reliefWorker.stats(),reliefWorkerFallbacks,reliefUploadSectors,reliefUploadPending:pendingReliefUploads.length,occlusionBuilds,...chunkOcclusion.stats(),liquidBuilds,...liquidCache.stats(),liquidNearPending:Number(!!nearLiquidWork),liquidFarPending:Number(!!farLiquidWork),farLiquidMeshes:farLiquidGroup.children.length,farLiquidTriangles,liquidSources:reliefScope?.liquids?.sourceCount||0,liquidActiveSources:reliefScope?.liquids?.activeSources||0,liquidPassiveSources:reliefScope?.liquids?.passiveSources||0,liquidQueueVisits:reliefScope?.liquids?.queueVisits||0,...(profiling?liquidVolumeStats(reliefScope?.liquids):{}),phaseMs,parkedReliefBatches:[...reliefBatches.values()].filter(e=>e.mesh.parent!==reliefGroup).length,terrainChunks:terrainChunks.size,...Object.fromEntries(Object.entries(nearSurfaces.stats()).map(([k,v])=>['near'+k[0].toUpperCase()+k.slice(1),v])),biomeVegetation:naturalVegetation.stats(),nearVegetationPlanSlices:naturalVegetation.details().planSlices,nearVegetationPlanCommits:naturalVegetation.details().planCommits,nearVegetationPlanFallbacks:naturalVegetation.details().planFallbacks,nearVegetationPlanDiscards:naturalVegetation.details().planDiscards,nearVegetationPlanPending:Number(naturalVegetation.details().planPending),nearVegetationPlanLastSliceMs:naturalVegetation.details().planFrameMs,nearVegetationInstanceWrites:naturalVegetation.details().instanceWrites,nearVegetationBatchReuses:naturalVegetation.details().batchReuses,forestModelsPrepared,forestModelsReused,forestModelsCold,...treeLODQueue.stats(),residentChunks:renderRegion?.chunks.size??0,groundPlanes,groundCells:terrain?.count||0,...horizon.stats(),...horizonScheduler.stats(),sunShadowRadius:farSun.castShadow?farSun.shadow.camera.right:sun.shadow.camera.right}),clipFlyMovement:(map,from,to)=>sweepCameraMotion(map,from,to,liquidCache(map,W,'mj')),hasAnimation:()=>animations||shadowDirty||treeLODQueue.pending()||treeLODShadowPending||nearSurfaces.pending()||horizon.pending()||horizonScheduler.stats().horizonWorkerReady||!!(incomingGround&&(incomingGround.cursor<incomingGround.ids.length||incomingGround.forestModels&&incomingGround.forestCursor<incomingGround.forestModels.length))||pendingReliefUploads.length>0||localShadows.size>0,view:()=>view,debug:()=>({scene,camera,environment,renderRegion,terrainChunks,groundBatch:groundBatch||[...nearSurfaces.entries().values()].flatMap(e=>e.value.meshes).find(m=>m.userData.groundChunk&&!m.userData.aerialPick),groundPickBatch,nearSurfaces:nearSurfaces.entries(),horizon:horizon.group,sun,farSun,occlusion,assetLibrary,cache,groundMarkers,fxCache,effectsLayer,thrownVisuals,reliefGroup,farLiquids:farLiquidGroup,overlays,ghost,gpu,terrain,sightTexture,cutUniforms,pointLights,surfaces,liquidCount}),dispose(){discardPreparedForestModels();cameraShake.clear();gpuTimer.dispose();surfacePreflight.dispose();nearSurfaces.dispose();naturalVegetation.dispose();horizonScheduler.dispose();chunkWorkers.dispose();horizon.dispose();clearFarLiquidMeshes();scene.remove(farLiquidGroup);horizonWallMaterial.dispose();smoothHorizonMaterial.dispose();screenWaterPass.dispose();naturalWaterMaterial.userData.oceanNormalTexture?.dispose();naturalWaterMaterial.dispose();if(naturalWaterBatch){terrainGroup.remove(naturalWaterBatch);naturalWaterBatch.geometry.dispose();naturalWaterBatch.dispose?.();}farSun.shadow.dispose();sun.shadow.dispose();spatialLights.dispose();emitterShadows.dispose();reliefWorker.dispose();chunkOcclusion.reset();cancelGroundWarm();spriteResidency.dispose();environment.dispose();assetLibrary.dispose();groundMarkers.dispose();proxyGeometry.dispose();contactTexture.dispose();clearRelief();liquidPickMaterial.dispose();for(const m of liquidMaterials.values())m.dispose();blockGeo.dispose();for(const g of faceGeometries.values())g.dispose();for(const g of earthWallGeometries.values())g.dispose();for(let m of blockMaterials.values())for(let material of new Set([...m.mats,...m.fadeMats]))material.dispose();surfaces.dispose();for(let entry of fxCache.values()){entry.fx.dispose()}thrownVisuals.dispose();fxFactory.dispose();for(let {root}of cache.values())disposeModel(root);if(ghost)disposeModel(ghost);for(let entry of ghostExtras.values())disposeModel(entry.root);clearOverlays();clearSightOutline();sightTexture?.dispose();floorGeo.dispose();terrainGeo.dispose();floorMaterial.dispose();for(let t of tokenTextures.values())t.dispose();for(let t of textures.values())t.dispose();for(const mesh of [groundBatch,groundPickBatch])if(mesh){mesh.geometry.dispose();mesh.dispose()}terrainChunks.clear();gpu.dispose();overlayCanvas.remove?.()}};
+ },finishImpactEdit:(map,epoch,token,changes)=>{const previous=localReliefEdit;localReliefEdit=null;pendingReliefUploads=[];return chunkOcclusion.finishRemoval(map,epoch,token,changes,sectors=>{const chain=previous?.map===map&&previous.to===token.epoch&&previous.blockRevision===token.blockRevision&&previous.buildRevision===token.buildRevision;localReliefEdit={map,from:chain?previous.from:token.epoch,to:epoch,sectors:chain?new Set([...previous.sectors,...sectors]):sectors,changes:chain?{voxels:[...previous.changes.voxels,...changes.voxels],objects:[...previous.changes.objects,...changes.objects],ground:previous.changes.ground+changes.ground,groundColumns:[...previous.changes.groundColumns,...changes.groundColumns],addedVoxels:[...(previous.changes.addedVoxels||[]),...(changes.addedVoxels||[])],treesCut:Array.isArray(previous.changes.treesCut)&&Array.isArray(changes.treesCut)?[...previous.changes.treesCut,...changes.treesCut]:undefined}:changes,previousBlockRevision:chain?previous.previousBlockRevision:token.blockRevision,previousBuildRevision:chain?previous.previousBuildRevision:token.buildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0}})},setProfilerEnabled:on=>gpuTimer.setEnabled(on),takeGpuSamples:()=>gpuTimer.take(),stats:()=>({...(profiling?{profileFrame:frame,profileGpuSupported:Number(gpuTimer.stats().gpuTimerStatus==='ready'),...gpuTimer.stats(),profileGeometries:gpu.info?.memory?.geometries,profileTextures:gpu.info?.memory?.textures,profilePrograms:gpu.info?.programs?.length,profileHeapBytes,nearVegetationMs,...reliefMetrics(),...terrainOcclusion.stats()}:{}),triangles:gpu.info?.render?.triangles??0,calls:gpu.info?.render?.calls??0,shadowUpdates,...screenWaterPass.stats(),...localShadows.stats(),...surfacePreflight.stats(),pointIllumination:pointLights.filter(l=>l.visible).length,...spatialLights.stats(),pointShadows:pointLights.filter(l=>l.castShadow).length,...bufferSizer.stats(),...spriteResidency.stats(),terrainBuilds,terrainReuses,terrainPreloads,streamPrepared,streamThrottled,streamFrameMs,...chunkWorkers.stats(),streamPending:incomingGround?incomingGround.ids.length-incomingGround.cursor:0,reliefBuilds,...sectorPlans.stats(),...reliefWorker.stats(),reliefWorkerFallbacks,reliefUploadSectors,reliefUploadPending:pendingReliefUploads.length,occlusionBuilds,...chunkOcclusion.stats(),liquidBuilds,...liquidCache.stats(),liquidAtomicSwaps:nearLiquidPublication.stats().swaps+farLiquidPublication.stats().swaps,liquidAtomicCancels:nearLiquidPublication.stats().cancels+farLiquidPublication.stats().cancels,liquidNearPending:Number(!!nearLiquidWork),liquidFarPending:Number(!!farLiquidWork),farLiquidMeshes:farLiquidGroup.children.length,farLiquidTriangles,liquidSources:reliefScope?.liquids?.sourceCount||0,liquidActiveSources:reliefScope?.liquids?.activeSources||0,liquidPassiveSources:reliefScope?.liquids?.passiveSources||0,liquidQueueVisits:reliefScope?.liquids?.queueVisits||0,...(profiling?liquidVolumeStats(reliefScope?.liquids):{}),phaseMs,parkedReliefBatches:[...reliefBatches.values()].filter(e=>e.mesh.parent!==reliefGroup).length,terrainChunks:terrainChunks.size,...Object.fromEntries(Object.entries(nearSurfaces.stats()).map(([k,v])=>['near'+k[0].toUpperCase()+k.slice(1),v])),biomeVegetation:naturalVegetation.stats(),nearVegetationPlanSlices:naturalVegetation.details().planSlices,nearVegetationPlanCommits:naturalVegetation.details().planCommits,nearVegetationPlanFallbacks:naturalVegetation.details().planFallbacks,nearVegetationPlanDiscards:naturalVegetation.details().planDiscards,nearVegetationPlanPending:Number(naturalVegetation.details().planPending),nearVegetationPlanLastSliceMs:naturalVegetation.details().planFrameMs,nearVegetationInstanceWrites:naturalVegetation.details().instanceWrites,nearVegetationBatchReuses:naturalVegetation.details().batchReuses,forestModelsPrepared,forestModelsReused,forestModelsCold,...treeLODQueue.stats(),residentChunks:renderRegion?.chunks.size??0,groundPlanes,groundCells:terrain?.count||0,...horizon.stats(),...horizonScheduler.stats(),sunShadowRadius:farSun.castShadow?farSun.shadow.camera.right:sun.shadow.camera.right}),clipFlyMovement:(map,from,to)=>sweepCameraMotion(map,from,to,liquidCache(map,W,'mj')),hasAnimation:()=>animations||shadowDirty||treeLODQueue.pending()||treeLODShadowPending||nearSurfaces.pending()||horizon.pending()||horizonScheduler.stats().horizonWorkerReady||!!(incomingGround&&(incomingGround.cursor<incomingGround.ids.length||incomingGround.forestModels&&incomingGround.forestCursor<incomingGround.forestModels.length))||pendingReliefUploads.length>0||localShadows.size>0,view:()=>view,debug:()=>({scene,camera,environment,renderRegion,terrainChunks,groundBatch:groundBatch||[...nearSurfaces.entries().values()].flatMap(e=>e.value.meshes).find(m=>m.userData.groundChunk&&!m.userData.aerialPick),groundPickBatch,nearSurfaces:nearSurfaces.entries(),horizon:horizon.group,sun,farSun,occlusion,assetLibrary,cache,groundMarkers,fxCache,effectsLayer,thrownVisuals,reliefGroup,farLiquids:farLiquidGroup,overlays,ghost,gpu,terrain,sightTexture,cutUniforms,pointLights,surfaces,liquidCount}),dispose(){discardPreparedForestModels();cameraShake.clear();gpuTimer.dispose();surfacePreflight.dispose();nearSurfaces.dispose();naturalVegetation.dispose();horizonScheduler.dispose();chunkWorkers.dispose();horizon.dispose();clearFarLiquidMeshes();scene.remove(farLiquidGroup);horizonWallMaterial.dispose();smoothHorizonMaterial.dispose();screenWaterPass.dispose();naturalWaterMaterial.userData.oceanNormalTexture?.dispose();naturalWaterMaterial.dispose();if(naturalWaterBatch){terrainGroup.remove(naturalWaterBatch);naturalWaterBatch.geometry.dispose();naturalWaterBatch.dispose?.();}farSun.shadow.dispose();sun.shadow.dispose();spatialLights.dispose();emitterShadows.dispose();reliefWorker.dispose();chunkOcclusion.reset();cancelGroundWarm();spriteResidency.dispose();environment.dispose();assetLibrary.dispose();groundMarkers.dispose();proxyGeometry.dispose();contactTexture.dispose();clearRelief();liquidPickMaterial.dispose();for(const m of liquidMaterials.values())m.dispose();blockGeo.dispose();for(const g of faceGeometries.values())g.dispose();for(const g of earthWallGeometries.values())g.dispose();for(let m of blockMaterials.values())for(let material of new Set([...m.mats,...m.fadeMats]))material.dispose();surfaces.dispose();for(let entry of fxCache.values()){entry.fx.dispose()}thrownVisuals.dispose();fxFactory.dispose();for(let {root}of cache.values())disposeModel(root);if(ghost)disposeModel(ghost);for(let entry of ghostExtras.values())disposeModel(entry.root);clearOverlays();clearSightOutline();sightTexture?.dispose();floorGeo.dispose();terrainGeo.dispose();floorMaterial.dispose();for(let t of tokenTextures.values())t.dispose();for(let t of textures.values())t.dispose();for(const mesh of [groundBatch,groundPickBatch])if(mesh){mesh.geometry.dispose();mesh.dispose()}terrainChunks.clear();gpu.dispose();overlayCanvas.remove?.()}};
 }

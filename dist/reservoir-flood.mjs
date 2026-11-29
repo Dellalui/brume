@@ -4,7 +4,7 @@
 // geometry and half-block openings. The generated reservoir itself is fixed.
 const EPS=1e-6,DIRS=[[1,0],[-1,0],[0,1],[0,-1]],key=(x,y)=>x+','+y;
 export const MAX_RESERVOIR_RUNS=12000;
-export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX_RESERVOIR_RUNS}){
+export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX_RESERVOIR_RUNS,touch=()=>{}}){
  const samples=new Map(),runCache=new Map(),byHead=new Map(),filled=new Map(),cells=[];
  let visits=0,limited=false;
  const sample=(x,y)=>{
@@ -29,6 +29,7 @@ export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX
  function seed(wx,wy,dx,dy){
   const w=sample(wx,wy),d=sample(dx,dy);
   if(!wet(w)||!d||wet(d)||d.height>=w.water-EPS)return;
+  touch(wx,wy);touch(dx,dy);
   const source=runs(wx,wy,w.water);if(!source.length)return;
   for(const r of runs(dx,dy,w.water)){
    if(!source.some(s=>intersects(s,r)))continue;
@@ -56,7 +57,7 @@ export function deriveReservoirFlood({edits,active,naturalAt,blockedAt,limit=MAX
    const exposed=Math.abs(r.hi-head)<EPS&&!blockedAt(r.x,r.y).some(([lo,hi])=>lo<=head+EPS&&hi>head+EPS);
    cells.push({x:r.x,y:r.y,z:r.lo,h:r.hi-r.lo,renderH:r.hi-r.lo,kind:'water',source:false,naturalSpill:true,spillTop:exposed,reservoirHead:head});
    for(const [dx,dy]of DIRS){
-    const x=r.x+dx,y=r.y+dy,p=sample(x,y);
+    const x=r.x+dx,y=r.y+dy;touch(x,y);const p=sample(x,y);
     // Existing natural water already has its own implicit surface. Never
     // duplicate its volume or raise an entire lower ocean to a lake level.
     if(!p||wet(p)||p.height>=head-EPS)continue;
