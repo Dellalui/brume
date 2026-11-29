@@ -18,7 +18,7 @@ import {playerCameraMode,headingFromCamera,cameraFromHeading,walkPlayer,createPl
 import {mountCanvasHUD} from './canvas-hud.mjs';
 import {mountTreeGenerator} from './tree-generator-ui.mjs';
 import {createThrowComposer} from './throw-composer.mjs';
-import {capture,materialize} from './history.mjs';
+import {captureWorld as capture,materialize} from './history.mjs';
 import {surfaceDefinition} from './surface-textures.mjs';
 import {LIQUID_PRESETS,normalizeLiquidStyle,applyLiquidStyle} from './liquid-style.mjs';
 import {mountLiquidControls} from './liquid-controls.mjs';
