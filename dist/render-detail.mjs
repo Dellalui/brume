@@ -36,7 +36,7 @@ export function normalizeWaterReflectionRate(value){return WATER_REFLECTION_RATE
 export const WATER_REFLECTION_SHARPNESS=['auto','soft','standard','sharp','crisp'];
 export function normalizeWaterReflectionSharpness(value){return WATER_REFLECTION_SHARPNESS.includes(value)?value:'auto'}
 export function normalizeWaterReflectionCrop(value){return value==='off'?'off':'on'}
-export function normalizeWaterReflectionMethod(value){return value==='sspr'?'sspr':'ssr-ray'}
+export function normalizeWaterReflectionMethod(value){return value===undefined||value==='planar'?'planar':value==='sspr'?'sspr':'ssr-ray'}
 
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];

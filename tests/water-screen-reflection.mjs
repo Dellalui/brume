@@ -21,3 +21,5 @@ assert(screenWaterFragment.includes('reflectionLOD'));assert(screenWaterFragment
 assert(screenWaterFragment.includes('slopeNormal(vUv,p,footprint)'));assert(screenWaterFragment.includes('waterNeighbour'));
 
 assert(screenWaterFragment.includes('mediumDensity'));assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.immersed),'immersion');
+
+assert(screenWaterFragment.includes('planarReflection'));assert.equal(screenWaterStatusLabel(SCREEN_WATER_STATUS.active,'planar'),'Miroir hors champ actif');assert.equal(pass.stats().waterMirrorPasses,0);
