@@ -14,9 +14,9 @@ export function summarizeFrames(frames){
 }
 export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performance.now(),observe=globalThis.PerformanceObserver}={}){
  limit=Math.max(1,Math.min(PROFILER_LIMIT,Math.floor(limit)||PROFILER_LIMIT));
- let ring=new Array(limit),head=0,size=0,byFrame=new Map(),last=null,enabled=false,paused=false,started=null,observer=null,events=[],maxEvent=240;
+ let ring=new Array(limit),head=0,size=0,byFrame=new Map(),last=null,enabled=false,paused=false,started=null,observer=null,events=[],maxEvent=240,revision=0;
  function stopObserver(){observer?.disconnect();observer=null}
- function addEvent(event){if(!enabled||paused)return;events.push(event);if(events.length>maxEvent)events.shift()}
+ function addEvent(event){if(!enabled||paused)return;events.push(event);revision++;if(events.length>maxEvent)events.shift()}
  function observeLong(){
   if(!observe)return;
   try{
@@ -26,28 +26,30 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
    observer.observe({type,buffered:false});
   }catch{stopObserver()}
  }
- function reset(){ring=new Array(limit);head=size=0;byFrame.clear();last=null;events=[];started=clock()}
+ function reset(){ring=new Array(limit);head=size=0;byFrame.clear();last=null;events=[];started=clock();revision++}
  function configure(on){
   on=!!on;if(on===enabled)return;enabled=on;stopObserver();paused=false;reset();if(on)observeLong();
  }
- function pause(on){paused=!!on;last=null;if(paused)stopObserver();else if(enabled&&!observer)observeLong();return paused}
+ function pause(on){paused=!!on;last=null;revision++;if(paused)stopObserver();else if(enabled&&!observer)observeLong();return paused}
  function record(now,cpu,stats={},context={}){
   if(!enabled||paused||!finite(now)||!finite(cpu))return;
-  const interval=last&&now>last.now&&now-last.now<=600?now-last.now:null;
+  const gap=last&&now>last.now?now-last.now:null;
+  const interval=gap!==null&&gap<=600?gap:null;
+  if(gap!==null&&gap>600)addEvent({type:'Interruption entre frames (repos ou blocage)',start:last.now,duration:gap});
   const counters={},phases={},delta={};
   for(const [k,v]of Object.entries(stats)){if(finite(v))counters[k]=v;else if(typeof v==='boolean')counters[k]=Number(v)}
   for(const [k,v]of Object.entries(stats.phaseMs||{}))if(finite(v)&&v>=0)phases[k]=v;
   if(last)for(const k of eventKeys){const v=counters[k],old=last.counters[k];if(finite(v)&&finite(old)&&v>old)delta[k]=v-old}
   const f={now,cpu,interval,gpu:null,gpuShadows:null,frame:finite(stats.profileFrame)?stats.profileFrame:null,counters,phases,delta,context:{objects:finite(context.objects)?context.objects:null,forestAdded:finite(context.forestAdded)?context.forestAdded:0,version:finite(context.version)?context.version:null,mode:typeof context.mode==='string'?context.mode:null}};
   if(size===limit){const old=ring[head];if(old.frame!==null&&byFrame.get(old.frame)===old)byFrame.delete(old.frame)}else size++;
-  ring[head]=f;head=(head+1)%limit;if(f.frame!==null)byFrame.set(f.frame,f);last=f;return f;
+  ring[head]=f;head=(head+1)%limit;if(f.frame!==null)byFrame.set(f.frame,f);last=f;revision++;return f;
  }
- function gpuSamples(samples){if(!enabled||paused)return;for(const s of samples||[]){const f=byFrame.get(s.frame);if(f&&finite(s.ms)&&s.ms>=0){f.gpu=s.ms;f.gpuShadows=!!s.shadows}}}
+ function gpuSamples(samples){if(!enabled||paused)return;for(const s of samples||[]){const f=byFrame.get(s.frame);if(f&&finite(s.ms)&&s.ms>=0){f.gpu=s.ms;f.gpuShadows=!!s.shadows;revision++}}}
  function frames(){const a=[];for(let i=0;i<size;i++)a.push(ring[(head-size+i+limit)%limit]);return a}
  function window(seconds=30){const all=frames(),end=all.at(-1)?.now??clock();return all.filter(f=>f.now>=end-seconds*1000)}
  function report({seconds=60,threshold=33.3,metadata={}}={}){
   const all=frames(),visible=window(seconds),slow=all.filter(f=>(f.interval??0)>=threshold||f.cpu>=threshold||(f.gpu??0)>=threshold).sort((a,b)=>Math.max(b.interval||0,b.cpu,b.gpu||0)-Math.max(a.interval||0,a.cpu,a.gpu||0)).slice(0,100);
   return {schema:1,generatedAt:new Date().toISOString(),metadata,limit,threshold,summary:summarizeFrames(visible),spikes:slow,browserEvents:events.slice(),frames:all};
  }
- return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,events:()=>events.slice(),dispose(){stopObserver();enabled=false;reset()}};
+ return {configure,pause,reset,record,gpuSamples,frames,window,report,addEvent,enabled:()=>enabled,paused:()=>paused,events:()=>events.slice(),revision:()=>revision,dispose(){stopObserver();enabled=false;reset()}};
 }

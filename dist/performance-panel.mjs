@@ -1,7 +1,8 @@
 import {summarizeFrames} from './performance-trace.mjs';
 const colors=['#9dcf88','#74b9f2','#e9bf73','#ed8790','#c5a7f2','#7bdbd0','#ffae80','#b8c3c7'];
-const fmt=(v,d=1)=>Number.isFinite(v)?v.toLocaleString('fr-FR',{maximumFractionDigits:d,minimumFractionDigits:d}):'—';
-const integer=v=>Number.isFinite(v)?Math.round(v).toLocaleString('fr-FR'):'—';
+const formats=[new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}),new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1,minimumFractionDigits:1})];
+const fmt=(v,d=1)=>Number.isFinite(v)?formats[d?1:0].format(v):'—';
+const integer=v=>fmt(v,0);
 const series=(key,label,kind='counter',factor=1)=>({key,label,value:f=>{const v=kind==='frame'?f[key]:kind==='phase'?f.phases[key]:kind==='delta'?(f.delta[key]||0):kind==='context'?f.context[key]:f.counters[key];return Number.isFinite(v)?v*factor:null}});
 const fpsSeries={key:'fps',label:'FPS instantanés',value:f=>f.interval>0?1000/f.interval:null};
 const charts=[
@@ -13,25 +14,29 @@ const charts=[
  {id:'work',name:'Travaux terminés · par frame',group:'profilerStreaming',series:[series('chunkWorkerApplied','Chunks','delta'),series('nearSectorBuilds','Sol','delta'),series('horizonSectorBuilds','Horizon','delta'),series('reliefSectorBuilds','Relief','delta')]},
  {id:'vegetationCPU',name:'Sous-phases végétation / LOD · ms CPU (déjà incluses dans les phases)',group:'profilerPhases',series:[series('nearVegetationMs','Forêt proche'),series('horizonVegetationMs','Forêt distante'),series('horizonProxyMs','Proxies'),series('treeLODFrameMs','File LOD')]},
  {id:'lod',name:'LOD et végétation · par frame',group:'profilerStreaming',series:[series('treeLODBuilds','LOD calculés'),series('treeLODSwaps','LOD basculés'),series('treeLODCacheHits','Cache LOD'),series('forestAdded','Arbres activés','context')]},
+ {id:'fallbacks',name:'Streaming · replis synchrones et travaux rejetés / frame',group:'profilerStreaming',series:[series('horizonWorkerFallbacks','Horizon','delta'),series('reliefWorkerFallbacks','Relief','delta'),series('chunkWorkerFailures','Erreurs chunks','delta'),series('chunkWorkerDiscarded','Chunks périmés','delta'),series('nearSectorDiscarded','Lots proches annulés','delta'),series('horizonSectorDiscarded','Lots distants annulés','delta')]},
+ {id:'gpuPasses',name:'GPU · rendu avec ou sans mise à jour des ombres (ms)',group:'profilerRendering',series:[{key:'shadowGpu',label:'Avec ombres',value:f=>f.gpuShadows===true?f.gpu:null},{key:'plainGpu',label:'Sans mise à jour',value:f=>f.gpuShadows===false?f.gpu:null}],ref:16.67},
  {id:'triangles',name:'Triangles · dernier rendu',group:'profilerRendering',series:[series('triangles','Triangles')]},
  {id:'calls',name:'Appels de dessin',group:'profilerRendering',series:[series('calls','Draw calls')]},
  {id:'shadows',name:'Ombres · attente et mises à jour',group:'profilerRendering',series:[series('localShadowPending','En attente'),series('shadowUpdates','Passes / frame','delta'),series('pointShadows','Lumières à ombres')]},
  {id:'uploads',name:'Transferts anticipés · Kio estimés / frame',group:'profilerRendering',series:[series('surfacePreflightFrameEstimatedBytes','Surfaces','counter',1/1024)]},
+ {id:'preflightCPU',name:'Temps CPU des opérations de préparation (ms)',group:'profilerRendering',series:[series('surfacePreflightFrameMs','Prétransfert GPU'),series('treeLODFrameMs','LOD arbres')]},
  {id:'geometry',name:'Ressources WebGL · nombre',group:'profilerResources',series:[series('profileGeometries','Géométries'),series('profileTextures','Textures'),series('profilePrograms','Programmes')]},
  {id:'memory',name:'Mémoire · Mio',group:'profilerResources',series:[series('treeLODCacheBytes','Cache LOD','counter',1/1048576),series('profileHeapBytes','Heap JS (si disponible)','counter',1/1048576)]},
  {id:'entities',name:'Entités et végétation · nombre',group:'profilerResources',series:[series('objects','Objets persistants','context'),series('biomeVegetation','Instances proches'),series('horizonBiomeVegetation','Instances distantes')]},
 ];
 export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
  const root=doc.getElementById('performanceProfiler'),body=root.querySelector('.profiler-body'),summary=root.querySelector('.profiler-summary'),status=root.querySelector('.profiler-status'),phaseTable=root.querySelector('.profiler-phases'),spikeTable=root.querySelector('.profiler-spikes'),chartHost=root.querySelector('.profiler-charts');
- let cards=new Map(),visible=false,signature='';
+ let cards=new Map(),visible=false,signature='',lastRevision=-1,lastState='',dirty=true;
+ body.addEventListener('scroll',()=>{dirty=true},{passive:true});
  const text=(el,v)=>{if(el.textContent!==v)el.textContent=v};
  function download(){
   if(!trace.frames().length)return;
   const v=settings(),report=trace.report({seconds:Number(v.profilerHistory),threshold:Number(v.profilerSpike),metadata:metadata()});
   const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=url;a.download='brume-performance-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
- function pause(){trace.pause(!trace.paused());onChange();draw()}
- function reset(){trace.reset();draw()}
+ function pause(){trace.pause(!trace.paused());onChange();draw(true)}
+ function reset(){trace.reset();draw(true)}
  root.querySelector('[data-profiler-pause]').onclick=pause;
  root.querySelector('[data-profiler-reset]').onclick=reset;
  root.querySelector('[data-profiler-export]').onclick=download;
@@ -39,7 +44,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
  function configure(v){
   trace.configure(v.profiler);visible=!!v.profiler;root.hidden=!visible;
   if(!visible){signature='';cards.clear();chartHost.replaceChildren();return}
-  draw();
+  draw(true);
  }
  function makeChart(c){
   const card=doc.createElement('section'),title=doc.createElement('h4'),canvas=doc.createElement('canvas'),legend=doc.createElement('div');card.className='profiler-chart';title.textContent=c.name;canvas.height=90;canvas.setAttribute('role','img');canvas.setAttribute('aria-label',c.name);legend.className='profiler-legend';card.append(title,canvas,legend);chartHost.append(card);return {card,canvas,legend,c};
@@ -75,16 +80,18 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
   for(const label of headers){const th=doc.createElement('th');th.textContent=label;tr.append(th)}head.append(tr);t.append(head);const b=doc.createElement('tbody');
   for(const row of rows){const tr=doc.createElement('tr');for(const value of row){const td=doc.createElement('td');td.textContent=value;tr.append(td)}b.append(tr)}t.append(b);el.replaceChildren(t);
  }
- function draw(){
+ function draw(force=false){
   if(!visible||doc.hidden)return;
-  const v=settings(),seconds=Number(v.profilerHistory)||30,threshold=Number(v.profilerSpike)||33.3,frames=trace.window(seconds),f=frames.at(-1),end=f?.now??performance.now(),s=summarizeFrames(frames);
+  const v=settings(),seconds=Number(v.profilerHistory)||30,threshold=Number(v.profilerSpike)||33.3,frames=trace.window(seconds),f=frames.at(-1),end=f?.now??performance.now();
   const state=trace.paused()?'Capture en pause':!f?'En attente de rendu':performance.now()-f.now>600?'Repos · historique conservé':'Capture en cours';
-  text(status,state+' · GPU '+(v.profilerGPU?(f?.counters.profileGpuSupported===1?'mesuré (si résultat prêt)':f?.counters.profileGpuSupported===0?'non disponible':'en attente'):'désactivé')+' · '+integer(s.count)+' frames');
+  const revision=trace.revision();if(!force&&!dirty&&lastRevision===revision&&lastState===state)return;lastRevision=revision;lastState=state;dirty=false;
+  const s=summarizeFrames(frames);
+  text(status,state+' · GPU '+(v.profilerGPU?(f?.counters.profileGpuSupported===1?'mesuré (si résultat prêt)':f?.counters.profileGpuSupported===0?'non disponible':'en attente'):'désactivé')+' · '+integer(s.count)+' frames'+(v.profilerGPU&&f?.counters.profileGpuSupported===1?' · '+integer(f.counters.gpuQueriesPending)+' requêtes en attente / '+integer(f.counters.gpuQueriesDropped)+' ignorées':''));
   text(root.querySelector('[data-profiler-pause]'),trace.paused()?'Reprendre':'Pause');
   text(summary,'FPS '+fmt(s.fps)+'  |  CPU '+fmt(s.avgCPU)+' ms  |  GPU '+fmt(s.avgGPU)+' ms\nP95 '+fmt(s.p95)+' · P99 '+fmt(s.p99)+' · max '+fmt(s.worst)+' ms · GPU '+integer(s.gpuCount)+' mesures');
-  const selected=charts.filter(c=>c.group==='base'||v[c.group]);if(v.profilerPhases){const peaks=new Map();for(const f of frames)for(const [k,ms]of Object.entries(f.phases))peaks.set(k,Math.max(peaks.get(k)||0,ms));const top=[...peaks].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>series(k,k,'phase'));if(top.length)selected.splice(2,0,{id:'phaseTimeline:'+top.map(a=>a.key).sort().join('|'),name:'Phases CPU · 6 pics les plus élevés (ms)',series:top.sort((a,b)=>a.key.localeCompare(b.key))})}
+  const selected=charts.filter(c=>c.group==='base'||v[c.group]);if(v.profilerPhases){const peaks=new Map();for(const f of frames)for(const [k,ms]of Object.entries(f.phases))peaks.set(k,Math.max(peaks.get(k)||0,ms));const top=[...peaks].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>series(k,k,'phase'));if(top.length)selected.splice(2,0,{id:'phaseTimeline',name:'Phases CPU · 6 pics les plus élevés (ms)',series:top.sort((a,b)=>a.key.localeCompare(b.key))})}
   const key=selected.map(c=>c.id).join('|');if(key!==signature){signature=key;chartHost.replaceChildren();cards=new Map(selected.map(c=>[c.id,makeChart(c)]))}
-  for(const c of cards.values())drawChart(c,frames,end,seconds);
+  for(const definition of selected){const c=cards.get(definition.id);c.c=definition;drawChart(c,frames,end,seconds)}
   phaseTable.hidden=!v.profilerPhases;spikeTable.hidden=!v.profilerSpikes;
   if(v.profilerPhases){
    const phases=new Map();for(const row of frames)for(const [k,ms]of Object.entries(row.phases)){const a=phases.get(k)||{sum:0,max:0};a.sum+=ms;a.max=Math.max(a.max,ms);phases.set(k,a)}
@@ -97,7 +104,7 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange}){
     const p=Object.entries(f.phases).sort((a,b)=>b[1]-a[1])[0],d=Object.entries(f.delta).filter(([k])=>!['terrainReuses','reliefSectorHits','surfacePreflightEstimatedBytes','nearSectorReuses','horizonSectorReuses'].includes(k)).sort((a,b)=>b[1]-a[1]).slice(0,4);
     return [fmt((f.now-end)/1000)+' s',[f.interval,f.cpu,f.gpu].map(x=>fmt(x)).join(' / '),p?p[0]+' '+fmt(p[1]):'—',d.map(([k,n])=>k+' +'+n).join(', ')||'—'];
    }));
-   const note=doc.createElement('p');note.textContent='Événements navigateur longs : '+trace.events().length+' (si pris en charge). Seuil : '+threshold+' ms. Les travaux simultanés sont des corrélations, pas une preuve de causalité.';spikeTable.append(note);const events=trace.events().slice(-8).reverse();if(events.length){const details=doc.createElement('div');table(details,['Événement navigateur / CPU','Durée (ms)','Début relatif'],events.map(e=>[e.type,fmt(e.duration),fmt((e.start-end)/1000)+' s']));spikeTable.append(details)}
+   const note=doc.createElement('p');note.textContent='Événements navigateur / CPU : '+trace.events().length+' (si pris en charge). Seuil : '+threshold+' ms. Les travaux simultanés sont des corrélations, pas une preuve de causalité.';spikeTable.append(note);const events=trace.events().slice(-8).reverse();if(events.length){const details=doc.createElement('div');table(details,['Événement navigateur / CPU','Durée (ms)','Début relatif'],events.map(e=>[e.type,fmt(e.duration),fmt((e.start-end)/1000)+' s']));spikeTable.append(details)}
   }
  }
  return {configure,draw,pause,reset,download};
