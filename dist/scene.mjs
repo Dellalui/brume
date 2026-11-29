@@ -533,7 +533,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    const status=chunkWorkers.advance(job,result=>{
     installNaturalChunk(map,result);
     if(result.entry){terrainChunks.set(result.id,result.entry);streamPrepared++}
-    reliefStream.acceptPrewarm(map,opts.terrainEpoch,result.id,result.earth);
+    reliefStream.acceptPrewarm(map,opts.terrainEpoch,result.id,result.earth,result.earthWalls);
     job.parallelDone.add(result.id);job.cursor++;
    });
    if(status!=='unavailable')return false;
