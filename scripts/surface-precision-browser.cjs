@@ -432,8 +432,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const fixed2=pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'30',now:244});
     const extreme=pass.update(gpu,ws,wc,{...opts,mode:'extreme',rate:'screen',sharpness:'crisp',now:250});
     const extremeStyle=pass.target().width===2048&&water.userData.oceanUniforms.oceanDecorFloor.value===.98&&water.userData.oceanUniforms.oceanDecorBlur.value===0&&water.userData.oceanUniforms.oceanDecorDistortion.value===0;
-    pass.dispose();water.dispose();waterMesh.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
-    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled,screen1,screen2,mirrorSize,fixed1,fixedWait,fixed2,extreme,extremeStyle};
+    // Compare the complete visible game frame, not just the reflection target.
+    group.remove(waterMesh);const narrow=naturalWaterMesh([{x:-2,y:-2,w:4,d:5,height:-3,water:0}],0,0,water);group.add(narrow);
+    const side=new T.Mesh(geo,redMat);side.position.set(5,1.5,-2);ws.add(side);
+    const renderPixels=()=>{gpu.setRenderTarget(target);gpu.render(ws,wc);const out=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,out);return out};
+    pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',sharpness:'crisp',crop:'off',now:260});const fullStats=pass.stats(),fullImage=renderPixels();
+    pass.update(gpu,ws,wc,{...opts,mode:'mirror',rate:'screen',sharpness:'crisp',crop:'on',now:267});const cropStats=pass.stats(),cropImage=renderPixels();
+    pass.update(gpu,ws,wc,{...opts,mode:'off',now:274});const offImage=renderPixels();
+    const cropComparison={coverage:cropStats.waterReflectionCoverage,cropPixels:cropStats.waterReflectionPixels,fullPixels:fullStats.waterReflectionPixels,cropCalls:cropStats.waterReflectionCalls,fullCalls:fullStats.waterReflectionCalls,match:compare(fullImage,cropImage),effect:compare(fullImage,offImage)};
+    pass.dispose();water.dispose();waterMesh.geometry.dispose();narrow.geometry.dispose();geo.dispose();redMat.dispose();blueMat.dispose();
+    return {updated,redPixels,bluePixels,emptyPixels,restored,throttled,disabled,difference,movementThrottled,steadyMix,movementUpdated,refreshedMix,stationaryThrottled,screen1,screen2,mirrorSize,fixed1,fixedWait,fixed2,extreme,extremeStyle,cropComparison};
    })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
@@ -479,6 +487,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const decor=metrics.decorMetrics;assert(decor.updated&&decor.redPixels>50&&decor.bluePixels===0&&decor.emptyPixels>100&&decor.restored&&decor.throttled&&decor.disabled&&decor.difference.mean>0&&decor.movementThrottled&&decor.steadyMix&&decor.movementUpdated&&decor.refreshedMix&&decor.stationaryThrottled&&decor.screen1&&decor.screen2&&decor.mirrorSize&&decor.fixed1&&decor.fixedWait&&decor.fixed2&&decor.extreme&&decor.extremeStyle,JSON.stringify(decor));
+  const crop=decor.cropComparison;assert(crop.coverage<85&&crop.cropPixels<crop.fullPixels&&crop.effect.mean>.01&&crop.match.mean<.2&&crop.match.large<.003,JSON.stringify(crop));console.log('PASS: reflection crop pixel comparison '+JSON.stringify(crop));
   // Real Canvas2D hit testing, using the same controls as the editor.
   await page.setViewportSize({width:1280,height:800});
   await page.evaluate(async()=>{
