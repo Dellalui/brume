@@ -165,24 +165,35 @@ export function createChunkOcclusionCache(){
   const s=state;if(!s?.fixedElevation||!matches(s,map,s.slice,s.mode,epoch))return null;
   return {state:s,map,epoch,context:context(map),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,objectCount:map.objects.length};
  }
- function finishRemoval(map,epoch,token,changes,onDirty){
+ function finishRemoval(map,epoch,token,changes,onDirty,impactOnly=false){
   if(!token||token.state!==state||token.map!==map||!changes)return false;
   const s=state,excavation=changes.excavation,added=changes.addedVoxels||[];
   // Only the exact single-column manual journal admits mixed changes.
   if(excavation){
    const column=excavation.column;
    if(typeof column!=='string'||changes.ground!==1||changes.groundColumns?.length!==1||changes.groundColumns[0]!==column||!Number.isInteger(excavation.writes)||excavation.writes<0||excavation.writes!==added.length||[...changes.voxels,...added].some(id=>id.split(',').slice(0,2).join(',')!==column))return false;
-  }else if(added.length)return false;
+  }else if(added.length){
+   // Lateral impacts may materialize surviving soil in several columns.
+   // Admit only the exact final additions in the declared excavated columns.
+   const columns=new Set(changes.groundColumns||[]);
+   if(!impactOnly||!changes.ground||changes.groundColumns?.length!==changes.ground||new Set(added).size!==added.length||added.some(id=>!columns.has(id.split(',').slice(0,2).join(','))))return false;
+  }
   if(map.chunks!==s.chunks||map.blocks!==s.blocks||context(map)!==token.context||
      epoch!==token.epoch+1||(map.buildRevision||0)!==token.buildRevision+1||
-     (map.blockRevision||0)!==token.blockRevision+(excavation?excavation.writes:changes.voxels.length)+changes.ground||
+     (map.blockRevision||0)!==token.blockRevision+(excavation?excavation.writes:changes.voxels.length+added.length)+changes.ground||
      map.objects.length!==token.objectCount-changes.objects.length)return false;
   const dirty=new Set(),removedByGroup=new Map(),sectors=new Set();
   let additions=[];
   if(added.length){
-   const column=excavation.column,live=map.blocks[column]||{},records={};
-   for(const id of added){const z=id.split(',')[2];if(!Object.hasOwn(live,z)||s.voxelById.has(id)&&!changes.voxels.includes(id))return false;records[z]=live[z];}
-   additions=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[[column,records]],objects:[]}).boxes;
+   const columns=new Map(),removed=new Set(changes.voxels);
+   for(const id of added){const [x,y,z]=id.split(','),column=x+','+y,live=map.blocks[column]||{};if(!Object.hasOwn(live,z)||s.voxelById.has(id)&&!removed.has(id))return false;
+    if(!columns.has(column))columns.set(column,{});columns.get(column)[z]=live[z];
+    // A normal setBlock may replace overlapping intervals. Never keep an
+    // old box if such a replacement was not included in the removal list.
+    const top=Number(z)+W.blockSize(map,Number(x),Number(y),Number(z));
+    if((s.groups.get(sector(Number(x),Number(y)))?.boxes||[]).some(b=>b.voxel&&b.min[0]===Number(x)&&b.min[1]===Number(y)&&b.min[2]<top-EPS&&b.max[2]>Number(z)+EPS&&!removed.has(b.id)))return false;
+   }
+   additions=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns],objects:[]}).boxes;
    if(additions.some(b=>!s.index.canInsert(b)))return false;
   }
   const erase=(box,dependents)=>{

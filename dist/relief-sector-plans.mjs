@@ -1,3 +1,4 @@
+import {structuralBuildRevision} from './stream-revisions.mjs';
 import * as W from './world.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {hasBlockForm} from './block-forms.mjs';
@@ -45,9 +46,9 @@ export function createReliefSectorPlans(){
   const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map),greedy=opts.localVideo?.blockMesh==='greedy';
   // New and legacy maps may omit revision counters. Impact tokens use zero
   // for missing counters, so compare and store the same canonical values.
-  const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0;
+  const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0,structuralRevision=structuralBuildRevision(map);
   const context=JSON.stringify([region?.key??null,origin.x,origin.y,size.x,size.y,cut,greedy,slice,opts.mode,map.width,map.height,map.worldType,imageKey,map.groups.map(g=>[g.id,g.visible])]);
-  const useLocal=state&&state.map===map&&state.context===context&&edit?.map===map&&edit.from===state.epoch&&edit.to===epoch&&edit.blockRevision===blockRevision&&edit.buildRevision===buildRevision&&edit.previousBlockRevision===state.blockRevision&&edit.previousBuildRevision===state.buildRevision;
+  const useLocal=state&&state.map===map&&state.context===context&&edit?.map===map&&edit.from===state.epoch&&edit.to===epoch&&edit.blockRevision===blockRevision&&edit.buildRevision===buildRevision&&edit.previousBlockRevision===state.blockRevision&&(edit.impactOnly&&Number.isFinite(edit.previousStructuralBuildRevision)?edit.previousStructuralBuildRevision===state.structuralRevision:edit.previousBuildRevision===state.buildRevision);
   const dirty=new Set(useLocal?edit.sectors:[]);
   if(useLocal){
    for(const id of [...edit.changes.voxels,...(edit.changes.addedVoxels||[])]){const [x,y]=id.split(',').map(Number);dirty.add(sector(x,y))}
@@ -81,11 +82,11 @@ export function createReliefSectorPlans(){
    if(useLocal&&state.entries.get(k)?.slabs)src.previousSlabs=state.entries.get(k).slabs;
    entries.set(k,null);pending.push({key:k,src});
   }
-  return {base:state,map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
+  return {base:state,map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
  }
  function finish(job,results){
   if(job.base!==state||results.length!==job.pending.length)throw Error('Outdated relief sector result');
-  const {map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large}=job;
+  const {map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large}=job;
   const {occ,cut,greedy}=job.args,objects=new Map(map.objects.map(o=>[o.id,o]));
   for(let i=0;i<results.length;i++){
    const {key,entry}=results[i];if(key!==job.pending[i].key)throw Error('Unexpected relief sector');
@@ -111,7 +112,7 @@ export function createReliefSectorPlans(){
    }
    for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false,greedy))plans.push({...plan,signature:reliefSignature(plan.cells)});
   }
-  state={map,epoch,blockRevision,buildRevision,context,entries,earthTokens,wholeNatural,objectSectors,specialGroups};
+  state={map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,specialGroups};
   return {groups:new Map(specialGroups),plans,earth:new Map([...entries].filter(([,e])=>e.earth.length).map(([k,e])=>[k,e.earth]))};
  }
  function buildPrepared(job){return finish(job,job.pending.map(({key,src})=>({key,entry:buildReliefSector(src,job.args)})))}

@@ -187,8 +187,8 @@ export function createHorizonFoliage(group,{workerFactory=null,onReady=null,pref
   for(const {mesh}of entry.meshes){group.add(mesh);published++;}
   lastShadowViewer.set(Infinity,0,Infinity);return true;
  }
- function* planTargets(trees,opts,region){
-  signatures.begin(opts);const ids=new Map();let work=0;
+ function* planTargets(trees,opts,region,localEdit=opts.impactEdit||null){
+  signatures.begin(opts,localEdit);const ids=new Map();let work=0;
   for(const t of trees){ids.set(t.o.id,signatures.get(t.o));if(++work%8===0)yield;}
   const snapshot=snapshotHorizonFoliage(trees,opts,region),perTreeBudget=snapshot.extreme?12:snapshot.quality==='low'?24:Math.floor(MAX_TRIANGLES*(snapshot.quality==='high'?2:1)/Math.max(1,Math.ceil(trees.length/64)*64)),targets=new Map();
   for(const t of snapshot.trees){

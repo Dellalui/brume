@@ -22,16 +22,19 @@ export function horizonTerrainKey(opts,region,radius){
 // Revision-aware exact content signatures: moving the camera does not
 // serialize every growth graph again. Structural edits invalidate the memo.
 export function createProxyObjectSignatures(project=o=>o){
- let entries=new WeakMap(),map=null,revision=null,previousTreeRevision=null,changedTrees=null,epoch=null,buildRevision=0,blockRevision=0,serial=0,reads=0,hits=0,retainedChars=0;
+ let entries=new WeakMap(),map=null,revision=null,previousTreeRevision=null,changedTrees=null,epoch=null,buildRevision=0,blockRevision=0,structuralRevision=0,serial=0,reads=0,hits=0,retainedChars=0;
  const MAX_RETAINED_CHARS=8_000_000;
  function begin(opts,edit=null){
   const m=opts.map,rev=JSON.stringify([structuralBuildRevision(m),opts.terrainEpoch]);
   // Verified manual construction does not mutate surviving tree graphs.
   // Impacts and arbitrary edits continue to compare serialized content.
-  changedTrees=Array.isArray(edit?.changes?.treesCut)?new Set(edit.changes.treesCut):null;
-   previousTreeRevision=map===m&&edit?.map===m&&(edit.manualRemoval||edit.placementOnly||changedTrees!==null)&&edit.from===epoch&&edit.to===opts.terrainEpoch&&edit.previousBuildRevision===buildRevision&&edit.previousBlockRevision===blockRevision&&edit.buildRevision===(m.buildRevision||0)&&edit.blockRevision===(m.blockRevision||0)?revision:null;
+  if(map!==m||revision!==rev){
+   changedTrees=Array.isArray(edit?.changes?.treesCut)?new Set(edit.changes.treesCut):null;
+   const sameBuild=edit?.impactOnly&&Number.isFinite(edit.previousStructuralBuildRevision)?edit.previousStructuralBuildRevision===structuralRevision:edit?.previousBuildRevision===buildRevision;
+   previousTreeRevision=map===m&&edit?.map===m&&(edit.manualRemoval||edit.placementOnly||changedTrees!==null)&&edit.from===epoch&&edit.to===opts.terrainEpoch&&sameBuild&&edit.previousBlockRevision===blockRevision&&edit.buildRevision===(m.buildRevision||0)&&edit.blockRevision===(m.blockRevision||0)?revision:null;
+  }
   if(map!==m){entries=new WeakMap();map=m;retainedChars=0;}
-  revision=rev;epoch=opts.terrainEpoch;buildRevision=m.buildRevision||0;blockRevision=m.blockRevision||0;
+  revision=rev;epoch=opts.terrainEpoch;buildRevision=m.buildRevision||0;blockRevision=m.blockRevision||0;structuralRevision=structuralBuildRevision(m);
  }
  function get(o){
   const old=entries.get(o),cacheable=Number.isFinite(map?.buildRevision);

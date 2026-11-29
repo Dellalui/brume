@@ -47,3 +47,13 @@ Trace exported at 18:29:17Z: 1,733 frames, 144.0 FPS, P95 19.7 ms, P99 29.2 ms, 
 - Include an explicit profile build marker for unversioned/local runs and prefer the executing module's revision over the HTML marker. Include reflection frequency and crop settings in frame context.
 
 No quality setting or visible geometry is reduced. Repeated hardware traces are needed to validate timing and memory behavior.
+
+## Impact-local journal V2
+
+Reference trace b5ae937: 3,364 frames, 146.6 FPS, P95 10.4 ms, P99 44.9 ms, worst 263.8 ms. Five damaging impact frames consumed roughly 208 ms CPU on average; horizon 93.2 ms, water 38.2 ms and damage planning 37.1 ms maxima. The occupancy cache may reject an impact even when the exact semantic mutation is known. Separate these contracts.
+
+- Validate a narrow impact journal against the pre-edit references, revision deltas and deleted IDs independently of the occupancy cache. Fall back on uncertainty. Surviving tree content identities can survive forest append revisions and verified damage to other trees; the distant wood cache uses those identities and real transforms rather than globally invalidating on every edit. Foliage planning receives the same edit proof.
+- Only validate tree graphs in the local impact candidate set, not all the distant trees. Keep the same impact ordering, support checks, resistance and removal limits.
+- Tree-only changes can retain hydraulic results, and remote terrain edits can use existing dependency/frontier validation even when the occupancy cache cannot patch. New sources, changed banks or ambiguous edits still solve normally.
+- Permit exact multi-column impact soil additions in the local occupancy path when all additions are representable by its current grid and no unreported box is replaced. Reuse untouched relief sector plans across automatic forest appends. The ordinary manual edit contract remains unchanged.
+- Profile marker impact-local-journal-v2; journal acceptance/rejection counters. No changes to visual quality, damage semantics, or undo history. Damage planning and general hydraulic solves remain synchronous; further worker migration requires a revision-safe snapshot/commit design.

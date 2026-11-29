@@ -23,7 +23,7 @@ export function createReliefStream(){
   // The manual edit was checked against the occlusion revision before
   // publication. Retain the column index on a pure voxel/object removal.
   // Ground cuts use the normal index path until their ground data is patched.
-  if(index&&edit?.manualRemoval&&(!edit.changes.ground||edit.changes.groundColumns?.length===edit.changes.ground)&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground){
+  if(index&&(edit?.manualRemoval||edit?.impactOnly)&&(!edit.changes.ground||edit.changes.groundColumns?.length===edit.changes.ground)&&edit.map===map&&edit.from===index.epoch&&edit.to===epoch&&index.map===map&&index.chunks===map.chunks&&index.blocks===map.blocks&&index.ground===map.ground){
    const removed=new Set(edit.changes.objects);
    if(removed.size)index.placed=index.placed.filter(o=>!removed.has(o.id));
    const changedColumns=new Set([...edit.changes.voxels,...(edit.changes.addedVoxels||[])].map(id=>id.split(',').slice(0,2).join(',')));

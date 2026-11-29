@@ -74,7 +74,9 @@ function impactIndex(map,W){
  if(locks.size)for(const [key,id]of Object.entries(map.blockGroups||{}))if(locks.has(id)){const end=key.lastIndexOf(',');if(end>0)protectedColumns.add(key.slice(0,end))}
  let order=0;
  for(const o of map.objects||[]){
-  if(o.type!=='block'&&!damageableTree(o))continue;
+  // Bounds are cheap; validating every distant tree graph is not. Only
+  // validate tree graphs in the queried impact volume, below.
+  if(o.type!=='block'&&o.type!=='tree')continue;
   const b=W.bounds(o);if(![b.x,b.y,b.w,b.h].every(Number.isFinite))continue;
   const entry={o,b,order:order++};
   for(let y=Math.max(0,Math.floor(b.y/BIN));y<=Math.min(Math.ceil(map.height/BIN)-1,Math.floor((b.y+b.h)/BIN));y++)
@@ -161,7 +163,7 @@ export function planImpact(map,point,item,W,shared=null){
  const xmin=Math.max(0,Math.floor(point.x-r)),xmax=Math.min(map.width-1,Math.floor(point.x+r)),ymin=Math.max(0,Math.floor(point.y-r)),ymax=Math.min(map.height-1,Math.floor(point.y+r));
  const placed=[],trees=[];
  for(const {o,b:bounds}of index.query(xmin,ymin,xmax+1,ymax+1)){
-  if(damageableTree(o)){trees.push(o);continue}
+  if(o.type==='tree'){if(damageableTree(o))trees.push(o);continue}
   const w=o.w??1,d=o.d??1,h=o.height??1,z=W.elevation(o,map);
   if(![o.x,o.y,z,w,d,h].every(Number.isFinite)||Math.min(w,d,h)<=0)continue;
   const b=boxInfo(point,o.x,o.y,z,w,d,h,o.facing||0);

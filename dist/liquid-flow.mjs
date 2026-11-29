@@ -410,7 +410,7 @@ function outsideSourceDependencies(c,added,W){
 // edited bank and all four neighbours against the current natural head.
 function outsideRemovalDependencies(c,map,W,edit){
  const changes=edit.changes;
- if(!c?.dependencies||!c.fixedStructures||!changes||changes.objects?.length!==0||!Array.isArray(changes.voxels)||!Array.isArray(changes.groundColumns)||changes.groundColumns.length!==changes.ground||c.result.limited||c.result.finite||c.result.irregular.length||!c.result.cells.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
+ if(!c?.dependencies||!c.fixedStructures||!changes||(changes.objects?.length!==0&&!(edit.impactOnly&&edit.removedTreesOnly))||!Array.isArray(changes.voxels)||!Array.isArray(changes.groundColumns)||changes.groundColumns.length!==changes.ground||c.result.limited||c.result.finite||c.result.irregular.length||!c.result.cells.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
  const keys=new Set(changes.groundColumns);
  for(const id of [...changes.voxels,...(changes.addedVoxels||[])])keys.add(id.split(',').slice(0,2).join(','));
  if(!keys.size||keys.size>512)return false;
@@ -434,11 +434,14 @@ export function createLiquidCache(){
   let c=cache.get(map);
   if(c?.key===key&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
   const dry=c&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;
-  const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&edit.previousBuildRevision===c?.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
+  const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&(edit.impactOnly&&Number.isFinite(edit.previousStructuralBuildRevision)?edit.previousStructuralBuildRevision===c?.structuralRevision:edit.previousBuildRevision===c?.buildRevision)&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
   // Non-liquid additions cannot open a dry reservoir; removals can.
   const placement=verified&&edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount+edit.addedObjects.length&&edit.addedObjects.every(o=>o.type==='block'&&Number.isFinite(o.baseZ)&&!isLiquid(o.material));
   const remote=placement&&outsideSourceDependencies(c,edit.addedObjects,W);
-  const removal=verified&&!edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.floor===map.floor&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount&&outsideRemovalDependencies(c,map,W,edit);
+  const exactImpact=verified&&edit.impactOnly&&edit.removedTreesOnly&&c.objects===edit.previousObjects;
+  const sameRemovalContext=verified&&!edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.floor===map.floor&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(exactImpact||c.objects===map.objects&&map.objects.length===c.objectCount);
+  const treeOnly=exactImpact&&sameRemovalContext&&!edit.changes.ground&&!edit.changes.voxels.length&&!(edit.changes.addedVoxels||[]).length;
+  const removal=sameRemovalContext&&(treeOnly||outsideRemovalDependencies(c,map,W,edit));
   const reuse=remote||removal||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map)&&c.dependencies?.size===0);
   if(remote)remoteReuses++;if(removal)removalReuses++;if(!reuse)solves++;
   const dependencies=reuse?c.dependencies:new Set();
@@ -446,7 +449,7 @@ export function createLiquidCache(){
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableResult=!reuse&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
   if(stableResult)stableResults++;
-  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});return result;
  };
  get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses});return get;
 }
