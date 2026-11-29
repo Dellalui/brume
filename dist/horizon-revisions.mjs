@@ -25,7 +25,7 @@ export function horizonProxyKey(opts,region,radius,terrainKey){
   const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||!inRange(x+.5,y+.5))continue;
   columns.push([k,c,Object.keys(c).map(z=>[m.blockHeights?.[k+','+z],m.blockGroups?.[k+','+z]])]);
  }
- const objects=m.objects.filter(o=>['tree','block'].includes(o.type)&&!(o.type==='tree'&&opts.localVideo?.forestLOD==='off')&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2));
+ const objects=m.objects.filter(o=>['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2));
  return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
 }
 
