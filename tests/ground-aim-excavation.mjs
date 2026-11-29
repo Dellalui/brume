@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
+import * as T from '../dist/vendor/three.module.min.js';
 import {solidAt} from '../dist/blocks.mjs';
 import {traceGroundAim} from '../dist/ground-aim.mjs';
 import {targetCell,excavate} from '../dist/creative-tools.mjs';
@@ -52,5 +53,25 @@ try{
  assert.equal(changes.addedVoxels.length,26,'preserve the remaining column, not destroy it');
  r.render(opts);
  assert.deepEqual(targetCell(r.aimAt(px,py,12).point),{x:17,y:15,z:8},'next click reaches the next block through the opening');
+ // The previous test stopped at z=8, where the slab origin is zero.
+ // Verify actual world-space mesh placement across the higher slabs,
+ // and that the face left above the hole is still visibly present.
+ const matrix=new T.Matrix4(),center=new T.Vector3(),heights=new Set();
+ for(const m of r.debug().reliefGroup.children.filter(m=>m.userData.reliefBatch&&!m.userData.cutOverlay)){
+  m.updateWorldMatrix(true,false);
+  for(let i=0;i<m.count;i++){
+   const b=m.userData.blocks[i];m.getMatrixAt(i,matrix);
+   center.setFromMatrixPosition(matrix).applyMatrix4(m.matrixWorld);
+   assert.deepEqual(center.toArray(),[b.x+.5,b.z+b.h/2,b.y+.5],'visible geometry must occupy the real block coordinates');
+   heights.add(Math.floor(b.z/16));
+  }
+ }
+ assert(heights.has(1)&&heights.has(2),'test crosses positive slab boundaries');
+ for(const z of [9,16,20,31,32,34]){
+  map.camera.fly.y=z+.25;r.render(opts);
+  const p=r.aimAt(px,py,12).point;
+  assert.deepEqual(targetCell(p),{x:16,y:15,z},'retained soil face is rendered at its actual height '+z);
+  assert(Math.abs(p.x-16)<1e-6,'face really stands in the excavated column');
+ }
 }finally{r.dispose()}
 console.log('PASS: actual creative camera targets and excavates one voxel in a 35-cell cliff, preserves the ceiling and selects the next wall; finite reach and mesh-independent picking.');
