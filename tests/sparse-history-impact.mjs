@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {captureWorld,materialize} from '../dist/history.mjs';
+import {enableSparseHistory,resetSparseHistory,sparseHistoryStats,sparseChangedKeys} from '../dist/sparse-history.mjs';
+import {snapshotDelta,applySnapshotDelta} from '../dist/snapshot-delta.mjs';
+import {applyImpact,applyImpactBatch} from '../dist/throw-effects.mjs';
+import {excavate} from '../dist/creative-tools.mjs';
+const map=W.newMap('m','Sparse',128,128);W.prepareBlocks(map);map.ground={};map.blockHeights={};
+for(let x=0;x<60;x++)for(let y=0;y<60;y++){map.blocks[x+','+y]={0:'stone',1:'dirt'};map.ground[x+','+y]=-.5;}
+const world=enableSparseHistory({maps:[map],active:map.id}),a=captureWorld(world,true),old=materialize(a),before=sparseHistoryStats();
+assert.deepEqual(a,world);assert.equal(captureWorld(world,true),a);
+assert(W.setBlock(map,3,3,0,null));assert(W.setBlock(map,3,3,.5,'stone',.5));assert(W.digGround(map,4,4,.5));
+const b=captureWorld(world,true);assert.deepEqual(b,world);assert.deepEqual(a,old);assert.equal(a.maps[0].blocks['8,8'],b.maps[0].blocks['8,8']);assert.equal(sparseHistoryStats().historySparseBuilds,before.historySparseBuilds);
+assert.deepEqual([...sparseChangedKeys(a.maps[0].blocks,b.maps[0].blocks)],['3,3']);assert.deepEqual(applySnapshotDelta(old,structuredClone(snapshotDelta(a,b))),world);
+const plan={voxels:[{x:8,y:8,z:0,material:'stone',key:'8,8,0'}],objects:[],ground:[],trees:[]};assert.equal(applyImpact(map,plan,W),1);
+const c=captureWorld(world,true);assert.deepEqual(c,world);assert.deepEqual(applySnapshotDelta(materialize(a),structuredClone(snapshotDelta(a,c))),world,'journal may span several captures');
+assert(excavate(map,10,10,-3));assert.deepEqual(captureWorld(world,true),world);
+map.blocks['1,1'][0]='glass';resetSparseHistory(world);assert.deepEqual(captureWorld(world,true),world,'unknown edits reset the journal');
+map.blocks={...map.blocks,'5,5':{0:'red'}};assert.deepEqual(captureWorld(world,true),world,'replacement dictionaries start cold');
+const other={maps:[{...map,blocks:{'1,1':{0:'stone'}}}]};const u=captureWorld(other);other.maps[0].blocks['1,1'][0]='dirt';assert.notDeepEqual(captureWorld(other),u,'ordinary history remains exact without opt-in');
+const stats=sparseHistoryStats();assert(stats.historySparseHits>before.historySparseHits);assert(stats.historySparsePatchedKeys>before.historySparsePatchedKeys);assert(stats.historySparseDeltaKeys>before.historySparseDeltaKeys);
+console.log('PASS: sparse history and save delta share exact changed columns, undo snapshots, multi-edit ancestry and conservative fallback.');

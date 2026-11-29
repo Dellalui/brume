@@ -71,7 +71,9 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  // Negative-result backoff: if expensive software depth proves no hidden
  // meshes, drawing normally is both faster on the CPU and pixel-identical.
  // Never cache a positive visibility decision across frames.
- let misses=0,cooldown=0,motionMisses=0,motionCooldown=0,shadowMisses=0,shadowCooldown=0,lastRoots=[],lastPose=null,lastProjection=null;
+ let misses=0,cooldown=0,motionMisses=0,motionCooldown=0,shadowMisses=0,shadowCooldown=0,lastRoots=[],lastPose=null,lastProjection=null,lastContext=null;
+ const benefit=[{misses:0,wait:0},{misses:0,wait:0}];
+ function resetBenefit(){for(const b of benefit)b.misses=b.wait=0;}
  function resetProbe(){misses=cooldown=motionMisses=motionCooldown=shadowMisses=shadowCooldown=0;lastPose=lastProjection=null;lastRoots=[];}
  function similarView(camera,roots){
   if(!lastPose||!lastProjection||lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i]))return false;
@@ -85,11 +87,16 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  function rememberProbe(camera,roots){
   lastRoots=roots.slice();lastPose=camera.matrixWorld.elements.slice();lastProjection=camera.projectionMatrix.elements.slice();
  }
- const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0,terrainOcclusionCandidates:0,terrainOcclusionBudgetStops:0,terrainOcclusionMotionSkipped:0,terrainOcclusionShadowSkipped:0};
+ const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0,terrainOcclusionCandidates:0,terrainOcclusionBudgetStops:0,terrainOcclusionMotionSkipped:0,terrainOcclusionShadowSkipped:0,terrainOcclusionYieldSkipped:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
- function begin(camera,roots,enabled,shadows){
+ function begin(camera,roots,enabled,shadows,context=null){
   restore();for(const key in stats)stats[key]=0;
-  if(!enabled||!camera.isPerspectiveCamera){resetProbe();return;}
+  if(!enabled||!camera.isPerspectiveCamera){resetProbe();resetBenefit();lastContext=null;return;}
+  if(context!==lastContext){resetProbe();resetBenefit();lastContext=context;}
+  const trial=benefit[shadows?1:0];
+  // Repeated zero-yield probes remain unprofitable across a moving camera
+  // or changing projection. Re-test periodically without hiding anything.
+  if(trial.wait>0){trial.wait--;stats.terrainOcclusionSkipped=stats.terrainOcclusionYieldSkipped=1;return;}
   const start=clock();let probed=false,similar=false;try{
    camera.updateMatrixWorld();
    const incompatible=lastProjection&&(lastRoots.length!==roots.length||roots.some((r,i)=>r!==lastRoots[i])||camera.projectionMatrix.elements.some((v,i)=>v!==lastProjection[i]));
@@ -149,6 +156,7 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
   }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
   finally{
    if(probed){
+    if(stats.terrainOcclusionTriangles>0){trial.misses=trial.wait=0;}else if(++trial.misses>=12)trial.wait=Math.min(120,30*(trial.misses-11));
     if(stats.terrainOcclusionCulled>0){if(shadows)shadowMisses=shadowCooldown=0;else misses=cooldown=motionMisses=motionCooldown=0;}
     // Shadow-only probes cannot conclude that the normal camera pass has
     // no useful occluders. Back them off independently instead.

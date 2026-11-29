@@ -1,3 +1,4 @@
+import {registerSparseHistory,sparseSnapshot} from './sparse-history.mjs';
 // History owns immutable snapshots; only changed branches allocate new nodes.
 const snapshots=new WeakMap(),immutableNaturalGraphs=new WeakSet();
 // Promoted natural trees have packed primitive-only graphs. The live tree
@@ -16,11 +17,13 @@ function sealNaturalGraph(graph){
 }
 export const sealedNaturalGraph=graph=>immutableNaturalGraphs.has(graph);
 export function captureWorld(world,strict=false){
+ registerSparseHistory(world);
  for(const map of world.maps||[])for(const o of map.objects||[])if(o.type==='tree'&&o.naturalTreeSite)sealNaturalGraph(o.treeGraph);
  return capture(world,strict);
 }
 export function capture(value,strict=false){
  if(!value||typeof value!=='object'||immutableNaturalGraphs.has(value))return value;
+ const sparse=sparseSnapshot(value);if(sparse)return sparse;
  const previous=snapshots.get(value),old=previous?.snapshot,array=Array.isArray(value);
  if(strict&&!array&&Object.getPrototypeOf(value)!==Object.prototype&&Object.getPrototypeOf(value)!==null)throw Error('Non-plain snapshot value');
  // The common unchanged plain-object path does not allocate a key array

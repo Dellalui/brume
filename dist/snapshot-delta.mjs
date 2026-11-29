@@ -1,3 +1,4 @@
+import {sparseChangedKeys} from './sparse-history.mjs';
 import {SAVE_CODEC,createCompactSaveCodec} from './compact-save.mjs';
 // Immutable history snapshots share unchanged branches. Transport only
 // changes, including sparse deletes and reorderings of ID-keyed arrays.
@@ -19,6 +20,8 @@ export function snapshotDelta(before,after){
   if(old&&next){const order=[],edits=[];for(const [id,o]of next){order.push(id);const change=old.has(id)?snapshotDelta(old.get(id),o):{kind:'replace',value:o};if(change)edits.push([id,change]);}return {kind:'keyed',order,edits};}
  }
  const edits=[],removed=[];
+ const journal=!array?sparseChangedKeys(before,after):null;
+ if(journal){for(const k of journal){if(!own(after,k)){if(own(before,k))removed.push(k);continue;}const change=own(before,k)?snapshotDelta(before[k],after[k]):{kind:'replace',value:after[k]};if(change)edits.push([k,change]);}return edits.length||removed.length?{kind:'object',edits,removed}:null;}
  for(const k in after)if(own(after,k)){const change=own(before,k)?snapshotDelta(before[k],after[k]):{kind:'replace',value:after[k]};if(change)edits.push([k,change]);}
  for(const k in before)if(own(before,k)&&!own(after,k))removed.push(k);
  if(!edits.length&&!removed.length&&(!array||before.length===after.length))return null;

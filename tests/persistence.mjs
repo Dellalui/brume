@@ -5,6 +5,8 @@ import {partition,assemble,createWorldStorage,equalStorageValue} from '../dist/w
 import {createWorkerWorldStorage} from '../dist/world-save-client.mjs';
 import {createSaveReceiver} from '../dist/snapshot-delta.mjs';
 import {SAVE_CODEC} from '../dist/compact-save.mjs';
+import {captureWorld} from '../dist/history.mjs';
+import {enableSparseHistory} from '../dist/sparse-history.mjs';
 import {createForestSaveJournal,forestSaveStamp} from '../dist/forest-save-journal.mjs';
 import * as W from '../dist/world.mjs';
 const renamed={a:1,b:2};capture(renamed);delete renamed.a;renamed.c=3;assert.deepEqual(capture(renamed),{b:2,c:3});
@@ -72,6 +74,9 @@ const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},termina
 const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
 assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);
 const errorPromise=broken.save(workerWorld);const errorCheck=assert.rejects(errorPromise,/Storage disposed/);broken.dispose();await errorCheck;
+// The same exact terrain journal drives history and compact worker saves.
+enableSparseHistory(workerWorld);const journalBefore=captureWorld(workerWorld,true);await client.save(workerWorld);assert(W.setBlock(cm,5,5,0,'stone',.5));assert(W.digGround(cm,5,6,.5));await client.save(workerWorld);assert.equal(sent.at(-1).op,'delta');assert.deepEqual(await workerStore.load(),workerWorld);assert.notDeepEqual(journalBefore,workerWorld);
+assert(W.setBlock(cm,5,5,0,null));await client.save(workerWorld);assert.deepEqual(await workerStore.load(),workerWorld,'terrain journal deletions persist');
 // A worker crash during a delta must never persist the packed transport format.
 const db3=new IDBFactory(),store3=createWorldStorage(db3,{detached:true}),receive3=createSaveReceiver(store3);
 const unstable={postMessage(message){const m=structuredClone(message);queueMicrotask(async()=>{if(m.op==='delta'){this.onerror({message:'worker crash',preventDefault(){}});return;}try{this.onmessage({data:{id:m.id,result:await receive3(m)}});}catch(error){this.onmessage({data:{id:m.id,error:String(error)}});}});},terminate(){}};

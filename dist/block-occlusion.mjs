@@ -185,13 +185,17 @@ export function createChunkOcclusionCache(){
   const dirty=new Set(),removedByGroup=new Map(),sectors=new Set();
   let additions=[];
   if(added.length){
-   const columns=new Map(),removed=new Set(changes.voxels);
+   const columns=new Map(),removed=new Set(changes.voxels),oldColumns=new Map();
+   // Each sector can contain thousands of boxes. Index old boxes by
+   // column once, instead of rescanning the sector for every new voxel.
+   const scanned=new Set();
    for(const id of added){const [x,y,z]=id.split(','),column=x+','+y,live=map.blocks[column]||{};if(!Object.hasOwn(live,z)||s.voxelById.has(id)&&!removed.has(id))return false;
     if(!columns.has(column))columns.set(column,{});columns.get(column)[z]=live[z];
     // A normal setBlock may replace overlapping intervals. Never keep an
     // old box if such a replacement was not included in the removal list.
     const top=Number(z)+W.blockSize(map,Number(x),Number(y),Number(z));
-    if((s.groups.get(sector(Number(x),Number(y)))?.boxes||[]).some(b=>b.voxel&&b.min[0]===Number(x)&&b.min[1]===Number(y)&&b.min[2]<top-EPS&&b.max[2]>Number(z)+EPS&&!removed.has(b.id)))return false;
+    const sk=sector(Number(x),Number(y));if(!scanned.has(sk)){scanned.add(sk);for(const b of s.groups.get(sk)?.boxes||[])if(b.voxel)append(oldColumns,b.min[0]+','+b.min[1],b);}
+    if((oldColumns.get(column)||[]).some(b=>b.min[2]<top-EPS&&b.max[2]>Number(z)+EPS&&!removed.has(b.id)))return false;
    }
    additions=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns],objects:[]}).boxes;
    if(additions.some(b=>!s.index.canInsert(b)))return false;
@@ -221,10 +225,18 @@ export function createChunkOcclusionCache(){
     dirty.add(g);
    }
    // Refresh halos even when dependency membership itself is unchanged.
+   const newBySector=new Map();for(const b of additions)append(newBySector,b.sector,b);
    const unlink=(index,k,g)=>{const list=index.get(k);if(!list)return;const i=list.indexOf(g);if(i>=0)list.splice(i,1);if(!list.length)index.delete(k);};
    for(const g of s.groups.values()){
     const x0=g.min[0]-1-EPS,y0=g.min[1]-1-EPS,x1=g.max[0]+1+EPS,y1=g.max[1]+1+EPS;
-    if(!dirty.has(g)&&!additions.some(b=>b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0))continue;
+    if(!dirty.has(g)){
+     const overlaps=b=>b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0;
+     const nx=Math.floor((x1+EPS)/SECTOR)-Math.floor((x0-EPS)/SECTOR)+1,ny=Math.floor((y1+EPS)/SECTOR)-Math.floor((y0-EPS)/SECTOR)+1;
+     let touches=false;
+     if(nx*ny>newBySector.size*2)touches=additions.some(overlaps);
+     else forSectors(x0-EPS,y0-EPS,x1+EPS,y1+EPS,k=>{if(!touches)touches=(newBySector.get(k)||[]).some(overlaps)});
+     if(!touches)continue;
+    }
     dirty.add(g);dependencyRefreshes++;
     const voxels=[],placed=new Set();
     forSectors(x0,y0,x1,y1,k=>{if(s.voxelSectors.has(k))voxels.push(k);for(const b of s.placedSpatial.get(k)||[])if(b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0)placed.add(b);});

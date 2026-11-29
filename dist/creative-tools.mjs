@@ -1,3 +1,4 @@
+import {markSparseKey} from './sparse-history.mjs';
 import * as W from './world.mjs';
 import * as BT from './block-tools.mjs';
 import * as C from './construction.mjs';
@@ -26,7 +27,7 @@ export function excavate(map,x,y,z,changes=null){
  // Journal the exact column, including replacement of half voxels.
  const records=()=>new Map(Object.entries(map.blocks[column]||{}).map(([base,kind])=>[column+','+base,JSON.stringify([kind,W.blockSize(map,x,y,+base),map.blockGroups?.[column+','+base]])]));
  const before=changes?records():null;let writes=0;
- map.ground??={};map.ground[column]=z;
+ map.ground??={};markSparseKey(map.ground,column);map.ground[column]=z;
  for(let h=z+1;h<top;h++)if(W.setBlock(map,x,y,h,h+1>=top?'grass':'dirt',Math.min(1,top-h)))writes++;
  map.blockRevision=(map.blockRevision||0)+1;
  if(changes){

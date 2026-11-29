@@ -1,3 +1,4 @@
+import {markSparseKey} from './sparse-history.mjs';
 import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
@@ -246,7 +247,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
   if(!column||column[b.z]!==b.material||locks.has(map.blockGroups?.[b.key]))continue;
   if(!touched.has(key))touched.set(key,W.activeCell(map,b.x,b.y));
   if(!touched.get(key)||!Number.isFinite(b.z)||b.z<minBlockHeight(map)||b.z>=maxBlockHeight(map))continue;
-  delete column[b.z];if(map.blockGroups)delete map.blockGroups[b.key];if(map.blockHeights)delete map.blockHeights[b.key];if(map.blockActivations)delete map.blockActivations[b.key];
+  markSparseKey(map.blocks,key);markSparseKey(map.blockHeights,b.key);delete column[b.z];if(map.blockGroups)delete map.blockGroups[b.key];if(map.blockHeights)delete map.blockHeights[b.key];if(map.blockActivations)delete map.blockActivations[b.key];
   changes?.voxels.push(b.key);count++;
  }
  for(const [key,active]of touched)if(active&&map.blocks[key]&&!Object.keys(map.blocks[key]).length)delete map.blocks[key];
@@ -262,7 +263,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
    const removed=new Set(items.map(b=>b.z).filter(top=>Number.isInteger(top*2)&&top<=z&&top>minBlockHeight(map)));
    if(removed.size){
     z=Math.min(...removed)-.5;n=removed.size;
-    map.ground??={};map.ground[key]=z;
+    map.ground??={};markSparseKey(map.ground,key);map.ground[key]=z;
     // Materialize intact soil above the new implicit floor. Preserve upper
     // layers rather than cutting an entire column just to open a side hole.
     for(let base=z;base<originalTop;){
@@ -276,7 +277,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
     }
    }
   }else for(const b of items.sort((a,b)=>b.z-a.z))if(b.z===z&&z>minBlockHeight(map)){z=Math.max(minBlockHeight(map),z-.5);n++}
-  if(n){supportColumns.add(key);map.ground??={};map.ground[key]=z;map.blockRevision=(map.blockRevision||0)+n;count+=n;if(changes){changes.ground+=n;for(let i=0;i<n;i++)changes.groundColumns?.push(key)}}
+  if(n){supportColumns.add(key);map.ground??={};markSparseKey(map.ground,key);map.ground[key]=z;map.blockRevision=(map.blockRevision||0)+n;count+=n;if(changes){changes.ground+=n;for(let i=0;i<n;i++)changes.groundColumns?.push(key)}}
  }
  const ids=new Set(plan.objects.map(o=>o.id));
  if(ids.size){const before=map.objects.length;map.objects=map.objects.filter(o=>{const keep=!ids.has(o.id)||o.type!=='block'||o.locked||o.protected||locks.has(o.group);if(!keep){supportAreas.push(W.bounds(o));changes?.objects.push(o.id);shared?.removed.add(o.id)}return keep});count+=before-map.objects.length}

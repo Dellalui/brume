@@ -42,5 +42,11 @@ assert(movingSkips>70,'moving through unproductive views backs off');
 for(let i=0;i<120;i++){motion.position.x+=3;traveling.begin(motion,[empty],true,true);shadowSkips+=traveling.stats().terrainOcclusionShadowSkipped;traveling.restore();}
 assert(shadowSkips>80,'shadow refreshes use a separate negative probe budget');
 traveling.begin(motion,[empty],false,false);traveling.begin(motion,[empty],true,false);assert.equal(traveling.stats().terrainOcclusionSkipped,0);
+// Projection changes must not defeat the zero-yield budget. Map changes
+// and explicit enable/disable reset it; no previous visibility is reused.
+const shifting=createTerrainOcclusion({clock:()=>0}),mapContext={},emptyRoots=[new T.Group()];let yieldSkips=0;
+for(let i=0;i<240;i++){motion.fov=60+(i%20)*.1;motion.updateProjectionMatrix();shifting.begin(motion,emptyRoots,true,false,mapContext);yieldSkips+=shifting.stats().terrainOcclusionYieldSkipped;shifting.restore();}
+assert(yieldSkips>150,'global zero-yield cooldown survives continuously changing projections');
+shifting.begin(motion,emptyRoots,true,false,{});assert.equal(shifting.stats().terrainOcclusionSkipped,0,'new map immediately reprobes');
 geo.dispose();wall.geometry.dispose();behind.material.dispose();wall.material.dispose();
 console.log('PASS: unproductive occlusion backs off, motion reprobes, profitable views and shadow casters preserved.');
