@@ -36,6 +36,6 @@ try{
  assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius),biomeVegetationSites(map,expected.rects,region.origin,radius));
  // Current gameplay state is authoritative even if it changed after worker submission.
  const site=p.vegetationSites[0];
- if(site){map.ground[Math.floor(site.x)+','+Math.floor(site.y)]=0;assert(!filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius).includes(site));}
+ if(site){map.ground??={};map.ground[Math.floor(site.x)+','+Math.floor(site.y)]=0;assert(!filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius).includes(site));}
 }finally{if(old===undefined)delete globalThis.self;else globalThis.self=old}
 console.log('PASS: compact V5 worker matches original packed ground, wall, water and vegetation, with live edit filtering.');
