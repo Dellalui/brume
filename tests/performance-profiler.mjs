@@ -70,3 +70,5 @@ reflectionTrace.record(100,4,{profileFrame:10},{waterReflection:'100',waterDecor
 assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterReflectionCrop),['on','off']);
 
 reflectionTrace.record(110,4,{profileFrame:11},{waterReflectionMethod:'ssr-ray'});reflectionTrace.record(120,4,{profileFrame:12},{waterReflectionMethod:'sspr'});assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterReflectionMethod),['ssr-ray','sspr']);
+
+assert.equal(reflectionTrace.latest().frame,12);assert.deepEqual(reflectionTrace.window(.015).map(f=>f.frame),[11,12]);

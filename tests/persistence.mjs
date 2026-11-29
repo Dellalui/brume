@@ -3,6 +3,7 @@ import {IDBFactory} from 'fake-indexeddb';
 import {capture,materialize} from '../dist/history.mjs';
 import {partition,assemble,createWorldStorage,equalStorageValue} from '../dist/world-storage.mjs';
 import {createWorkerWorldStorage} from '../dist/world-save-client.mjs';
+import {createSaveReceiver} from '../dist/snapshot-delta.mjs';
 import {createForestSaveJournal,forestSaveStamp} from '../dist/forest-save-journal.mjs';
 import * as W from '../dist/world.mjs';
 const renamed={a:1,b:2};capture(renamed);delete renamed.a;renamed.c=3;assert.deepEqual(capture(renamed),{b:2,c:3});
@@ -39,8 +40,9 @@ assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,0,'c
 workerWorld.maps[0].objects[0].name='edited worker name';
 assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,1);
 assert(equalStorageValue({a:[1,undefined]},{a:[1,undefined]}));assert(!equalStorageValue({a:undefined},{}));assert(!equalStorageValue([1,,3],[1,undefined,3]));
+const receive=createSaveReceiver(workerStore),sent=[];
 const fake={
- postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():m.op==='camera'?workerStore.saveCamera(m.mapId,m.camera):m.op==='forest'?workerStore.saveForest(m.mapId,m.patch):workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
+ postMessage(message){const m=structuredClone(message);sent.push(m);this.chain=(this.chain||Promise.resolve()).then(async()=>{try{this.onmessage({data:{id:m.id,result:await receive(m)}});}catch(error){this.onmessage({data:{id:m.id,error:String(error)}});}});},
  terminate(){this.dead=true;}
 };
 const client=createWorkerWorldStorage(db2,{factory:()=>fake});
@@ -60,6 +62,8 @@ await assert.rejects(workerStore.saveForest(cm.id,forestPatch),/Forêt sauvegard
 journal.clear();const claimStamp=forestSaveStamp(cm);cm.naturalForest['0,0']=true;cm.forestRevision++;assert(journal.record(cm,claimStamp,cm.objects,{changed:true,added:0,changedChunks:['0,0']}));assert.equal((await client.saveForest(cm.id,journal.patch(cm))).changed,2);assert.deepEqual(await client.load(),workerWorld);
 await client.save(workerWorld);assert.deepEqual(await client.load(),workerWorld,'full save after patch remains exact');
 cm.objects=cm.objects.slice();assert.equal(journal.canPatch(cm),false,'array replacement invalidates partial save');
+await client.save(workerWorld);const fullCount=client.stats().fullSends;cm.camera.angle+=.125;cm.objects[0].name='delta change';await client.save(workerWorld);assert.equal(sent.at(-1).op,'delta');assert.equal(client.stats().fullSends,fullCount);assert.deepEqual(await workerStore.load(),workerWorld);assert(JSON.stringify(sent.at(-1)).length<JSON.stringify(workerWorld).length,'delta transport sends less than full snapshot');
+await receive({op:'load'});cm.camera.angle+=.125;await client.save(workerWorld);assert.equal(client.stats().deltaFallbacks,1,'expired worker baseline falls back to exact full save');assert.deepEqual(await workerStore.load(),workerWorld);
 const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},terminate(){this.dead=true}})});
 const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
 assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);

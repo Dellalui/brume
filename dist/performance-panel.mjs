@@ -48,7 +48,7 @@ const charts=[
 export function mountPerformancePanel(doc,trace,{settings,metadata,onChange,setCapture,notify=()=>{}}){
  const root=doc.getElementById('performanceProfiler'),body=root.querySelector('.profiler-body'),summary=root.querySelector('.profiler-summary'),status=root.querySelector('.profiler-status'),phaseTable=root.querySelector('.profiler-phases'),spikeTable=root.querySelector('.profiler-spikes'),chartHost=root.querySelector('.profiler-charts');
  const dock=doc.getElementById('performanceDock'),capture=doc.getElementById('profilerCapture'),toggle=doc.getElementById('profilerToggle'),quickExport=doc.getElementById('profilerExport'),quickStatus=doc.getElementById('profilerQuickStatus');
- let cards=new Map(),visible=false,signature='',lastRevision=-1,lastState='',dirty=true,configured=false,previousCapture=false;
+ let cards=new Map(),visible=false,signature='',lastRevision=-1,lastState='',dirty=true,configured=false,previousCapture=false,lastDraw=-Infinity;
  function refreshDock(){const recording=trace.enabled(),n=trace.count();capture.setAttribute('aria-pressed',String(recording));text(capture,recording?'Arrêter capture':'Démarrer capture');toggle.setAttribute('aria-expanded',String(visible));text(toggle,visible?'Masquer':'Graphiques');quickExport.disabled=!n;quickExport.title=n?'Exporter les '+n+' frames enregistrées':'Démarrez une capture pour obtenir des mesures';root.querySelector('[data-profiler-export]').disabled=!n;root.querySelector('[data-profiler-pause]').disabled=!recording;text(quickStatus,(recording?(trace.paused()?'En pause':'Capture active'):'Capture arrêtée')+' · '+integer(n)+' frames');}
  function show(on=true){visible=!!on;root.hidden=!visible;refreshDock();if(visible)draw(true)}
  function togglePanel(){show(!visible)}
@@ -108,20 +108,24 @@ export function mountPerformancePanel(doc,trace,{settings,metadata,onChange,setC
  }
  function draw(force=false){
   if(doc.hidden)return;refreshDock();if(!visible)return;
-  const v=settings(),seconds=Number(v.profilerHistory)||30,threshold=Number(v.profilerSpike)||33.3,frames=trace.window(seconds),f=frames.at(-1),end=f?.now??performance.now();
+  const v=settings(),seconds=Number(v.profilerHistory)||30,threshold=Number(v.profilerSpike)||33.3,f=trace.latest(),end=f?.now??performance.now(),now=performance.now();
+  // Graph redraws are presentation work, not part of measurement. Bound
+  // their frequency while retaining every raw frame and GPU query.
+  if(!force&&!dirty&&trace.enabled()&&!trace.paused()&&now-lastDraw<1000)return;
   const state=!trace.enabled()?'Capture arrêtée · historique conservé':trace.paused()?'Capture en pause':!f?'En attente de rendu':performance.now()-f.now>600?'Repos · historique conservé':'Capture en cours';
-  const revision=trace.revision();if(!force&&!dirty&&lastRevision===revision&&lastState===state)return;lastRevision=revision;lastState=state;dirty=false;
-  const s=summarizeFrames(frames);
+  const revision=trace.revision();if(!force&&!dirty&&lastRevision===revision&&lastState===state)return;lastRevision=revision;lastState=state;dirty=false;lastDraw=now;
+  const frames=trace.window(seconds),s=summarizeFrames(frames);
   text(status,state+' · GPU '+(v.profilerGPU?(f?.counters.profileGpuSupported===1?'mesuré (si résultat prêt)':f?.counters.profileGpuSupported===0?'non disponible':'en attente'):'désactivé')+' · '+integer(s.count)+' frames'+(v.profilerGPU&&f?.counters.profileGpuSupported===1?' · '+integer(f.counters.gpuQueriesPending)+' requêtes en attente / '+integer(f.counters.gpuQueriesDropped)+' ignorées':''));
   text(root.querySelector('[data-profiler-pause]'),trace.paused()?'Reprendre':'Pause');
   text(summary,'FPS '+fmt(s.fps)+'  |  CPU '+fmt(s.avgCPU)+' ms  |  GPU '+fmt(s.avgGPU)+' ms\nP95 '+fmt(s.p95)+' · P99 '+fmt(s.p99)+' · max '+fmt(s.worst)+' ms · GPU '+integer(s.gpuCount)+' mesures');
-  const selected=charts.filter(c=>c.group==='base'||v[c.group]);if(v.profilerPhases){const peaks=new Map();for(const f of frames)for(const [k,ms]of Object.entries(f.phases))peaks.set(k,Math.max(peaks.get(k)||0,ms));const top=[...peaks].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k])=>series(k,k,'phase'));if(top.length)selected.splice(2,0,{id:'phaseTimeline',name:'Phases CPU · 6 pics les plus élevés (ms)',series:top.sort((a,b)=>a.key.localeCompare(b.key))})}
+  const phases=new Map();if(v.profilerPhases)for(const row of frames)for(const k in row.phases){const ms=row.phases[k];let a=phases.get(k);if(!a){a={sum:0,max:0};phases.set(k,a);}a.sum+=ms;a.max=Math.max(a.max,ms);}
+  const ranked=[...phases].sort((a,b)=>b[1].max-a[1].max);
+  const selected=charts.filter(c=>c.group==='base'||v[c.group]);if(v.profilerPhases){const top=ranked.slice(0,6).map(([k])=>series(k,k,'phase'));if(top.length)selected.splice(2,0,{id:'phaseTimeline',name:'Phases CPU · 6 pics les plus élevés (ms)',series:top.sort((a,b)=>a.key.localeCompare(b.key))})}
   const key=selected.map(c=>c.id).join('|');if(key!==signature){signature=key;chartHost.replaceChildren();cards=new Map(selected.map(c=>[c.id,makeChart(c)]))}
   for(const definition of selected){const c=cards.get(definition.id);c.c=definition;drawChart(c,frames,end,seconds)}
   phaseTable.hidden=!v.profilerPhases;spikeTable.hidden=!v.profilerSpikes;
   if(v.profilerPhases){
-   const phases=new Map();for(const row of frames)for(const [k,ms]of Object.entries(row.phases)){const a=phases.get(k)||{sum:0,max:0};a.sum+=ms;a.max=Math.max(a.max,ms);phases.set(k,a)}
-   const ranked=[...phases].sort((a,b)=>b[1].max-a[1].max);
+   // Reuse the phase aggregates already computed for the timeline.
    table(phaseTable,['Phase CPU (ms)','Dernière','Moy. / frame','Max'],ranked.map(([k,a])=>[k,fmt(f?.phases[k]),fmt(a.sum/Math.max(1,frames.length)),fmt(a.max)]));
   }
   if(v.profilerSpikes){

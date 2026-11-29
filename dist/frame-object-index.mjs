@@ -5,7 +5,7 @@ const CELL=16,MAX_CELLS=64;
 const isStaticTree=o=>o.type==='tree'&&!!o.naturalTreeSite&&!o.effect?.kind&&!o.aura?.enabled&&!o.light;
 export function createFrameObjectIndex({character,hasBlockForm,isLiquid}){
  const byId=new Map(),models=[],actors=[],effects=[],resident=[],dynamic=[],dynamicModels=[],trees=[],overflow=[],bins=new Map(),candidates=[],merged=[];
- let previous=null,queryRegion=null,queryValid=false,fullBuilds=0,appended=0,treeCandidates=0,dynamicVisits=0;
+ let previous=null,queryRegion=null,queryValid=false,fullBuilds=0,appended=0,impactReuses=0,treeCandidates=0,dynamicVisits=0;
  function classify(o,out){
   byId.set(o.id,o);
   if(character(o))actors.push(o);
@@ -33,10 +33,12 @@ export function createFrameObjectIndex({character,hasBlockForm,isLiquid}){
   if(!stamp){clearIndex();for(const o of objects){classify(o,models);dynamicVisits++;}return;}
   const {map,epoch}=stamp,build=map.buildRevision||0,forest=map.forestBuildRevision||0,block=map.blockRevision||0;
   const stable=previous?.map===map&&previous.objects===objects&&previous.epoch===epoch&&previous.block===block;
-  const unchanged=stable&&previous.build===build&&previous.forest===forest&&previous.length===objects.length;
+  const edit=stamp.impactEdit,impactUnchanged=previous?.map===map&&previous.objects===objects&&previous.length===objects.length&&edit?.impactOnly&&edit.map===map&&edit.previousObjects===objects&&edit.from===previous.epoch&&edit.to===epoch&&edit.previousBuildRevision===previous.build&&edit.buildRevision===build&&edit.previousBlockRevision===previous.block&&edit.blockRevision===block&&previous.forest===forest&&edit.changes.objects.length===0&&Array.isArray(edit.changes.treesCut)&&edit.changes.treesCut.length===0;
+  if(impactUnchanged){previous={...previous,epoch,build,block};impactReuses++;}
+  const unchanged=impactUnchanged||stable&&previous.build===build&&previous.forest===forest&&previous.length===objects.length;
   if(!unchanged){
    const added=stable?objects.length-previous.length:0;
-   let append=stable&&added>0&&build-previous.build===added&&forest-previous.forest===added;
+   let append=stable&&added>0&&build>previous.build&&build-previous.build<=added&&forest-previous.forest===build-previous.build;
    if(append)for(let i=previous.length;i<objects.length;i++)if(!isStaticTree(objects[i])){append=false;break;}
    if(append){for(let i=previous.length;i<objects.length;i++)insert(objects[i],i);appended+=added;}
    else{clearIndex();for(let i=0;i<objects.length;i++)insert(objects[i],i);fullBuilds++;}
@@ -74,5 +76,5 @@ export function createFrameObjectIndex({character,hasBlockForm,isLiquid}){
   }
   return merged;
  }
- return {byId,models,actors,effects,resident,reset,modelsFor,stats:()=>({objectIndexBuilds:fullBuilds,objectIndexForestAppends:appended,objectIndexStaticTrees:trees.length,objectIndexTreeCandidates:treeCandidates,objectIndexDynamicVisits:dynamicVisits})};
+ return {byId,models,actors,effects,resident,reset,modelsFor,stats:()=>({objectIndexBuilds:fullBuilds,objectIndexForestAppends:appended,objectIndexImpactReuses:impactReuses,objectIndexStaticTrees:trees.length,objectIndexTreeCandidates:treeCandidates,objectIndexDynamicVisits:dynamicVisits})};
 }

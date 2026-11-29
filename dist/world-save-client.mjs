@@ -1,13 +1,15 @@
 import {createWorldStorage} from './world-storage.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
+import {captureWorld} from './history.mjs';
+import {snapshotDelta} from './snapshot-delta.mjs';
 // Keep the existing IndexedDB schema and legacy fallback. A failed worker
 // rejects all outstanding promises; the next operation opens a fresh
 // writer, never an old cache that could resurrect deleted records.
 export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(moduleWorkerURL('world-save-worker.mjs'),{type:'module'}),fallbackFactory=()=>createWorldStorage(indexedDB)}={}){
- let worker=null,fallback=null,serial=0,failed=false;
+ let worker=null,fallback=null,serial=0,failed=false,baseline=null,fullSends=0,deltaSends=0,deltaFallbacks=0;
  const pending=new Map();
  function fail(error){
-  const w=worker;worker=null;failed=true;w?.terminate();
+  const w=worker;worker=null;failed=true;baseline=null;w?.terminate();
   for(const p of pending.values())p.reject(error);pending.clear();
  }
  try{
@@ -31,9 +33,20 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
   // postMessage captures the world exactly at this call, including deletes.
   return new Promise((resolve,reject)=>{
    const id=++serial;pending.set(id,{resolve,reject});
-   try{worker.postMessage(op==='save'?{id,op,world:payload}:op==='camera'?{id,op,mapId:payload.mapId,camera:payload.camera}:op==='forest'?{id,op,mapId:payload.mapId,patch:payload.patch}:{id,op});}
+   try{worker.postMessage(op==='delta'?{id,op,...payload}:op==='save'?{id,op,world:payload}:op==='camera'?{id,op,mapId:payload.mapId,camera:payload.camera}:op==='forest'?{id,op,mapId:payload.mapId,patch:payload.patch}:{id,op});}
    catch(error){pending.delete(id);reject(error);}
   });
  }
- return {load:()=>request('load'),save:world=>request('save',world),saveCamera:(mapId,camera)=>request('camera',{mapId,camera}),saveForest:(mapId,patch)=>request('forest',{mapId,patch}),stats:()=>({worker:!!worker,pending:pending.size,fallback:failed}),dispose(){fail(Error('Storage disposed'));}};
+ function sendSnapshot(snapshot,allowDelta){
+  const previous=baseline,delta=allowDelta&&previous&&pending.size===0&&!failed&&!!worker;
+  baseline=null;if(delta)deltaSends++;else fullSends++;
+  const job=delta?request('delta',{baseId:previous.id,delta:snapshotDelta(previous.snapshot,snapshot)}):request('save',snapshot),id=serial;
+  return Promise.resolve(job).then(result=>{if(id===serial&&!pending.size&&!failed&&worker)baseline={id,snapshot};return result;},error=>{
+   if(id===serial&&!pending.size){baseline=null;if(delta){deltaFallbacks++;return sendSnapshot(snapshot,false);}}
+   throw error;
+  });
+ }
+ function save(world){if(failed||!worker)return request('save',world);let snapshot;try{snapshot=captureWorld(world,true);}catch{baseline=null;fullSends++;return request('save',world);}return sendSnapshot(snapshot,true);}
+ function other(op,payload){baseline=null;return request(op,payload);}
+ return {load:()=>other('load'),save,saveCamera:(mapId,camera)=>other('camera',{mapId,camera}),saveForest:(mapId,patch)=>other('forest',{mapId,patch}),stats:()=>({worker:!!worker,pending:pending.size,fallback:failed,fullSends,deltaSends,deltaFallbacks}),dispose(){fail(Error('Storage disposed'));}};
 }
