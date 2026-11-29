@@ -22,7 +22,7 @@ export function traceGroundAim(map,origin,direction,reach,W,region=null){
  const limit=Math.ceil(reach*(Math.abs(d.x)+Math.abs(d.y)))+5;
  for(let n=0;n<limit&&t<=reach+EPS;n++){
   const height=sample(x,y),end=Math.min(reach,nx,ny),at=origin.z+d.z*t;
-  if(Number.isFinite(height)&&height>low){
+  if(Number.isFinite(height)&&height>=low){
    // A side exists only where a resident lower active cell owns the
    // exposed wall. At corners prefer a real face, not a phantom diagonal.
    if(at>=low-EPS&&at<height-EPS){
@@ -41,7 +41,7 @@ export function traceGroundAim(map,origin,direction,reach,W,region=null){
      return point(top,{x:0,y:0,z:1},Math.ceil(height)-1);
    }
   }
-  if(end>=reach-EPS)break;
+  if(t>=reach||Math.min(nx,ny)>reach)break;
   enteredX=nx<=end+EPS;enteredY=ny<=end+EPS;
   if(!enteredX&&!enteredY)break;
   if(enteredX){x+=sx;nx+=stepX}
