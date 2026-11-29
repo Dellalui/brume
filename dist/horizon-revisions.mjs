@@ -18,14 +18,32 @@ export function horizonTerrainKey(opts,region,radius){
  const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,m.terrainGenerator,entries]);
  cache.set(region,{map:m,stamp,ground:m.ground,floor:m.floor,chunks:m.chunks,key});return key;
 }
-export function horizonProxyKey(opts,region,radius,terrainKey){
+// Revision-aware exact content signatures: moving the camera does not
+// serialize every growth graph again. Structural edits invalidate the memo.
+export function createProxyObjectSignatures(project=o=>o){
+ let entries=new WeakMap(),map=null,revision=null,serial=0,reads=0,hits=0;
+ function begin(opts){
+  const m=opts.map,rev=JSON.stringify([structuralBuildRevision(m),opts.terrainEpoch]);
+  if(map!==m){entries=new WeakMap();map=m;}
+  revision=rev;
+ }
+ function get(o){
+  const old=entries.get(o),cacheable=Number.isFinite(map?.buildRevision);
+  if(cacheable&&old?.revision===revision&&old.graph===o.treeGraph&&old.config===o.treeConfig&&old.mask===o.foliageMask){hits++;return old.id;}
+  const content=JSON.stringify(project(o));reads++;
+  const id=old?.content===content?old.id:++serial;
+  entries.set(o,{revision,graph:o.treeGraph,config:o.treeConfig,mask:o.foliageMask,content,id});return id;
+ }
+ return {begin,get,stats:()=>({reads,hits})};
+}
+export function horizonProxyKey(opts,region,radius,terrainKey,signatures=null){
  const m=opts.map,inRange=(x,y)=>Math.abs(x-region.origin.x)<=radius&&Math.abs(y-region.origin.y)<=radius;
  const columns=[];
  for(const [k,c]of Object.entries(m.blocks||{})){
   const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||!inRange(x+.5,y+.5))continue;
   columns.push([k,c,Object.keys(c).map(z=>[m.blockHeights?.[k+','+z],m.blockGroups?.[k+','+z]])]);
  }
- const objects=m.objects.filter(o=>['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2));
+ const objects=[];signatures?.begin(opts);for(const o of m.objects)if(['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2))objects.push(signatures?signatures.get(o):o);
  return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
 }
 
