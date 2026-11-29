@@ -6,12 +6,17 @@ import {WATER_REFLECTION_PROFILES,reflectionSurface,reflectionPixelBudget,NATURA
 // world pass. SSPR reprojects visible samples; SSR is a comparison mode.
 export const SSR_STEPS=Object.freeze({soft:16,balanced:24,mirror:40,extreme:64});
 export const SSR_DISTANCE=Object.freeze({soft:48,balanced:96,mirror:160,extreme:256});
+// Stable numeric counters are retained by the existing performance trace.
+export const SCREEN_WATER_STATUS=Object.freeze({off:0,active:1,camera:2,noWater:3,depthMode:4,size:5,intensity:6,renderer:7});
+export function screenWaterStatusLabel(code,method='sspr'){
+ return ['désactivés',method==='ssr-ray'?'SSR actif':'SSPR actif','caméra incompatible','eau hors champ','profondeur incompatible','tampon incompatible','intensité nulle','WebGL indisponible'][code]||'non initialisés';
+}
 const vertex=`varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`;
 // Forward projection of visible pixels onto their virtual position below
 // the water plane. Raster depth selects the nearest reflected sample.
 // Instancing a single point avoids a CPU pixel grid and compute shaders.
 export const projectionVertex=`
-uniform sampler2D sceneColor,sceneDepth;
+uniform highp sampler2D sceneColor,sceneDepth;
 uniform mat4 sceneProjection,sceneInverseProjection;
 uniform vec3 waterUp;
 uniform float planeOffset;
@@ -44,7 +49,8 @@ void main(){
 const projectionFragment=`varying vec4 sampleColor;void main(){gl_FragColor=sampleColor;}`;
 export const screenWaterFragment=`
 varying vec2 vUv;
-uniform sampler2D sceneColor,sceneDepth,oceanNormals,projectedColor;
+uniform highp sampler2D sceneColor,sceneDepth;
+uniform sampler2D oceanNormals,projectedColor;
 uniform vec2 projectedTexel;
 uniform int useProjection;
 uniform mat4 sceneProjection,sceneInverseProjection;
@@ -55,6 +61,20 @@ uniform float nearClip,farClip,planeOffset,time,wind,intensity,reflectionMix,ref
 uniform int steps;
 vec3 unprojectDepth(vec2 uv,float d){
  vec4 p=sceneInverseProjection*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz/p.w;
+}
+// Analytic intersection with the water plane, rather than reconstructing
+// water height from a quantized depth value near the far end of the frustum.
+// This is accurate even with near=.05, far=3000 and distant horizontal water.
+bool waterPoint(vec2 uv,float d,out vec3 point){
+ vec3 ray=unprojectDepth(uv,0.);
+ float vertical=dot(ray,waterUp);
+ if(vertical>=-1e-8)return false;
+ point=ray*(-planeOffset/vertical);
+ vec4 clip=sceneProjection*vec4(point,1.);
+ if(clip.w<=0.)return false;
+ float expected=clip.z/clip.w*.5+.5;
+ // Four 24-bit depth steps plus floating-point arithmetic error.
+ return abs(expected-d)<.00000065;
 }
 float linearDepth(float d){return nearClip*farClip/(farClip-(farClip-nearClip)*d);}
 vec2 projectPoint(vec4 p){return p.xy/p.w*.5+.5;}
@@ -155,9 +175,8 @@ void main(){
  // Non-water pixels only perform the final copy. The height guard rejects
  // other translucent effects, including objects against a clear sky.
  if(mask>.01&&d<.9999999){
-  vec3 p=unprojectDepth(vUv,d);
-  float error=abs(dot(p,waterUp)+planeOffset);
-  if(error<max(.025,-p.z*.00012)){
+  vec3 p;
+  if(waterPoint(vUv,d,p)){
    vec3 worldRelative=viewToWorld*p;
    vec2 local=worldAnchor+worldRelative.xz;
    float waveSpeed=.25+clamp(wind,0.,2.)*.45;
@@ -193,29 +212,37 @@ export function createScreenWaterPass(water){
  const pointMaterial=new T.ShaderMaterial({uniforms:pointUniforms,vertexShader:projectionVertex,fragmentShader:projectionFragment,toneMapped:false,depthTest:true,depthWrite:true,transparent:false,blending:T.NoBlending});
  const points=new T.Points(pointGeometry,pointMaterial);points.frustumCulled=false;projectionScene.add(points);
  const savedClear=new T.Color();
- let target=null,projectionTarget=null,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0;
+ let target=null,projectionTarget=null,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0;
  function releaseProjection(){projectionTarget?.dispose();projectionTarget=null;uniforms.projectedColor.value=null;pointGeometry.instanceCount=0;}
  function release(){releaseProjection();target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;}
  function render(gpu,world,main,{mode='off',method='sspr',sharpness='auto',waterGroups=[]}={}){
-  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=0;
+  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=0;status=SCREEN_WATER_STATUS.off;
   mode=normalizeWaterDecor(mode);const profile=WATER_REFLECTION_PROFILES[mode],project=normalizeWaterReflectionMethod(method)==='sspr';
-  const fallback=()=>{if(target)release();ocean.oceanSSRMask.value=0;gpu.render(world,main);worldRenders=1;return false;};
-  if(!profile||!gpu?.isWebGLRenderer||!main?.isPerspectiveCamera||main.position.y<=.052||ocean.oceanReflection.value<=0)return fallback();
-  if(gpu.capabilities?.logarithmicDepthBuffer||gpu.capabilities?.reverseDepthBuffer||!gpu.extensions.has('EXT_color_buffer_float')){unsupported=1;return fallback();}
+  const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;gpu.render(world,main);worldRenders=1;return false;};
+  if(!profile)return fallback(SCREEN_WATER_STATUS.off);
+  if(!gpu?.isWebGLRenderer)return fallback(SCREEN_WATER_STATUS.renderer);
+  if(!main?.isPerspectiveCamera||main.position.y<=.052)return fallback(SCREEN_WATER_STATUS.camera);
+  if(ocean.oceanReflection.value<=0)return fallback(SCREEN_WATER_STATUS.intensity);
+  if(gpu.capabilities?.logarithmicDepthBuffer||gpu.capabilities?.reverseDepthBuffer){unsupported=1;return fallback(SCREEN_WATER_STATUS.depthMode);}
   main.updateMatrixWorld(true);pv.multiplyMatrices(main.projectionMatrix,main.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
   let visible=false;
   for(const g of waterGroups){if(!g?.visible)continue;for(const m of g.children){if(m.visible&&m.userData.naturalWater){m.updateWorldMatrix(true,false);if(frustum.intersectsObject(m)){visible=true;break}}}if(visible)break;}
-  if(!visible)return fallback();
+  if(!visible)return fallback(SCREEN_WATER_STATUS.noWater);
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0;
   if(prior)size.set(prior.width,prior.height);else gpu.getDrawingBufferSize(size);
   const w=Math.floor(size.x),h=Math.floor(size.y);
-  if(w<1||h<1||w>gpu.capabilities.maxTextureSize||h>gpu.capabilities.maxTextureSize){unsupported=1;return fallback();}
-  const samples=gpu.getContext().getContextAttributes()?.antialias?Math.min(4,gpu.capabilities.maxSamples||0):0;
-  if(!target||target.width!==w||target.height!==h||target.samples!==samples){
+  if(w<1||h<1||w>gpu.capabilities.maxTextureSize||h>gpu.capabilities.maxTextureSize){unsupported=1;return fallback(SCREEN_WATER_STATUS.size);}
+  // A single-sample source keeps color, alpha coverage and sampled depth
+  // from the exact same fragment. Resolving MSAA into a sampleable depth
+  // texture is driver-dependent, and mixes the private water coverage tag.
+  // Also support GPUs without a renderable floating-point color buffer.
+  const type=gpu.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType;
+  hdr=Number(type===T.HalfFloatType);
+  if(!target||target.width!==w||target.height!==h||target.texture.type!==type){
    release();
    const depth=new T.DepthTexture(w,h,T.UnsignedIntType);depth.minFilter=depth.magFilter=T.NearestFilter;
-   target=new T.WebGLRenderTarget(w,h,{type:T.HalfFloatType,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthTexture:depth,depthBuffer:true,stencilBuffer:false,samples});
-   target.texture.name='SSR - image principale HDR';target.texture.generateMipmaps=false;
+   target=new T.WebGLRenderTarget(w,h,{type,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthTexture:depth,depthBuffer:true,stencilBuffer:false,samples:0});
+   target.texture.name='SSR - image principale';target.texture.generateMipmaps=false;
   }
   const style=reflectionSurface(profile,normalizeWaterReflectionSharpness(sharpness));
   const u=uniforms;u.sceneColor.value=target.texture;u.sceneDepth.value=target.depthTexture;u.sceneProjection.value.copy(main.projectionMatrix);u.sceneInverseProjection.value.copy(main.projectionMatrixInverse);
@@ -226,8 +253,8 @@ export function createScreenWaterPass(water){
   u.useProjection.value=project?1:0;
   const budget=project?reflectionPixelBudget(w,h,mode,gpu.capabilities.maxTextureSize):null;
   if(!project)releaseProjection();
-  else if(!projectionTarget||projectionTarget.width!==budget.w||projectionTarget.height!==budget.h){
-   releaseProjection();projectionTarget=new T.WebGLRenderTarget(budget.w,budget.h,{type:T.HalfFloatType,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false});
+  else if(!projectionTarget||projectionTarget.width!==budget.w||projectionTarget.height!==budget.h||projectionTarget.texture.type!==type){
+   releaseProjection();projectionTarget=new T.WebGLRenderTarget(budget.w,budget.h,{type,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false});
    projectionTarget.texture.name='SSPR - visible pixels';projectionTarget.texture.generateMipmaps=false;
   }
   const auto=gpu.autoClear,infoAuto=gpu.info.autoReset,oldAlpha=gpu.getClearAlpha();gpu.getClearColor(savedClear);
@@ -246,10 +273,10 @@ export function createScreenWaterPass(water){
     projectedSamples=budget.count;projectedWidth=budget.w;projectedHeight=budget.h;projectionPasses=1;
    }
    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=false;gpu.render(scene,camera);composites=1;
-   steps=project?0:u.steps.value;width=w;height=h;return true;
+   steps=project?0:u.steps.value;width=w;height=h;status=SCREEN_WATER_STATUS.active;return true;
   }finally{
    ocean.oceanSSRMask.value=0;gpu.setRenderTarget(prior,face,mip);gpu.setClearColor(savedClear,oldAlpha);gpu.autoClear=auto;gpu.info.autoReset=infoAuto;
   }
  }
- return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
+ return {render,dispose(){release();geometry.dispose();material.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
 }

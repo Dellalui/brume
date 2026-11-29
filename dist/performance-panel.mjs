@@ -20,6 +20,7 @@ const charts=[
  {id:'gpuPasses',name:'GPU · rendu avec ou sans mise à jour des ombres (ms)',group:'profilerRendering',series:[{key:'shadowGpu',label:'Avec ombres',value:f=>f.gpuShadows===true?f.gpu:null},{key:'plainGpu',label:'Sans mise à jour',value:f=>f.gpuShadows===false?f.gpu:null}],ref:16.67},
  {id:'triangles',name:'Triangles · dernier rendu',group:'profilerRendering',series:[series('triangles','Triangles')]},
  {id:'calls',name:'Appels de dessin',group:'profilerRendering',series:[series('calls','Draw calls')]},
+ {id:'ssrStatus',name:'Reflets écran · état (1 = actif)',group:'profilerRendering',series:[series('waterSSRStatus','État')]},
  {id:'ssrPass',name:'Reflets écran · passes / frame',group:'profilerRendering',series:[series('waterSSRWorldRenders','Scène principale'),series('waterSSPRPasses','Reprojection pixels'),series('waterSSRComposites','Composition shader')]},
  {id:'ssrBudget',name:'Reflets SSR · budget de recherche',group:'profilerRendering',series:[series('waterSSRSteps','Échantillons max / rayon')]},
  {id:'ssprPixels',name:'Reflets SSPR · pixels source (Mpx / frame)',group:'profilerRendering',series:[series('waterSSPRSamples','Pixels reprojetés (budget)','counter',1/1000000)]},

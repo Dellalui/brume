@@ -429,6 +429,31 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     pass.dispose();water.dispose();surface.geometry.dispose();geo.dispose();redMat.dispose();hiddenGeo.dispose();greenMat.dispose();
     return {enabled,stats,newRed,oldRed,restored,drawCount,difference:compare(plain,reflected),ssprEnabled,ssprStats,ssprDraws,projectedRed,projectedGreen,retainedRed,balanced,balancedStats,restoredSSPR};
    })();
+   // Match the real game renderer: alpha:false constructor option (Three
+   // can still request an alpha channel internally), default framebuffer, requested
+   // MSAA, ACES, large streamed-world origin, short near and long far plane.
+   // A small .1/100 offscreen fixture alone cannot cover this configuration.
+   const productionWater=await (async()=>{
+    const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
+    const production=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+    production.setSize(640,320);production.outputColorSpace=T.SRGBColorSpace;production.toneMapping=T.ACESFilmicToneMapping;
+    const origin=131072,world=new T.Scene(),group=new T.Group(),water=createNaturalOceanMaterial({value:4}),pass=createScreenWaterPass(water);
+    world.background=new T.Color('#a4bac7');world.add(group,new T.HemisphereLight('#ffffff','#777777',1.2));
+    const surface=naturalWaterMesh([{x:origin-120,y:origin-180,w:240,d:300,height:-5,water:0}],origin,origin,water);
+    group.add(surface);const geo=new T.BoxGeometry(45,45,8),mat=new T.MeshBasicMaterial({color:0xff0808}),landmark=new T.Mesh(geo,mat);landmark.position.set(origin,22.5,origin-60);world.add(landmark);
+    const wc=new T.PerspectiveCamera(75,2,.05,3000);wc.position.set(origin,24,origin+90);wc.lookAt(origin,6,origin-60);wc.updateMatrixWorld(true);
+    const gl=production.getContext(),read=()=>{const data=new Uint8Array(640*320*4);gl.readPixels(0,0,640,320,gl.RGBA,gl.UNSIGNED_BYTE,data);return data};
+    water.userData.oceanUniforms.oceanReflection.value=2;
+    const opts={mode:'mirror',method:'sspr',sharpness:'crisp',waterGroups:[group]};
+    pass.render(production,world,wc,{...opts,mode:'off'});const plain=read();
+    let draws=0;landmark.onBeforeRender=()=>draws++;
+    const active=pass.render(production,world,wc,opts),stats=pass.stats(),reflected=read();
+    let newRed=0,oldRed=0;for(let i=0;i<plain.length;i+=4){const a=plain[i]>plain[i+1]*1.6&&plain[i]>80,b=reflected[i]>reflected[i+1]*1.6&&reflected[i]>80;if(b&&!a)newRed++;if(a&&b)oldRed++;}
+    const result={active,stats,newRed,oldRed,draws,error:gl.getError(),alpha:gl.getContextAttributes().alpha};
+    pass.dispose();surface.geometry.dispose();water.dispose();geo.dispose();mat.dispose();production.dispose();
+    return result;
+   })();
    const workerPlan=await new Promise((resolve,reject)=>{
     const w=new Worker('/dist/horizon-worker.mjs',{type:'module'}),map=W.newInfiniteMap('worker-plan','Worker');W.prepareBlocks(map);
     const {x,y}=W.mapSpawn(map);map.terrainGenerator={version:1,preset:'continents',seed:'worker',scale:96,ocean:45,relief:65,roughness:45,lakes:30,originX:x,originY:y,offsetX:0,offsetY:0};
@@ -436,7 +461,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,productionWater,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -472,6 +497,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(metrics.presetMetrics.storm.mean>1&&metrics.presetMetrics.fog.mean>1&&metrics.presetMetrics.stormVisible&&metrics.presetMetrics.snowVisible&&metrics.presetMetrics.fogDensity>0&&metrics.presetMetrics.fogCleared,JSON.stringify(metrics.presetMetrics));
   assert(metrics.generationMetrics.oceanDepth>0&&metrics.generationMetrics.heights>2&&metrics.generationMetrics.smooth===0&&metrics.generationMetrics.walls>0&&metrics.generationMetrics.water&&metrics.generationMetrics.colored>1000,JSON.stringify(metrics.generationMetrics));
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
+  const prod=metrics.productionWater;assert(prod.active&&prod.stats.waterSSRStatus===1&&prod.stats.waterSSRWorldRenders===1&&prod.draws===1&&prod.newRed>100&&prod.oldRed>100&&prod.error===0,JSON.stringify(prod));console.log('PASS: production-context SSPR '+JSON.stringify(prod));
   const ssr=metrics.ssrMetrics;assert(ssr.enabled&&ssr.stats.waterSSRWorldRenders===1&&ssr.stats.waterSSRComposites===1&&ssr.drawCount===1&&ssr.restored&&ssr.newRed>20&&ssr.oldRed>100,JSON.stringify(ssr));console.log('PASS: screen-space reflection '+JSON.stringify(ssr));
   assert(ssr.ssprEnabled&&ssr.ssprStats.waterSSRWorldRenders===1&&ssr.ssprStats.waterSSPRPasses===1&&ssr.ssprStats.waterSSRSteps===0&&ssr.ssprDraws===1&&ssr.projectedRed>20&&ssr.projectedGreen===0&&ssr.retainedRed>100&&ssr.balanced&&ssr.balancedStats.waterSSPRSamples===16384&&ssr.restoredSSPR,JSON.stringify(ssr));
   // Real Canvas2D hit testing, using the same controls as the editor.
