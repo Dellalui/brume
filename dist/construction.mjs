@@ -86,9 +86,9 @@ export function placement(item,point,world,id=()=>crypto.randomUUID()){
  if(item.kind==='schema')return schemaPlacement(world.schematics.find(s=>s.id===item.id),{x:point.x,y:point.y,z},yaw,id);
  if(item.kind==='block'){
   const a=blockObject(item.material,center.x-size.w/2,center.y-size.d/2,z,size.w,size.d,size.h,angle,id());
-  if(['water','lava'].includes(item.material))applyLiquidStyle(a,item.liquidStyle);
+  if(['water','lava'].includes(item.material)){applyLiquidStyle(a,item.liquidStyle);if(item.liquidMode==='volume')a.liquidMode='volume';}
   if(item.shape!=='corner'||size.w<=size.d+.001)return[a];
-  const shift=rotate(-size.w/2+size.d/2,-size.w/2,angle),b=blockObject(item.material,center.x+shift.x-size.d/2,center.y+shift.y-(size.w-size.d)/2,z,size.d,size.w-size.d,size.h,angle,id());if(['water','lava'].includes(item.material))applyLiquidStyle(b,item.liquidStyle);return[a,b];
+  const shift=rotate(-size.w/2+size.d/2,-size.w/2,angle),b=blockObject(item.material,center.x+shift.x-size.d/2,center.y+shift.y-(size.w-size.d)/2,z,size.d,size.w-size.d,size.h,angle,id());if(['water','lava'].includes(item.material)){applyLiquidStyle(b,item.liquidStyle);if(item.liquidMode==='volume')b.liquidMode='volume';}return[a,b];
  }
  if(item.kind==='door'){
   let o=W.newObject('build_door',center.x-size.w/2,center.y-size.d/2,id());Object.assign(o,{name:DOORS[item.variant],variant:item.variant||'oak',w:size.w,d:size.d,height:size.h,baseZ:z,facing:angle,group:'architecture',open:false,blocksSight:item.variant!=='glass'&&item.variant!=='bars'});return[o];
