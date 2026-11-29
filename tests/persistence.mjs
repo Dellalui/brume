@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {IDBFactory} from 'fake-indexeddb';
 import {capture,materialize} from '../dist/history.mjs';
-import {partition,assemble,createWorldStorage} from '../dist/world-storage.mjs';
+import {partition,assemble,createWorldStorage,equalStorageValue} from '../dist/world-storage.mjs';
+import {createWorkerWorldStorage} from '../dist/world-save-client.mjs';
 import * as W from '../dist/world.mjs';
 const renamed={a:1,b:2};capture(renamed);delete renamed.a;renamed.c=3;assert.deepEqual(capture(renamed),{b:2,c:3});
 const world=W.defaultWorld();const m=world.maps[0];W.prepareBlocks(m);
@@ -28,3 +29,27 @@ W.setBlock(lm,7,7,0,null);lm.objects.pop();await writer.save(loadedAgain);
 const checked=await createWorldStorage(db).load();assert.deepEqual(checked,loadedAgain,'deleted columns and objects stay deleted after reopening');
 assert.equal(W.blockAt(checked.maps[0],7,7,0),null);
 console.log('PASS: immutable shared history, legacy/voxel roundtrips, real IndexedDB API, sparse writes, deletions, ordered saves and reopening.');
+
+const db2=new IDBFactory(),workerStore=createWorldStorage(db2,{detached:true});
+const workerWorld=structuredClone(world);
+assert.equal(await workerStore.load(),null);
+assert((await workerStore.save(structuredClone(workerWorld))).changed>0);
+assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,0,'cloned graphs still produce zero changes');
+workerWorld.maps[0].objects[0].name='edited worker name';
+assert.equal((await workerStore.save(structuredClone(workerWorld))).changed,1);
+assert(equalStorageValue({a:[1,undefined]},{a:[1,undefined]}));assert(!equalStorageValue({a:undefined},{}));assert(!equalStorageValue([1,,3],[1,undefined,3]));
+const fake={
+ postMessage(message){const m=structuredClone(message);this.chain=(this.chain||Promise.resolve()).then(async()=>{const result=await (m.op==='load'?workerStore.load():workerStore.save(m.world));this.onmessage({data:{id:m.id,result}});});},
+ terminate(){this.dead=true;}
+};
+const client=createWorkerWorldStorage(db2,{factory:()=>fake});
+await client.load();
+const original=structuredClone(workerWorld),one=client.save(workerWorld);workerWorld.maps[0].objects[0].name='next';const two=client.save(workerWorld);
+await one;await two;assert.deepEqual(await client.load(),workerWorld);assert.notDeepEqual(original,workerWorld);
+assert.equal(client.stats().pending,0);
+const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},terminate(){this.dead=true}})});
+const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
+assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);
+const errorPromise=broken.save(workerWorld);const errorCheck=assert.rejects(errorPromise,/Storage disposed/);broken.dispose();await errorCheck;
+client.dispose();assert(fake.dead);
+console.log('PASS: worker snapshot ordering, value-based sparse writes and fallback.');
