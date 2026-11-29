@@ -22,6 +22,8 @@ for(let j=Math.floor((y-2048)/FOREST_GRID);j<Math.ceil((y+2048)/FOREST_GRID)&&!s
 }
 assert(site,'test seed must have a forest');
 const world={version:4,active:map.id,maps:[map]},sync=createPathSync();
+const deferred=advanceNaturalForest(map,[site],{radius:0,canPromote:()=>false});
+assert.equal(deferred.added,0);assert(deferred.pending);assert(!forestSiteClaimed(map,site.x,site.y),'unresident sites must not be claimed or destroyed');
 const state=applyPathSync(null,sync.prepare(map));
 for(let i=0;i<20;i++){const result=advanceNaturalForest(map,[site],{radius:0});assert(result.added<=1);if(!result.pending)break;}
 assert(map.objects.length>0);
