@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.min.js';
+import {normalizeForestLOD} from './render-detail.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
@@ -117,10 +118,10 @@ export function sampleForestPatches(sites,origin,maxSites){
  }
  return near;
 }
-export function horizonForestTier(site,origin){
+export function horizonForestTier(site,origin,quality='normal'){
  const dist=Math.hypot(site.x-origin.x,site.y-origin.y),offset=coverageOrder(site)/4294967296;
  // Stagger transitions by a stable world hash, not a hard circular border.
- return dist<185+65*offset?'far':dist<325+125*offset?'distant':dist<520+150*offset?'silhouette':'horizon';
+ const factor=quality==='high'?1.5:1;return dist<(185+65*offset)*factor?'far':dist<(325+125*offset)*factor?'distant':dist<(520+150*offset)*factor?'silhouette':'horizon';
 }
 export function biomeVegetationSites(map,rects,origin,radius=320,maxSites=3000,horizon=false){
  return filterBiomeVegetationSites(map,biomeVegetationCandidates(map,rects,origin,radius,horizon),origin,radius,maxSites,horizon);
@@ -226,11 +227,14 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,extreme=false){
-  extreme=!!(horizon&&extreme);signature=extreme?signature+'|fixed-extreme':signature;
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal'){
+  quality=horizon?normalizeForestLOD(quality===true?'extreme':quality):'normal';
+  const extreme=quality==='extreme',fixed=extreme||quality==='low';
+  if(horizon)signature+='|forest:'+quality;
+  if(quality==='off'){const changed=meshes.length>0;clear();return changed;}
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
-  const budget=casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far,bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
+  const budget=(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
    const c=Math.cos(s.angle),si=Math.sin(s.angle);
@@ -244,7 +248,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const tier=horizon?horizonForestTier(s,origin):null,template=model(recipe,extreme?'extreme':horizon?'horizon':'distant');
+    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -258,7 +262,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
-  if(extreme){
+  if(fixed){
    // Diagnostic: all distant trees keep exactly the same cheap geometry,
    // independent of range. No template upgrades or LOD transitions.
   }else if(horizon){

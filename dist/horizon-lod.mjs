@@ -4,6 +4,7 @@ import * as W from './world.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
 import {seasonColor} from './environment.mjs';
 import {HORIZON_FOREST_SITE_LIMIT,createBiomeVegetation} from './biome-vegetation.mjs';
+import {normalizeForestLOD} from './render-detail.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
@@ -116,7 +117,7 @@ function farShapes(map,region,radius,opts,woodCache){
  }
  for(const b of bins.values())addBox((b.x0+b.x1)/2,(b.y0+b.y1)/2,(b.low+b.high)/2,b.x1-b.x0,b.y1-b.y0,b.high-b.low,b.material);
  for(const o of map.objects){
-  if(!['tree','block'].includes(o.type)||!visible(o)||region.object(o))continue;
+  if(!['tree','block'].includes(o.type)||o.type==='tree'&&opts.localVideo?.forestLOD==='off'||!visible(o)||region.object(o))continue;
   const p=W.center(o);if(!inRange(p.x,p.y)||!W.activeCell(map,p.x,p.y))continue;
   const z=W.elevation(o,map),dist=Math.hypot(p.x-ox,p.y-oy);
   if(o.type==='block'&&z<slice){const h=Math.min(o.height||1,slice-z);addBox(p.x,p.y,z+h/2,o.w||1,o.d||1,h,o.material,o.shadow!==false,-(o.facing||0));}
@@ -126,7 +127,7 @@ function farShapes(map,region,radius,opts,woodCache){
  trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
  const structural=structuralBuildRevision(map);
  for(const {o,p,z,dist}of trees.slice(0,MAX_TREES)){
-  const limit=opts.localVideo?.forestLOD==='extreme'?3:dist<160?32:dist<320?20:dist<640?12:6,token=JSON.stringify([p.x,p.y,z,o.facing,o.material,o.shadow,o.height,o.trunkRadius,o.canopy,o.w,limit,structural,opts.terrainEpoch]);
+  const quality=normalizeForestLOD(opts.localVideo?.forestLOD),range=quality==='high'?dist/1.5:dist,limit=quality==='extreme'?3:quality==='low'?6:range<160?32:range<320?20:range<640?12:6,token=JSON.stringify([p.x,p.y,z,o.facing,o.material,o.shadow,o.height,o.trunkRadius,o.canopy,o.w,limit,structural,opts.terrainEpoch]);
   const cached=woodCache.get(o);
   if(cached?.token===token&&cached.graph===o.treeGraph){shapes.push(...cached.shapes);if(cached.real)foliageTrees.push({o,p,z,dist});continue;}
   const start=shapes.length,real=validTreeGraph(o.treeGraph);
@@ -214,7 +215,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
   }
-  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites,true,opts.localVideo?.forestLOD==='extreme'))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
+  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&(state.vegetationRects||state.vegetationSites)){if(naturalVegetation.rebuild(map,state.vegetationRects||[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,signature+'|'+((map.buildRevision||0)-(map.forestBuildRevision||0))+'|'+(map.blockRevision||0),false,state.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD)))changed=true;}if(profile)vegetationMs=performance.now()-vegStart;
   const proxyStart=profile?performance.now():0;
   const stableStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,opts.localVideo?.forestLOD,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
   const proxyStamp=JSON.stringify([stableStamp,map.buildRevision,map.objects.length]);

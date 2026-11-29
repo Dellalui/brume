@@ -24,6 +24,7 @@ const charts=[
  {id:'geometry',name:'Ressources WebGL · nombre',group:'profilerResources',series:[series('profileGeometries','Géométries'),series('profileTextures','Textures'),series('profilePrograms','Programmes')]},
  {id:'memory',name:'Mémoire · Mio',group:'profilerResources',series:[series('treeLODCacheBytes','Cache LOD','counter',1/1048576),series('profileHeapBytes','Heap JS (si disponible)','counter',1/1048576)]},
  {id:'entities',name:'Entités et végétation · nombre',group:'profilerResources',series:[series('objects','Objets persistants','context'),series('biomeVegetation','Instances proches'),series('horizonBiomeVegetation','Instances distantes')]},
+ {id:'forestTriangles',name:'Végétation distante · triangles',group:'profilerRendering',series:[series('horizonBiomeVegetationTriangles','Végétation naturelle'),series('horizonFoliageTriangles','Feuillage des arbres matérialisés')]},
 ];
 export function mountPerformancePanel(doc,trace,{settings,metadata,onChange,setCapture,notify=()=>{}}){
  const root=doc.getElementById('performanceProfiler'),body=root.querySelector('.profiler-body'),summary=root.querySelector('.profiler-summary'),status=root.querySelector('.profiler-status'),phaseTable=root.querySelector('.profiler-phases'),spikeTable=root.querySelector('.profiler-spikes'),chartHost=root.querySelector('.profiler-charts');
