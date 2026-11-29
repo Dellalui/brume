@@ -4,7 +4,7 @@ import {biomeVegetationSites,biomeVegetationCandidates,filterBiomeVegetationSite
 import {treeVariant} from '../dist/tree-types.mjs';
 import {TREE_GENERATOR_PROFILES} from '../dist/organic-trees.mjs';
 import {validTreeGraph} from '../dist/unified-trees.mjs';
-import {canopyPixels,canopyImpostorGeometry} from '../dist/canopy-impostor.mjs';
+import {canopyPixels,canopyImpostorGeometry,canopyEnvelopes} from '../dist/canopy-impostor.mjs';
 import {treeFoliage} from '../dist/tree-foliage.mjs';
 import {FOLIAGE_ALPHA_TEST} from '../dist/foliage-cards.mjs';
 const x=131072,y=131072,origin={x,y};
@@ -72,10 +72,10 @@ const selected=filterBiomeVegetationSites(map,candidates,origin,512,600,true);
 assert(selected.some(s=>Math.hypot(s.x-x,s.y-y)>600),'limited budget retains far coverage');
 far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true);
 const remoteWood=farRoot.children.filter(m=>m.userData.biomeVegetationPart==='wood'&&m.userData.biomeVegetationLOD==='horizon');
-assert.equal(remoteWood.length,0,'whole-canopy horizon does not draw redundant wood');
+assert(remoteWood.length&&remoteWood.every(m=>m.geometry.index.count===24),'remote crowns retain only a cheap grounded trunk');
 const remoteLeaves=farRoot.children.filter(m=>m.userData.biomeVegetationPart==='foliage'&&m.userData.biomeVegetationLOD==='horizon');
-assert(remoteLeaves.some(m=>m.userData.forestSites.some(s=>Math.hypot(s.x-x,s.y-y)>600)));
-assert(remoteLeaves.every(m=>m.geometry.index.count===18&&m.material.alphaTest===FOLIAGE_ALPHA_TEST&&m.material.map.name.startsWith('Brume whole canopy')));
+assert(remoteWood.some(m=>m.userData.forestSites.some(s=>Math.hypot(s.x-x,s.y-y)>600)));
+assert(remoteLeaves.every(m=>m.geometry.index.count<=72&&m.geometry.index.count>=18&&m.material.alphaTest===FOLIAGE_ALPHA_TEST&&m.material.map.name.startsWith('Brume whole canopy')));
 assert(far.details().triangles<=BIOME_TREE_TRIANGLE_BUDGET.far);assert.equal(map.objects.length,0);
 // Sampling reserves coverage per occupied patch and never invents trees.
 const patchId=s=>Math.floor(s.x/48)+','+Math.floor(s.y/48);
@@ -83,13 +83,13 @@ const occupied=new Set(candidates.map(patchId)),sampled=sampleForestPatches(cand
 assert.equal(sampled.length,600);
 assert(new Set(sampled.map(patchId)).size>=Math.min(occupied.size,330),'retain distributed forest coverage');
 const sourceSites=new Set(candidates.map(s=>s.x+','+s.y));assert(sampled.every(s=>sourceSites.has(s.x+','+s.y)));
-assert(sampled.every(s=>(s.coverageScale||1)<=1.65));
+assert(sampled.every(s=>(s.coverageScale||1)<=1.25));
 assert.deepEqual(sampleForestPatches(candidates,origin,600),sampled,'world-fixed deterministic selection');
-const transition=new Set(Array.from({length:100},(_,i)=>horizonForestTier({x:x+Math.cos(i)*400,y:y+Math.sin(i)*400},origin)));
+const transition=new Set(Array.from({length:100},(_,i)=>horizonForestTier({x:x+Math.cos(i)*600,y:y+Math.sin(i)*600},origin)));
 assert(transition.has('horizon')&&transition.has('silhouette'),'no single hard wood/canopy ring');
-assert.equal(horizonForestTier({x:x+600,y},origin),'horizon');
-// Promotion/deletion bookkeeping must still work without a wood owner.
-const remote=remoteLeaves.find(m=>m.userData.forestSites.length).userData.forestSites[0],before=far.stats();
+assert.equal(horizonForestTier({x:x+700,y},origin),'horizon');
+// Promotion/deletion bookkeeping hides both the minimal trunk and crown.
+const remote=remoteWood.find(m=>m.userData.forestSites.length).userData.forestSites[0],before=far.stats();
 map.naturalForest={[forestChunkKey(remote.x,remote.y)]:[forestCellKey(remote.x,remote.y)]};map.forestRevision++;
 assert(far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true));
 assert.equal(far.stats(),before-1);delete map.naturalForest;map.forestRevision++;
@@ -101,6 +101,14 @@ for(const profile of ['broadleaf','conifer','willow']){
 }
 const recipe=biomeTreeRecipe(sites[0]),variant=treeVariant(recipe.config,recipe.variant);
 const geo=canopyImpostorGeometry(T,treeFoliage({treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed}),recipe.config);
-assert.equal(geo.index.count,18);assert(geo.boundingBox.max.y>geo.boundingBox.min.y);geo.dispose();
+assert(geo.index.count>=18&&geo.index.count<=108);assert(geo.boundingBox.max.y>geo.boundingBox.min.y);geo.dispose();
+// Separate branches and canopy layers may be grouped, never collapsed into one giant silhouette.
+const separated=Array.from({length:8},(_,i)=>({x:i%2?3:-3,y:0,z:2+Math.floor(i/2)*2,rx:.7,ry:.6,rz:.5,seed:i,shade:1}));
+const coarse=canopyEnvelopes(separated,4),fine=canopyEnvelopes(separated,8);
+assert.equal(coarse.length,4);assert.equal(fine.length,8);
+assert(coarse.every(c=>c.radius[0]<2&&c.radius[2]<2));assert(fine.every(c=>Math.abs(c.radius[0]-.7)<1e-6));
+const low=canopyImpostorGeometry(T,separated,recipe.config,4,true),high=canopyImpostorGeometry(T,separated,recipe.config,8);
+assert.equal(low.index.count,72);assert.equal(high.index.count,144);assert.equal(low.attributes.horizonRank.count,low.attributes.position.count);
+assert(low.boundingBox.min.x<0&&low.boundingBox.max.x>0&&low.boundingBox.max.y>7);low.dispose();high.dispose();
 far.dispose();vegetation.dispose();assert.equal(root.children.length,0);assert.equal(farRoot.children.length,0);
 console.log('PASS: biome trees use workshop species, deterministic growth graphs, real UV bark, cutout foliage, instancing, reduced distant meshes and bounded triangles.');
