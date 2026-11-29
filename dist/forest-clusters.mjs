@@ -35,3 +35,27 @@ export function forestDrawTriangles(mesh,geometry,group=null){
  const end=Math.min(n,geometry.drawRange.start+geometry.drawRange.count,group?group.start+group.count:Infinity);
  return Math.max(0,Math.floor((end-start)/3))*(mesh.isInstancedMesh?mesh.count:1);
 }
+
+// Keep the same buffer slot for every surviving world instance whenever its
+// previous index is inside the new active prefix. Order changes, insertion
+// and deletion must not cause a full rewrite of a dense GPU buffer.
+// Keys must be unique within a batch; duplicate keys fall back to the
+// original order, preserving all instances even for malformed input.
+export function retainInstanceSlots(previous,desired,keyOf){
+ if(!previous.length||!desired.length)return desired;
+ const n=desired.length,limit=Math.min(previous.length,n);
+ let aligned=true;
+ for(let i=0;i<limit;i++)if(keyOf(previous[i])!==keyOf(desired[i])){aligned=false;break;}
+ if(aligned)return desired;
+ const remaining=new Map();
+ for(const item of desired)remaining.set(keyOf(item),item);
+ if(remaining.size!==n)return desired;
+ const next=new Array(n);
+ for(let i=0;i<limit;i++){
+  const k=keyOf(previous[i]),item=remaining.get(k);
+  if(item!==undefined){next[i]=item;remaining.delete(k);}
+ }
+ const iter=remaining.values();
+ for(let i=0;i<n;i++)if(next[i]===undefined)next[i]=iter.next().value;
+ return next;
+}

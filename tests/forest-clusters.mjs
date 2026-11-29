@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {createBiomeVegetation,biomeTreeRecipe,forestCellKey,forestChunkKey} from '../dist/biome-vegetation.mjs';
-import {forestClusterAddress,forestClusterSize,projectedForestHeight,forestClusterLOD,forestDrawTriangles} from '../dist/forest-clusters.mjs';
+import {forestClusterAddress,forestClusterSize,projectedForestHeight,forestClusterLOD,forestDrawTriangles,retainInstanceSlots} from '../dist/forest-clusters.mjs';
+// Simulate a dense horizon buffer: one tree enters, one leaves, most
+// branches stay byte-identical despite sorting by world position.
+const previous=Array.from({length:18000},(_,i)=>({slot:'edge:'+i,position:i}));
+const inserted={slot:'new',position:-1},desired=[inserted,...previous.slice(0,9000),...previous.slice(9001)];
+const retained=retainInstanceSlots(previous,desired,s=>s.slot);
+assert.equal(retained.length,18000);
+assert.equal(retained.filter((s,i)=>s!==previous[i]).length,1,'only the vacated instance slot changes');
+assert.deepEqual(new Set(retained),new Set(desired));
+const smaller=retainInstanceSlots(previous,previous.slice(1),s=>s.slot);
+assert.equal(smaller.filter((s,i)=>s!==previous[i]).length,1,'compaction only moves a displaced final slot');
+const duplicate=[{slot:'same',position:1},{slot:'same',position:2}];
+assert.deepEqual(retainInstanceSlots(previous,duplicate,s=>s.slot),duplicate);
+const shuffled=[...previous].reverse();assert.deepEqual(retainInstanceSlots(previous,shuffled,s=>s.slot),previous);
 assert.equal(forestClusterSize('adaptive'),128);
 assert.deepEqual(forestClusterAddress(-1,-65,64),{key:'-1,-2',x:-64,y:-128});
 assert.equal(projectedForestHeight(10,100,0,2,1000),100);

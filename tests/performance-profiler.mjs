@@ -17,7 +17,7 @@ assert.equal(trace.frames()[2].context.forestAdded,1);assert.equal(trace.frames(
 assert.equal(trace.frames()[2].counters.chunkWorkerBusy,1);
 assert.equal(trace.frames()[2].counters.unknown,undefined);
 assert.equal(trace.frames()[2].phases.invalid,undefined);
-let report=trace.report({threshold:33.3});assert.equal(report.summary.p95,64);assert.equal(report.summary.gpuCount,2);assert.equal(report.spikes.length,1);assert.equal(report.spikes[0].gpuShadows,true);
+let report=trace.report({threshold:33.3});assert.equal(report.summary.p95,64);assert.equal(report.summary.gpuCount,2);assert.equal(report.spikes.length,1);assert.equal(report.spikes[0].gpuShadows,true);assert.equal(report.segments.length,2);assert.equal(report.segments[1].forestClusters,'adaptive');assert.equal(report.segments[1].summary.count,1);assert.equal(report.summaryWindow.startFrame,1);assert.equal(report.summaryWindow.endFrame,3);
 assert.equal(percentile([],0.95),null);
 trace.record(96,3,stats(4,4,1));
 trace.record(900,3,stats(5,4,1));assert.equal(trace.frames().length,4);assert.equal(trace.frames()[0].frame,2);

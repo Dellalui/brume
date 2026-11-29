@@ -86,6 +86,15 @@ map.camera.fly.x=x+16;r.render(opts);
 assert(r.debug().horizon.children.includes(fixedWood),'distant wood stays in the same spatial batch');
 assert(r.stats().horizonProxyBatchReuses>0);
 assert.equal(r.stats().horizonProxyInstanceWrites,oldProxyWrites,'unchanged distant geometry needs no transform writes');
+// Real renderer: changing a single branch's tree position must update
+// the geometry without reallocating the existing distant instance mesh.
+const oldCount=fixedWood.count,oldMatrices=fixedWood.instanceMatrix.array.slice(0,oldCount*16);
+tree.x+=.5;map.buildRevision=(map.buildRevision||0)+1;r.render(opts);
+assert(r.debug().horizon.children.includes(fixedWood));
+assert.equal(fixedWood.count,oldCount);
+assert.notDeepEqual(fixedWood.instanceMatrix.array.slice(0,oldCount*16),oldMatrices);
+tree.x-=.5;map.buildRevision++;r.render(opts);
+assert.deepEqual(fixedWood.instanceMatrix.array.slice(0,oldCount*16),oldMatrices);
 map.camera.fly.x=x;r.render(opts);opts.localVideo.forestLOD='normal';r.render(opts);
 const first=r.stats().horizonBuilds,mesh=r.debug().horizon.children[0];map.camera.angle+=1;r.render(opts);
 assert.equal(r.stats().horizonBuilds,first);assert.equal(r.debug().horizon.children[0],mesh);map.camera.fly.x+=2;r.render(opts);assert.equal(r.stats().horizonBuilds,first,'small motion updates uniforms without rebuilding');

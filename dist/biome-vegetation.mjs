@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
-import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles} from './forest-clusters.mjs';
+import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
@@ -124,8 +124,7 @@ export function sampleForestPatches(sites,origin,maxSites){
  }
  return near;
 }
-export function horizonForestTier(site,origin,quality='normal'){
- const dist=Math.hypot(site.x-origin.x,site.y-origin.y),offset=coverageOrder(site)/4294967296;
+export function horizonForestTier(site,origin,quality='normal',dist=Math.hypot(site.x-origin.x,site.y-origin.y),offset=coverageOrder(site)/4294967296){
  // Stagger transitions by a stable world hash, not a hard circular border.
  const factor=quality==='high'?1.5:1;return dist<(185+65*offset)*factor?'far':dist<(325+125*offset)*factor?'distant':dist<(520+150*offset)*factor?'silhouette':'horizon';
 }
@@ -268,12 +267,12 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
+    const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
     triangleCount+=template.triangles;count++;
-    planned.push({s,recipe,dist,template,tier});
+    planned.push({s,recipe,dist,template,tier,score:dist+(order-.5)*100});
    }else if(s.kind==='cactus'){
     const cost=triangles(simpleGeometries.cactus)*3;if(triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;shape(s,'cactus',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'cactus',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'cactus',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
@@ -289,11 +288,11 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    // Upgrade in successive steps across the whole visible forest rather
    // than spending the entire detail budget on one near-to-far sweep.
    // A stable per-site offset breaks the ring when a pass hits its cap.
-   const score=p=>p.dist+(coverageOrder(p.s)/4294967296-.5)*100;
-   planned.sort((a,b)=>score(a)-score(b));
+   planned.sort((a,b)=>a.score-b.score);
    for(const level of ['silhouette','distant','far']){
+    const rank=LEVELS.indexOf(level);
     for(const p of planned){
-     if(LEVELS.indexOf(p.tier)>LEVELS.indexOf(level))continue;
+     if(p.tier>rank)continue;
      const candidate=model(p.recipe,level),extra=candidate.triangles-p.template.triangles;
      if(extra>=0&&triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;}
     }
@@ -312,7 +311,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    const {template,s,recipe}=p;
    const cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
-   bins.get(batchKey).sites.push({...s,scale:recipe.scale});
+   bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full?s.coverageScale||1:1});
   }
   function publish(mesh,part,shadow=casts){
    mesh.position.set(origin.x,0,origin.y);mesh.receiveShadow=true;mesh.castShadow=shadow;
@@ -329,7 +328,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const siteKey=s=>s.x+','+s.y;
   const sameSite=(a,b)=>a&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.angle===b.angle&&a.scale===b.scale&&a.widen===b.widen;
   function reuseTreeBatch(template,source,batchKey,batchOrigin){
-   const list=source.map(s=>({...s,widen:full?1:s.coverageScale||1}));
+   const list=source;
    let batch=treeBatches.get(batchKey),fresh=!batch||batch.capacity<list.length||Math.max(Math.abs(batchOrigin.x-batch.origin.x),Math.abs(batchOrigin.y-batch.origin.y))>Math.max(2048,radius*2);
    if(fresh){
     if(batch)releaseBatch(batch);
@@ -340,13 +339,10 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    }else batchReuses++;
    const {wood,foliage,origin:anchor}=batch,owner=wood||foliage;
    if(!owner)return;
-   const old=batch.sites,hidden=owner.userData.forestHidden||new Set(),desired=new Map(list.map(s=>[siteKey(s),s])),next=new Array(list.length);
-   // Keep each surviving site in its old slot if the new active count
-   // permits it. Holes are filled by new or displaced instances.
-   for(let i=0;i<Math.min(old.length,next.length);i++){
-    const k=siteKey(old[i]),site=desired.get(k);if(site){next[i]=site;desired.delete(k);}
-   }
-   const remaining=desired.values();for(let i=0;i<next.length;i++)if(!next[i])next[i]=remaining.next().value;
+   const old=batch.sites,hidden=owner.userData.forestHidden||new Set(),next=retainInstanceSlots(old,list,siteKey);
+   // Most spatial batches survive unchanged. No transform or metadata
+   // publication is required when their sites are exactly the same.
+   if(!fresh&&!hidden.size&&old.length===next.length&&next.every((s,i)=>sameSite(old[i],s)&&old[i].kind===s.kind&&old[i].biome===s.biome))return;
    let first=Infinity,last=-1;
    for(let i=0;i<next.length;i++){
     const site=next[i];if(!fresh&&!hidden.has(i)&&sameSite(old[i],site))continue;
