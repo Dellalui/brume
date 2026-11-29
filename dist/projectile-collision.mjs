@@ -4,7 +4,18 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // no dependency on visible chunks, rendered geometry, or the camera.
 import {hasBlockForm,shapeRayEntry} from './block-forms.mjs';
 import {damageableTree,treeRayEntry} from './tree-damage.mjs';
-const EPS=1e-8,BIN=4,indices=new WeakMap();
+const EPS=1e-8,BIN=4,indices=new WeakMap(),counters=new WeakMap();
+function stats(map){let s=counters.get(map);if(!s){s={projectileIndexBuilds:0,projectileIndexImpactReuses:0,projectileIndexBuildMs:0,projectileTraces:0,projectileCells:0,projectileObjectTests:0};counters.set(map,s);}return s;}
+export function projectileCollisionStats(map){return map?{...stats(map)}:{};}
+function sameContext(i,map,W=i?.W){return i&&i.W===W&&i.objects===map.objects&&i.length===map.objects.length&&i.groupList===map.groups&&i.width===map.width&&i.height===map.height;}
+// An exact, synchronous impact journal proves that only voxel columns
+// changed. The index contains XY object footprints, never terrain heights.
+// Cuts/removals and unknown edits deliberately retain the full fallback.
+export function retainProjectileIndex(map,edit){
+ const i=indices.get(map);
+ if(!sameContext(i,map)||!edit?.impactOnly||edit.map!==map||edit.previousObjects!==map.objects||edit.previousBuildRevision!==i.revision||edit.buildRevision!==(map.buildRevision||0)||edit.changes?.objects?.length!==0||!Array.isArray(edit.changes.treesCut)||edit.changes.treesCut.length)return false;
+ i.revision=edit.buildRevision;stats(map).projectileIndexImpactReuses++;return true;
+}
 function interval(p,d,min,max,lo,hi){
  if(Math.abs(d)<EPS)return p>=min&&p<=max?[lo,hi]:null;
  const a=(min-p)/d,b=(max-p)/d;
@@ -27,15 +38,15 @@ export function shotDistance(map,from,d,range){
 }
 function colliderIndex(map,W){
  let index=indices.get(map);
- if(index&&index.objects===map.objects&&index.length===map.objects.length&&index.revision===map.buildRevision)return index;
- const bins=new Map();
+ if(sameContext(index,map,W)&&index.revision===(map.buildRevision||0))return index;
+ const started=performance.now(),bins=new Map();
  for(const o of map.objects){
   if(W.character(o))continue;
   const b=damageableTree(o)?W.bounds(o):W.collisionBounds(o);if(![b.x,b.y,b.w,b.h].every(Number.isFinite))continue;
   for(let y=Math.max(0,Math.floor(b.y/BIN));y<=Math.min(Math.ceil(map.height/BIN)-1,Math.floor((b.y+b.h)/BIN));y++)
    for(let x=Math.max(0,Math.floor(b.x/BIN));x<=Math.min(Math.ceil(map.width/BIN)-1,Math.floor((b.x+b.w)/BIN));x++){const k=x+','+y;let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(o)}
  }
- index={objects:map.objects,length:map.objects.length,revision:map.buildRevision,bins,groups:new Map(map.groups.map(g=>[g.id,g]))};indices.set(map,index);return index;
+ index={W,objects:map.objects,length:map.objects.length,revision:map.buildRevision||0,groupList:map.groups,width:map.width,height:map.height,bins,groups:new Map(map.groups.map(g=>[g.id,g]))};indices.set(map,index);const s=stats(map);s.projectileIndexBuilds++;s.projectileIndexBuildMs+=performance.now()-started;return index;
 }
 function verticalEntry(z,d,min,max,lo,hi){
  // Half-open voxel intervals assign a shared horizontal seam to the upper block.
@@ -64,6 +75,7 @@ function objectEntry(o,map,W,from,d,max){
  return leave>lo+EPS?lo:Infinity;
 }
 export function traceProjectile(map,from,to,W){
+ const counts=stats(map);counts.projectileTraces++;
  const d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z};
  if(Math.abs(d.x)+Math.abs(d.y)+Math.abs(d.z)<EPS)return null;
  const clipped=worldInterval(map,from,d,1);if(!clipped)return null;
@@ -79,6 +91,7 @@ export function traceProjectile(map,from,to,W){
  for(let n=0;n<limit;n++){
   const end=Math.min(finish,nx,ny);
   if(end>=t-EPS&&W.activeCell(map,x,y)){
+   counts.projectileCells++;
    const ground=W.groundAt(map,x,y);
    if(ground>minBlockHeight(map))record(verticalEntry(from.z,d.z,minBlockHeight(map),ground,t,end),'ground',null,x,y);
    for(const [base,material]of Object.entries(map.blocks?.[x+','+y]||{})){
@@ -88,7 +101,7 @@ export function traceProjectile(map,from,to,W){
    }
    for(const o of index.bins.get(Math.floor(x/BIN)+','+Math.floor(y/BIN))||[]){
     if(seen.has(o)||index.groups.get(o.group)?.visible===false)continue;seen.add(o);
-    const u=objectEntry(o,map,W,from,d,finish);
+    counts.projectileObjectTests++;const u=objectEntry(o,map,W,from,d,finish);
     if(Number.isFinite(u)){const hx=from.x+d.x*Math.min(1,u+EPS),hy=from.y+d.y*Math.min(1,u+EPS);if(W.activeCell(map,hx,hy))record(u,'object',o.id,Math.floor(hx),Math.floor(hy))}
    }
   }

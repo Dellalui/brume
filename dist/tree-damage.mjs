@@ -1,9 +1,16 @@
 // Destruction of procedural scenery, never of its whole bounding box.
 // All tests use the same sampled curved paths as the rendered mesh.
 import {validTreeGraph,treeExtent,treeDamageSpans} from './unified-trees.mjs';
+import {sealedNaturalGraph} from './history.mjs';
 const EPS=1e-8,clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),len=a=>Math.hypot(...a),mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),round=x=>Math.round(x*10000)/10000;
 const xyz=p=>[p.x,p.y,p.z];
-export const damageableTree=o=>o?.type==='tree'&&validTreeGraph(o.treeGraph);
+const sealedValidity=new WeakMap();
+export function damageableTree(o){
+ if(o?.type!=='tree')return false;const graph=o.treeGraph;
+ if(!sealedNaturalGraph(graph))return validTreeGraph(graph);
+ if(!sealedValidity.has(graph))sealedValidity.set(graph,validTreeGraph(graph));
+ return sealedValidity.get(graph);
+}
 function localPoint(o,z,p){
  const a=o.facing||0,c=Math.cos(a),s=Math.sin(a),x=p.x-o.x-o.w/2,y=p.y-o.y-o.d/2;
  return [x*c+y*s,-x*s+y*c,p.z-z];
@@ -30,11 +37,37 @@ function capsuleEntry(p,d,a,b,r,max){
  }
  return best;
 }
+// Bounds use the same curved chords and conservative capsule radii as the
+// narrow phase. They only reject disjoint segments, never approximate hits.
+const rayBounds=new WeakMap();
+function capsuleBounds(spans){
+ let cached=rayBounds.get(spans);if(cached)return cached;
+ const boxes=new Float64Array(spans.length*6),whole=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<spans.length;i++){
+  const s=spans[i],r=Math.max(s.r0,s.r1),k=i*6;
+  for(let j=0;j<3;j++){const lo=Math.min(s.a[j],s.b[j])-r-EPS,hi=Math.max(s.a[j],s.b[j])+r+EPS;boxes[k+j]=lo;boxes[k+3+j]=hi;whole[j]=Math.min(whole[j],lo);whole[3+j]=Math.max(whole[3+j],hi);}
+ }
+ cached={boxes,whole};rayBounds.set(spans,cached);return cached;
+}
+function disjoint(a,k,b){return a[k]>b[3]||a[k+1]>b[4]||a[k+2]>b[5]||a[k+3]<b[0]||a[k+4]<b[1]||a[k+5]<b[2];}
 export function treeRayEntry(o,z,from,d,max=1){
  if(!damageableTree(o))return Infinity;
- const p=localPoint(o,z,from),q=localPoint(o,z,{x:from.x+d.x,y:from.y+d.y,z:from.z+d.z}),v=sub(q,p);
+ const p=localPoint(o,z,from),q=localPoint(o,z,{x:from.x+d.x,y:from.y+d.y,z:from.z+d.z}),v=sub(q,p),spans=treeDamageSpans(o.treeGraph);
  let best=Infinity;
- for(const s of treeDamageSpans(o.treeGraph))best=Math.min(best,capsuleEntry(p,v,s.a,s.b,Math.max(s.r0,s.r1),Math.min(max,best)));
+ // Keep the authoritative path for unusual caller limits, and pad the
+ // broad phase so tangent contacts/roots/rotated crowns remain exact.
+ if(!Number.isFinite(max)||max<0){
+  for(const s of spans)best=Math.min(best,capsuleEntry(p,v,s.a,s.b,Math.max(s.r0,s.r1),Math.min(max,best)));
+  return best;
+ }
+ const end=[p[0]+v[0]*max,p[1]+v[1]*max,p[2]+v[2]*max];
+ const query=[Math.min(p[0],end[0])-EPS,Math.min(p[1],end[1])-EPS,Math.min(p[2],end[2])-EPS,Math.max(p[0],end[0])+EPS,Math.max(p[1],end[1])+EPS,Math.max(p[2],end[2])+EPS];
+ const {boxes,whole}=capsuleBounds(spans);
+ if(disjoint(whole,0,query))return Infinity;
+ for(let i=0;i<spans.length;i++){
+  if(disjoint(boxes,i*6,query))continue;
+  const s=spans[i];best=Math.min(best,capsuleEntry(p,v,s.a,s.b,Math.max(s.r0,s.r1),Math.min(max,best)));
+ }
  return best;
 }
 // One candidate per original edge and vital-base status, not per vertex.

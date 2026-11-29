@@ -38,3 +38,29 @@ for(const style of ['orb','ribbon','beads','bare']){
 }
 visuals.dispose();fx.dispose();
 console.log('PASS: live directional flight, continuous half-block/rotated/door/ground collisions, miss cleanup, straight trails, four flight styles.');
+
+// The live index must survive verified ground-only destruction, without
+// making a projectile depend on the previous terrain/voxel state.
+import {beginImpactJournal,finishImpactJournal} from '../dist/impact-edit-journal.mjs';
+import {retainProjectileIndex,projectileCollisionStats} from '../dist/projectile-collision.mjs';
+const local=W.newMap('local-projectiles','Local index',64,64);W.prepareBlocks(local);
+local.objects=[blockObject('stone',20,20,4,1,1,1,0,'target')];
+const from={x:10.5,y:20.5,z:4.25},to={x:30.5,y:20.5,z:4.25};
+assert.equal(traceProjectile(local,from,to,W).id,'target');
+let epoch=0;
+for(let x=2;x<12;x++){
+ const token=beginImpactJournal(local,epoch);
+ assert(W.digGround(local,x,2));local.buildRevision=(local.buildRevision||0)+1;
+ const edit=finishImpactJournal(local,++epoch,token,{objects:[],voxels:[],addedVoxels:[],ground:1,groundColumns:[x+',2'],treesCut:[],treesRemoved:[]});
+ assert(edit);assert(retainProjectileIndex(local,edit));assert.equal(traceProjectile(local,from,to,W).id,'target');
+}
+assert.equal(projectileCollisionStats(local).projectileIndexBuilds,1);
+assert.equal(projectileCollisionStats(local).projectileIndexImpactReuses,10);
+W.setBlock(local,15,20,4,'stone');
+assert.equal(traceProjectile(local,from,to,W).id,'15,20,4','index reuse still queries live voxels');
+W.setBlock(local,15,20,4,null);
+const beforeRemoval=beginImpactJournal(local,epoch);local.objects=[];local.buildRevision++;
+const removed=finishImpactJournal(local,++epoch,beforeRemoval,{objects:['target'],voxels:[],addedVoxels:[],ground:0,groundColumns:[],treesCut:[],treesRemoved:[]});
+assert(removed);assert.equal(retainProjectileIndex(local,removed),false);assert.equal(traceProjectile(local,from,to,W),null);
+assert.equal(projectileCollisionStats(local).projectileIndexBuilds,2);
+console.log('PASS: projectile index survives verified voxel-only impacts, preserves live terrain, rejects object removals.');

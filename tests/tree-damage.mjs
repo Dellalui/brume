@@ -18,3 +18,24 @@ const fresh=fixture();assert.equal(traceProjectile(fresh,{x:23.5,y:17,z:4},{x:23
 const root=applyImpactBatch(fresh,[{point:{x:20.5,y:20.5,z:.3},item:{power:2}}],W);assert(root.changes.treesRemoved.includes('tree'));assert.equal(fresh.objects.length,0);
 const locked=fixture();locked.objects[0].locked=true;assert.equal(planImpact(locked,point,{power:2},W).trees.length,0);assert.equal(planImpact(locked,point,{power:2,destroy:false},W).trees.length,0);
 console.log('PASS: curved tree damage, partial cuts, root destruction, projectile contact and protections');
+
+// Compare the filtered chord path to the same exact narrow phase with an
+// infinite ray limit, clamping the hit afterwards. Include rotated trees,
+// roots, near-tangent segments, inside starts, misses and shortened rays.
+import {treeRayEntry,damageableTree} from '../dist/tree-damage.mjs';
+import {captureWorld} from '../dist/history.mjs';
+const check=fixture(),tree=check.objects[0];
+tree.naturalTreeSite='20,20';captureWorld({maps:[check]});
+assert(damageableTree(tree));assert(Object.isFrozen(tree.treeGraph));
+let seed=317;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+for(const facing of [0,.41,Math.PI/2]){
+ tree.facing=facing;
+ for(let i=0;i<300;i++){
+  const p={x:20.5+(random()-.5)*14,y:20.5+(random()-.5)*14,z:(random()-.2)*10};
+  const d={x:(random()-.5)*24,y:(random()-.5)*24,z:(random()-.5)*20};
+  const limit=random()*1.5,expected=treeRayEntry(tree,0,p,d,Infinity);
+  assert.equal(treeRayEntry(tree,0,p,d,limit),expected<=limit?expected:Infinity);
+ }
+}
+tree.treeGraph=[[0,0,0,.3,-1,'round'],[0,0,2,.2,0,'taper']];assert(damageableTree(tree));tree.treeGraph[1][4]=9;assert(!damageableTree(tree),'mutable graphs are never memoized as valid');
+console.log('PASS: conservative projectile capsule filtering matches exact unbounded ray entry; immutable validation cache remains safe.');
