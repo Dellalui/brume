@@ -1,0 +1,118 @@
+import * as T from './vendor/three.module.min.js';
+import {forestDrawTriangles} from './forest-clusters.mjs';
+// Conservative low-resolution software depth: a cell is covered ONLY
+// when all four corners are strictly inside one actual opaque face.
+// Store the farthest view-space depth of that face. No samples, readbacks,
+// alpha-test foliage, approximate bounding boxes or guessed visibility.
+export function createTerrainDepth(columns=64,rows=36){
+ const depth=new Float64Array(columns*rows),point=new T.Vector3(),clip=new T.Vector4(),polygon=[],edges=[];
+ let view=null,projection=null,near=0,far=0,covered=0;
+ const screen=(x,y,z,out)=>{
+  clip.set(x,y,z,1).applyMatrix4(projection);
+  if(!Number.isFinite(clip.w)||clip.w<=0)return false;
+  out.x=(clip.x/clip.w+1)*columns*.5;out.y=(clip.y/clip.w+1)*rows*.5;
+  return Number.isFinite(out.x)&&Number.isFinite(out.y);
+ };
+ function begin(camera){
+  camera.updateMatrixWorld();view=camera.matrixWorldInverse;projection=camera.projectionMatrix;near=camera.near;far=camera.far;
+  depth.fill(Infinity);covered=0;
+ }
+ function add(plate){
+  polygon.length=0;let farthest=0,minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(let i=0;i<12;i+=3){
+   point.fromArray(plate.points,i).applyMatrix4(view);const d=-point.z;
+   // An uncertain near/far clip is never an occluder.
+   if(d<=near+.02||d>=far-.02)return false;
+   const p={x:0,y:0};if(!screen(point.x,point.y,point.z,p))return false;
+   polygon.push(p);farthest=Math.max(farthest,d);minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);
+  }
+  const x0=Math.max(0,Math.ceil(minX)),x1=Math.min(columns,Math.floor(maxX)),y0=Math.max(0,Math.ceil(minY)),y1=Math.min(rows,Math.floor(maxY));
+  if(x1<=x0||y1<=y0)return false;
+  let signed=0;for(let i=0;i<4;i++){const a=polygon[i],b=polygon[(i+1)%4];signed+=a.x*b.y-a.y*b.x;}
+  if(Math.abs(signed)<1e-7)return false;
+  const sign=Math.sign(signed);edges.length=0;
+  for(let i=0;i<4;i++){
+   const a=polygon[i],b=polygon[(i+1)%4],dx=sign*(b.x-a.x),dy=sign*(b.y-a.y);
+   // Inward offset of .03 tiles protects world-coordinate/float errors.
+   edges.push({a,b,dx,dy,limit:.03*(Math.abs(dx)+Math.abs(dy))});
+  }
+  let changed=false;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+   if(!edges.every(e=>e.dx*(y+(e.dx<0?1:0)-e.a.y)-e.dy*(x+(e.dy>0?1:0)-e.a.x)>e.limit))continue;
+   const i=y*columns+x;if(depth[i]<=farthest)continue;
+   if(depth[i]===Infinity)covered++;depth[i]=farthest;changed=true;
+  }
+  return changed;
+ }
+ const projected={x:0,y:0};
+ function hidden(sphere){
+  if(!covered||!Number.isFinite(sphere.radius)||sphere.radius<0)return false;
+  point.copy(sphere.center).applyMatrix4(view);const x=point.x,y=point.y,z=point.z,r=sphere.radius,nearest=-z-r;
+  if(nearest<=near+.02||-z+r>=far-.02)return false;
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  // The view-aligned cube encloses the entire sphere. Project all eight
+  // corners; the resulting rectangle is an OUTER bound of the mesh.
+  for(const dx of [-r,r])for(const dy of [-r,r])for(const dz of [-r,r]){
+   if(!screen(x+dx,y+dy,z+dz,projected))return false;
+   minX=Math.min(minX,projected.x);minY=Math.min(minY,projected.y);maxX=Math.max(maxX,projected.x);maxY=Math.max(maxY,projected.y);
+  }
+  if(maxX<=0||minX>=columns||maxY<=0||minY>=rows)return false; // normal frustum handles this
+  const x0=Math.max(0,Math.floor(minX-.04)),x1=Math.min(columns-1,Math.floor(maxX+.04)),y0=Math.max(0,Math.floor(minY-.04)),y1=Math.min(rows-1,Math.floor(maxY+.04));
+  const margin=Math.max(.08,nearest*.001);
+  for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++)if(depth[yy*columns+xx]+margin>=nearest)return false;
+  return true;
+ }
+ return {begin,add,hidden,covered:()=>covered,total:columns*rows};
+}
+// Frame-local visibility only. No change to world data, raycast, collision
+// or shadow-map contents. During a shadow update, retain every caster.
+export function createTerrainOcclusion(){
+ const raster=createTerrainDepth(),sphere=new T.Sphere(),eye=new T.Vector3(),hidden=[],plates=[];
+ const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0};
+ function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
+ function begin(camera,roots,enabled,shadows){
+  restore();for(const key in stats)stats[key]=0;
+  if(!enabled||!camera.isPerspectiveCamera)return;
+  const start=performance.now();try{
+   camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
+   for(const root of roots)if(root.visible)for(const m of root.children){
+    if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)continue;
+    for(const p of m.userData.terrainOccluders){
+     if(p.top!==undefined&&eye.y<=p.top+.02)continue;
+     const x=(p.points[0]+p.points[6])*.5,y=(p.points[1]+p.points[7])*.5,z=(p.points[2]+p.points[8])*.5;
+     const score=p.area/Math.max(1,(x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2);
+     plates.push({p,score});
+    }
+   }
+   // Only a bounded number of the largest apparent actual faces can
+   // contribute to the proof. Missing occluders never hide anything.
+   plates.sort((a,b)=>b.score-a.score);
+   for(let i=0;i<Math.min(768,plates.length);i++){
+    raster.add(plates[i].p);stats.terrainOcclusionPlates++;
+    if(raster.covered()===raster.total)break;
+   }
+   stats.terrainOcclusionCovered=raster.covered();
+   if(!raster.covered())return;
+   outer:for(const root of roots){
+    if(!root.visible)continue;
+    root.updateWorldMatrix(true,false);
+    for(const m of root.children){
+     const u=m.userData;
+     if(!m.visible||!m.isMesh||!m.layers.test(camera.layers)||!m.frustumCulled||shadows&&m.castShadow||!(u.horizonGround||u.horizonWall||u.biomeVegetation||u.horizonProxy||u.reliefBatch&&!u.cutOverlay)||m.count===0)continue;
+     const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;
+     if(!bound)continue;
+     m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);
+     stats.terrainOcclusionTested++;
+     if(raster.hidden(sphere)){
+      m.visible=false;hidden.push(m);stats.terrainOcclusionCulled++;stats.terrainOcclusionTriangles+=forestDrawTriangles(m,m.geometry);
+     }
+     // Fail open under load. This experimental CPU pass must not become
+     // the very streaming stall it is designed to remove.
+     if(stats.terrainOcclusionTested%32===0&&performance.now()-start>3)break outer;
+    }
+   }
+  }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
+  finally{stats.terrainOcclusionMs=performance.now()-start;}
+ }
+ return {begin,restore,stats:()=>({...stats})};
+}
