@@ -120,6 +120,23 @@ export function foliageShadowClusters(clusters){
  return {x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2,rx:(x1-x0)*.43,ry:(y1-y0)*.43,rz:(z1-z0)*.43,angle:0,kind:'oval',seed:0,shade:1};
  });
 }
+// Very remote crowns: at most four vertical envelopes, with three crossed
+// textured planes per envelope. Alpha-cutout only, not solid green shapes.
+export function coarseCanopyGeometry(T,clusters,input={},horizon=false){
+ const pos=[],normal=[],color=[],uv=[],index=[],config=foliageConfig(input),base=new T.Color(config.foliageColor).lerp(new T.Color('#a2b67a'),.13);
+ for(const c of foliageShadowClusters(clusters)){
+  for(let k=0;k<3;k++){
+   const a=k*Math.PI/3,dx=Math.cos(a)*Math.max(.1,c.rx),dz=Math.sin(a)*Math.max(.1,c.ry),h=Math.max(.1,c.rz),n=pos.length/3;
+   pos.push(c.x-dx,c.z-h,c.y-dz,c.x+dx,c.z-h,c.y+dz,c.x+dx,c.z+h,c.y+dz,c.x-dx,c.z+h,c.y-dz);
+   for(let j=0;j<4;j++){normal.push(-Math.sin(a)*.6,.8,Math.cos(a)*.6);color.push(base.r,base.g,base.b)}
+   uv.push(0,0,1,0,1,1,0,1);index.push(n,n+1,n+2,n,n+2,n+3);
+  }
+ }
+ const g=new T.BufferGeometry();for(const [key,values,n]of [['position',pos,3],['normal',normal,3],['color',color,3],['uv',uv,2]])g.setAttribute(key,new T.Float32BufferAttribute(values,n));
+ g.setIndex(index);
+ if(horizon){g.setAttribute('horizonRank',new T.Float32BufferAttribute(new Float32Array(pos.length/3),1));g.setAttribute('horizonLowPosition',new T.Float32BufferAttribute(pos,3));}
+ g.computeBoundingBox();g.computeBoundingSphere();return g;
+}
 export function foliageGeometry(T,clusters,input={},quality='high'){
  if(quality!=='shadow')return foliageCardGeometry(T,clusters,{...input,...foliageConfig(input)},quality);
  const c=foliageConfig(input),pos=[],col=[],indices=[],base=new T.Color(c.foliageColor);
