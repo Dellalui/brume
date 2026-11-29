@@ -8,7 +8,7 @@ trace.configure(true);
 const stats=(frame,count,ms)=>({profileFrame:frame,terrainBuilds:count,chunkWorkerBusy:true,phaseMs:{relief:ms,invalid:NaN},unknown:{private:'not retained'}});
 trace.record(0,4,stats(1,1,3));
 trace.record(16,5,stats(2,1,2));
-trace.record(80,52,stats(3,4,48),{objects:20,forestAdded:1,version:5,forestLOD:'max',forestClusters:'adaptive',blockMesh:'greedy',terrainMesh:'greedy',terrainOcclusion:'on',horizon:'128'});
+trace.record(80,52,stats(3,4,48),{objects:20,forestAdded:1,version:5,forestLOD:'max',forestClusters:'adaptive',blockMesh:'greedy',terrainMesh:'greedy',terrainOcclusion:'on',horizon:'128',waterReflection:'150'});
 trace.gpuSamples([{frame:2,ms:8,shadows:false},{frame:3,ms:44,shadows:true}]);
 assert.equal(trace.frames()[1].gpu,8);
 assert.equal(trace.frames()[2].interval,64);
@@ -17,7 +17,7 @@ assert.equal(trace.frames()[2].context.forestAdded,1);assert.equal(trace.frames(
 assert.equal(trace.frames()[2].counters.chunkWorkerBusy,1);
 assert.equal(trace.frames()[2].counters.unknown,undefined);
 assert.equal(trace.frames()[2].phases.invalid,undefined);
-let report=trace.report({threshold:33.3});assert.equal(report.summary.p95,64);assert.equal(report.summary.gpuCount,2);assert.equal(report.spikes.length,1);assert.equal(report.spikes[0].gpuShadows,true);assert.equal(report.segments.length,2);assert.equal(report.segments[1].forestClusters,'adaptive');assert.equal(report.segments[1].blockMesh,'greedy');assert.equal(report.segments[1].terrainMesh,'greedy');assert.equal(report.segments[1].terrainOcclusion,'on');assert.equal(report.segments[1].horizon,'128');assert.equal(report.segments[1].summary.count,1);assert.equal(report.summaryWindow.startFrame,1);assert.equal(report.summaryWindow.endFrame,3);
+let report=trace.report({threshold:33.3});assert.equal(report.summary.p95,64);assert.equal(report.summary.gpuCount,2);assert.equal(report.spikes.length,1);assert.equal(report.spikes[0].gpuShadows,true);assert.equal(report.segments.length,2);assert.equal(report.segments[1].forestClusters,'adaptive');assert.equal(report.segments[1].blockMesh,'greedy');assert.equal(report.segments[1].terrainMesh,'greedy');assert.equal(report.segments[1].terrainOcclusion,'on');assert.equal(report.segments[1].horizon,'128');assert.equal(report.segments[1].waterReflection,'150');assert.equal(report.segments[1].summary.count,1);assert.equal(report.summaryWindow.startFrame,1);assert.equal(report.summaryWindow.endFrame,3);
 assert.equal(percentile([],0.95),null);
 trace.record(96,3,stats(4,4,1));
 trace.record(900,3,stats(5,4,1));assert.equal(trace.frames().length,4);assert.equal(trace.frames()[0].frame,2);
@@ -49,3 +49,9 @@ disjoint=false;assert(timer.begin(14));timer.end();timer.setEnabled(false);asser
 timer.setEnabled(true);timer.begin(15);timer.dispose();assert.equal(active,null);assert.equal(deleted,4);
 const unsupported=createGpuTimer({getContext:()=>({getExtension:()=>null})});unsupported.setEnabled(true);assert.equal(unsupported.stats().gpuTimerStatus,'unsupported');assert.equal(unsupported.begin(1),false);unsupported.dispose();
 console.log('PASS: opt-in bounded profiling history, late GPU samples, frame spikes, idle gaps, pause/reset, asynchronous GPU queries, disjoint and unsupported fallback.');
+
+const reflectionTrace=createPerformanceTrace({observe:null});reflectionTrace.configure(true);
+reflectionTrace.record(10,4,{profileFrame:1},{waterReflection:'50'});
+reflectionTrace.record(20,4,{profileFrame:2},{waterReflection:'100'});
+reflectionTrace.record(30,4,{profileFrame:3},{waterReflection:'100'});
+assert.deepEqual(reflectionTrace.report().segments.map(s=>[s.waterReflection,s.summary.count]),[['50',1],['100',2]]);

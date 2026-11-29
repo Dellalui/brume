@@ -75,7 +75,7 @@ export function oceanNormalTexture(){
 }
 export function createNaturalOceanMaterial(time={value:0},tactical=null){
  const normalTexture=oceanNormalTexture(),m=new T.MeshStandardMaterial({color:'#ffffff',roughness:.49,metalness:0,side:T.DoubleSide,transparent:false,depthWrite:true});
- const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanNormals:{value:normalTexture}};
+ const uniforms={oceanTime:time,oceanDeep:{value:new T.Color('#27586b')},oceanShallow:{value:new T.Color('#5d9b8b')},oceanFoam:{value:new T.Color('#c6ded3')},oceanZenith:{value:new T.Color('#5286b5')},oceanHorizon:{value:new T.Color('#d9e3e0')},oceanWind:{value:.25},oceanDay:{value:1},oceanReflection:{value:1},oceanNormals:{value:normalTexture}};
  m.userData.naturalOcean=true;m.userData.oceanUniforms=uniforms;m.userData.oceanNormalTexture=normalTexture;
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
@@ -87,7 +87,7 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
    oceanBathymetry=oceanDepth;
   `);
   shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry;
-   uniform float oceanTime,oceanWind,oceanDay; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
+   uniform float oceanTime,oceanWind,oceanDay,oceanReflection; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float oceanD=max(0.,oceanBathymetry);
@@ -123,7 +123,7 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   `);
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec3 oceanView=normalize(vViewPosition);
-   float oceanFresnel=.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.);
+   float oceanFresnel=clamp((.02+.58*pow(1.-clamp(dot(normal,oceanView),0.,1.),5.))*oceanReflection,0.,.98);
    vec3 reflected=inverseTransformDirection(reflect(-oceanView,normal),viewMatrix);
    vec3 reflectedSky=mix(oceanHorizon,oceanZenith,smoothstep(0.,.85,max(0.,reflected.y)))*(.10+.90*clamp(oceanDay,0.,1.));
    outgoingLight=mix(outgoingLight,reflectedSky,oceanFresnel);
@@ -131,5 +131,5 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   `);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-reflection-v1';return m;
 }

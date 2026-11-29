@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import {createNaturalOceanMaterial,naturalWaterMesh} from '../dist/natural-water.mjs';
 
+import {WATER_REFLECTION_LEVELS,waterReflectionStrength} from '../dist/render-detail.mjs';
+assert.deepEqual(WATER_REFLECTION_LEVELS.map(waterReflectionStrength),[0,.25,.5,.75,1,1.5,2]);
+assert.equal(waterReflectionStrength(undefined),1);
+assert.equal(waterReflectionStrength('invalid'),1);
+
 const time={value:0},m=createNaturalOceanMaterial(time);
 assert.equal(m.transparent,false);
 assert.equal(m.depthWrite,true);
 assert.equal(m.userData.oceanUniforms.oceanTime,time);
-assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4');
+assert.equal(m.customProgramCacheKey(),'brumes-ocean-calm-v4-reflection-v1');
 const x=131072,y=131072,rects=[{x,y,w:16,d:16,height:-2,water:0}];
 const far=naturalWaterMesh(rects,x,y,m);
 assert.equal(far.geometry.attributes.position.count,6,'distant water still uses a single quad');
@@ -34,6 +39,12 @@ assert(shader.fragmentShader.includes('roughnessFactor=clamp'));
 assert(shader.fragmentShader.includes('oceanFoam'));
 assert(shader.fragmentShader.includes('oceanFresnel'));
 assert.equal(shader.uniforms.oceanTime,time);
+assert.equal(shader.uniforms.oceanReflection.value,1);
+const materialVersion=m.version;
+m.userData.oceanUniforms.oceanReflection.value=1.5;
+assert.equal(shader.uniforms.oceanReflection.value,1.5);
+assert.equal(m.version,materialVersion,'intensity changes must not recompile the shader');
+assert(shader.fragmentShader.includes('*oceanReflection,0.,.98)'));
 assert.equal(shader.uniforms.oceanNormals.value,m.userData.oceanNormalTexture);
 for(const mesh of [far,near,clipped,invalid])mesh.geometry.dispose();
 m.dispose();

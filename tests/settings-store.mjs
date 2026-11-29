@@ -30,3 +30,10 @@ s.set('video',{blockMesh:'invalid'});assert.equal(s.get().video.blockMesh,'class
 assert.equal(s.get().video.terrainMesh,'classic');assert.equal(s.get().video.terrainOcclusion,'off');
 s.set('video',{terrainMesh:'greedy',terrainOcclusion:'on'});s=createSettingsStore(storage);
 assert.equal(s.get().video.terrainMesh,'greedy');assert.equal(s.get().video.terrainOcclusion,'on');s.set('video',{terrainMesh:'invalid',terrainOcclusion:'invalid'});assert.equal(s.get().video.terrainMesh,'classic');assert.equal(s.get().video.terrainOcclusion,'off');
+
+assert.equal(s.get().video.waterReflection,'100');
+for(const level of ['0','25','50','75','100','150','200']){
+ s.set('video',{waterReflection:level});s=createSettingsStore(storage);
+ assert.equal(s.get().video.waterReflection,level);
+}
+s.set('video',{waterReflection:'999'});assert.equal(s.get().video.waterReflection,'100');
