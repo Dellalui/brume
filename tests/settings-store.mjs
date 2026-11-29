@@ -14,3 +14,10 @@ for(const level of ['extreme','low','normal','high','max']){
 }
 s.set('video',{forestLOD:'invalid'});assert.equal(s.get().video.forestLOD,'normal');
 assert.equal(s.get().video.lod,'max');assert.equal(s.get().video.horizon,'64');
+
+assert.equal(s.get().video.forestClusters,'off');
+for(const mode of ['256','128','64','adaptive','off']){
+ s.set('video',{forestClusters:mode});s=createSettingsStore(storage);
+ assert.equal(s.get().video.forestClusters,mode);assert.equal(s.get().video.forestLOD,'normal');assert.equal(s.get().video.horizon,'64');
+}
+s.set('video',{forestClusters:'invalid'});assert.equal(s.get().video.forestClusters,'off');
