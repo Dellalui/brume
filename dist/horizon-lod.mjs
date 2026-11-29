@@ -164,8 +164,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   for(const m of [...group.children])if(!m.userData.horizonProxy){group.remove(m);if(m.userData.horizonGround||m.userData.naturalWater||m.userData.horizonSmooth||m.userData.horizonSeam)m.geometry.dispose();m.dispose?.();}
   counts={...counts,horizonChunks:0,horizonTiles:0,horizonPlanes:0,horizonWalls:0,horizonSmoothTriangles:0,horizonSeamTriangles:0};
  }
- function clearProxies(){
-  foliage.clear();for(const m of [...group.children])if(m.userData.horizonProxy&&!m.userData.horizonFoliage){group.remove(m);m.dispose?.();}counts.horizonInstances=0;proxyState=null;
+ function clearProxies(clearFoliage=true){
+  if(clearFoliage)foliage.clear();for(const m of [...group.children])if(m.userData.horizonProxy&&!m.userData.horizonFoliage){group.remove(m);m.dispose?.();}counts.horizonInstances=0;proxyState=null;
  }
  function clear(){clearTerrain();clearProxies();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null){
@@ -212,7 +212,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
    const key=horizonProxyKey(opts,region,radius,signature)+'|'+opts.localVideo?.lod;
    if(!proxyState||proxyState.key!==key){
-   clearProxies();changed=true;
+   clearProxies(false);changed=true;
    const bins=new Map(),{shapes,foliageTrees}=farShapes(map,region,radius,opts);foliage.rebuild(foliageTrees,opts,region);
   for(const shape of shapes){const k=shape.kind+'|'+Number(shape.casts);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(shape)}
   for(const list of bins.values()){
