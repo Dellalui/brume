@@ -25,6 +25,8 @@ const charts=[
  {id:'memory',name:'Mémoire · Mio',group:'profilerResources',series:[series('treeLODCacheBytes','Cache LOD','counter',1/1048576),series('profileHeapBytes','Heap JS (si disponible)','counter',1/1048576)]},
  {id:'entities',name:'Entités et végétation · nombre',group:'profilerResources',series:[series('objects','Objets persistants','context'),series('biomeVegetation','Instances proches'),series('horizonBiomeVegetation','Instances distantes')]},
  {id:'forestTriangles',name:'Végétation distante · triangles',group:'profilerRendering',series:[series('horizonBiomeVegetationTriangles','Végétation naturelle'),series('horizonFoliageTriangles','Feuillage des arbres matérialisés')]},
+ {id:'forestClusters',name:'Forêt naturelle distante · triangles',group:'profilerRendering',series:[series('horizonForestResidentTriangles','Résidents'),series('horizonForestCameraTriangles','Soumis caméra'),series('horizonForestFullTriangles','Équivalent détail maximal (adaptatif)')]},
+ {id:'forestClusterCalls',name:'Forêt naturelle distante · lots et dessins',group:'profilerRendering',series:[series('horizonForestClusterBatches','Lots'),series('horizonForestCameraCalls','Dessins caméra'),series('horizonForestVisibleClusters','Lots adaptatifs visibles')]},
 ];
 export function mountPerformancePanel(doc,trace,{settings,metadata,onChange,setCapture,notify=()=>{}}){
  const root=doc.getElementById('performanceProfiler'),body=root.querySelector('.profiler-body'),summary=root.querySelector('.profiler-summary'),status=root.querySelector('.profiler-status'),phaseTable=root.querySelector('.profiler-phases'),spikeTable=root.querySelector('.profiler-spikes'),chartHost=root.querySelector('.profiler-charts');
