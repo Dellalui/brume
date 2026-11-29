@@ -66,7 +66,7 @@ export function createNaturalTree(map,s){
 }
 // Generate at most one real tree per frame. Chunk claims are saved in
 // separate sparse records; empty explored chunks also get a completion bit.
-export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2}={}){
+export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2,canPromote=()=>true}={}){
  if(map.terrainGenerator?.version!==5||!(map.terrainGenerator.vegetation>0)||!centers.length)return {added:0,changed:false,pending:false};
  const wanted=new Map();
  for(const p of centers){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
@@ -84,6 +84,9 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
   const sites=candidates(map,j.cx,j.cy).filter(s=>!forestSiteClaimed(map,s.x,s.y));
   for(const s of sites){
    if(attempted>=maxTrees)break;
+   // The implicit distant tree remains until its detailed region is live.
+   // Do not claim an unprepared site: it must still be promotable later.
+   if(!canPromote(s))continue;
    const id='natural-tree:'+forestCellKey(s.x,s.y);
    const existing=map.objects.find(o=>o.id===id);
    const tree=existing?null:createNaturalTree(map,s);attempted++;
