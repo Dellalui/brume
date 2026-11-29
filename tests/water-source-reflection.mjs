@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {createNaturalOceanMaterial,registerWaterSurfaces} from '../dist/natural-water.mjs';
+import {liquidMeshData} from '../dist/liquid-flow.mjs';
+
+const water=createNaturalOceanMaterial();
+const batch=liquidMeshData({cells:[{x:0,y:0,z:0,h:1,renderH:.88,kind:'water',source:true}],irregular:[]})[0];
+const geometry=new T.BufferGeometry();
+geometry.setAttribute('position',new T.Float32BufferAttribute(batch.positions,3));
+geometry.setAttribute('normal',new T.Float32BufferAttribute(batch.normals,3));
+geometry.setAttribute('oceanDepth',new T.Float32BufferAttribute(batch.oceanDepth,1));
+const mesh=registerWaterSurfaces(new T.Mesh(geometry,water));
+const cls=geometry.attributes.oceanSurfaceClass;
+assert.equal(mesh.userData.waterPlanes.length,1);
+assert.equal(mesh.userData.waterPlanes[0].level,.88);
+assert.equal([...cls.array].filter(x=>x===2).length,6);
+assert.equal([...cls.array].filter(x=>x===0).length,cls.count-6);
+// Misleading upward shading normals cannot make a vertical face reflective.
+const fake=new T.BufferGeometry();
+fake.setAttribute('position',new T.Float32BufferAttribute([0,0,0,0,1,0,0,1,1],3));
+fake.setAttribute('normal',new T.Float32BufferAttribute([0,1,0,0,1,0,0,1,0],3));
+const wall=registerWaterSurfaces(new T.Mesh(fake,water));
+assert.equal(wall.userData.waterPlanes.length,0);
+assert.deepEqual([...fake.attributes.oceanSurfaceClass.array],[0,0,0]);
+const shader={uniforms:{},vertexShader:'#include <worldpos_vertex>',fragmentShader:'#include <colorspace_fragment>'};
+water.onBeforeCompile(shader);
+assert(shader.fragmentShader.includes('gl_FragColor.a=.4375'));
+assert(shader.fragmentShader.includes('oceanFaceClass>.5&&gl_FrontFacing'));
+geometry.dispose();fake.dispose();water.dispose();
+console.log('PASS: source water reflection coverage distinguishes top, walls and underside.');

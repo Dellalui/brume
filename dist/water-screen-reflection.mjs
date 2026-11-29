@@ -95,7 +95,10 @@ vec2 projectPoint(vec4 p){return p.xy/p.w*.5+.5;}
 float screenEdge(vec2 uv){return min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));}
 vec3 rayPoint(vec3 q0,vec3 q1,float k0,float k1,float t){return mix(q0,q1,t)/mix(k0,k1,t);}
 bool validHit(vec2 uv,float depth,vec3 origin){
- if(depth>=.9999999||screenEdge(uv)<=.001||texture2D(sceneColor,uv).a<.5)return false;
+ if(depth>=.9999999||screenEdge(uv)<=.001)return false;
+ // Water coverage is categorical, never interpolate tags across edges.
+ ivec2 cell=clamp(ivec2(uv*resolution),ivec2(0),ivec2(resolution)-1);
+ if(texelFetch(sceneColor,cell,0).a<.5)return false;
  // Reject water itself, submerged geometry, and the sky. World height
  // is relative to the ray origin, avoiding large map-coordinate errors.
  return dot(unprojectDepth(uv,depth)-origin,waterUp)>.045;
@@ -201,7 +204,7 @@ vec4 planarReflection(vec3 p,vec2 slope,bool inland){
 bool waterNeighbour(ivec2 cell,vec3 p,float footprint,out vec3 q){
  if(any(lessThan(cell,ivec2(0)))||any(greaterThanEqual(cell,ivec2(resolution))))return false;
  float tag=texelFetch(sceneColor,cell,0).a;
- if(abs(tag)>.015&&abs(tag-.25)>.015&&abs(tag-.375)>.015)return false;
+ if(abs(tag-.0625)>.015&&abs(tag-.25)>.015&&abs(tag-.375)>.015)return false;
  float d=texelFetch(sceneDepth,cell,0).r;
  if(d>=.9999999)return false;
  q=unprojectDepth((vec2(cell)+.5)/resolution,d);
@@ -233,7 +236,7 @@ void main(){
  float tag=texelFetch(sceneColor,clamp(ivec2(vUv*resolution),ivec2(0),ivec2(resolution)-1),0).a;
  bool generic=abs(tag-.375)<.015;
  bool inland=abs(tag-.25)<.015;
- bool tagged=abs(tag)<.015||inland||generic;
+ bool tagged=abs(tag-.0625)<.015||inland||generic;
  float planeOffset=inland?planeOffsets.y:planeOffsets.x;
  if(mediumDensity<=0.&&tagged&&d<.9999999){
   vec3 p=unprojectDepth(vUv,d);
