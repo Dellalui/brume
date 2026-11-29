@@ -33,6 +33,15 @@ try{
   const order=rs=>rs.map(r=>JSON.stringify([r.x,r.y,r.w,r.d,r.water])).sort();assert.deepEqual(order(mergeNaturalWaterRects(compact.rects)),order(mergeNaturalWaterRects(full.rects)));
   if(compact.ground)assert(transfers.includes(compact.ground.matrices.buffer));
  }
+ self.onmessage({data:{id:10,map:structuredClone(map),region:{origin:region.origin,chunks:[...region.chunks]},radius,quality:'max',terrainMesh:'greedy'}});
+ assert(!response.error,response.error);const optimized=response.plan;
+ assert.deepEqual(optimized.vegetationSites,p.vegetationSites);assert.equal(optimized.rectCount,p.rectCount);assert.equal(optimized.wallCount,p.wallCount);
+ const mergedSpecs=horizonSurfaceSpecs(expected,map.environment?.season,radius,true);
+ for(let i=0;i<mergedSpecs.length;i++){
+  const full=packHorizonSector(mergedSpecs[i],map.environment?.season),compact=optimized.packedSectors[i];
+  assert.deepEqual(compact.ground,full.ground);assert.deepEqual(compact.walls,full.walls);assert.deepEqual(compact.occluders,full.occluders);
+  assert((compact.ground?.matrices.length||0)<=(p.packedSectors[i].ground?.matrices.length||0));
+ }
  assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius,3000,true),biomeVegetationSites(map,expected.rects,region.origin,radius,3000,true));
  // Current gameplay state is authoritative even if it changed after worker submission.
  const site=p.vegetationSites[0];

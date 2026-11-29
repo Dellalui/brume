@@ -240,7 +240,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
   clusterMode=horizon?normalizeForestClusters(clusters):'off';adaptive=clusterMode==='adaptive';
-  const sectorSize=forestClusterSize(clusterMode),extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
+  const extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
   signature+='|forest:'+quality+'|clusters:'+clusterMode;
   if(signature===key&&previousMap===map)return syncClaims(map);
   // Keep horizon instance buffers across plan commits. Near vegetation
@@ -309,7 +309,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   for(const p of planned){
    const {template,s,recipe}=p;
-   const cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
+   const sectorSize=forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
    bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full?s.coverageScale||1:1});
   }

@@ -3,6 +3,7 @@ import {seasonColor} from './environment.mjs';
 import {naturalWaterMesh,mergeNaturalWaterRects} from './natural-water.mjs';
 import {accelerateInstancePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
+import {mergeTerrainRects,mergeTerrainWalls,terrainOccluderPlates} from './terrain-mesh-optimization.mjs';
 export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
 function binFor(bins,x,y,size){
  const ox=Math.floor(x/size)*size,oy=Math.floor(y/size)*size,key=ox+','+oy;
@@ -23,12 +24,14 @@ export function nearSurfaceSpecs(map,entries,region){
  });
 }
 export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
-export function horizonSurfaceSpecs(plan,season,radius=512){
+export function horizonSurfaceSpecs(plan,season,radius=512,greedy=false){
  // Keep the draw-call count bounded when the user extends the horizon.
  const size=Math.max(FAR_SURFACE_SIZE,2**Math.ceil(Math.log2(Math.max(1,radius)/3))),bins=new Map();
  for(const p of plan.rects)binFor(bins,p.x,p.y,size).rects.push(p);
  for(const p of plan.walls)binFor(bins,p.x,p.y,size).walls.push(p);
  return ordered(bins).map(b=>{
+  b.sectorSize=size;
+  if(greedy){b.rects=mergeTerrainRects(b.rects);b.walls=mergeTerrainWalls(b.walls);}
   b.signature=JSON.stringify([season,b.rects.map(p=>[p.x,p.y,p.w,p.d,p.height,p.type,p.paint,p.tint,p.biome,p.water]),b.walls.map(p=>[p.x,p.y,p.z,p.h,p.w,p.dx,p.dy])]);delete b.tokens;return b;
  });
 }
@@ -68,7 +71,7 @@ export function packHorizonSector(spec,season,compact=false){
   }
   walls.push({key:'0,-1',matrices,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
- return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
+ return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,occluders:terrainOccluderPlates(spec.rects,spec.walls,spec.ox,spec.oy,spec.sectorSize||FAR_SURFACE_SIZE),rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }
 function applyPacked(mesh,p,ox,oy){
  mesh.position.set(ox,0,oy);mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);mesh.instanceMatrix.needsUpdate=true;
@@ -96,6 +99,8 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
     const m=applyPacked(new T.InstancedMesh(wallGeometries.get(p.key),wallMaterial,p.matrices.length/16),p,spec.ox,spec.oy);
     m.userData.horizonWall=true;m.userData.surfaceSector=spec.key;m.castShadow=m.receiveShadow=true;m.raycast=()=>{};meshes.push(m);
    }
+   const occluder=meshes.find(m=>!m.userData.aerialPick&&(m.userData.horizonGround||m.userData.groundChunk||m.userData.horizonWall));
+   if(occluder)occluder.userData.terrainOccluders=far?packed.occluders||[]:terrainOccluderPlates(spec.rects,[],spec.ox,spec.oy,NEAR_SURFACE_SIZE);
    return {meshes,owned};
   },attach:e=>{for(const m of e.meshes)parent.add(m)},detach:e=>{for(const m of e.meshes)parent.remove(m)},dispose:e=>{for(const m of e.meshes)m.dispose?.();for(const g of e.owned)g.dispose()}
  });

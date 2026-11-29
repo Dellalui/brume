@@ -16,6 +16,7 @@ const duplicate=[{slot:'same',position:1},{slot:'same',position:2}];
 assert.deepEqual(retainInstanceSlots(previous,duplicate,s=>s.slot),duplicate);
 const shuffled=[...previous].reverse();assert.deepEqual(retainInstanceSlots(previous,shuffled,s=>s.slot),previous);
 assert.equal(forestClusterSize('adaptive'),128);
+assert.equal(forestClusterSize('hierarchical','max'),128);assert.equal(forestClusterSize('hierarchical','horizon'),1024);
 assert.deepEqual(forestClusterAddress(-1,-65,64),{key:'-1,-2',x:-64,y:-128});
 assert.equal(projectedForestHeight(10,100,0,2,1000),100);
 assert.equal(projectedForestHeight(10,100,50,2,1000),200);
@@ -58,6 +59,9 @@ const b=submitted();assert.equal(b.count,a.count);assert.equal(b.residentTriangl
 assert.deepEqual(transforms(),classic,'fixed cluster mode preserves exact world transforms');
 assert(b.clusterBatches>a.clusterBatches);assert(b.cameraTriangles<a.cameraTriangles*.65);
 assert(root.children.every(m=>m.visible),'culling is camera-specific, not a global visibility flag');
+forest.rebuild(map,[],origin,512,1000,'plan',false,sites,true,'max','hierarchical');
+assert.deepEqual(transforms(),classic);assert.equal(submitted().residentTriangles,a.residentTriangles);
+forest.rebuild(map,[],origin,512,1000,'plan',false,sites,true,'max','64');
 const meshes=root.children.slice(),writes=forest.details().instanceWrites;
 assert(forest.rebuild(map,[],origin,512,1000,'new-plan',false,[...sites].reverse(),true,'max','64'));
 assert(meshes.every(m=>root.children.includes(m)));assert.equal(forest.details().instanceWrites,writes);

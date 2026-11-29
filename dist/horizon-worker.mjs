@@ -5,13 +5,13 @@ import {biomeVegetationCandidates} from './biome-vegetation.mjs';
 let generatorKey='',generator=null;
 self.onmessage=({data})=>{
  try{
-  const {id,map,radius,quality}=data,key=JSON.stringify(map.terrainGenerator);
+  const {id,map,radius,quality,terrainMesh}=data,key=JSON.stringify(map.terrainGenerator);
   if(key!==generatorKey){generatorKey=key;generator=map.terrainGenerator;}else map.terrainGenerator=generator;
   const region={origin:data.region.origin,chunks:new Set(data.region.chunks)};
   region.cell=(x,y)=>region.chunks.has(Math.floor(x/16)+','+Math.floor(y/16));
   let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
   if(plan.generationVersion===5){
-   const packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius).map(s=>packHorizonSector(s,map.environment?.season,true));
+   const packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius,terrainMesh==='greedy').map(s=>packHorizonSector(s,map.environment?.season,true));
    const vegetationSites=biomeVegetationCandidates(map,plan.rects,region.origin,radius,true);
    // Do not structured-clone hundreds of thousands of raw terrain objects
    // as well as the packed geometry. The renderer only needs counts,
