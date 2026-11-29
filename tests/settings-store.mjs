@@ -5,3 +5,12 @@ assert.equal(s.get().video.lod,'1');assert.equal(s.get().video.treePreview,'ligh
 
 assert.equal(s.get().video.profiler,false);assert.equal(s.get().video.profilerGPU,true);assert.equal(s.get().video.profilerHistory,'30');s.set('video',{profiler:true,profilerGPU:false,profilerStreaming:false,profilerHistory:'60',profilerSpike:'50'});s=createSettingsStore(storage);assert.equal(s.get().video.profiler,true);assert.equal(s.get().video.profilerGPU,false);assert.equal(s.get().video.profilerStreaming,false);assert.equal(s.get().video.profilerHistory,'60');assert.equal(s.get().video.profilerSpike,'50');s.set('video',{profiler:'yes',profilerHistory:'99',profilerSpike:'0'});assert.equal(s.get().video.profiler,false);assert.equal(s.get().video.profilerHistory,'30');assert.equal(s.get().video.profilerSpike,'33.3');
 assert.equal(s.get().video.horizon,'32');assert.equal(s.get().video.shadowDistance,'visible');s.set('video',{horizon:'64',shadowDistance:'512'});s=createSettingsStore(storage);assert.equal(s.get().video.horizon,'64');assert.equal(s.get().video.shadowDistance,'512');s.set('video',{horizon:'invalid',shadowDistance:'invalid'});assert.equal(s.get().video.horizon,'32');assert.equal(s.get().video.shadowDistance,'visible');
+
+assert.equal(s.get().video.forestLOD,'normal');
+s.set('video',{lod:'max',horizon:'64',forestLOD:'off'});s=createSettingsStore(storage);
+assert.equal(s.get().video.forestLOD,'off');assert.equal(s.get().video.lod,'max');assert.equal(s.get().video.horizon,'64');
+for(const level of ['extreme','low','normal','high']){
+ s.set('video',{forestLOD:level});s=createSettingsStore(storage);assert.equal(s.get().video.forestLOD,level);
+}
+s.set('video',{forestLOD:'invalid'});assert.equal(s.get().video.forestLOD,'normal');
+assert.equal(s.get().video.lod,'max');assert.equal(s.get().video.horizon,'64');
