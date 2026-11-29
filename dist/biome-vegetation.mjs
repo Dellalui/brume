@@ -182,7 +182,7 @@ export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
 const LEVELS=['high','low','far','distant','silhouette','horizon'];
 const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
 export function createBiomeVegetation(parent,setupMaterial=null){
- let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1;
+ let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1,staged=null,planSlices=0,planCommits=0,planFallbacks=0,planDiscards=0,planFrameMs=0;
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map(),treeBatches=new Map();
  let batchReuses=0,batchBuilds=0,instanceWrites=0,adaptive=false,adaptiveTriangles=null,adaptiveSwitches=0,clusterMode='off',activeCamera=null;
  const frameStats={residentTriangles:0,cameraTriangles:0,cameraCalls:0,fullTriangles:0,visibleClusters:0};
@@ -235,25 +235,21 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const result={key:recipe.key+':'+level,level,recipe,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
- function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
- function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
+ function clear(){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
+ function planSettings(quality,clusters,horizon,signature){
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
-  clusterMode=horizon?normalizeForestClusters(clusters):'off';adaptive=clusterMode==='adaptive';
-  const extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
-  signature+='|forest:'+quality+'|clusters:'+clusterMode;
-  if(signature===key&&previousMap===map)return syncClaims(map);
-  // Keep horizon instance buffers across plan commits. Near vegetation
-  // retains its original publication path; a new map must clear everything.
-  if(!horizon||previousMap!==map)clear();
-  else{
-   const retained=new Set([...treeBatches.values()].flatMap(b=>[b.wood,b.foliage]).filter(Boolean));
-   for(const m of meshes)if(!retained.has(m)){parent.remove(m);m.dispose();}
-   meshes=meshes.filter(m=>retained.has(m));count=triangleCount=0;
-  }
-  key=signature;previousMap=map;claimRevision=map.forestRevision||0;adaptiveTriangles=null;
+  const clusterMode=horizon?normalizeForestClusters(clusters):'off';
+  return {quality,clusterMode,adaptive:clusterMode==='adaptive',signature:signature+'|forest:'+quality+'|clusters:'+clusterMode};
+ }
+ // Only shared immutable model templates are created during preparation.
+ // All live mesh references and counters remain unchanged until commit.
+ function* planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings){
+  const {quality,clusterMode,adaptive}=settings,extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
+  const revision=map.forestRevision||0;let count=0,triangleCount=0;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
-  const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
+  const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
+  yield;
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
    const c=Math.cos(s.angle),si=Math.sin(s.angle);
@@ -264,7 +260,9 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   // crowns can consume the whole budget and leave a barren ring around them.
   // Leave a guaranteed quality reserve for the first trees around the camera.
   const coverageBudget=Math.floor(budget*(casts?.68:.90)),planned=[];
+  let step=0;
   for(const s of sites){
+   if(++step%128===0)yield;
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
     const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=model(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
@@ -288,10 +286,11 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    // Upgrade in successive steps across the whole visible forest rather
    // than spending the entire detail budget on one near-to-far sweep.
    // A stable per-site offset breaks the ring when a pass hits its cap.
-   planned.sort((a,b)=>a.score-b.score);
+   yield;planned.sort((a,b)=>a.score-b.score);yield;
    for(const level of ['silhouette','distant','far']){
     const rank=LEVELS.indexOf(level);
     for(const p of planned){
+     if(++step%128===0)yield;
      if(p.tier>rank)continue;
      const candidate=model(p.recipe,level),extra=candidate.triangles-p.template.triangles;
      if(extra>=0&&triangleCount+extra<=budget){triangleCount+=extra;p.template=candidate;}
@@ -300,6 +299,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }else{
    planned.sort((a,b)=>a.dist-b.dist);
    for(const p of planned){
+    if(++step%128===0)yield;
     const wanted=casts&&p.dist<24?0:casts&&p.dist<60?1:p.dist<160?2:3;
     for(let lod=wanted;lod<3;lod++){
      const candidate=model(p.recipe,LEVELS[lod]),extra=candidate.triangles-p.template.triangles;
@@ -307,12 +307,52 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     }
    }
   }
+  yield;
   for(const p of planned){
+   if(++step%128===0)yield;
    const {template,s,recipe}=p;
    const sectorSize=forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
    bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full?s.coverageScale||1:1});
   }
+  return {bins,simpleBins,count,triangleCount,full,revision};
+ }
+ function cancelPreparation(){if(staged){planDiscards++;staged=null;}}
+ function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
+  const settings=planSettings(quality,clusters,horizon,signature);
+  if(previousMap===map&&key===settings.signature)return true;
+  if(staged?.map!==map||staged?.key!==settings.signature){
+   cancelPreparation();staged={map,key:settings.signature,iterator:planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings),result:null};
+  }
+  if(staged.result)return true;
+  const start=clock();let slices=0;
+  do{
+   const next=staged.iterator.next();slices++;planSlices++;
+   if(next.done){staged.result=next.value;staged.iterator=null;break;}
+  }while(slices<maxSlices&&clock()-start<budgetMs);
+  planFrameMs=clock()-start;
+  return !!staged.result;
+ }
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
+  const settings=planSettings(quality,clusters,horizon,signature);signature=settings.signature;
+  if(signature===key&&previousMap===map)return syncClaims(map);
+  let plan;
+  if(staged?.map===map&&staged.key===signature&&staged.result){plan=staged.result;staged=null;planCommits++;}
+  else{
+   cancelPreparation();if(horizon)planFallbacks++;
+   const iterator=planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings);
+   let next;do{next=iterator.next()}while(!next.done);plan=next.value;
+  }
+  if(!horizon||previousMap!==map)clear();
+  else{
+   const retained=new Set([...treeBatches.values()].flatMap(b=>[b.wood,b.foliage]).filter(Boolean));
+   for(const m of meshes)if(!retained.has(m)){parent.remove(m);m.dispose();}
+   meshes=meshes.filter(m=>retained.has(m));
+  }
+  clusterMode=settings.clusterMode;adaptive=settings.adaptive;
+  key=signature;previousMap=map;claimRevision=plan.revision;adaptiveTriangles=null;
+  count=plan.count;triangleCount=plan.triangleCount;
+  const {bins,simpleBins,full}=plan,dummy=new T.Object3D(),colors=new Map();
   function publish(mesh,part,shadow=casts){
    mesh.position.set(origin.x,0,origin.y);mesh.receiveShadow=true;mesh.castShadow=shadow;
    mesh.userData.biomeVegetation=true;mesh.userData.biomeVegetationPart=part;mesh.raycast=()=>{};
@@ -406,6 +446,9 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    for(let i=0;i<list.length;i++){const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.set(s.w,s.h,s.d);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(!colors.has(s.color))colors.set(s.color,new T.Color(s.color));mesh.setColorAt(i,colors.get(s.color))}
    publish(mesh,kind);
   }
+  // Claims can be added while an incoming region is prepared. Never
+  // publish a procedural duplicate of a tree promoted in the meantime.
+  syncClaims(map);
   return true;
  }
  // Hide only the promoted instance, not the entire forest batch. The next
@@ -445,7 +488,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   if(adaptive)adaptiveTriangles=frameStats.residentTriangles;
  }
  function endFrame(){activeCamera=null;}
- return {rebuild,clear,beginFrame,endFrame,stats:()=>count,details:()=>({count,triangles:adaptiveTriangles??triangleCount,models:models.size,batches:meshes.length,batchReuses,batchBuilds,instanceWrites,clusterBatches:treeBatches.size,adaptiveSwitches,...frameStats}),dispose(){
+ return {rebuild,prepare,cancelPreparation,clear,beginFrame,endFrame,stats:()=>count,details:()=>({count,triangles:adaptiveTriangles??triangleCount,models:models.size,batches:meshes.length,batchReuses,batchBuilds,instanceWrites,clusterBatches:treeBatches.size,adaptiveSwitches,planSlices,planCommits,planFallbacks,planDiscards,planPending:!!staged&&!staged.result,planFrameMs,...frameStats}),dispose(){
   clear();for(const m of models.values())for(const level of m.levels.values()){level.wood?.dispose();level.leaves.dispose()}
   models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
