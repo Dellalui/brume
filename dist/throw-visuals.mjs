@@ -60,7 +60,7 @@ function runeGeometry(){const a=[];for(let i=0;i<64;i++){const p=i*Math.PI/32,q=
 // Analytic motion, fixed-size instance buffers and one-shot Quarks accents.
 // The impact effects never change world state or add dynamic shadow maps.
 export function createThrowVisuals(factory){
- const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),runeGeo=runeGeometry(),tex={};let bodies=null;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null;
+ const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),runeGeo=runeGeometry(),tex={};let bodies=null;const impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null;
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // Baked facet colors make crystal and stone fragments visibly three-dimensional
  // even at night, without adding lights or material programs for each effect.
@@ -72,8 +72,22 @@ export function createThrowVisuals(factory){
  function basic(color,map=null,add=false){return new T.MeshBasicMaterial({color,map,transparent:true,opacity:1,depthWrite:false,alphaTest:map?.001:0,side:T.DoubleSide,toneMapped:false,blending:add?T.AdditiveBlending:T.NormalBlending})}
  function sprite(color,map,add=false){return new T.Mesh(plane,basic(color,map,add))}
  function batch(n,geometry,material){const m=new T.InstancedMesh(geometry,material,n);m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.frustumCulled=false;m.count=0;return m}
- function remove(id,e){group.remove(e.root);e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();entries.delete(id)}
+ // Only reuse ordinary detached impact meshes. Optical effects and lightning
+ // own additional live state and retain their original disposal path.
+ function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
+ function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale]);}
+ function remove(id,e,retain=true){group.remove(e.root);entries.delete(id);
+  if(retain&&e.body&&!e.lens&&!e.bolt&&e.poolKey){
+   if(e.fx){e.root.remove(e.fx.group);e.fx.dispose();e.fx=null;}
+   e.fxStarted=false;e.root.visible=false;impactPool.push(e);
+   if(impactPool.length>MAX_POOLED_IMPACTS){disposeEntry(impactPool.shift());impactPoolEvictions++;}
+  }else disposeEntry(e);
+ }
  function build(p,quality){
+  if(p.phase==='impact'){
+   const key=poolKey(p,quality),i=impactPool.findIndex(e=>e.poolKey===key);
+   if(i>=0){const e=impactPool.splice(i,1)[0];seedImpact(e,p);group.add(e.root);impactReuses++;return e;}
+  }
   const root=new T.Group(),profile=PROFILE[p.config.id]||PROFILE.blast,materials=new Set();
   const e={root,profile,quality,materials,fx:null,fxStarted:false,smokeSeeds:[],fireSeeds:[],shardSeeds:[]};group.add(root);return e;
  }
@@ -102,11 +116,14 @@ export function createThrowVisuals(factory){
   e.flash.name='Impact flash';e.wave.name='Shockwave';e.smoke.name='Residual smoke';e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';if(e.pillar)e.pillar.name='Arcane column';
   e.runes=['arcane','holy','void'].includes(p.config.id)?[0,1].map(()=>add(new T.LineSegments(runeGeo,new T.LineBasicMaterial({color:p.config.color,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})))):[];
   e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:p.config.radius*(p.config.visualScale??1.25)*1.6,height:p.config.radius*(p.config.visualScale??1.25)*2.4}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
-  const seed=[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),17);
   e.lens=['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
+  e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
+  for(const o of [e.flash,e.wave,e.wave2,e.smoke,e.fire,e.shards,e.pillar,...e.runes])if(o)o.visible=false;
+ }
+ function seedImpact(e,p){
+  const [smokeCount,fireCount,shardCount]=BUDGET[e.quality]||BUDGET.balanced,seed=[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),17);
   e.smokeSeeds=seeds(smokeCount,seed);e.fireSeeds=e.fire?seeds(fireCount,seed+97):[];e.shardSeeds=seeds(shardCount,seed+197);
   e.smokeOrder=e.smokeSeeds.map((_,i)=>({i}));e.fireOrder=e.fireSeeds.map((_,i)=>({i}));
-  for(const o of [e.flash,e.wave,e.wave2,e.smoke,e.fire,e.shards,e.pillar,...e.runes])if(o)o.visible=false;
  }
  function billboard(o,size){o.quaternion.copy(cameraQ);o.scale.set(size,size,1)}
  function billows(mesh,list,order,age,radius,style,kind){
@@ -176,5 +193,5 @@ export function createThrowVisuals(factory){
   for(const [id,e]of entries)if(!active.has(id))remove(id,e);
   return list.length>0;
  }
- return{group,update,render:optical.render,optical,stats:()=>({active:entries.size,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){for(const [id,e]of entries)remove(id,e);if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();runeGeo.dispose();bodies?.dispose()}};
+ return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();runeGeo.dispose();bodies?.dispose()}};
 }

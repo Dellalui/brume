@@ -84,3 +84,13 @@ Reference compact-save-wire-v4: 3,150 frames at horizon 64, mean 153.4 FPS, P99 
 - New counters: historySparseBuilds/Hits/PatchedKeys/Resets/DeltaKeys. Hardware timings remain unverified. Streaming uploads and near-surface mesh publication are still separate bottlenecks.
 
 Software visual occlusion now also tracks a separate zero-triangle-yield budget for normal and shadow passes across projection changes. After repeated misses it draws normally and periodically reprobes (maximum 120 frames between trials); map change and disable/enable reset the budget. This never hides additional geometry and does not change the configured quality. Occupancy cache rejection also resets the sparse history optimization conservatively. The persistence regression exercises the same journal through the compact worker transport.
+
+## Explosion publication and mesh reuse V6
+
+Reference V5 capture: 4,830 frames, 202.7 FPS, P99 14.5 ms, 87.5 ms worst interval, seven destructive transactions. Worst frame combined impact history/cut with near ground/horizon work and WebGL shadows. The old 'audio / secousses' measurement included visual impact construction: it did not isolate sound cost.
+
+- Give the synchronous destructive transaction priority over unrelated background prefetch. Exact impact journals can retain already-submitted terrain chunks when their one-cell halos are unaffected; use a bounded local halo lookup. Defer starting replacement background prefetch until a non-edit frame. Actual damage/collision and visible terrain reconciliation are still immediate.
+- Near surface publication retains up to 12 detached prepared sectors, capped at 32 MiB of estimated attribute storage, across retargets. Reuse requires the identical map, sector key and exact content signature; unmatched buffers are disposed on explicit cancellation, owner changes, eviction or teardown. No stale sector becomes visible, and no extra preflight is performed for a reused buffer.
+- Recycle up to six ordinary detached explosion mesh bundles with exact preset, detail, shape, color and radius configuration. Reset effect age/state, regenerate per-ID deterministic smoke/fire/debris seeds and dispose expired particle bursts as before. Optical and lightning entries keep their original cleanup. No change to effect quality, duration, counts or damage. Profile visual explosions separately from audio/shake and expose mesh pool/prepared-sector reuse counters.
+
+This targets impact spikes and wasted streaming allocations; it does not yet make the remaining synchronous terrain publication or GPU/shadow submission asynchronous. Actual frame timing and peak heap must be checked on the same hardware.

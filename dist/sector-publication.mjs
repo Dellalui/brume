@@ -1,12 +1,38 @@
 // Keep the previous coherent window visible until replacements are ready.
-export function createSectorPublication({build,attach,detach,dispose,preflight=null,clock=()=>performance.now()}){
+export function createSectorPublication({build,attach,detach,dispose,preflight=null,clock=()=>performance.now(),retainPrepared=0,retainBytes=32*1024*1024,sizeOf=()=>0}){
  let live=new Map(),owner=null,liveKey=null,job=null,builds=0,reuses=0,commits=0,discarded=0;
- function cancel(){if(!job)return;for(const e of job.created){dispose(e.value);discarded++}job=null}
+ let parkedOwner=null,parked=new Map(),parkedBytes=0,preparedReuses=0;
+ function drop(k){const p=parked.get(k);if(!p)return;parked.delete(k);parkedBytes-=p.bytes;dispose(p.entry.value);discarded++;}
+ function clearParked(){for(const k of parked.keys())drop(k);parkedOwner=null;}
+ function park(map,key,entry){
+  if(!retainPrepared){dispose(entry.value);discarded++;return;}
+  if(parkedOwner!==map){clearParked();parkedOwner=map;}
+  drop(key);const bytes=sizeOf(entry.value);
+  if(!Number.isFinite(bytes)||bytes<0||bytes>retainBytes){dispose(entry.value);discarded++;return;}
+  parked.set(key,{entry,bytes});parkedBytes+=bytes;
+  while(parked.size>retainPrepared||parkedBytes>retainBytes)drop(parked.keys().next().value);
+ }
+ function retire(map){
+  if(!job)return;
+  if(job.map===map&&retainPrepared){
+   const created=new Set(job.created);
+   for(const [key,e]of job.entries)if(created.has(e))park(map,key,e);
+  }else for(const e of job.created){dispose(e.value);discarded++}
+  job=null;
+ }
+ function cancel(){retire(null);clearParked();}
  function prepare(map,key,specs){
   if(owner===map&&liveKey===key)return true;
   if(job?.map===map&&job.key===key)return job.cursor===job.pending.length;
-  cancel();const entries=new Map(),pending=[],created=[];
-  for(const spec of specs){const old=owner===map?live.get(spec.key):null;if(old&&old.signature===spec.signature){entries.set(spec.key,old);reuses++}else pending.push(spec)}
+  if(parkedOwner!==map)clearParked();
+  retire(map);const entries=new Map(),pending=[],created=[];
+  for(const spec of specs){
+   const old=owner===map?live.get(spec.key):null;
+   if(old&&old.signature===spec.signature){entries.set(spec.key,old);reuses++;continue;}
+   const p=parkedOwner===map?parked.get(spec.key):null;
+   if(p?.entry.signature===spec.signature){parked.delete(spec.key);parkedBytes-=p.bytes;entries.set(spec.key,p.entry);created.push(p.entry);reuses++;preparedReuses++;}
+   else pending.push(spec);
+  }
   job={map,key,entries,pending,created,cursor:0};return pending.length===0;
  }
  function advance(maxSectors=1,budgetMs=2,warm=true){
@@ -27,5 +53,5 @@ export function createSectorPublication({build,attach,detach,dispose,preflight=n
  }
  function sync(map,key,specs){if(owner===map&&liveKey===key)return false;prepare(map,key,specs);advance(Infinity,Infinity,false);return commit(map,key)}
  function clear(){cancel();for(const e of live.values()){detach(e.value);dispose(e.value)}live.clear();owner=null;liveKey=null}
- return {prepare,advance,commit,sync,clear,cancel,pending:()=>!!job&&job.cursor<job.pending.length,entries:()=>live,stats:()=>({sectorBuilds:builds,sectorReuses:reuses,sectorCommits:commits,sectorDiscarded:discarded,sectorPending:job?job.pending.length-job.cursor:0,sectorLive:live.size})};
+ return {prepare,advance,commit,sync,clear,cancel,pending:()=>!!job&&job.cursor<job.pending.length,entries:()=>live,stats:()=>({sectorBuilds:builds,sectorReuses:reuses,sectorCommits:commits,sectorDiscarded:discarded,sectorPending:job?job.pending.length-job.cursor:0,sectorLive:live.size,sectorPreparedReuses:preparedReuses,sectorParked:parked.size,sectorParkedBytes:parkedBytes})};
 }

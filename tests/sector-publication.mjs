@@ -12,3 +12,17 @@ assert(c.commit(m,'next'));assert.equal(attached.size,4);assert.equal(c.entries(
 c.prepare(m,'cancel',[s('a'),s('z'),s('y')]);c.advance();const count=disposed.length;c.cancel();assert.equal(disposed.length,count+1);assert.equal(attached.size,4);
 c.clear();assert.equal(attached.size,0);
 console.log('PASS: staged sector publication, retained meshes, atomic seams and cancellation.');
+
+// An impact updates the visible region while an entering region is staged.
+// Only exact detached entries may survive that interruption.
+const attached2=new Set(),disposed2=[],built=[],warm=[];
+const retained=createSectorPublication({retainPrepared:2,retainBytes:20,sizeOf:()=>10,build:s=>{const v={key:s.key,signature:s.signature};built.push(v);return v},attach:e=>attached2.add(e),detach:e=>attached2.delete(e),dispose:e=>disposed2.push(e),preflight:e=>warm.push(e),clock:()=>0});
+retained.sync(m,'old',[s('a')]);
+retained.prepare(m,'incoming',[s('a'),s('b'),s('c'),s('d')]);retained.advance(2);
+const b2=built.find(v=>v.key==='b'),c2=built.find(v=>v.key==='c');assert(!attached2.has(b2));
+retained.sync(m,'impact',[s('a','changed')]);assert.equal(retained.stats().sectorParked,2);assert(!disposed2.includes(b2)&&!disposed2.includes(c2));
+retained.prepare(m,'incoming-edited',[s('a','changed'),s('b'),s('c','new')]);retained.advance(2);retained.commit(m,'incoming-edited');
+assert.equal(retained.entries().get('b').value,b2);assert(!attached2.has(c2));assert.equal(retained.stats().sectorPreparedReuses,1);assert.equal(warm.filter(v=>v===b2).length,1);
+retained.cancel();assert(disposed2.includes(c2));assert(attached2.has(b2));
+retained.prepare(m,'later',[s('z')]);retained.advance();retained.prepare({},'other-map',[s('z')]);assert(disposed2.some(v=>v.key==='z'));retained.clear();assert.equal(attached2.size,0);
+assert.equal(new Set(disposed2).size,disposed2.length,'never dispose a staged mesh twice');
