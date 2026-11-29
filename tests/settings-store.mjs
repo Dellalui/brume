@@ -21,3 +21,8 @@ for(const mode of ['256','128','64','adaptive','off']){
  assert.equal(s.get().video.forestClusters,mode);assert.equal(s.get().video.forestLOD,'normal');assert.equal(s.get().video.horizon,'64');
 }
 s.set('video',{forestClusters:'invalid'});assert.equal(s.get().video.forestClusters,'off');
+
+assert.equal(s.get().video.blockMesh,'classic');
+s.set('video',{blockMesh:'greedy'});s=createSettingsStore(storage);assert.equal(s.get().video.blockMesh,'greedy');
+assert.equal(s.get().video.forestClusters,'off');
+s.set('video',{blockMesh:'invalid'});assert.equal(s.get().video.blockMesh,'classic');
