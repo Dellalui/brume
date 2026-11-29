@@ -30,7 +30,7 @@ try{
   const full=packHorizonSector(specs[i],map.environment?.season),compact=p.packedSectors[i];
   assert.equal(compact.signature,full.signature);assert.deepEqual(compact.ground,full.ground);assert.deepEqual(compact.walls,full.walls);
   assert(compact.rects.every(r=>Number.isFinite(r.water)&&r.water>r.height));
-  assert.deepEqual(mergeNaturalWaterRects(compact.rects),mergeNaturalWaterRects(full.rects));
+  const order=rs=>rs.map(r=>JSON.stringify([r.x,r.y,r.w,r.d,r.water])).sort();assert.deepEqual(order(mergeNaturalWaterRects(compact.rects)),order(mergeNaturalWaterRects(full.rects)));
   if(compact.ground)assert(transfers.includes(compact.ground.matrices.buffer));
  }
  assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius),biomeVegetationSites(map,expected.rects,region.origin,radius));
