@@ -174,7 +174,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    wallMat.dispose();
    // Exercise actual packed terrain sectors, including world textures and
    // vertical faces, with and without exact surface consolidation.
-   const {horizonSurfaceSpecs,createSurfaceSectors}=await import('/dist/surface-sectors.mjs');
+   const {horizonSurfaceSpecs,createSurfaceSectors,packHorizonSector}=await import('/dist/surface-sectors.mjs');
    const {createTerrainOcclusion}=await import('/dist/terrain-occlusion.mjs');
    const terrainScene=new T.Scene(),terrainRoot=new T.Group(),terrainCamera=new T.OrthographicCamera(-10,10,10,-10,.1,100),terrainWallGeo=earthWallGeometry(0,-1),terrainWallMat=new T.MeshStandardMaterial({roughness:1,side:T.DoubleSide});
    terrainScene.add(terrainRoot,new T.AmbientLight(0xffffff,2));
@@ -184,14 +184,15 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    for(let x=0;x<12;x++)for(let z=0;z<4;z++)terrainWalls.push({x:terrainOrigin+x+.5,y:terrainOrigin+12,z:z+.5,h:1,w:1,dx:0,dy:-1});
    const terrainMap={environment:{season:'summer'}},terrainLayer=createSurfaceSectors(terrainRoot,{floorMaterial:mat,wallMaterial:terrainWallMat,wallGeometries:new Map([['0,-1',terrainWallGeo]]),far:true});
    terrainCamera.position.set(terrainOrigin+17,18,terrainOrigin+23);terrainCamera.lookAt(terrainOrigin+6,2,terrainOrigin+6);
-   function terrainImage(greedy){
+   function terrainImage(greedy,wire=false){
     const specs=horizonSurfaceSpecs({rects:terrainRects,walls:terrainWalls},'summer',256,greedy);
-    terrainLayer.sync(terrainMap,greedy?'merged':'classic',specs);
+    const rendered=wire?specs.map(s=>{const p=packHorizonSector(s,'summer',true,true);p.signature+=':wire';return p}):specs;
+    terrainLayer.sync(terrainMap,wire?'wire':greedy?'merged':'classic',rendered);
     gpu.setRenderTarget(target);gpu.render(terrainScene,terrainCamera);const triangles=gpu.info.render.triangles,calls=gpu.info.render.calls;
     const data=new Uint8Array(256*256*4);gpu.readRenderTargetPixels(target,0,0,256,256,data);return {data,triangles,calls};
    }
-   lib.setQuality('detail');const terrainClassic=terrainImage(false),terrainGreedy=terrainImage(true);
-   const terrainMergeMetrics={classic:terrainClassic.triangles,greedy:terrainGreedy.triangles,classicCalls:terrainClassic.calls,greedyCalls:terrainGreedy.calls,parity:compare(terrainClassic.data,terrainGreedy.data)};
+   lib.setQuality('detail');const terrainClassic=terrainImage(false),terrainGreedy=terrainImage(true),terrainWire=terrainImage(true,true);
+   const terrainMergeMetrics={classic:terrainClassic.triangles,greedy:terrainGreedy.triangles,classicCalls:terrainClassic.calls,greedyCalls:terrainGreedy.calls,parity:compare(terrainClassic.data,terrainGreedy.data),wireTriangles:terrainWire.triangles,wireParity:compare(terrainGreedy.data,terrainWire.data)};
    terrainLayer.dispose();terrainWallGeo.dispose();terrainWallMat.dispose();
    // Opaque wall hides a dense mesh behind it. Main-camera occlusion must
    // produce identical pixels and genuinely avoid its draw submission.
@@ -397,6 +398,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   const tm=metrics.terrainMergeMetrics,to=metrics.terrainOcclusionMetrics;
   assert.equal(tm.classic,384);assert.equal(tm.greedy,4);assert.equal(tm.classicCalls,tm.greedyCalls);
   assert(tm.parity.mean<.5&&tm.parity.large<.005,JSON.stringify(tm));
+  assert.equal(tm.wireTriangles,tm.greedy);assert.equal(tm.wireParity.mean,0);assert.equal(tm.wireParity.large,0);
   assert.equal(to.culled,1);assert(to.optimized<to.classic&&to.optimizedCalls===to.classicCalls-1);assert.equal(to.parity.mean,0);assert.equal(to.parity.large,0);
   console.log('PASS: real WebGL2 terrain merge and conservative occlusion pixel parity',JSON.stringify({merge:tm,occlusion:to}));
   const fc=metrics.forestClusterMetrics;
