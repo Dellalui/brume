@@ -28,3 +28,17 @@ export function horizonProxyKey(opts,region,radius,terrainKey){
  const objects=m.objects.filter(o=>['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2));
  return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
 }
+
+// Forest promotion is append-only and increments both build revisions. If
+// every appended tree is already resident, none belongs to distant proxies.
+// Real edits, deletions, object-array replacement and region changes still
+// go through the complete key, including the actual tree graphs.
+export function residentForestAppend(previous,map,region,stableStamp){
+ if(!previous||previous.stableStamp!==stableStamp||previous.objects!==map.objects||previous.blocks!==map.blocks)return false;
+ const added=map.objects.length-previous.length,forest=(map.forestBuildRevision||0)-previous.forestRevision,build=(map.buildRevision||0)-previous.buildRevision;
+ if(added<=0||added!==forest||added!==build)return false;
+ for(let i=previous.length;i<map.objects.length;i++){
+  const o=map.objects[i];if(o.type!=='tree'||!o.naturalTreeSite||!region.object(o))return false;
+ }
+ return true;
+}
