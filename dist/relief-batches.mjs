@@ -38,12 +38,12 @@ export function mergeReliefFaces(cells,face){
  return out;
 }
 const planCost=p=>p.cells.length*(p.face===null?12:2);
-export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false){
+export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false,vertical=false){
  const out=[];
  for(const [kind,cells] of groups){
   const bins=new Map(),split=chunked||cells.length>=96;
   for(const b of cells){
-   const k=split?Math.floor((b.x+.5)/16)+','+Math.floor((b.y+.5)/16):'all';
+   const k=split?Math.floor((b.x+.5)/16)+','+Math.floor((b.y+.5)/16)+(vertical?','+Math.floor(b.z/16):''):'all';
    if(!bins.has(k))bins.set(k,[]);bins.get(k).push(b);
   }
   for(const [chunk,list]of bins){
@@ -71,6 +71,23 @@ export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=
   }
  }
  return out;
+}
+// Independently reusable 16^3 plans; include dependencies across slab boundaries.
+export function reliefSlabPlans(groups,fullUnits,cutaway,opaque,greedy,previous=new Map()){
+ const bins=new Map(),slabs=new Map(),plans=[];let builds=0,hits=0;
+ for(const [kind,cells]of groups)for(const b of cells){
+  const k=Math.floor((b.x+.5)/16)+','+Math.floor((b.y+.5)/16)+','+Math.floor(b.z/16);
+  if(!bins.has(k))bins.set(k,new Map());
+  const g=bins.get(k);if(!g.has(kind))g.set(kind,[]);g.get(kind).push(b);
+ }
+ for(const [k,g]of bins){
+  const sig=JSON.stringify([cutaway,greedy,[...g].map(([kind,cells])=>[kind,reliefSignature(cells),!cutaway&&opaque(kind)?cells.map(b=>unit(b)?FACE_DIRS.reduce((m,[dx,dy,dz],i)=>m|(Number(fullUnits.has((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))<<i),0):0):null])]);
+  let entry=previous.get(k);
+  if(entry?.signature===sig)hits++;
+  else{entry={signature:sig,plans:reliefPlan(g,fullUnits,cutaway,opaque,true,greedy,true).map(plan=>({...plan,signature:reliefSignature(plan.cells)}))};builds++;}
+  slabs.set(k,entry);plans.push(...entry.plans);
+ }
+ return {plans,slabs,builds,hits};
 }
 // A merged GPU face is only a rendering representation. Resolve the hit
 // back to its original unit voxel, even at an outer edge or chunk boundary.

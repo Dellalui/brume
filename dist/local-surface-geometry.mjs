@@ -24,6 +24,7 @@ export function localSurfacePositions(positions){
 
 export function reliefBatchOrigin(key,cells){
  const coords=key.split('|')[1]?.split(',').map(Number);
+ if(coords?.length===3&&coords.every(Number.isFinite))return [coords[0]*16,coords[2]*16,coords[1]*16];
  if(coords?.length===2&&coords.every(Number.isFinite))return [coords[0]*16,0,coords[1]*16];
  const first=cells[0];return first?[Math.floor((first.x+.5)/16)*16,0,Math.floor((first.y+.5)/16)*16]:[0,0,0];
 }

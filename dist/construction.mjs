@@ -130,7 +130,7 @@ export function placementError(map,objects){
  }
  for(const o of objects)if(!treeFootSupported(map,o,W,objects))return'Le pied de l’arbre doit reposer sur un sol ou un bloc solide.';
  // Validate characters carried by a schematic against its own newly placed structure.
- const combined={...map,objects:[...map.objects,...objects]};for(const o of objects.filter(W.character))if(!W.cellFree(combined,o.x,o.y,o))return'Le schéma placerait un personnage dans un obstacle.';
+ const actors=objects.filter(W.character);if(actors.length){const combined={...map,objects:[...map.objects,...objects]};for(const o of actors)if(!W.cellFree(combined,o.x,o.y,o))return'Le schéma placerait un personnage dans un obstacle.';}
  return'';
 }
 export function selectionBounds(a,b){return{x:Math.floor(Math.min(a.x,b.x)),y:Math.floor(Math.min(a.y,b.y)),z:snap(Math.min(a.z,b.z)),w:Math.max(1,Math.ceil(Math.max(a.x,b.x))-Math.floor(Math.min(a.x,b.x))),d:Math.max(1,Math.ceil(Math.max(a.y,b.y))-Math.floor(Math.min(a.y,b.y))),h:Math.max(.1,snap(Math.abs(a.z-b.z)))}}

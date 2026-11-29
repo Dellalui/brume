@@ -166,7 +166,7 @@ export const CATEGORIES=[
  {id:'camp',name:'Campement',types:['tent','cart','campfire']},
  {id:'tools',name:'Lumières, images et passages',types:['light','image','portal']}
 ];
-export function placementError(map,o){if(!validObject(map,o))return 'Hors de la carte ou dans une zone inactive';let others=map.objects.filter(t=>t.id!==o.id),candidate={...map,objects:others};if(character(o)&&!cellFree(candidate,o.x,o.y,o))return 'Un obstacle occupe cette position';if(o.blocking&&!((o.type==='door'||o.type==='build_door')&&o.open)){let obs=[o];for(let a of others.filter(character))if(!cellFree(map,a.x,a.y,a,obs))return 'Cet obstacle bloquerait un personnage'}return ''}
+export function placementError(map,o){if(!validObject(map,o))return 'Hors de la carte ou dans une zone inactive';if(character(o)){const candidate={...map,objects:map.objects.filter(t=>t.id!==o.id)};if(!cellFree(candidate,o.x,o.y,o))return 'Un obstacle occupe cette position'}if(o.blocking&&!((o.type==='door'||o.type==='build_door')&&o.open)){const obs=[o];for(const a of map.objects)if(a.id!==o.id&&character(a)&&!cellFree(map,a.x,a.y,a,obs))return 'Cet obstacle bloquerait un personnage'}return ''}
 
 export const MAX_MAP=4096,LEVEL_HEIGHT=2.6;
 export const levelOf=o=>Math.max(0,Math.round(o?.level||0));
