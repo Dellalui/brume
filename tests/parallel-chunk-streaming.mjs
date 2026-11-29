@@ -23,7 +23,7 @@ const opts={map,mode:'mj',selection:null,images:new Map(),lights:W.buildLights(m
 try{
  r.render(opts);assert.equal(workers.length,0,'lazy worker creation');
  const initial=r.debug().renderRegion,old=new Map(r.debug().nearSurfaces);
- map.camera.fly.x+=16;
+ map.camera.fly.x+=48;
  const futureCam=new T.PerspectiveCamera();futureCam.position.set(map.camera.fly.x,map.camera.fly.y,map.camera.fly.z);
  const future=createRenderRegion(futureCam,map),config=treeTypeConfig({key:'oak'}),v=treeVariant(config,0),e=v.extent;
  let entering=null;
