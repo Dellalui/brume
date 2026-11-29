@@ -12,8 +12,8 @@ export function capture(value){
   if(!next)return old;
   Object.freeze(next);snapshots.set(value,{snapshot:next,count:keys.length,dense});return next;
  }
- let next=!old||previous.count!==keys.length?(array?[]:{}):null;
- for(const key of keys){const raw=value[key],v=raw&&typeof raw==='object'?capture(raw):raw;if(next)next[key]=v;else if(old[key]!==v||v===undefined&&!Object.hasOwn(old,key)){next=array?old.slice():{...old};next[key]=v}}
+ let next=!old||previous.count!==keys.length||array&&old.length!==value.length?(array?[]:{}):null;
+ for(const key of keys){const raw=value[key],v=raw&&typeof raw==='object'?capture(raw):raw;if(next)next[key]=v;else if(old[key]!==v||v===undefined&&!Object.hasOwn(old,key)){next=array?Object.assign(old.slice(),old):{...old};next[key]=v}}
  if(!next)return old;
  if(old)for(const key of Object.keys(old))if(!Object.hasOwn(value,key))delete next[key];
  if(array)next.length=value.length;

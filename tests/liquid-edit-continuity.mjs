@@ -35,6 +35,16 @@ function dig(x,y){
 assert.equal(dig(55,55),initial);assert.equal(dig(55,55),initial);assert.equal(cache.stats().liquidRemovalReuses,2);assert.equal(cache.stats().liquidSolves,1);
 dig(20,20);assert.equal(cache.stats().liquidSolves,2,'source column must be solved');
 dig(9,10);dig(9,10);const opened=dig(9,10);assert(opened.reservoir.runs>initial.reservoir.runs,'new independent bank seed must solve');
+// A solid placement far from both the spring and the reservoir also
+// reuses the exact solution; a placement at the open bank cannot.
+function place(x,y,z){
+ const previousBlockRevision=map.blockRevision||0,previousBuildRevision=map.buildRevision||0,o=blockObject('stone',x,y,z,1,1,1,0,'solid-'+x+','+y);
+ map.objects.push(o);map.buildRevision=previousBuildRevision+1;
+ const r=cache(map,W,'mj',{map,placementOnly:true,addedObjects:[o],previousBlockRevision,previousBuildRevision,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision});
+ assert.deepEqual(r,deriveLiquids(map,W,'mj'));return r;
+}
+assert.equal(place(55,54,3),opened);
+assert.notEqual(place(11,10,-1),opened);
 const t={...W.newObject('tree',50,50,'tree'),treeGraph:[[0,0,0,.2,-1],[0,0,3,.1,0]]};
 map.objects.push(t);map.buildRevision++;
 const memo=createProxyObjectSignatures(),region={origin:{x:32,y:32},cell:()=>true,object:()=>false},opts={map,terrainEpoch:1},key=()=>horizonProxyKey(opts,region,100,'terrain',memo);
@@ -49,5 +59,7 @@ assert.notEqual(horizonProxyKey(opts,region,100,'terrain',memo,impact([t.id])),b
 const world={trees:[t],sparse:[1,,3],dense:[1,2,3]};
 const a=capture(world);assert.equal(a,capture(world));t.treeGraph[1][2]=1;world.dense[1]=4;world.sparse[1]=undefined;world.dense.extra='x';
 const b=capture(world);assert.equal(a.trees[0].treeGraph[1][2],2);assert.equal(b.trees[0].treeGraph[1][2],1);assert.equal(b.dense.extra,'x');assert(Object.hasOwn(b.sparse,1));assert.deepEqual(materialize(b),structuredClone(world));
+world.dense[0]=9;assert.equal(capture(world).dense.extra,'x');
+world.sparse.length=8;assert.equal(capture(world).sparse.length,8);
 delete world.dense.extra;assert.deepEqual(materialize(capture(world)),structuredClone(world));
 console.log('PASS: atomic liquid replacement/cancellation, exact distant hydraulic removal reuse, impacted tree signature and immutable tuple undo.');

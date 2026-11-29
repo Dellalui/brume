@@ -371,21 +371,15 @@ function sameLiquidResult(a,b){
  const metadata=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k!=='cells'&&k!=='irregular'));
  return JSON.stringify(metadata(a))===JSON.stringify(metadata(b))&&a.cells.every((v,i)=>sameRecord(v,b.cells[i]))&&a.irregular.every((v,i)=>sameRecord(v,b.irregular[i]));
 }
-// A fixed solid addition outside the visited fluid and its outlet-search
-// halo cannot change an unlimited ordinary source flow. Finite volumes,
-// irregular sources, active reservoir floods and capped solves use the
-// exact conservative path. Cache sparse bins, not the world's volume.
-function sourceDependencyBins(result){
- if(result.limited||result.finite||result.reservoir?.runs||result.irregular.length||!result.sourceCount)return null;
- return new Set(result.cells.map(b=>Math.floor(b.x/16)+','+Math.floor(b.y/16)));
-}
+// Exact dependencies include rejected probes, not merely wet cells. A
+// fixed solid addition can obstruct the solution only where its footprint
+// meets a previously queried column. New sources always run the solver.
 function outsideSourceDependencies(c,added,W){
- if(!c.sourceBins||!c.fixedStructures)return false;
+ if(!c.dependencies||!c.fixedStructures||!c.result.cells.length||c.result.limited||c.result.finite||c.result.irregular.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
  return added.every(o=>{
-  const b=W.bounds(o),halo=OUTLET_SEARCH+1;
-  const x0=Math.floor((b.x-halo)/16),x1=Math.floor((b.x+b.w+halo)/16),y0=Math.floor((b.y-halo)/16),y1=Math.floor((b.y+b.h+halo)/16);
+  const b=W.bounds(o),x0=Math.floor(b.x-EPS),x1=Math.floor(b.x+b.w+EPS),y0=Math.floor(b.y-EPS),y1=Math.floor(b.y+b.h+EPS);
   if(![x0,x1,y0,y1].every(Number.isFinite)||(x1-x0+1)*(y1-y0+1)>4096)return false;
-  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(c.sourceBins.has(x+','+y))return false;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(c.dependencies.has(col(x,y)))return false;
   return true;
  });
 }
@@ -431,7 +425,7 @@ export function createLiquidCache(){
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableResult=!reuse&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
   if(stableResult)stableResults++;
-  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),sourceBins:result===c?.result?c.sourceBins:sourceDependencyBins(result),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
  get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses});return get;
 }

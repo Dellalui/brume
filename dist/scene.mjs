@@ -263,7 +263,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  function syncFarLiquidMeshes(opts,radius){
   const result=reliefScope?.liquids;
   if(opts.mode!=='mj'||!renderRegion||!radius||!result||!result.cells.length&&!result.irregular.length){if(farLiquidResult)clearFarLiquidMeshes();return;}
-  const slice=opts.blockSlice??32,key=JSON.stringify([renderRegion.key,renderRegion.origin.x,renderRegion.origin.y,radius,slice,opts.map.fog]);
+  const slice=opts.blockSlice??32,key=JSON.stringify([renderRegion.key,renderRegion.origin.x,renderRegion.origin.y,radius,slice,opts.map.fog,opts.map.groups.map(g=>[g.id,g.visible])]);
   if(result===farLiquidResult&&key===farLiquidKey&&farLiquidMap===opts.map)return;
   const retain=farLiquidMap===opts.map&&key===farLiquidKey;
   farLiquidResult=result;farLiquidMap=opts.map;farLiquidKey=key;
