@@ -26,6 +26,6 @@ export function mountLiquidControls(root,kind,style,onChange,{disabled=false,mod
   const caption=doc.createElement('span');caption.className='liquid-value';caption.textContent=key==='opacity'?Math.round(s[key]*100)+' %':s[key].toFixed(2);
   const l=label(name,el);l.append(caption);el.oninput=()=>{caption.textContent=key==='opacity'?Math.round(+el.value*100)+' %':(+el.value).toFixed(2)};el.onchange=()=>update({...s,[key]:Number(el.value)});section.append(l);
  }
- const note=doc.createElement('p');note.className='micro';note.textContent='Volume fini : calcul à la modification, blocs alignés sur la grille. Source permanente : alimentation continue. La vitesse règle seulement l’apparence.';section.append(note);
+ const note=doc.createElement('p');note.className='micro';note.textContent='Source permanente : alimentation continue, recalcul après chaque ouverture. Volume fini : quantité limitée, blocs alignés sur la grille. La vitesse règle seulement l’apparence.';section.append(note);
  const reset=doc.createElement('button');reset.type='button';reset.textContent='Rétablir le liquide standard';reset.disabled=disabled;reset.onclick=()=>update(null);section.append(reset);root.append(section);
 }

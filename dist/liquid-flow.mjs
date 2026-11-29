@@ -1,3 +1,6 @@
+import {deriveReservoirFlood} from './reservoir-flood.mjs';
+import {hasGeneratedTerrain,generatedGroundValue} from './terrain-generator.mjs';
+import {NATURAL_WATER_LEVEL} from './water-reflection.mjs';
 import {createLiquidRuns,liquidBoundary,settleLiquidVolumes,liquidTriangleHeight} from './liquid-volume.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
 import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
@@ -44,23 +47,31 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
     for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o,finite);
   }else irregular.push({x:o.x,y:o.y,z,h,kind:o.material,w:o.w,d:o.d,angle:o.facing||0,source:true,object:o,style:normalizeLiquidStyle(o.material,o.liquidStyle)});
  }
- if(!sources.length&&!irregular.length&&!finiteSources.length)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
+ const generated=hasGeneratedTerrain(map),spillEdits=generated?new Set([...Object.keys(map.ground||{}),...Object.keys(map.blocks||{})]):null;
+ if(!sources.length&&!irregular.length&&!finiteSources.length&&!spillEdits?.size)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
  const sourceSlots=createLiquidRuns(sources),finiteSlots=createLiquidRuns(finiteSources);
  sources.sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x||a.kind.localeCompare(b.kind));const queue=[];
- const terrainEmpty=(x,y,z)=>{
-  if(!active(x,y)||z<minBlockHeight(map)-EPS||z+.5>maxBlockHeight(map)+EPS||z<W.groundAt(map,x,y)-EPS)return false;
+ const blockedSpans=(x,y)=>{
   const k=col(x,y);
   if(!columns.has(k)){
    const spans=Object.entries(map.blocks?.[k]||{}).filter(([,kind])=>W.BLOCKS[kind]).map(([base])=>[+base,+base+W.blockSize(map,x,y,+base)]);
    for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS)spans.push([b.z,b.z+b.h]);
    columns.set(k,spans);
   }
-  return !columns.get(k).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z);
+  return columns.get(k);
  };
+ const terrainEmpty=(x,y,z)=>active(x,y)&&z>=minBlockHeight(map)-EPS&&z+.5<=maxBlockHeight(map)+EPS&&z>=W.groundAt(map,x,y)-EPS&&!blockedSpans(x,y).some(([lo,hi])=>z<hi-EPS&&z+.5>lo+EPS)&&!sourceSlots.at(x,y,z);
+ const naturalColumns=new Map(),naturalAt=(x,y)=>{
+  const k=col(x,y);if(!naturalColumns.has(k))naturalColumns.set(k,generatedGroundValue(map,x,y));return naturalColumns.get(k);
+ };
+ const spill=spillEdits?.size?deriveReservoirFlood({edits:spillEdits,active,naturalAt,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit}):null;
+ const spillSlots=spill?createLiquidRuns(spill.cells):null;
+ const naturalOccupied=(x,y,z)=>{if(!generated)return false;const g=naturalAt(x,y);return g.water!==null&&z<g.water-EPS&&z+.5>g.height+EPS;};
+ const fluidEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!spillSlots?.at(x,y,z)&&!naturalOccupied(x,y,z);
  // A source only enters the propagation queue if it can actually emit
  // into an adjacent half-cell. Keep every occupied source in the index
  // for collision, picking, editing and future recomputation after cuts.
- const legacyEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!finiteSlots.at(x,y,z);
+ const legacyEmpty=(x,y,z)=>fluidEmpty(x,y,z)&&!finiteSlots.at(x,y,z);
  const empty=(x,y,z)=>legacyEmpty(x,y,z)&&!slots.has(slot(x,y,z));
  const open=legacyEmpty;
  for(const b of sources){
@@ -102,7 +113,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
  function add(x,y,z,kind,remaining,falling,h=1,style){
   const k=slot(x,y,z),old=slots.get(k);
   if(old){if(old.kind!==kind||Math.abs(old.z-z)>EPS)return false;strengthen(old,remaining,falling,style);return true}
-  if(flows.size>=limit||!empty(x,y,z))return false;
+  if(flows.size+(spill?.runs||0)>=limit||!empty(x,y,z))return false;
   h=h===1&&empty(x,y,z+.5)?1:.5;
   const b={x,y,z,h,kind,remaining,falling,source:false,style};
   flows.set(k,b);for(let t=z;t<z+h-EPS;t+=.5)slots.set(slot(x,y,t),b);queue.push(b);return true;
@@ -123,9 +134,10 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS){
   const above=slot(b.x,b.y,b.z+b.h);
   b.renderH=sourceSlots.at(b.x,b.y,b.z+b.h)?.kind===b.kind||slots.get(above)?.kind===b.kind||b.falling?b.h:Math.min(b.h,b.source?b.h*.88:Math.max(.10,.88*b.remaining/(LIQUID_RANGE[b.kind]+1)));
  }
- const finite=finiteSources.length?settleLiquidVolumes(finiteSources,{isOpen:(x,y,z)=>terrainEmpty(x,y,z)&&!slots.has(slot(x,y,z)),maxCells:Math.max(0,limit-flows.size),maxVisits:Math.max(2048,Math.min(96000,limit*8))}):null;
+ const finite=finiteSources.length?settleLiquidVolumes(finiteSources,{isOpen:(x,y,z)=>fluidEmpty(x,y,z)&&!slots.has(slot(x,y,z)),maxCells:Math.max(0,limit-flows.size-(spill?.runs||0)),maxVisits:Math.max(2048,Math.min(96000,limit*8))}):null;
  if(finite)for(const b of finite.cells)cells.push(b);
- return {cells,irregular,generated:flows.size+(finite?.cells.length||0),limited:flows.size>=limit||!!finite?.limited,sourceCount:sources.length+finiteSources.length,activeSources:activeSources+Math.min(finiteSources.length,finite?.activeSeeds||0),passiveSources:sources.length-activeSources+Math.max(0,finiteSources.length-(finite?.activeSeeds||0)),queueVisits:queueVisits+(finite?.visits||0),finite:finite?{...finite,cells:undefined}:null,sourceRuns:sourceSlots.stats.runs+finiteSlots.stats.runs};
+ if(spill)for(const b of spill.cells)cells.push(b);
+ return {cells,irregular,generated:flows.size+(finite?.cells.length||0)+(spill?.runs||0),limited:flows.size+(spill?.runs||0)>=limit||!!finite?.limited||!!spill?.limited,sourceCount:sources.length+finiteSources.length,activeSources:activeSources+Math.min(finiteSources.length,finite?.activeSeeds||0),passiveSources:sources.length-activeSources+Math.max(0,finiteSources.length-(finite?.activeSeeds||0)),queueVisits:queueVisits+(finite?.visits||0),finite:finite?{...finite,cells:undefined}:null,sourceRuns:sourceSlots.stats.runs+finiteSlots.stats.runs,reservoir:spill?{...spill,cells:undefined}:null};
 }
 // Smooth only the render mesh; the source/flow simulation remains grid-based.
 const CORNERS=[[0,0],[0,1],[1,1],[1,0]];
@@ -171,6 +183,7 @@ export function liquidSurfaceProfiles(cells,buried=new Set()){
   return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
  }
  for(const b of cells){
+  if(b.naturalSpill){const p=CORNERS.map(([dx,dy])=>[b.x+dx,b.z+b.h+(b.spillTop?NATURAL_WATER_LEVEL:0),b.y+dy]);profiles.set(b,{b,p,corners:[],top:b.spillTop&&!covered(b)});continue;}
   if(buried.has(b)){const p=CORNERS.map(([dx,dy])=>[b.x+dx,b.z+b.h,b.y+dy]);profiles.set(b,{b,p,corners:[],top:false});continue;}
   const corners=CORNERS.map(([dx,dy])=>corner(b,b.x+dx,b.y+dy));
   const p=corners.map((c,i)=>[b.x+CORNERS[i][0],c.height,b.y+CORNERS[i][1]]);
@@ -202,7 +215,7 @@ export function liquidVolumeAt(result,x,y,z,slice=Infinity){
  for(const b of result.irregular||[]){const w=b.w||1,d=b.d||1,cx=b.x+w/2,cy=b.y+d/2,c=Math.cos(b.angle||0),s=Math.sin(b.angle||0),dx=x-cx,dy=y-cy;const top=Math.min(slice,b.z+b.h*.88);if(z>=b.z&&z<top&&Math.abs(dx*c+dy*s)<w/2&&Math.abs(-dx*s+dy*c)<d/2)return {kind:b.kind,style:b.style,bottom:b.z,surface:top};}
  return null;
 }
-export function liquidVolumeStats(result){const index=liquidVolumeIndex(result);const front=surfaceProfileCache.get(result);return {liquidVolumeColumns:index?.stats.columns||0,liquidVolumeRuns:index?.stats.runs||0,liquidBuriedCells:front?.buried.size||0,liquidBoundaryCells:front?.boundary.length||0,liquidSourceRuns:result?.sourceRuns||0,liquidFiniteUnits:result?.finite?.units||0,liquidFiniteRejected:result?.finite?.rejectedUnits||0,liquidFinitePending:result?.finite?.pending||0,liquidFiniteLimited:Number(!!result?.finite?.limited)};}
+export function liquidVolumeStats(result){const index=liquidVolumeIndex(result);const front=surfaceProfileCache.get(result);return {liquidVolumeColumns:index?.stats.columns||0,liquidVolumeRuns:index?.stats.runs||0,liquidBuriedCells:front?.buried.size||0,liquidBoundaryCells:front?.boundary.length||0,liquidSourceRuns:result?.sourceRuns||0,liquidFiniteUnits:result?.finite?.units||0,liquidFiniteRejected:result?.finite?.rejectedUnits||0,liquidFinitePending:result?.finite?.pending||0,liquidFiniteLimited:Number(!!result?.finite?.limited),liquidReservoirRuns:result?.reservoir?.runs||0,liquidReservoirColumns:result?.reservoir?.columns||0,liquidReservoirLimited:Number(!!result?.reservoir?.limited)};}
 const standardWaterStyle=JSON.stringify(normalizeLiquidStyle('water',null));
 export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
  const cached=cachedSurfaceProfiles(result,slice);
@@ -309,6 +322,9 @@ export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
  for(const b of boundary){
   if(!include(b))continue;
   const {p,corners,top}=profiles.get(b);
+  // Flooded cavities share the natural reservoir surface. Their sides
+  // touch solid terrain, a neighbouring interval or the implicit water.
+  if(b.naturalSpill){if(top)quad(b,p);continue;}
   if(top)quad(b,p,corners.map(c=>normal(c.id)));
   const under=at(b).some(n=>n!==b&&profiles.get(n).p.every(p=>Math.abs(p[1]-b.z)<EPS));
   if(!under)quad(b,[p[1],p[0],p[3],p[2]].map(q=>[q[0],b.z,q[2]]));
@@ -331,12 +347,12 @@ export function liquidMeshData(result,include=()=>true,slice=32,sectorSize=16){
 export function createLiquidCache(){
  const cache=new WeakMap();
  return (map,W,mode,edit=null)=>{
-  const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length]);
+  const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
-  if(c?.key===key&&c.chunks===map.chunks)return c.result;
+  if(c?.key===key&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
   const dry=c&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;
   const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&edit.previousBuildRevision===c?.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
-  const reuse=dry&&verified&&(edit.manualRemoval||edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material)));
-  const result=reuse?c.result:deriveLiquids(map,W,mode);cache.set(map,{key,chunks:map.chunks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const reuse=dry&&verified&&!hasGeneratedTerrain(map)&&(edit.manualRemoval||edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material)));
+  const result=reuse?c.result:deriveLiquids(map,W,mode);cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
 }

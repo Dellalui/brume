@@ -26,6 +26,7 @@ const charts=[
  {id:'liquidFrontier',name:'Liquides · sources et frontières',group:'profilerRendering',series:[series('liquidActiveSources','Sources actives'),series('liquidPassiveSources','Sources passives')]},
  {id:'liquidVolume',name:'Liquides · volumes et maillage',group:'profilerRendering',series:[series('liquidVolumeRuns','Intervalles'),series('liquidBuriedCells','Cellules enterrées'),series('liquidBoundaryCells','Frontière maillée')]},
  {id:'liquidMass',name:'Liquides · simulation finie (1/16 bloc)',group:'profilerRendering',series:[series('liquidFiniteUnits','Quantité'),series('liquidFiniteRejected','Quantité rejetée'),series('liquidFinitePending','Frontière restante')]},
+ {id:'liquidReservoir',name:'Liquides · alimentation naturelle',group:'profilerRendering',series:[series('liquidReservoirRuns','Intervalles alimentés'),series('liquidReservoirColumns','Colonnes connectées'),series('liquidReservoirLimited','Budget atteint')]},
  {id:'liquidOptics',name:'Liquides · optique',group:'profilerRendering',series:[series('waterTransmissionCopies','Copies image / frame'),series('waterMedium','Immersion (1 eau / 2 lave)')]},
  {id:'ssprPixels',name:'Reflets SSPR · pixels source (Mpx / frame)',group:'profilerRendering',series:[series('waterSSPRSamples','Pixels reprojetés (budget)','counter',1/1000000)]},
  {id:'shadows',name:'Ombres · attente et mises à jour',group:'profilerRendering',series:[series('localShadowPending','En attente'),series('shadowUpdates','Passes / frame','delta'),series('pointShadows','Lumières à ombres')]},
