@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import * as T from '../dist/vendor/three.module.min.js';
+import {normalizeGeneration} from '../dist/terrain-generator.mjs';
+import {horizonPlan} from '../dist/horizon-lod.mjs';
+import {indexGroundEdits} from '../dist/ground-rectangles.mjs';
+import {createRenderRegion} from '../dist/render-region.mjs';
+import {biomeVegetationCandidates,biomeVegetationSites,filterBiomeVegetationSites} from '../dist/biome-vegetation.mjs';
+import {horizonSurfaceSpecs,packHorizonSector} from '../dist/surface-sectors.mjs';
+import {mergeNaturalWaterRects} from '../dist/natural-water.mjs';
+const map=W.newInfiniteMap('compact-v5','Compact V5');W.prepareBlocks(map);
+const {x,y}=W.mapSpawn(map);
+map.terrainGenerator=normalizeGeneration({version:5,seed:'compact-v5',preset:'continents',vegetation:100,originX:x,originY:y});
+const camera=new T.PerspectiveCamera();camera.position.set(x+8,20,y+8);
+const region=createRenderRegion(camera,map),radius=128;
+const expected=horizonPlan(map,region,radius,indexGroundEdits(map),'max');
+let response,transfers;const old=globalThis.self;
+try{
+ globalThis.self={postMessage(data,buffers){response=data;transfers=buffers}};
+ await import('../dist/horizon-worker.mjs');
+ self.onmessage({data:{id:9,map:structuredClone(map),region:{origin:region.origin,chunks:[...region.chunks]},radius,quality:'max'}});
+ assert(response&&!response.error,response?.error);
+ const p=response.plan;
+ assert.equal(p.generationVersion,5);assert.equal(p.rectCount,expected.rects.length);assert.equal(p.wallCount,expected.walls.length);assert.equal(p.tileCount,expected.tiles.length);assert.equal(p.chunks,expected.chunks);
+ assert.equal(p.rects,undefined,'no duplicate raw terrain objects');assert.equal(p.walls,undefined,'no duplicate raw wall objects');
+ assert.deepEqual(p.vegetationSites,biomeVegetationCandidates(map,expected.rects,region.origin,radius));
+ const specs=horizonSurfaceSpecs(expected,map.environment?.season,radius);
+ assert.equal(p.packedSectors.length,specs.length);
+ for(let i=0;i<specs.length;i++){
+  const full=packHorizonSector(specs[i],map.environment?.season),compact=p.packedSectors[i];
+  assert.equal(compact.signature,full.signature);assert.deepEqual(compact.ground,full.ground);assert.deepEqual(compact.walls,full.walls);
+  assert(compact.rects.every(r=>Number.isFinite(r.water)&&r.water>r.height));
+  const order=rs=>rs.map(r=>JSON.stringify([r.x,r.y,r.w,r.d,r.water])).sort();assert.deepEqual(order(mergeNaturalWaterRects(compact.rects)),order(mergeNaturalWaterRects(full.rects)));
+  if(compact.ground)assert(transfers.includes(compact.ground.matrices.buffer));
+ }
+ assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius),biomeVegetationSites(map,expected.rects,region.origin,radius));
+ // Current gameplay state is authoritative even if it changed after worker submission.
+ const site=p.vegetationSites[0];
+ if(site){map.ground??={};map.ground[Math.floor(site.x)+','+Math.floor(site.y)]=0;assert(!filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius).includes(site));}
+}finally{if(old===undefined)delete globalThis.self;else globalThis.self=old}
+console.log('PASS: compact V5 worker matches original packed ground, wall, water and vegetation, with live edit filtering.');

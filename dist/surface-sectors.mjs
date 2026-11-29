@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {seasonColor} from './environment.mjs';
-import {naturalWaterMesh} from './natural-water.mjs';
+import {naturalWaterMesh,mergeNaturalWaterRects} from './natural-water.mjs';
 import {accelerateInstancePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
 export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
@@ -55,7 +55,7 @@ export function packGround(list,ox,oy,season,pickOnly=false){
  }
  return {matrices,types,colors,sphere:boundsFor(list,ox,oy)};
 }
-export function packHorizonSector(spec,season){
+export function packHorizonSector(spec,season,compact=false){
  const ground=packGround(spec.rects,spec.ox,spec.oy,season),walls=[];
  // A single oriented plane batch replaces four directional draw calls.
  if(spec.walls.length){
@@ -68,7 +68,7 @@ export function packHorizonSector(spec,season){
   }
   walls.push({key:'0,-1',matrices,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
- return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,rects:spec.rects,ground,walls};
+ return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }
 function applyPacked(mesh,p,ox,oy){
  mesh.position.set(ox,0,oy);mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);mesh.instanceMatrix.needsUpdate=true;
