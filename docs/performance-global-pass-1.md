@@ -19,3 +19,7 @@ Further work: mutation journal and persistent spatial index, delta history/stora
 - Update each water group's world matrix once before examining its children; empty foreground effect groups do not allocate the temporary render-order map.
 
 All selected quality and depth rules remain unchanged. The main mirror render count and full-scene water transmission copy are not reduced by this pass.
+
+## Persistent natural forest index
+
+The production editor explicitly supplies its structural revision contract. Promoted, non-emitting natural trees use persistent spatial bins; ordinary mutable objects are still classified each frame. Region candidates are reused until the region or index changes. Forest-only append revisions install just the new trees; other structural edits rebuild. The exact region predicate and original object order remain authoritative. Unversioned renderer clients still take the safe full-scan path. This is a targeted spatial index, not a claim that every world subsystem is incremental.
