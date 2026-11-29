@@ -367,19 +367,41 @@ function sameNaturalSpill(a,b){
   JSON.stringify(a.reservoir??null)===JSON.stringify(b.reservoir??null)&&
   a.cells.every((c,i)=>{const d=b.cells[i];return c.naturalSpill&&d.naturalSpill&&c.x===d.x&&c.y===d.y&&c.z===d.z&&c.h===d.h&&c.spillTop===d.spillTop&&c.reservoirHead===d.reservoirHead});
 }
+// A fixed solid addition outside the visited fluid and its outlet-search
+// halo cannot change an unlimited ordinary source flow. Finite volumes,
+// irregular sources, active reservoir floods and capped solves use the
+// exact conservative path. Cache sparse bins, not the world's volume.
+function sourceDependencyBins(result){
+ if(result.limited||result.finite||result.reservoir?.runs||result.irregular.length||!result.sourceCount)return null;
+ return new Set(result.cells.map(b=>Math.floor(b.x/16)+','+Math.floor(b.y/16)));
+}
+function outsideSourceDependencies(c,added,W){
+ if(!c.sourceBins||!c.fixedStructures)return false;
+ return added.every(o=>{
+  const b=W.bounds(o),halo=OUTLET_SEARCH+1;
+  const x0=Math.floor((b.x-halo)/16),x1=Math.floor((b.x+b.w+halo)/16),y0=Math.floor((b.y-halo)/16),y1=Math.floor((b.y+b.h+halo)/16);
+  if(![x0,x1,y0,y1].every(Number.isFinite)||(x1-x0+1)*(y1-y0+1)>4096)return false;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(c.sourceBins.has(x+','+y))return false;
+  return true;
+ });
+}
 export function createLiquidCache(){
- const cache=new WeakMap();
- return (map,W,mode,edit=null)=>{
+ const cache=new WeakMap();let solves=0,remoteReuses=0;
+ const get=(map,W,mode,edit=null)=>{
   const key=JSON.stringify([mode,map.width,map.height,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
   if(c?.key===key&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
   const dry=c&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;
   const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&edit.previousBuildRevision===c?.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
   // Non-liquid additions cannot open a dry reservoir; removals can.
-  const reuse=dry&&verified&&(edit.placementOnly&&edit.addedObjects.every(o=>!isLiquid(o.material))||edit.manualRemoval&&!hasGeneratedTerrain(map));
+  const placement=verified&&edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount+edit.addedObjects.length&&edit.addedObjects.every(o=>o.type==='block'&&Number.isFinite(o.baseZ)&&!isLiquid(o.material));
+  const remote=placement&&outsideSourceDependencies(c,edit.addedObjects,W);
+  const reuse=remote||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map));
+  if(remote)remoteReuses++;if(!reuse)solves++;
   const next=reuse?c.result:deriveLiquids(map,W,mode);
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableSpill=hasGeneratedTerrain(map)&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&next.cells.length>0&&sameNaturalSpill(c.result,next);
-  const result=stableSpill?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
+  const result=stableSpill?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),sourceBins:result===c?.result?c.sourceBins:sourceDependencyBins(result),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0});return result;
  };
+ get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses});return get;
 }

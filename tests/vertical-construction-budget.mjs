@@ -23,3 +23,28 @@ terrain.ground??={};const old=stream(terrain,null,1,window,W,empty),col=old.colu
 W.digGround(terrain,10,10,1);const edited=stream(terrain,null,2,window,W,empty,{map:terrain,manualRemoval:true,from:1,to:2,changes:{voxels:[],objects:[],ground:1,groundColumns:['10,10']}});
 assert.equal(edited.columns[0],col);assert.deepEqual(edited.earth,createReliefStream()(terrain,null,2,window,W,empty).earth);
 console.log('PASS: vertical slab plans (2 rebuilt, 4 reused), exact boundary coverage, local ground index.');
+
+import {createLiquidCache,deriveLiquids} from '../dist/liquid-flow.mjs';
+import {blockObject} from '../dist/construction.mjs';
+import {naturalWaterOccupancy} from '../dist/natural-water-occupancy.mjs';
+import {normalizeGeneration,primeNaturalTerrain} from '../dist/terrain-generator.mjs';
+const flow=W.newMap('remote-flow','Remote flow',128,128);W.prepareBlocks(flow);
+flow.objects.push(blockObject('water',16,16,0,1,1,1,0,'source'));
+const cache=createLiquidCache(),first=cache(flow,W,'mj');assert(first.generated>0);
+function append(map,material,x,y,z){
+ const o=blockObject(material,x,y,z,1,1,1,0,'o'+map.objects.length),old=map.buildRevision||0,block=map.blockRevision||0;
+ map.objects.push(o);map.buildRevision=old+1;
+ return {map,placementOnly:true,addedObjects:[o],previousBuildRevision:old,buildRevision:old+1,previousBlockRevision:block,blockRevision:block};
+}
+const remote=cache(flow,W,'mj',append(flow,'stone',100,100,0));
+assert.equal(remote,first);assert.deepEqual(remote,deriveLiquids(flow,W));
+assert.equal(cache.stats().liquidRemoteReuses,1);assert.equal(cache.stats().liquidSolves,1);
+const near=cache(flow,W,'mj',append(flow,'stone',17,16,0));assert.notEqual(near,remote);assert.deepEqual(near,deriveLiquids(flow,W));assert.equal(cache.stats().liquidSolves,2);
+const lake=W.newMap('mask','Mask',32,32);W.prepareBlocks(lake);lake.terrainGenerator=normalizeGeneration({version:5,seed:'mask',vegetation:0});
+primeNaturalTerrain(lake,0,0,32,32,()=>({height:-3,water:0,material:'grass',biome:'lake',tint:'#ffffff',temperature:.5,humidity:.5,erosion:.5,continentalness:.2,mountain:0,drainage:0}));
+const emptyMask=naturalWaterOccupancy(lake);
+const mask=naturalWaterOccupancy(lake,append(lake,'stone',10,10,-1));
+assert(mask.rows.get(10)?.some(p=>p.x===10));assert.notEqual(mask,emptyMask);
+assert.equal(naturalWaterOccupancy(lake,append(lake,'stone',11,11,3)),mask);
+lake.buildRevision++;assert.equal(naturalWaterOccupancy(lake).key,mask.key);
+console.log('PASS: distant source-flow cache, local solver parity, exact incremental waterline mask.');
