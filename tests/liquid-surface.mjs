@@ -29,3 +29,9 @@ for(const kind of ['water','lava']){
  assert(flow.cells.some(b=>b.falling));
 }
 console.log('PASS: smooth liquid slopes, matching corners and normals, no internal faces, region boundaries and waterfall geometry.');
+
+const shallow={...b(0,0,0,1,.18),kind:'water'},deep={...b(0,0,0,1,1),kind:'water'},top={...b(0,0,1,1,.88,{source:true}),kind:'water'};
+const shallowMesh=liquidMeshData({cells:[shallow],irregular:[]});
+assert(shallowMesh.every(m=>m.natural&&m.oceanDepth.every(d=>Math.abs(d-.18)<1e-6)));
+const stackedMesh=liquidMeshData({cells:[deep,top],irregular:[]});
+assert(stackedMesh.some(m=>m.oceanDepth.some(d=>d>1.8)),'optical depth includes contiguous water below');

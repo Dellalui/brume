@@ -33,3 +33,16 @@ for(const kind of ['water','lava']){
  assert(cut.activeSources>packed.activeSources,'removing an interior block wakes its neighbours');
  assert(cut.cells.some(b=>b.x===16&&b.y===16&&!b.source),'the opening is filled by the frontier');
 }
+
+for(const kind of ['water','lava']){
+ const slope=make();W.setBlock(slope,16,16,0,kind);W.digGround(slope,18,16);
+ const routed=deriveLiquids(slope,W);
+ assert(routed.cells.some(b=>b.x===17&&b.y===16&&b.z===0));
+ assert(routed.cells.some(b=>b.x===18&&b.y===16&&b.z===-1),'gravity route reaches a nearby lower outlet');
+ assert(!routed.cells.some(b=>b.x===15&&b.y===16&&b.z===0),'no uphill/equal-height radial branch when a lower outlet is reachable');
+ const stack=make();W.setBlock(stack,16,16,0,kind);W.setBlock(stack,16,16,1,kind);
+ const overflow=deriveLiquids(stack,W);
+ assert(overflow.cells.some(b=>!b.source&&b.z===1&&b.x===17&&b.y===16),'an exposed stacked source can overflow');
+ assert(overflow.activeSources===2);
+}
+console.log('PASS: gravity-prioritized outlets and exposed upper source overflow.');
