@@ -222,7 +222,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const revision=map.forestRevision||0;if(revision===claimRevision)return false;claimRevision=revision;let changed=false;
   const zero=new T.Matrix4().makeScale(0,0,0);
   for(const mesh of meshes){const list=mesh.userData.forestSites;if(!list)continue;const hidden=mesh.userData.forestHidden,pair=mesh.userData.forestPair;
-   for(let i=0;i<list.length;i++){const site=list[i];if(hidden.has(i)||!isNaturalTreeKind(site.kind)||!forestSiteClaimed(map,site.x,site.y))continue;hidden.add(i);mesh.setMatrixAt(i,zero);pair?.setMatrixAt(i,zero);count--;changed=true;mesh.instanceMatrix.needsUpdate=true;if(pair)pair.instanceMatrix.needsUpdate=true;}
+   for(let i=0;i<list.length;i++){const site=list[i];if(hidden.has(i)||!isNaturalTreeKind(site.kind)||!forestSiteClaimed(map,site.x,site.y))continue;hidden.add(i);mesh.setMatrixAt(i,zero);pair?.setMatrixAt(i,zero);count--;changed=true;mesh.instanceMatrix.addUpdateRange?.(i*16,16);mesh.instanceMatrix.needsUpdate=true;if(pair){pair.instanceMatrix.addUpdateRange?.(i*16,16);pair.instanceMatrix.needsUpdate=true;}}
   }
   return changed;
  }

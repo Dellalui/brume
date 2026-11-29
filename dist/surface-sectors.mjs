@@ -14,7 +14,7 @@ export function nearSurfaceSpecs(map,entries,region){
  for(const [id,e]of entries){
   if(!e)continue;const [cx,cy]=id.split(',').map(Number),b=binFor(bins,cx*16,cy*16,NEAR_SURFACE_SIZE);
   const pickOnly=!!region?.terrainView&&!region.terrainView.chunks.has(id);
-  (pickOnly?b.pickRects:b.rects).push(...e.rects);b.tokens.push([id,pickOnly,e.signature]);
+  (pickOnly?b.pickRects:b.rects).push(...e.rects);const edge=[];if(!pickOnly&&e.rects.some(r=>Number.isFinite(r.water)))for(let i=-1;i<16;i++)for(const k of [(cx*16-1)+','+(cy*16+i),(cx*16+i)+','+(cy*16-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);b.tokens.push([id,pickOnly,e.signature,edge]);
  }
  return ordered(bins).map(b=>{
   const edge=[];
@@ -23,10 +23,11 @@ export function nearSurfaceSpecs(map,entries,region){
  });
 }
 export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
-export function horizonSurfaceSpecs(plan,season){
- const bins=new Map();
- for(const p of plan.rects)binFor(bins,p.x,p.y,FAR_SURFACE_SIZE).rects.push(p);
- for(const p of plan.walls)binFor(bins,p.x,p.y,FAR_SURFACE_SIZE).walls.push(p);
+export function horizonSurfaceSpecs(plan,season,radius=512){
+ // Keep the draw-call count bounded when the user extends the horizon.
+ const size=Math.max(FAR_SURFACE_SIZE,2**Math.ceil(Math.log2(Math.max(1,radius)/3))),bins=new Map();
+ for(const p of plan.rects)binFor(bins,p.x,p.y,size).rects.push(p);
+ for(const p of plan.walls)binFor(bins,p.x,p.y,size).walls.push(p);
  return ordered(bins).map(b=>{
   b.signature=JSON.stringify([season,b.rects.map(p=>[p.x,p.y,p.w,p.d,p.height,p.type,p.paint,p.tint,p.biome,p.water]),b.walls.map(p=>[p.x,p.y,p.z,p.h,p.w,p.dx,p.dy])]);delete b.tokens;return b;
  });
@@ -55,20 +56,24 @@ export function packGround(list,ox,oy,season,pickOnly=false){
  return {matrices,types,colors,sphere:boundsFor(list,ox,oy)};
 }
 export function packHorizonSector(spec,season){
- const ground=packGround(spec.rects,spec.ox,spec.oy,season),bins=new Map();
- for(const p of spec.walls){const k=p.dx+','+p.dy;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(p)}
- const walls=[];
- for(const [key,list]of bins){
-  const matrices=new Float32Array(list.length*16);
-  for(let i=0;i<list.length;i++){const p=list[i];arrayMatrix(matrices,i,p.x-spec.ox,p.z,p.y-spec.oy,p.dy?p.w:1,p.h,p.dx?p.w:1)}
-  walls.push({key,matrices,sphere:boundsFor(list,spec.ox,spec.oy,true)});
+ const ground=packGround(spec.rects,spec.ox,spec.oy,season),walls=[];
+ // A single oriented plane batch replaces four directional draw calls.
+ if(spec.walls.length){
+  const matrices=new Float32Array(spec.walls.length*16);
+  for(let i=0;i<spec.walls.length;i++){
+   const p=spec.walls[i],k=i*16;
+   matrices[k]=-p.dy*p.w;matrices[k+2]=p.dx*p.w;matrices[k+5]=p.h;
+   matrices[k+8]=-p.dx;matrices[k+10]=-p.dy;
+   matrices[k+12]=p.x-spec.ox;matrices[k+13]=p.z;matrices[k+14]=p.y-spec.oy;matrices[k+15]=1;
+  }
+  walls.push({key:'0,-1',matrices,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
  return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,rects:spec.rects,ground,walls};
 }
 function applyPacked(mesh,p,ox,oy){
  mesh.position.set(ox,0,oy);mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);mesh.instanceMatrix.needsUpdate=true;
  if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
- mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]);return mesh;
+ mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]+.001);return mesh;
 }
 export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false}){
  const plane=new T.PlaneGeometry(1,1);plane.rotateX(-Math.PI/2);

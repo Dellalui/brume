@@ -10,7 +10,7 @@ self.onmessage=({data})=>{
   region.cell=(x,y)=>region.chunks.has(Math.floor(x/16)+','+Math.floor(y/16));
   const plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
   if(plan.generationVersion===5){
-   plan.packedSectors=horizonSurfaceSpecs(plan,map.environment?.season).map(s=>packHorizonSector(s,map.environment?.season));
+   plan.packedSectors=horizonSurfaceSpecs(plan,map.environment?.season,radius).map(s=>packHorizonSector(s,map.environment?.season));
    for(const s of plan.packedSectors){if(s.ground){transfers.push(s.ground.matrices.buffer,s.ground.types.buffer);if(s.ground.colors)transfers.push(s.ground.colors.buffer)}for(const wall of s.walls)transfers.push(wall.matrices.buffer)}
   }
   if(plan.smooth)for(const k of Object.keys(plan.smooth)){const a=k==='indices'?new Uint32Array(plan.smooth[k]):new Float32Array(plan.smooth[k]);plan.smooth[k]=a;transfers.push(a.buffer);}
