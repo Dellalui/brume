@@ -64,3 +64,7 @@ reflectionTrace.record(60,4,{profileFrame:6},{waterReflection:'100',waterDecor:'
 reflectionTrace.record(70,4,{profileFrame:7},{waterReflection:'100',waterDecor:'mirror',waterReflectionRate:'30',waterReflectionSharpness:'auto'});
 reflectionTrace.record(80,4,{profileFrame:8},{waterReflection:'100',waterDecor:'mirror',waterReflectionRate:'30',waterReflectionSharpness:'crisp'});
 assert.deepEqual(reflectionTrace.report().segments.slice(-3).map(s=>[s.waterReflectionRate,s.waterReflectionSharpness]),[['screen','auto'],['30','auto'],['30','crisp']]);
+
+reflectionTrace.record(90,4,{profileFrame:9},{waterReflection:'100',waterDecor:'mirror',waterReflectionRate:'30',waterReflectionSharpness:'crisp',waterReflectionCrop:'on'});
+reflectionTrace.record(100,4,{profileFrame:10},{waterReflection:'100',waterDecor:'mirror',waterReflectionRate:'30',waterReflectionSharpness:'crisp',waterReflectionCrop:'off'});
+assert.deepEqual(reflectionTrace.report().segments.slice(-2).map(s=>s.waterReflectionCrop),['on','off']);

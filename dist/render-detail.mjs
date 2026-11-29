@@ -35,6 +35,7 @@ export const WATER_REFLECTION_RATES=['screen','dynamic','15','30','60','120','14
 export function normalizeWaterReflectionRate(value){return WATER_REFLECTION_RATES.includes(value)?value:'screen'}
 export const WATER_REFLECTION_SHARPNESS=['auto','soft','standard','sharp','crisp'];
 export function normalizeWaterReflectionSharpness(value){return WATER_REFLECTION_SHARPNESS.includes(value)?value:'auto'}
+export function normalizeWaterReflectionCrop(value){return value==='off'?'off':'on'}
 
 export const HORIZON_LEVELS=['off','16','32','64','128'];
 export const SHADOW_DISTANCES=['near','128','256','512','1024','2048','visible'];

@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js';
-import {normalizeWaterDecor,normalizeWaterReflectionRate,normalizeWaterReflectionSharpness} from './render-detail.mjs';
+import {normalizeWaterDecor,normalizeWaterReflectionRate,normalizeWaterReflectionSharpness,normalizeWaterReflectionCrop} from './render-detail.mjs';
 
 // Generated terrain has a single horizontal water level (0 + mesh offset).
 // One bounded render target for the whole map, never one per water sector.
@@ -44,17 +44,83 @@ export function configureWaterReflectionCamera(source,mirror,level=NATURAL_WATER
  return true;
 }
 
-export function createWaterReflectionPass(material){
- const u=material.userData.oceanUniforms,mirror=new T.PerspectiveCamera(),frustum=new T.Frustum(),pv=new T.Matrix4(),rotation=new T.Matrix4(),oldColor=new T.Color(),lastEye=new T.Vector3(),lastDir=new T.Vector3(),dir=new T.Vector3();
- let target=null,lastTime=-Infinity,nextDue=-Infinity,key=null,passes=0,calls=0,triangles=0,updated=0;
- function release(){
-  u.oceanDecorMix.value=0;u.oceanDecorMap.value=null;target?.dispose();target=null;key=null;lastTime=-Infinity;nextDue=-Infinity;calls=triangles=0;
+// Clip the water bounds in homogeneous main-camera space before dividing
+// by w: rectangles crossing the near plane must not produce inverted bounds.
+// Keep the matching mirror clip coordinates along each clipped edge.
+const CLIP_PLANES=[v=>v.w+v.x,v=>v.w-v.x,v=>v.w+v.y,v=>v.w-v.y,v=>v.w+v.z,v=>v.w-v.z];
+function clipWaterPolygon(poly){
+ for(const distance of CLIP_PLANES){
+  if(!poly.length)break;
+  const next=[];let a=poly.at(-1),da=distance(a.screen);
+  for(const b of poly){
+   const db=distance(b.screen);
+   if((da>=0)!==(db>=0)){
+    const t=da/(da-db);
+    next.push({screen:a.screen.clone().lerp(b.screen,t),reflection:a.reflection.clone().lerp(b.reflection,t)});
+   }
+   if(db>=0)next.push(b);a=b;da=db;
+  }
+  poly=next;
  }
- function update(gpu,scene,camera,{mode='off',rate='screen',sharpness='auto',mapId,now=0,waterGroups=[],hidden=[]}={}){
-  updated=0;u.oceanDecorMix.value=0;
+ return poly;
+}
+export function reflectionCaptureRect(camera,mirror,waters,w,h,surface,frustum=null){
+ const full={x:0,y:0,w,h};
+ const mainPV=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+ const mirrorPV=new T.Matrix4().multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
+ const mainLocal=new T.Matrix4(),mirrorLocal=new T.Matrix4();
+ const view=frustum||new T.Frustum().setFromProjectionMatrix(mainPV);
+ const padX=Math.ceil(w*(.04+surface.distortion)+surface.blur*2+3);
+ const padY=Math.ceil(h*(.04+surface.distortion)+surface.blur*2+3);
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,seen=0,examined=0;
+ for(const mesh of waters){
+  // Bound the CPU cost, even on large streamed maps.
+  if(++examined>128)return full;
+  mesh.updateWorldMatrix(true,false);
+  if(!view.intersectsObject(mesh))continue;
+  if(++seen>48)return full;
+  const geometry=mesh.geometry;
+  if(!geometry.boundingBox)geometry.computeBoundingBox();
+  const b=geometry.boundingBox;
+  if(!b||b.isEmpty()||Math.abs(b.max.y-b.min.y)>.0001)return full;
+  const y=b.min.y;
+  mainLocal.multiplyMatrices(mainPV,mesh.matrixWorld);
+  mirrorLocal.multiplyMatrices(mirrorPV,mesh.matrixWorld);
+  const poly=clipWaterPolygon([[b.min.x,b.min.z],[b.max.x,b.min.z],[b.max.x,b.max.z],[b.min.x,b.max.z]].map(([x,z])=>({
+   screen:new T.Vector4(x,y,z,1).applyMatrix4(mainLocal),
+   reflection:new T.Vector4(x,y,z,1).applyMatrix4(mirrorLocal)
+  })));
+  for(const {reflection:r} of poly){
+   if(r.w<=1e-6||!Number.isFinite(r.w))return full;
+   const x=(r.x/r.w*.5+.5)*w,y=(r.y/r.w*.5+.5)*h;
+   if(!Number.isFinite(x)||!Number.isFinite(y))return full;
+   minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+  }
+  if(Number.isFinite(minX)&&(Math.min(w,maxX+padX)-Math.max(0,minX-padX))*(Math.min(h,maxY+padY)-Math.max(0,minY-padY))>=w*h*.85)return full;
+ }
+ if(!Number.isFinite(minX))return full;
+ const x=Math.max(0,Math.floor(minX)-padX),y=Math.max(0,Math.floor(minY)-padY);
+ const right=Math.min(w,Math.ceil(maxX)+padX),top=Math.min(h,Math.ceil(maxY)+padY);
+ if(right<=x||top<=y||(right-x)*(top-y)>=w*h*.85)return full;
+ return {x,y,w:right-x,h:top-y};
+}
+// The cropped camera and matching viewport preserve original texel
+// coordinates, while Three's frustum culling sees the smaller volume.
+export function reflectionCropProjection(projection,rect,w,h){
+ const sx=w/rect.w,sy=h/rect.h,tx=(w-2*rect.x-rect.w)/rect.w,ty=(h-2*rect.y-rect.h)/rect.h;
+ return new T.Matrix4().set(sx,0,0,tx,0,sy,0,ty,0,0,1,0,0,0,0,1).multiply(projection);
+}
+export function createWaterReflectionPass(material){
+ const u=material.userData.oceanUniforms,mirror=new T.PerspectiveCamera(),frustum=new T.Frustum(),pv=new T.Matrix4(),rotation=new T.Matrix4(),oldColor=new T.Color(),lastEye=new T.Vector3(),lastDir=new T.Vector3(),dir=new T.Vector3(),fullProjection=new T.Matrix4();
+ let target=null,lastTime=-Infinity,nextDue=-Infinity,key=null,passes=0,calls=0,triangles=0,updated=0,pixels=0,fullPixels=0;
+ function release(){
+  u.oceanDecorMix.value=0;u.oceanDecorMap.value=null;target?.dispose();target=null;key=null;lastTime=-Infinity;nextDue=-Infinity;calls=triangles=pixels=fullPixels=0;
+ }
+ function update(gpu,scene,camera,{mode='off',rate='screen',sharpness='auto',crop='on',mapId,now=0,waterGroups=[],hidden=[]}={}){
+  updated=0;calls=triangles=pixels=fullPixels=0;u.oceanDecorMix.value=0;
   const profile=WATER_REFLECTION_PROFILES[normalizeWaterDecor(mode)];
   if(!profile||!gpu?.isWebGLRenderer||!camera?.isPerspectiveCamera||camera.position.y<=NATURAL_WATER_LEVEL+.05||u.oceanReflection.value<=0){if(target)release();return false;}
-  const cadence=normalizeWaterReflectionRate(rate),surface=reflectionSurface(profile,sharpness);
+  const cadence=normalizeWaterReflectionRate(rate),surface=reflectionSurface(profile,sharpness),cropMode=normalizeWaterReflectionCrop(crop);
   u.oceanDecorFloor.value=profile.floor;u.oceanDecorBlur.value=surface.blur;u.oceanDecorDistortion.value=surface.distortion;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
   const waters=[];
@@ -63,7 +129,7 @@ export function createWaterReflectionPass(material){
   for(const m of waters){m.updateWorldMatrix(true,false);if(frustum.intersectsObject(m)){visible=true;break}}
   if(!visible){key=null;return false;}
   const aspect=Math.max(.1,Math.min(10,camera.aspect||1)),size=Math.min(profile.size,gpu.capabilities?.maxTextureSize||profile.size),w=aspect>=1?size:Math.max(1,Math.round(size*aspect)),h=aspect>=1?Math.max(1,Math.round(size/aspect)):size;
-  const nextKey=JSON.stringify([mapId,mode,cadence,w,h]),sameCapture=key===nextKey&&!!target;
+  const nextKey=JSON.stringify([mapId,mode,cadence,cropMode,w,h]),sameCapture=key===nextKey&&!!target;
   const fixed=cadence!=='screen'&&cadence!=='dynamic';
   if(sameCapture&&fixed&&now<nextDue-.01){u.oceanDecorMix.value=profile.mix;return false;}
   // Screen mode performs one capture per actual game render (rAF), no timer.
@@ -83,7 +149,10 @@ export function createWaterReflectionPass(material){
    release();target=new T.WebGLRenderTarget(w,h,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:true,stencilBuffer:false});
    target.texture.name='Reflets diffus du décor';target.texture.generateMipmaps=false;
   }
-  const oldTarget=gpu.getRenderTarget(),oldAlpha=gpu.getClearAlpha(),oldBackground=scene.background,oldAuto=gpu.autoClear;
+  // Only crop synchronous captures: a reused texture must retain its guard band when the camera moves.
+  const rect=cadence==='screen'&&cropMode==='on'?reflectionCaptureRect(camera,mirror,waters,w,h,surface,frustum):{x:0,y:0,w,h};
+  fullProjection.copy(mirror.projectionMatrix);
+  const oldTarget=gpu.getRenderTarget(),oldFace=gpu.getActiveCubeFace?.()??0,oldMip=gpu.getActiveMipmapLevel?.()??0,oldAlpha=gpu.getClearAlpha(),oldBackground=scene.background,oldAuto=gpu.autoClear;
   gpu.getClearColor(oldColor);
   const shadowAuto=gpu.shadowMap.autoUpdate,shadowNeeds=gpu.shadowMap.needsUpdate;
   const visibility=new Map();
@@ -91,11 +160,18 @@ export function createWaterReflectionPass(material){
   try{
    // No sky/cloud pass: transparent pixels blend back into the existing sky shader.
    // Preserve the already computed shadow maps and never render shadows twice.
-   scene.background=null;gpu.autoClear=true;gpu.shadowMap.autoUpdate=false;gpu.shadowMap.needsUpdate=false;
-   gpu.setRenderTarget(target);gpu.setClearColor(0x000000,0);gpu.clear(true,true,true);gpu.render(scene,mirror);
-   calls=gpu.info?.render?.calls||0;triangles=gpu.info?.render?.triangles||0;
+   scene.background=null;gpu.autoClear=false;gpu.shadowMap.autoUpdate=false;gpu.shadowMap.needsUpdate=false;
+   target.viewport.set(0,0,w,h);gpu.setRenderTarget(target);gpu.setClearColor(0x000000,0);gpu.clear(true,true,true);
+   if(rect.w!==w||rect.h!==h){
+    mirror.projectionMatrix.copy(reflectionCropProjection(fullProjection,rect,w,h));
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
+    target.viewport.set(rect.x,rect.y,rect.w,rect.h);gpu.setRenderTarget(target);
+   }
+   gpu.render(scene,mirror);
+   calls=gpu.info?.render?.calls||0;triangles=gpu.info?.render?.triangles||0;pixels=rect.w*rect.h;fullPixels=w*h;
   }finally{
-   gpu.setRenderTarget(oldTarget);gpu.setClearColor(oldColor,oldAlpha);gpu.autoClear=oldAuto;
+   mirror.projectionMatrix.copy(fullProjection);mirror.projectionMatrixInverse.copy(fullProjection).invert();target.viewport.set(0,0,w,h);
+   gpu.setRenderTarget(oldTarget,oldFace,oldMip);gpu.setClearColor(oldColor,oldAlpha);gpu.autoClear=oldAuto;
    gpu.shadowMap.autoUpdate=shadowAuto;gpu.shadowMap.needsUpdate=shadowNeeds;scene.background=oldBackground;
    for(const [o,v]of visibility)o.visible=v;
   }
@@ -108,5 +184,5 @@ export function createWaterReflectionPass(material){
   nextDue=fixed?reflectionDeadline(now,sameCapture?nextDue:-Infinity,Number(cadence)):-Infinity;
   key=nextKey;lastTime=now;lastEye.copy(camera.position);camera.getWorldDirection(lastDir);passes++;updated=1;return true;
  }
- return {update,dispose:release,target:()=>target,stats:()=>({waterReflectionPasses:passes,waterReflectionUpdated:updated,waterReflectionCalls:calls,waterReflectionTriangles:triangles,waterReflectionWidth:target?.width||0,waterReflectionHeight:target?.height||0})};
+ return {update,dispose:release,target:()=>target,stats:()=>({waterReflectionPasses:passes,waterReflectionUpdated:updated,waterReflectionCalls:calls,waterReflectionTriangles:triangles,waterReflectionPixels:pixels,waterReflectionFullPixels:fullPixels,waterReflectionCoverage:fullPixels?100*pixels/fullPixels:0,waterReflectionWidth:target?.width||0,waterReflectionHeight:target?.height||0})};
 }

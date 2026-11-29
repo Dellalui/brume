@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {configureWaterReflectionCamera,createWaterReflectionPass,NATURAL_WATER_LEVEL,WATER_REFLECTION_PROFILES,REFLECTION_OVERSCAN,reflectionDeadline,reflectionSurface} from '../dist/water-reflection.mjs';
+import {configureWaterReflectionCamera,createWaterReflectionPass,NATURAL_WATER_LEVEL,WATER_REFLECTION_PROFILES,REFLECTION_OVERSCAN,reflectionDeadline,reflectionSurface,reflectionCaptureRect,reflectionCropProjection} from '../dist/water-reflection.mjs';
 import {createNaturalOceanMaterial} from '../dist/natural-water.mjs';
 const camera=new T.PerspectiveCamera(45,1,.1,1000),mirror=new T.PerspectiveCamera();
 camera.position.set(131072,5,131084);camera.lookAt(131072,0,131072);
@@ -32,3 +32,14 @@ assert(reflectionSurface(WATER_REFLECTION_PROFILES.extreme,'soft').blur>3);
 assert.equal(reflectionDeadline(0,-Infinity,30),1000/30);
 assert(Math.abs(reflectionDeadline(40,1000/30,30)-2000/30)<1e-8);
 assert(reflectionDeadline(500,1000/30,30)>499.99);
+
+const cropCamera=new T.PerspectiveCamera(45,1,.1,100),cropMirror=new T.PerspectiveCamera();
+cropCamera.position.set(131072,5,131084);cropCamera.lookAt(131072,0,131072);
+assert(configureWaterReflectionCamera(cropCamera,cropMirror));
+const cropMesh=new T.Mesh(new T.PlaneGeometry(2,2));cropMesh.geometry.rotateX(-Math.PI/2);cropMesh.position.set(131072,NATURAL_WATER_LEVEL,131072);
+const rect=reflectionCaptureRect(cropCamera,cropMirror,[cropMesh],1024,1024,{blur:0,distortion:0});
+assert(rect.w*rect.h<1024*1024*.5,JSON.stringify(rect));
+const projected=new T.Vector4(131072,NATURAL_WATER_LEVEL,131072,1).applyMatrix4(cropMirror.matrixWorldInverse),full=projected.clone().applyMatrix4(cropMirror.projectionMatrix),cropped=projected.clone().applyMatrix4(reflectionCropProjection(cropMirror.projectionMatrix,rect,1024,1024));
+assert(Math.abs((full.x/full.w*.5+.5)*1024-(rect.x+(cropped.x/cropped.w*.5+.5)*rect.w))<1e-7);
+assert(Math.abs((full.y/full.w*.5+.5)*1024-(rect.y+(cropped.y/cropped.w*.5+.5)*rect.h))<1e-7);
+assert.equal(full.z/full.w,cropped.z/cropped.w);cropMesh.geometry.dispose();cropMesh.material.dispose();
