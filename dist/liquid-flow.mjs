@@ -439,7 +439,7 @@ export function createLiquidCache(){
   const placement=verified&&edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount+edit.addedObjects.length&&edit.addedObjects.every(o=>o.type==='block'&&Number.isFinite(o.baseZ)&&!isLiquid(o.material));
   const remote=placement&&outsideSourceDependencies(c,edit.addedObjects,W);
   const removal=verified&&!edit.placementOnly&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks&&c.objects===map.objects&&c.floor===map.floor&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&map.objects.length===c.objectCount&&outsideRemovalDependencies(c,map,W,edit);
-  const reuse=remote||removal||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map));
+  const reuse=remote||removal||dry&&verified&&(placement||edit.manualRemoval&&!hasGeneratedTerrain(map)&&c.dependencies?.size===0);
   if(remote)remoteReuses++;if(removal)removalReuses++;if(!reuse)solves++;
   const dependencies=reuse?c.dependencies:new Set();
   const next=reuse?c.result:deriveLiquids(map,W,mode,MAX_FLOW_CELLS,dependencies);

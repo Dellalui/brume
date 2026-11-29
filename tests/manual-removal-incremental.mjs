@@ -43,10 +43,14 @@ const after=r.stats();assert.equal(after.occlusionIndexBuilds,initial.occlusionI
 remove({voxels:[],objects:[],ground:1,groundColumns:['100,50']},()=>assert(excavate(map,100,50,-1)));
 assert.equal(W.groundAt(map,100,50),-1);
 assert.equal(r.stats().occlusionIndexBuilds,initial.occlusionIndexBuilds);
-// A deep side cut inserts new upper soil blocks; the removal-only cache
-// must reject it and use the normal exact rebuild.
-const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);assert(excavate(map,110,50,-4));map.buildRevision++;opts.terrainEpoch++;opts.lights=W.buildLights(map);
-assert(!r.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:[],objects:[],ground:1,groundColumns:['110,50']}));r.render(opts);parity();assert(r.stats().occlusionIndexBuilds>initial.occlusionIndexBuilds);
+// Deep cuts now publish their exact mixed journal.
+const deep={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[]};
+remove(deep,()=>assert(excavate(map,110,50,-4,deep)));
+assert.equal(deep.addedVoxels.length,3);
+assert.equal(r.stats().occlusionIndexBuilds,initial.occlusionIndexBuilds);
+assert.equal(r.stats().occlusionExcavationUpdates,1);
+const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);assert(excavate(map,111,50,-4));map.buildRevision++;opts.terrainEpoch++;opts.lights=W.buildLights(map);
+assert(!r.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:[],objects:[],ground:1,groundColumns:['111,50']}));r.render(opts);parity();assert(r.stats().occlusionIndexBuilds>initial.occlusionIndexBuilds);
 r.dispose();
 // Exercise the column index separately, including the last voxel in a sector.
 const small=W.newMap('stream','Stream',64,64);W.prepareBlocks(small);W.setBlock(small,15,15,0,'stone');W.setBlock(small,16,16,0,'glowstone');small.objects.push(blockObject('stone',20,20,1,1,1,1,0,'p'));
@@ -55,4 +59,4 @@ let scope=stream(small,null,1,window,W,empty);const untouched=scope.columns.find
 W.setBlock(small,16,16,0,null);small.objects=[];small.buildRevision=1;
 scope=stream(small,null,2,window,W,empty,{manualRemoval:true,map:small,from:1,to:2,changes:{voxels:['16,16,0'],objects:['p'],ground:0}});
 assert.equal(scope.columns.length,1);assert.equal(scope.columns[0],untouched,'unmodified column descriptor retained');assert.equal(scope.objects.length,0);assert(!scope.occlusionKey.includes('1,1'));
-console.log('PASS: immediate manual block/light removal, sector and ground reuse, boundary and half/rotated blocks, light removal, shallow excavation and conservative deep-cut fallback.');
+console.log('PASS: immediate manual block/light removal, sector and ground reuse, boundary and half/rotated blocks, light removal, shallow excavation and journaled deep cut and conservative fallback.');

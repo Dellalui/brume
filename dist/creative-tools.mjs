@@ -17,7 +17,24 @@ export function targetCell(p){
  return{x:Math.floor(p.x-n.x*.001),y:Math.floor(p.y-n.y*.001),z:Math.floor(p.z-n.z*.001)};
 }
 // Expose the selected soil cube while preserving the soil above it as real blocks.
-export function excavate(map,x,y,z){x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);if(!W.activeCell(map,x,y)||z<W.minBlockHeight(map)||z>=W.groundAt(map,x,y))return false;const top=W.groundAt(map,x,y);W.prepareBlocks(map);map.ground??={};map.ground[W.cellKey(x,y)]=z;for(let h=z+1;h<top;h++)W.setBlock(map,x,y,h,h+1>=top?'grass':'dirt',Math.min(1,top-h));map.blockRevision=(map.blockRevision||0)+1;return true}
+export function excavate(map,x,y,z,changes=null){
+ x=Math.floor(x);y=Math.floor(y);z=Math.floor(z);
+ if(!W.activeCell(map,x,y)||z<W.minBlockHeight(map)||z>=W.groundAt(map,x,y))return false;
+ const top=W.groundAt(map,x,y),column=W.cellKey(x,y);
+ W.prepareBlocks(map);
+ // Journal the exact column, including replacement of half voxels.
+ const records=()=>new Map(Object.entries(map.blocks[column]||{}).map(([base,kind])=>[column+','+base,JSON.stringify([kind,W.blockSize(map,x,y,+base),map.blockGroups?.[column+','+base]])]));
+ const before=changes?records():null;let writes=0;
+ map.ground??={};map.ground[column]=z;
+ for(let h=z+1;h<top;h++)if(W.setBlock(map,x,y,h,h+1>=top?'grass':'dirt',Math.min(1,top-h)))writes++;
+ map.blockRevision=(map.blockRevision||0)+1;
+ if(changes){
+  const after=records();changes.voxels=[...before].filter(([id,v])=>after.get(id)!==v).map(([id])=>id);
+  changes.addedVoxels=[...after].filter(([id,v])=>before.get(id)!==v).map(([id])=>id);
+  changes.ground=1;changes.groundColumns=[column];changes.excavation={column,writes};
+ }
+ return true;
+}
 export function brushBox(p,config,remove=false){const size=W.clamp(Math.round(config.size||3),1,9),height=config.shape==='sphere'?size:W.clamp(Math.round(config.height||1),1,9),target=targetCell(p);if(!target)return null;let at=remove?target:p.adjacent||{x:Math.floor(p.x),y:Math.floor(p.y),z:Math.floor(p.z)};return{x:Math.floor(at.x)-Math.floor(size/2),y:Math.floor(at.y)-Math.floor(size/2),z:config.shape==='sphere'?Math.floor(at.z)-Math.floor(height/2):Math.floor(at.z),w:size,d:size,h:height}}
 const cellId=p=>[p.x,p.y,p.z].join(',');
 export function planEdit(map,box,config,remove=false){

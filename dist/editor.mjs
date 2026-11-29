@@ -18,7 +18,7 @@ import {playerCameraMode,headingFromCamera,cameraFromHeading,walkPlayer,createPl
 import {mountCanvasHUD} from './canvas-hud.mjs';
 import {mountTreeGenerator} from './tree-generator-ui.mjs';
 import {createThrowComposer} from './throw-composer.mjs';
-import {capture,materialize} from './history.mjs';
+import {captureWorld as capture,materialize} from './history.mjs';
 import {surfaceDefinition} from './surface-textures.mjs';
 import {LIQUID_PRESETS,normalizeLiquidStyle,applyLiquidStyle} from './liquid-style.mjs';
 import {mountLiquidControls} from './liquid-controls.mjs';
@@ -63,7 +63,7 @@ if(FOREST_LOD_LEVELS.includes(forestLODLink)||forestLODLink==='off'){
  const url=new URL(window.location.href);url.searchParams.delete('forestLOD');
  window.history.replaceState(window.history.state,'',url);
 }
-const renderVideo=()=>preferences.get().video;const performanceTrace=createPerformanceTrace();const performancePanel=mountPerformancePanel(document,performanceTrace,{settings:()=>preferences.get().video,metadata:()=>({revision:document.querySelector('meta[name="brume-revision"]')?.content||'local',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo(),renderSettings:{...map().renderSettings},generation:map().terrainGenerator?.version??null}),setCapture:on=>{preferences.set('video',{profiler:!!on});applyLocal();if(on)performancePanel.show(true);else toast('Capture arrêtée : export JSON disponible.')},notify:toast,onChange:()=>{scene.setProfilerEnabled?.(preferences.get().video.profiler&&preferences.get().video.profilerGPU&&!performanceTrace.paused());schedule()}});let feedbackPreferences=preferences.get().audio,settingsMenu=null;
+const renderVideo=()=>preferences.get().video;const performanceTrace=createPerformanceTrace();const performancePanel=mountPerformancePanel(document,performanceTrace,{settings:()=>preferences.get().video,metadata:()=>({revision:document.querySelector('meta[name="brume-revision"]')?.content||new URL(import.meta.url).searchParams.get('v')||'local',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo(),renderSettings:{...map().renderSettings},generation:map().terrainGenerator?.version??null}),setCapture:on=>{preferences.set('video',{profiler:!!on});applyLocal();if(on)performancePanel.show(true);else toast('Capture arrêtée : export JSON disponible.')},notify:toast,onChange:()=>{scene.setProfilerEnabled?.(preferences.get().video.profiler&&preferences.get().video.profilerGPU&&!performanceTrace.paused());schedule()}});let feedbackPreferences=preferences.get().audio,settingsMenu=null;
 const gameAudio=createGameAudio({settings:feedbackPreferences});
 const unlockAudio=e=>{if(e.isTrusted&&!document.hidden)gameAudio.unlock()};document.addEventListener('pointerdown',unlockAudio,{capture:true,passive:true});document.addEventListener('keydown',unlockAudio,{capture:true,passive:true});
 function playWorldSound(kind,point,settings){return gameAudio.play(kind,point,listenerPose(scene.debug?.().camera),settings)}
@@ -782,10 +782,9 @@ function creativeUse(){
   else if(p.block){const b=p.block,base=W.blockBase(map(),b.x,b.y,b.z);if(base===null)return;const key=b.x+','+b.y+','+base,gid=map().blockGroups?.[key];if(map().groups.find(g=>g.id===gid)?.locked){toast('Ce groupe est verrouillé.');return}if(creativeStroke.seen.has(key))return;creativeStroke.seen.add(key);
    removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[key],objects:[],ground:0,groundColumns:[]};
    supportColumns.add(W.cellKey(b.x,b.y));soundMaterial=W.blockAt(map(),b.x,b.y,base);changed=W.setBlock(map(),b.x,b.y,base,null);if(changed&&map().blockGroups)delete map().blockGroups[key]}else{const b=CT.targetCell(p);if(b&&W.activeCell(map(),b.x,b.y)){const key='ground:'+b.x+','+b.y+','+b.z;if(!creativeStroke.seen.has(key)){creativeStroke.seen.add(key);
-   // Surface excavation without new support voxels is also a pure removal.
-   // Deeper side cuts materialize soil above the hole and need the full path.
-   const top=W.groundAt(map(),b.x,b.y),z=Math.floor(b.z);if(z<top&&z+1>=top){removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[],ground:1,groundColumns:[W.cellKey(b.x,b.y)]}}
-   supportColumns.add(W.cellKey(b.x,b.y));soundMaterial='dirt';changed=CT.excavate(map(),b.x,b.y,b.z)}}}
+   // Journal deep cuts as well as surface removal.
+    removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[]};
+    supportColumns.add(W.cellKey(b.x,b.y));soundMaterial='dirt';changed=CT.excavate(map(),b.x,b.y,b.z,removed)}}}
  }else{
   const targetId=aim.id,door=map().objects.find(o=>o.id===targetId&&W.isDoor(o));if(door&&creativeStroke.interact){if(creativeStroke.seen.has(door.id))return;creativeStroke.seen.add(door.id);if(door.open&&!W.canCloseDoor(map(),door)){toast('Le passage est occupé.');return}door.open=!door.open;playDoorSound(door);creativeStroke.changed=true;invalidate();return}
   const parts=C.placement(item,p,world,uid),error=C.placementError(map(),parts);if(error){$('#hint').textContent=error;return}
@@ -794,7 +793,7 @@ function creativeUse(){
   if(item.kind==='block'&&parts.every(o=>o.type==='block'&&Number.isFinite(o.baseZ))){placementToken=scene.beginPlacementEdit(map(),terrainEpoch);placed=parts}
   if(item.kind==='treeType')applyTreePlanting(map(),parts);map().objects.push(...parts);if(item.kind==='treeType')advanceTreeSequence(world);soundMaterial=parts[0]?.material||soundMaterial;changed=true;
  }
- if(changed){const fallen=removeUnsupportedTrees(map(),W,{columns:supportColumns,areas:supportAreas});if(fallen.includes(selection))selection=null;if(removed)removed.objects.push(...fallen);playWorldSound(materialSound(soundMaterial,W.BLOCKS[soundMaterial]?.category,creativeStroke.button===0),p,{range:20,volume:.7});creativeStroke.changed=true;invalidate(placed||removed?{added:placed||[],removed:removed?.objects||[]}:null);settleBlockActors(false);if(placementToken)scene.finishPlacementEdit(map(),terrainEpoch,placementToken,placed);else if(removalToken)scene.finishRemovalEdit(map(),terrainEpoch,removalToken,removed);creativePreview();}
+ if(changed){const fallen=removeUnsupportedTrees(map(),W,{columns:supportColumns,areas:supportAreas});if(fallen.includes(selection))selection=null;if(removed)removed.objects.push(...fallen);playWorldSound(materialSound(soundMaterial,W.BLOCKS[soundMaterial]?.category,creativeStroke.button===0),p,{range:20,volume:.7});creativeStroke.changed=true;invalidate(placed||removed?{added:placed||[],removed:removed?.objects||[]}:null);settleBlockActors(false);if(placementToken)scene.finishPlacementEdit(map(),terrainEpoch,placementToken,placed);else if(removalToken)scene.finishRemovalEdit(map(),terrainEpoch,removalToken,removed);creativeAimDirty=true;}
 }
 function saveCreativeSchema(){try{if(!creativeZone)throw Error('Définissez les deux coins de la zone.');const schema=C.captureSchema(map(),creativeZone,$('#schemaName').value,uid(),$('#schemaActors').checked);change(()=>world.schematics.push(schema));assignSlot({kind:'schema',id:schema.id,yaw:0,step:.1});creativeCategory='schemas';inventoryKey='';renderInventory();toast('Schéma enregistré : '+schema.objects.length+' éléments.')}catch(error){toast(error.message)}}
 function groupCreativeZone(){try{if(!creativeZone)throw Error('Définissez une zone.');C.zoneContents(map(),creativeZone,$('#schemaActors').checked);const id=uid();change(()=>C.groupZone(map(),creativeZone,$('#schemaName').value,id,$('#schemaActors').checked));collapsed.add(id);renderLayers();toast('Zone regroupée dans les calques.')}catch(error){toast(error.message)}}

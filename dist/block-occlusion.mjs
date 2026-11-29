@@ -105,7 +105,7 @@ function forSectors(x0,y0,x1,y1,fn){
 // The one-cell halo includes all possible adjacent unit faces; arbitrary
 // placed volumes are indexed into every sector that their bounds overlap.
 export function createChunkOcclusionCache(){
- let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0;
+ let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0,excavationUpdates=0;
  const context=map=>JSON.stringify([map.width,map.height,map.groups.map(g=>[g.id,g.visible]),map.chunks.length]);
  const revisionOf=(map,slice,mode,epoch)=>JSON.stringify([map.blockRevision,structuralBuildRevision(map),epoch,slice,mode,context(map)]);
  const matches=(s,map,slice,mode,epoch)=>s&&s.map===map&&s.revision===revisionOf(map,slice,mode,epoch)&&s.chunks===map.chunks&&s.blocks===map.blocks&&s.objects===map.objects;
@@ -166,13 +166,25 @@ export function createChunkOcclusionCache(){
   return {state:s,map,epoch,context:context(map),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,objectCount:map.objects.length};
  }
  function finishRemoval(map,epoch,token,changes,onDirty){
-  if(!token||token.state!==state||token.map!==map||!changes||changes.addedVoxels?.length)return false;
-  const s=state;
+  if(!token||token.state!==state||token.map!==map||!changes)return false;
+  const s=state,excavation=changes.excavation,added=changes.addedVoxels||[];
+  // Only the exact single-column manual journal admits mixed changes.
+  if(excavation){
+   const column=excavation.column;
+   if(typeof column!=='string'||changes.ground!==1||changes.groundColumns?.length!==1||changes.groundColumns[0]!==column||!Number.isInteger(excavation.writes)||excavation.writes<0||excavation.writes!==added.length||[...changes.voxels,...added].some(id=>id.split(',').slice(0,2).join(',')!==column))return false;
+  }else if(added.length)return false;
   if(map.chunks!==s.chunks||map.blocks!==s.blocks||context(map)!==token.context||
      epoch!==token.epoch+1||(map.buildRevision||0)!==token.buildRevision+1||
-     (map.blockRevision||0)!==token.blockRevision+changes.voxels.length+changes.ground||
+     (map.blockRevision||0)!==token.blockRevision+(excavation?excavation.writes:changes.voxels.length)+changes.ground||
      map.objects.length!==token.objectCount-changes.objects.length)return false;
-  const dirty=new Set(),removedByGroup=new Map();
+  const dirty=new Set(),removedByGroup=new Map(),sectors=new Set();
+  let additions=[];
+  if(added.length){
+   const column=excavation.column,live=map.blocks[column]||{},records={};
+   for(const id of added){const z=id.split(',')[2];if(!Object.hasOwn(live,z)||s.voxelById.has(id)&&!changes.voxels.includes(id))return false;records[z]=live[z];}
+   additions=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[[column,records]],objects:[]}).boxes;
+   if(additions.some(b=>!s.index.canInsert(b)))return false;
+  }
   const erase=(box,dependents)=>{
    if(!box)return;
    s.index.remove(box);removedBoxes++;
@@ -188,11 +200,35 @@ export function createChunkOcclusionCache(){
    if(box)forSectors(box.min[0]-EPS,box.min[1]-EPS,box.max[0]+EPS,box.max[1]+EPS,k=>{const list=s.placedSpatial.get(k);if(!list)return;const i=list.indexOf(box);if(i>=0)list.splice(i,1);if(!list.length)s.placedSpatial.delete(k)});
   }
   for(const [g,set]of removedByGroup)g.boxes=g.boxes.filter(b=>!set.has(b));
-  for(const g of dirty)g.variants.clear();
+  if(additions.length){
+   for(const box of additions){
+    s.index.insert(box);s.voxelById.set(box.id,box);s.voxelSectors.add(box.sector);addedBoxes++;
+    let g=s.groups.get(box.sector);
+    if(!g)s.groups.set(box.sector,g={boxes:[],min:[Infinity,Infinity],max:[-Infinity,-Infinity],variants:new Map(),renderSectors:new Set(),voxelDeps:[],placedDeps:[]});
+    g.boxes.push(box);g.renderSectors.add(sector((box.min[0]+box.max[0])/2,(box.min[1]+box.max[1])/2));
+    for(let a=0;a<2;a++){g.min[a]=Math.min(g.min[a],box.min[a]);g.max[a]=Math.max(g.max[a],box.max[a]);}
+    dirty.add(g);
+   }
+   // Refresh halos even when dependency membership itself is unchanged.
+   const unlink=(index,k,g)=>{const list=index.get(k);if(!list)return;const i=list.indexOf(g);if(i>=0)list.splice(i,1);if(!list.length)index.delete(k);};
+   for(const g of s.groups.values()){
+    const x0=g.min[0]-1-EPS,y0=g.min[1]-1-EPS,x1=g.max[0]+1+EPS,y1=g.max[1]+1+EPS;
+    if(!dirty.has(g)&&!additions.some(b=>b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0))continue;
+    dirty.add(g);dependencyRefreshes++;
+    const voxels=[],placed=new Set();
+    forSectors(x0,y0,x1,y1,k=>{if(s.voxelSectors.has(k))voxels.push(k);for(const b of s.placedSpatial.get(k)||[])if(b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0)placed.add(b);});
+    for(const k of g.voxelDeps)unlink(s.voxelDependents,k,g);
+    for(const b of g.placedDeps)unlink(s.placedDependents,b.id,g);
+    g.voxelDeps=voxels;g.placedDeps=[...placed];
+    for(const k of voxels)append(s.voxelDependents,k,g);
+    for(const b of placed)append(s.placedDependents,b.id,g);
+   }
+  }
+  for(const g of dirty){g.variants.clear();for(const id of g.renderSectors)sectors.add(id);}
   // Dependency bounds are conservative supersets after a deletion. Keeping
   // them avoids rebuilding the entire spatial graph and remains exact.
   s.objects=map.objects;s.revision=revisionOf(map,s.slice,s.mode,epoch);
-  removalUpdates++;invalidatedChunks+=dirty.size;if(onDirty){const sectors=new Set();for(const g of dirty)for(const id of g.renderSectors)sectors.add(id);onDirty(sectors)}return true;
+  removalUpdates++;if(excavation&&excavation.writes)excavationUpdates++;invalidatedChunks+=dirty.size;onDirty?.(sectors);return true;
  }
  // The construction stroke supplies the exact appended objects. No
  // voxel/ground/group mutation, dynamic elevation, or unrelated edit is
@@ -237,5 +273,5 @@ export function createChunkOcclusionCache(){
   for(const g of dirty){g.variants.clear();for(const id of g.renderSectors)sectors.add(id)}
   s.revision=revisionOf(map,s.slice,s.mode,epoch);placementUpdates++;invalidatedChunks+=dirty.size;onDirty?.(sectors);return true;
  }
- return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes}),reset(){state=null;activeSectors=new Map()}};
+ return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes,occlusionExcavationUpdates:excavationUpdates}),reset(){state=null;activeSectors=new Map()}};
 }

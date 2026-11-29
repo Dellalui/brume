@@ -51,7 +51,7 @@ export function createReliefSectorPlans(){
   const useLocal=state&&state.map===map&&state.context===context&&edit?.map===map&&edit.from===state.epoch&&edit.to===epoch&&edit.blockRevision===blockRevision&&edit.buildRevision===buildRevision&&edit.previousBlockRevision===state.blockRevision&&edit.previousBuildRevision===state.buildRevision;
   const dirty=new Set(useLocal?edit.sectors:[]);
   if(useLocal){
-   for(const id of edit.changes.voxels){const [x,y]=id.split(',').map(Number);dirty.add(sector(x,y))}
+   for(const id of [...edit.changes.voxels,...(edit.changes.addedVoxels||[])]){const [x,y]=id.split(',').map(Number);dirty.add(sector(x,y))}
    for(const id of edit.changes.objects){const k=state.objectSectors.get(id);if(k!==undefined)dirty.add(k)}
    for(const col of edit.changes.groundColumns||[]){const [x,y]=col.split(',').map(Number);for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]])dirty.add(sector(x+dx,y+dy))}
   }
