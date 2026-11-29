@@ -142,5 +142,19 @@ assert(fullNear.children.filter(m=>m.userData.biomeVegetationLOD).every(m=>m.use
 nearLayer.dispose();
 assert(far.rebuild(map,landscape,origin,512,600,'full-horizon',false,candidates,true,'normal'));
 assert.equal(far.stats(),restoredCount);assert.equal(far.details().triangles,restoredCost);
+// A sector commit with the same world sites must not recreate or rewrite
+// the full instance buffers, even if candidate ordering changes.
+assert(far.rebuild(map,landscape,origin,512,600,'reuse-a',false,candidates,true,'extreme'));
+const retained=farRoot.children.filter(m=>m.userData.biomeVegetationLOD),writes=far.details().instanceWrites,reuses=far.details().batchReuses;
+assert(far.rebuild(map,landscape,origin,512,600,'reuse-b',false,[...candidates].reverse(),true,'extreme'));
+assert(retained.every(m=>farRoot.children.includes(m)),'resident forest batches stay resident');
+assert.equal(far.details().instanceWrites,writes,'unchanged world sites do not rewrite transforms');
+assert(far.details().batchReuses>reuses);
+// Update one selected world site without recreating unrelated buffers.
+const owner=retained.find(m=>m.userData.forestSites?.length),site=owner.userData.forestSites[0],changedSites=candidates.map(s=>s.x===site.x&&s.y===site.y?{...s,z:s.z+1}:s);
+assert(far.rebuild(map,landscape,origin,512,600,'reuse-c',false,changedSites,true,'extreme'));
+assert(farRoot.children.includes(owner));
+assert.equal(far.details().instanceWrites,writes+1);
+assert.equal(owner.userData.forestSites.find(s=>s.x===site.x&&s.y===site.y).z,site.z+1);
 far.dispose();vegetation.dispose();assert.equal(root.children.length,0);assert.equal(farRoot.children.length,0);
 console.log('PASS: biome trees use workshop species, deterministic growth graphs, real UV bark, cutout foliage, instancing, reduced distant meshes and bounded triangles.');
