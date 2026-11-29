@@ -1,4 +1,5 @@
 // Biomes are geographic/climatic regions, not per-cell random materials.
+export const INLAND_WATER_LEVEL=6;
 const row=(label,material,tint,color,vegetation='none',density=0)=>Object.freeze({label,material,tint,color,vegetation,density});
 export const BIOMES=Object.freeze({
  deep_ocean:row('Océan profond','stone','#869b9d','#164967'),
@@ -100,7 +101,7 @@ export function sampleBiomeTerrain(g,c,px,py,coast,hills,ridge){
  // Local lowland water, not a watershed solver. A fixed inland level keeps
  // nearby lakes/channels coherent and does not carve through mountain ranges.
  if(coast>.075&&r<.38&&h<35){
-  const level=6,riverMask=riverAmount>0?drainage*smooth(.075,.14,coast)*(1-smooth(.12,.38,r)):0;
+  const level=INLAND_WATER_LEVEL,riverMask=riverAmount>0?drainage*smooth(.075,.14,coast)*(1-smooth(.12,.38,r)):0;
   const lakeAmount=(g.lakes??30)/100;
   const lakeMask=lakeAmount>0?smooth(.64-.45*lakeAmount,.94-.30*lakeAmount,basin)*(.90+.10*moistureBase):0;
   if(riverMask>.02){h=lerp(h,Math.min(h,level-1.5-riverMask*2),riverMask);if(riverMask>.50&&h<level-.25){water=level;waterKind='river'}}

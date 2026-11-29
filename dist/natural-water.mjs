@@ -1,3 +1,4 @@
+import {NATURAL_WATER_LEVEL,NATURAL_WATER_LEVELS,naturalWaterPlaneIndex} from './water-reflection.mjs';
 import * as T from './vendor/three.module.min.js';
 import {liquidVertexStyle} from './liquid-style.mjs';
 // Natural water uses an opaque, lightweight sky-reflecting material; editable
@@ -45,7 +46,7 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
   return depthCache.get(key);
  }
  for(const r of detailed?depthRects(merged):merged){
-  const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+.002;
+  const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+NATURAL_WATER_LEVEL;
   positions.push(x,h,z,x,h,b,a,h,b,x,h,z,a,h,b,a,h,z);
   if(material.userData.naturalOcean)for(const [u,v]of [[x,z],[x,b],[a,b],[x,z],[a,b],[a,z]])depths.push(depth(u+originX,v+originY,r.water));
  }
@@ -53,12 +54,17 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
  const geometry=new T.BufferGeometry(),count=positions.length/3,normals=new Float32Array(positions.length),style=liquidVertexStyle('water');
  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  const fill=values=>{const a=new Float32Array(count*3);for(let i=0;i<count;i++)a.set(values,i*3);return new T.BufferAttribute(a,3)};
- for(let i=0;i<count;i++)normals[i*3+1]=1;
+ const planeBounds=NATURAL_WATER_LEVELS.map(()=>null),point=new T.Vector3();
+ for(let i=0;i<count;i++){
+  normals[i*3+1]=1;
+  const k=i*3,plane=naturalWaterPlaneIndex(positions[k+1]);
+  if(plane>=0){if(!planeBounds[plane])planeBounds[plane]=new T.Box3();planeBounds[plane].expandByPoint(point.set(positions[k],positions[k+1],positions[k+2]));}
+ }
  geometry.setAttribute('normal',new T.BufferAttribute(normals,3));
  if(material.userData.naturalOcean)geometry.setAttribute('oceanDepth',new T.Float32BufferAttribute(depths,1));
  if(!material.userData.naturalOcean){geometry.setAttribute('liquidColorA',fill(style.a));geometry.setAttribute('liquidColorB',fill(style.b));geometry.setAttribute('liquidStyleParams',fill(style.params));}
  geometry.computeBoundingSphere();
- const mesh=new T.Mesh(geometry,material);mesh.position.set(originX,0,originY);mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.naturalWater=true;mesh.raycast=()=>{};
+ const mesh=new T.Mesh(geometry,material);mesh.position.set(originX,0,originY);mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.naturalWater=true;mesh.userData.waterPlaneBounds=planeBounds;mesh.raycast=()=>{};
  return mesh;
 }
 
@@ -80,13 +86,14 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
  m.addEventListener('dispose',()=>normalTexture.dispose());
  m.onBeforeCompile=shader=>{
   tactical?.(shader,false);Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal;\n'+shader.vertexShader;
+  shader.vertexShader='attribute float oceanDepth; varying float oceanBathymetry; varying vec2 oceanLocal; varying float oceanSurfaceLevel;\n'+shader.vertexShader;
   shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>',`#include <worldpos_vertex>
    vec2 anchor=floor(modelMatrix[3].xz/1000.)*1000.;
    oceanLocal=(modelMatrix[3].xz-anchor)+(mat3(modelMatrix)*transformed).xz;
    oceanBathymetry=oceanDepth;
+   oceanSurfaceLevel=(modelMatrix*vec4(transformed,1.)).y;
   `);
-  shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry;
+  shader.fragmentShader=`varying vec2 oceanLocal; varying float oceanBathymetry; varying float oceanSurfaceLevel;
    uniform float oceanTime,oceanWind,oceanDay,oceanReflection,oceanSSRMask; uniform vec3 oceanDeep,oceanShallow,oceanFoam,oceanZenith,oceanHorizon; uniform sampler2D oceanNormals;
   `+shader.fragmentShader;
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -131,8 +138,8 @@ export function createNaturalOceanMaterial(time={value:0},tactical=null){
   `);
   // The opaque water writes a private coverage tag only into the SSR source target.
   // The final display pass always restores opaque alpha.
-  shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5)gl_FragColor.a=0.;`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>\n   if(oceanSSRMask>.5){gl_FragColor.a=abs(oceanSurfaceLevel-${NATURAL_WATER_LEVELS[0].toFixed(3)})<.02?0.:abs(oceanSurfaceLevel-${NATURAL_WATER_LEVELS[1].toFixed(3)})<.02?.25:1.;}`);
   shader.fragmentShader=shader.fragmentShader.replace('gridLine*tacticalGrid*0.35','0.0');
  };
- m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v5';return m;
+ m.customProgramCacheKey=()=> 'brumes-ocean-calm-v4-screen-reflection-v6';return m;
 }

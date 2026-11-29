@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import {BIOMES,normalizeGeneration,createTerrainGenerator,sampleGeneratedTerrain,naturalTerrainAt,generatedGroundValue,terrainSurfaceValue} from '../dist/terrain-generator.mjs';
-import {classifyBiome} from '../dist/terrain-biomes.mjs';
+import {classifyBiome,INLAND_WATER_LEVEL} from '../dist/terrain-biomes.mjs';
 import {biomeVegetationSites} from '../dist/biome-vegetation.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {horizonPlan} from '../dist/horizon-lod.mjs';
@@ -26,7 +26,7 @@ for(let j=-10000;j<=10000;j+=160)for(let i=-10000;i<=10000;i+=160){
  assert(BIOMES[p.biome],p.biome);found.add(p.biome);materials.add(p.material);
  assert(Number.isInteger(p.height*2)&&p.height>=-128&&p.height<=256);
  assert(p.temperature>=0&&p.temperature<=1&&p.humidity>=0&&p.humidity<=1&&p.erosion>=0&&p.erosion<=1);
- if(p.water!==null){wet++;waterKinds.add(p.waterKind);assert(p.height<p.water)}
+ if(p.water!==null){wet++;waterKinds.add(p.waterKind);assert(p.height<p.water);assert.equal(p.water,p.waterKind==='ocean'?0:INLAND_WATER_LEVEL)}
  high=Math.max(high,p.height);deep=Math.min(deep,p.height);
 }
 assert(found.size>=25,JSON.stringify([...found]));assert(materials.size>=4);

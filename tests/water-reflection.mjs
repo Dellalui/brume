@@ -16,3 +16,7 @@ assert.deepEqual(water.reflectionPixelBudget(0,0,'balanced'),{w:0,h:0,count:0});
 assert.deepEqual(water.reflectionPixelBudget(1920,1080,'off'),{w:0,h:0,count:0});
 assert.equal(water.reflectionSurface(water.WATER_REFLECTION_PROFILES.extreme,'crisp').distortion,0);
 console.log('PASS: bounded screen-projection budgets, migrated preferences and no secondary world camera.');
+
+assert.deepEqual(water.NATURAL_WATER_LEVELS,[.002,6.002]);
+assert.equal(water.naturalWaterPlaneIndex(6.002),1);assert.equal(water.naturalWaterPlaneIndex(.002),0);assert.equal(water.naturalWaterPlaneIndex(3),-1);
+const two=water.reflectionPixelBudget(2472,1239,'extreme',2048,2);assert(two.count*2<=water.reflectionPixelBudget(2472,1239,'extreme').count);
