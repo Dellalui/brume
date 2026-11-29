@@ -744,7 +744,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   lastShadowRefresh=performance.now();requestShadow(sun,pacedShadows,shadowNow);requestShadow(farSun,pacedShadows,shadowNow);for(const l of pointLights)requestShadow(l,pacedShadows,shadowNow);
   shadowDirty=false;if(!pacedShadows)localShadows.clear();
  }
- if(!immediateShadowThisFrame&&(!shadowDirty||pacedShadows)){
+ if(pacedShadows?!immediateShadowThisFrame:!shadowDirty){
   const uploading=publishedReliefThisFrame||pendingReliefUploads.length>0||surfacePreflight.stats().surfacePreflightFrameSectors>0;
   const light=localShadows.take(shadowNow,uploading);
   if(light){light.shadow.needsUpdate=true;gpu.shadowMap.needsUpdate=true}

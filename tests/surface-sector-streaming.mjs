@@ -30,7 +30,7 @@ surface.dispose();distant.dispose();assert.equal(parent.children.length,0);floor
 const world=W.newInfiniteMap('v5-sector-stream','Streaming');W.prepareBlocks(world);const spawn=W.mapSpawn(world);
 world.terrainGenerator=normalizeGeneration({version:5,seed:'sector-stream',vegetation:0,originX:spawn.x,originY:spawn.y});
 world.camera.mode='fly';world.camera.fly={x:spawn.x+8,y:W.groundAt(world,spawn.x,spawn.y)+20,z:spawn.y+8};
-const {r}=fixture(),opts={map:world,mode:'mj',selection:null,images:new Map(),lights:W.buildLights(world),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'16',lod:'1',shadowDistance:'near'}};
+let shadowTime=0;const {r,gpu}=fixture(undefined,{shadowClock:()=>shadowTime}),opts={map:world,mode:'mj',selection:null,images:new Map(),lights:W.buildLights(world),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],localVideo:{horizon:'16',lod:'1',shadowDistance:'near'}};
 r.render(opts);
 const old=new Map(r.debug().nearSurfaces),farOld=new Set(r.debug().horizon.children.filter(m=>m.userData.horizonGround));assert(old.size>1&&farOld.size>1);
 world.camera.fly.x+=16;r.render(opts);
@@ -40,5 +40,13 @@ assert(r.stats().horizonSectorReuses>0,'unchanged horizon sector retained');
 const stats=r.stats(),oldNear=new Map(next);
 world.camera.angle+=1;r.render(opts);assert.equal(r.stats().nearSectorBuilds,stats.nearSectorBuilds);assert.equal(r.stats().horizonSectorBuilds,stats.horizonSectorBuilds);
 assert([...oldNear].every(([k,e])=>r.debug().nearSurfaces.get(k)===e));
+// Test the steady-state queue with resident shadow textures.
+opts.localVideo.shadowDistance='visible';r.render(opts);
+const sun=r.debug().sun,farSun=r.debug().farSun;assert(sun.castShadow&&farSun.castShadow);
+for(const light of [sun,farSun]){light.shadow.map={dispose(){}};light.shadow.needsUpdate=false}
+gpu.shadowMap.needsUpdate=false;shadowTime=100;world.camera.fly.x+=32;r.render(opts);
+assert.equal([sun,farSun].filter(l=>l.shadow.needsUpdate).length,1,'only one cached solar shadow per frame');
+for(const light of [sun,farSun])light.shadow.needsUpdate=false;gpu.shadowMap.needsUpdate=false;shadowTime=150;r.render(opts);
+assert.equal([sun,farSun].filter(l=>l.shadow.needsUpdate).length,1,'remaining solar shadow serviced next frame');
 r.dispose();
 console.log('PASS: V5 sector geometry, picking, oriented walls, partial replacement and stable camera rotation.');

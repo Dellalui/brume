@@ -10,7 +10,7 @@ export function createSurfacePreflight(gpu){
  function warm(meshes){
   if(disabled||!meshes.length)return false;
   const start=performance.now(),arrays=new Set(),states=[],ranges=new Map();
-  let previous=null,face=0,mip=0,oldShadow,oldXR,changedTarget=false;
+  let previous=null,face=0,mip=0,oldShadow=gpu.shadowMap?.needsUpdate,oldXR=gpu.xr?.enabled,changedTarget=false;
   try{
    if(!target){
     target=new T.WebGLRenderTarget(1,1,{depthBuffer:false,stencilBuffer:false});
@@ -40,7 +40,7 @@ export function createSurfacePreflight(gpu){
     scene.remove(mesh);mesh.material=material;if(mesh.isInstancedMesh)mesh.count=count;mesh.visible=visible;mesh.frustumCulled=frustumCulled;mesh.layers.mask=layers;
    }
    for(const [g,r]of ranges)g.setDrawRange(r.start,r.count);
-   if(changedTarget)gpu.setRenderTarget(previous,face,mip);
+   if(changedTarget)try{gpu.setRenderTarget(previous,face,mip)}catch{disabled=true;failures++}
    if(gpu.shadowMap)gpu.shadowMap.needsUpdate=oldShadow;
    if(gpu.xr&&oldXR!==undefined)gpu.xr.enabled=oldXR;
    frameMs+=performance.now()-start;
