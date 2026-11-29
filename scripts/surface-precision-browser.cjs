@@ -517,6 +517,30 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const result={legacyDifferent:diff(oldA.px,oldB.px),different:diff(a.px,b.px),stats:a.stats,draws:a.draws,zeroStats:zero.stats,zeroDraws:zero.draws,error:gpu.getContext().getError()};
     gpu.setRenderTarget(target);rt.dispose();geometry.dispose();lower.geometry.dispose();groundGeo.dispose();groundMat.dispose();pass.dispose();water.dispose();return result;
    })();
+   // Foreground translucent VFX must survive the late water capture, while
+   // water and opaque terrain continue to occlude fragments behind them.
+   const throwWater=await (async()=>{
+    const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
+    const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
+    const water=createNaturalOceanMaterial(),pass=createScreenWaterPass(water),world=new T.Scene(),waterGroup=new T.Group(),effects=new T.Group(),nested=new T.Group();
+    world.background=new T.Color(0x224466);world.add(waterGroup,effects,new T.AmbientLight(0xffffff,1));effects.add(nested);
+    const surface=naturalWaterMesh([{x:-3,y:-3,w:6,d:6,height:-3,water:0}],0,0,water);waterGroup.add(surface);
+    const geo=new T.PlaneGeometry(1,1),mat=new T.MeshBasicMaterial({color:0xff2200,transparent:true,opacity:.85,depthTest:true,depthWrite:false}),wallMat=new T.MeshBasicMaterial({color:0x2266dd});
+    const plane=(material,x,y)=>{const m=new T.Mesh(geo,material);m.rotation.x=-Math.PI/2;m.position.set(x,y,0);return m;};
+    const front=plane(mat,-1,1),back=plane(mat,1,-1),wall=plane(wallMat,-1,2);nested.add(front,back);world.add(wall);wall.visible=false;
+    const cam=new T.OrthographicCamera(-3,3,3,-3,.1,20);cam.position.set(0,8,0);cam.up.set(0,0,-1);cam.lookAt(0,0,0);cam.updateMatrixWorld();
+    const order=[];surface.onBeforeRender=()=>order.push('water');front.onBeforeRender=()=>order.push('front');back.onBeforeRender=()=>order.push('back');
+    const sample=x=>{const p=new T.Vector3(x,0,0).project(cam),px=new Uint8Array(4);gpu.readRenderTargetPixels(target,Math.floor((p.x*.5+.5)*256),Math.floor((p.y*.5+.5)*256),1,1,px);return Array.from(px);};
+    const draw=()=>{order.length=0;gpu.setRenderTarget(target);pass.render(gpu,world,cam,{mode:'off',waterGroups:[waterGroup],foregroundEffects:[effects]});return {front:sample(-1),back:sample(1),order:[...order],copies:pass.stats().waterTransmissionCopies};};
+    const delta=(a,b)=>a.slice(0,3).reduce((n,v,i)=>n+Math.abs(v-b[i]),0);
+    front.visible=back.visible=false;const baseline=draw();
+    front.visible=back.visible=true;const visible=draw();
+    wall.visible=true;front.visible=false;const wallBefore=draw();front.visible=true;const wallAfter=draw();
+    const result={foreground:delta(visible.front,baseline.front),submerged:delta(visible.back,baseline.back),occluded:delta(wallAfter.front,wallBefore.front),order:visible.order,copies:visible.copies,restored:effects.renderOrder===0&&nested.renderOrder===0};
+    pass.dispose();water.dispose();surface.geometry.dispose();geo.dispose();mat.dispose();wallMat.dispose();
+    if(result.copies!==1||result.foreground<30||result.submerged>3||result.occluded>3||result.order.indexOf('water')<0||result.order.indexOf('front')<=result.order.indexOf('water')||result.order.indexOf('back')<=result.order.indexOf('water')||!result.restored)throw Error('Water/impact depth regression: '+JSON.stringify(result));
+    return result;
+   })();
    const productionWater=await (async()=>{
     const {createNaturalOceanMaterial,naturalWaterMesh}=await import('/dist/natural-water.mjs');
     const {createScreenWaterPass}=await import('/dist/water-screen-reflection.mjs');
@@ -605,7 +629,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     w.onerror=e=>{w.terminate();reject(Error(e.message))};w.postMessage({id:1,map,region:{origin:{x,y},chunks:[Math.floor(x/16)+','+Math.floor(y/16)]},radius:128,quality:'1'});
    });
    const glError=gpu.getContext().getError();gpu.setRenderTarget(null);target.dispose();mat.dispose();tex.dispose();lib.dispose();gpu.dispose();
-   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,waterlineCoverage,plainWaterOrder,productionWater,workerPlan,glError};
+   return {repeated,seams,walls,cascades,foliageFade,canopyMetrics,forestClusterMetrics,blockMergeMetrics,terrainMergeMetrics,terrainOcclusionMetrics,photoMetrics,photoSeams,atlasMetrics,craterPixels,cloudMetrics,presetMetrics,generationMetrics,reflectionMetrics,ssrMetrics,sourceCoverage,waterlineCoverage,plainWaterOrder,throwWater,productionWater,workerPlan,glError};
   });
   assert.equal(metrics.glError,0,JSON.stringify(errors));assert.equal(metrics.workerPlan,true);
   for(const a of [...metrics.repeated,...metrics.seams]){assert(a.mean<2.5&&a.large<.025,JSON.stringify(a));}
@@ -643,6 +667,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   const reflection=metrics.reflectionMetrics;assert(reflection.brightness.every((v,i,a)=>i===0||v>a[i-1]),JSON.stringify(reflection));assert.equal(new Set(reflection.programs).size,1,JSON.stringify(reflection));
   const cov=metrics.sourceCoverage;assert(cov.above.top>100&&cov.above.nonreflect>100&&cov.below.top===0&&cov.below.nonreflect>100,JSON.stringify(cov));console.log('PASS: real WebGL2 source reflection coverage '+JSON.stringify(cov));
    const line=metrics.waterlineCoverage;assert(line.before>100&&line.modes.every(m=>m.red>=250),JSON.stringify(line));console.log('PASS: real WebGL2 solid waterline tops stay dry '+JSON.stringify(line));
+   console.log('PASS: water/impact foreground and occlusion '+JSON.stringify(metrics.throwWater));
    const plainOrder=metrics.plainWaterOrder;
    assert(plainOrder.legacyDifferent>100&&plainOrder.different<=2&&plainOrder.draws===1&&plainOrder.zeroDraws===1&&plainOrder.error===0,JSON.stringify(plainOrder));
    for(const stats of [plainOrder.stats,plainOrder.zeroStats])assert(stats.waterTransmissionCopies===1&&stats.waterSSRWorldRenders===1&&stats.waterSSRSteps===0&&stats.waterMirrorPasses===0&&stats.waterSSPRPasses===0&&stats.waterTransmissionComposite===1,JSON.stringify(stats));

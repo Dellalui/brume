@@ -1,3 +1,4 @@
+import {withWaterForegroundGroups} from './water-render-order.mjs';
 import {reflectedWaterCamera,reflectionViewTransform} from './water-planar-reflection.mjs';
 import {configureNaturalWaterRendering} from './natural-water.mjs';
 import * as T from './vendor/three.module.min.js';
@@ -321,7 +322,7 @@ export function createScreenWaterPass(water){
  function releaseMirror(i){mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
  function releaseMirrors(){releaseMirror(0);releaseMirror(1);uniforms.mirrorPlanes.value.set(0,0);}
  function release(){releaseProjection();releaseMirrors();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
- function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null}={}){
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,foregroundEffects=[]}={}){
   worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;transmissionComposite=0;
   mode=normalizeWaterDecor(mode);const immersed=!!medium&&medium.density>0;
   let transmissionOnly=!immersed&&(mode==='off'||ocean.oceanReflection.value<=0);
@@ -431,7 +432,11 @@ export function createScreenWaterPass(water){
      renderer.copyFramebufferToTexture(backgroundCopy);transmissionCopies=1;ocean.oceanSceneReady.value=1;
     }
    };
-   ocean.oceanSSRMask.value=immersed||transmissionOnly?0:1;gpu.autoClear=true;gpu.setRenderTarget(target);gpu.render(world,main);worldRenders=1;
+   ocean.oceanSSRMask.value=immersed||transmissionOnly?0:1;gpu.autoClear=true;gpu.setRenderTarget(target);
+   // Water writes the surface depth. Draw thrown VFX afterwards so only
+   // fragments actually in front can blend; never disable depth testing.
+   if(capture&&foregroundEffects.length)withWaterForegroundGroups(foregroundEffects,()=>gpu.render(world,main));else gpu.render(world,main);
+   worldRenders=1;
    water.onBeforeRender=oldWaterHook;ocean.oceanSceneReady.value=0;ocean.oceanSSRMask.value=0;
    if(project){
     pointGeometry.instanceCount=budget.count;pointUniforms.projectionSize.value.set(budget.w,budget.h);
