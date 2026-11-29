@@ -42,7 +42,7 @@ export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performan
   for(const [k,v]of Object.entries(stats)){if(finite(v))counters[k]=v;else if(typeof v==='boolean')counters[k]=Number(v)}
   for(const [k,v]of Object.entries(stats.phaseMs||{}))if(finite(v)&&v>=0)phases[k]=v;
   if(last)for(const k of eventKeys){const v=counters[k],old=last.counters[k];if(finite(v)&&finite(old)&&v>old)delta[k]=v-old}
-  const f={now,cpu,interval,gpu:null,gpuShadows:null,frame:finite(stats.profileFrame)?stats.profileFrame:null,counters,phases,delta,context:{objects:finite(context.objects)?context.objects:null,forestAdded:finite(context.forestAdded)?context.forestAdded:0,version:finite(context.version)?context.version:null,mode:typeof context.mode==='string'?context.mode:null}};
+  const f={now,cpu,interval,gpu:null,gpuShadows:null,frame:finite(stats.profileFrame)?stats.profileFrame:null,counters,phases,delta,context:{objects:finite(context.objects)?context.objects:null,forestAdded:finite(context.forestAdded)?context.forestAdded:0,version:finite(context.version)?context.version:null,mode:typeof context.mode==='string'?context.mode:null,forestLOD:typeof context.forestLOD==='string'?context.forestLOD:null}};
   if(size===limit){const old=ring[head];if(old.frame!==null&&byFrame.get(old.frame)===old)byFrame.delete(old.frame)}else size++;
   ring[head]=f;head=(head+1)%limit;if(f.frame!==null)byFrame.set(f.frame,f);last=f;revision++;return f;
  }
