@@ -2,8 +2,8 @@ import * as T from './vendor/three.module.min.js';
 import {liquidVertexStyle} from './liquid-style.mjs';
 // Natural water shares the editable water block's shader and vertex style.
 // Oceans are implicit surfaces rather than millions of flowing sources.
-export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clippedDepths=[],depthAt=null){
- const positions=Array.from(clipped),depths=clippedDepths.length===positions.length/3?Array.from(clippedDepths):new Array(positions.length/3).fill(4),rows=new Map(),merged=[];
+export function mergeNaturalWaterRects(rects){
+ const rows=new Map(),merged=[];
  for(const r of rects){
   if(!Number.isFinite(r.water)||r.water<=r.height)continue;
   for(let y=r.y;y<r.y+r.d;y++){const k=y+'|'+r.water;let list=rows.get(k);if(!list)rows.set(k,list=[]);list.push([r.x,r.x+r.w]);}
@@ -14,6 +14,10 @@ export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clipp
   function emit(){if(!span)return;const k=span.join(',')+'|'+level,prior=previous.get(k);if(prior&&prior.y+prior.d===y)prior.d++;else{const r={x:span[0],y,w:span[1]-span[0],d:1,water:level};merged.push(r);previous.set(k,r)}}
   for(const pair of intervals){if(span&&pair[0]<=span[1])span[1]=Math.max(span[1],pair[1]);else{emit();span=pair.slice()}}emit();
  }
+ return merged;
+}
+export function naturalWaterMesh(rects,originX,originY,material,clipped=[],clippedDepths=[],depthAt=null){
+ const positions=Array.from(clipped),depths=clippedDepths.length===positions.length/3?Array.from(clippedDepths):new Array(positions.length/3).fill(4),merged=mergeNaturalWaterRects(rects);
  for(const r of merged){const x=r.x-originX,z=r.y-originY,a=x+r.w,b=z+r.d,h=r.water+.002;positions.push(x,h,z,x,h,b,a,h,b,x,h,z,a,h,b,a,h,z);for(const [u,v]of [[x,z],[x,b],[a,b],[x,z],[a,b],[a,z]])depths.push(depthAt?Math.max(-1,Math.min(12,r.water+depthAt(u+originX,v+originY))):4);}
  if(!positions.length)return null;
  const geometry=new T.BufferGeometry(),count=positions.length/3,normals=new Float32Array(positions.length),style=liquidVertexStyle('water');
