@@ -4,6 +4,7 @@ import {capture,materialize} from '../dist/history.mjs';
 import {partition,assemble,createWorldStorage,equalStorageValue} from '../dist/world-storage.mjs';
 import {createWorkerWorldStorage} from '../dist/world-save-client.mjs';
 import {createSaveReceiver} from '../dist/snapshot-delta.mjs';
+import {SAVE_CODEC} from '../dist/compact-save.mjs';
 import {createForestSaveJournal,forestSaveStamp} from '../dist/forest-save-journal.mjs';
 import * as W from '../dist/world.mjs';
 const renamed={a:1,b:2};capture(renamed);delete renamed.a;renamed.c=3;assert.deepEqual(capture(renamed),{b:2,c:3});
@@ -63,10 +64,17 @@ journal.clear();const claimStamp=forestSaveStamp(cm);cm.naturalForest['0,0']=tru
 await client.save(workerWorld);assert.deepEqual(await client.load(),workerWorld,'full save after patch remains exact');
 cm.objects=cm.objects.slice();assert.equal(journal.canPatch(cm),false,'array replacement invalidates partial save');
 await client.save(workerWorld);const fullCount=client.stats().fullSends;cm.camera.angle+=.125;cm.objects[0].name='delta change';await client.save(workerWorld);assert.equal(sent.at(-1).op,'delta');assert.equal(client.stats().fullSends,fullCount);assert.deepEqual(await workerStore.load(),workerWorld);assert(JSON.stringify(sent.at(-1)).length<JSON.stringify(workerWorld).length,'delta transport sends less than full snapshot');
+const packedTree={...W.newObject('tree',8,8,'packed-test'),naturalTreeSite:'8,8',treeGraph:[[0,0,0,.2,-1,'round'],[1.2345,-.2345,3.4567,.091234567890123,0,'broken'],[0,0,-.5,.04,0,'taper','root']]};cm.objects.push(packedTree);await client.save(workerWorld);assert.equal(sent.at(-1).codec,SAVE_CODEC);assert(client.stats().packedGraphs>0);assert.deepEqual(await workerStore.load(),workerWorld);
+const baselineFulls=client.stats().fullSends;cm.camera.angle+=.125;await client.saveCamera(cm.id,cm.camera);cm.camera.angle+=.125;await client.save(workerWorld);assert.equal(sent.at(-1).op,'delta','camera checkpoints preserve acknowledged transport baseline');assert.equal(client.stats().fullSends,baselineFulls);assert.deepEqual(await workerStore.load(),workerWorld);
+const stamp=forestSaveStamp(cm);const claimJournal=createForestSaveJournal();cm.naturalForest['1,0']=true;cm.forestRevision++;assert(claimJournal.record(cm,stamp,cm.objects,{changed:true,added:0,changedChunks:['1,0']}));await client.saveForest(cm.id,claimJournal.patch(cm));cm.camera.angle+=.25;await client.save(workerWorld);assert.equal(sent.at(-1).op,'delta','forest checkpoints preserve acknowledged transport baseline');assert.deepEqual(await workerStore.load(),workerWorld);
 await receive({op:'load'});cm.camera.angle+=.125;await client.save(workerWorld);assert.equal(client.stats().deltaFallbacks,1,'expired worker baseline falls back to exact full save');assert.deepEqual(await workerStore.load(),workerWorld);
 const broken=createWorkerWorldStorage(db2,{factory:()=>({postMessage(){},terminate(){this.dead=true}})});
 const fallback=createWorkerWorldStorage(db2,{factory:()=>{throw Error('unsupported')}});
 assert.deepEqual(await fallback.load(),workerWorld);assert(fallback.stats().fallback);
 const errorPromise=broken.save(workerWorld);const errorCheck=assert.rejects(errorPromise,/Storage disposed/);broken.dispose();await errorCheck;
+// A worker crash during a delta must never persist the packed transport format.
+const db3=new IDBFactory(),store3=createWorldStorage(db3,{detached:true}),receive3=createSaveReceiver(store3);
+const unstable={postMessage(message){const m=structuredClone(message);queueMicrotask(async()=>{if(m.op==='delta'){this.onerror({message:'worker crash',preventDefault(){}});return;}try{this.onmessage({data:{id:m.id,result:await receive3(m)}});}catch(error){this.onmessage({data:{id:m.id,error:String(error)}});}});},terminate(){}};
+const recovering=createWorkerWorldStorage(db3,{factory:()=>unstable});await recovering.save(workerWorld);cm.camera.angle+=.5;await recovering.save(workerWorld);assert(recovering.stats().fallback);assert.deepEqual(await createWorldStorage(db3).load(),workerWorld,'fallback must decode binary graphs before persistence');recovering.dispose();
 client.dispose();assert(fake.dead);
 console.log('PASS: worker snapshot ordering, value-based sparse writes and fallback.');

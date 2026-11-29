@@ -1,3 +1,4 @@
+import {SAVE_CODEC,createCompactSaveCodec} from './compact-save.mjs';
 // Immutable history snapshots share unchanged branches. Transport only
 // changes, including sparse deletes and reorderings of ID-keyed arrays.
 // A missing baseline is never silently interpreted as an empty world.
@@ -11,7 +12,7 @@ function idArray(a){
 }
 export function snapshotDelta(before,after){
  if(Object.is(before,after))return null;
- if(!object(before)||!object(after)||Array.isArray(before)!==Array.isArray(after))return {kind:'replace',value:after};
+ if(!object(before)||!object(after)||before instanceof ArrayBuffer||after instanceof ArrayBuffer||ArrayBuffer.isView(before)||ArrayBuffer.isView(after)||Array.isArray(before)!==Array.isArray(after))return {kind:'replace',value:after};
  const array=Array.isArray(after);
  if(array&&(before.length!==after.length||before.some((o,i)=>typeof o?.id==='string'&&o.id!==after[i]?.id))){
   const old=idArray(before),next=idArray(after);
@@ -38,18 +39,21 @@ export function applySnapshotDelta(before,delta){
  if(delta.kind==='array')next.length=delta.length;return next;
 }
 export function createSaveReceiver(storage){
- let baseline=null,id=null;
+ let baseline=null,id=null,codec=null;
+ const decoder=createCompactSaveCodec({decode:true});
  return async function receive(message){
   const {op,world,mapId,camera,patch}=message;
   if(op==='save'||op==='delta'){
    let next;
-   if(op==='delta'){if(id===null||message.baseId!==id)throw Error('Snapshot baseline expired');next=applySnapshotDelta(baseline,message.delta);}
+   if(op==='delta'){if(id===null||message.baseId!==id||(message.codec??null)!==codec)throw Error('Snapshot baseline expired');next=applySnapshotDelta(baseline,message.delta);}
    else next=world;
-   baseline=null;id=null;
-   const result=await storage.save(next);baseline=next;id=message.id;return result;
+   baseline=null;id=null;codec=null;
+   if(message.codec!=null&&message.codec!==SAVE_CODEC)throw Error('Unknown save codec');
+   const result=await storage.save(message.codec===SAVE_CODEC?decoder.transform(next):next);baseline=next;id=message.id;codec=message.codec??null;return result;
   }
-  baseline=null;id=null;
-  if(op==='load')return storage.load();
+  // These checkpoints do not alter the last acknowledged transport
+  // snapshot. Future deltas still reconstruct a complete current world.
+  if(op==='load'){baseline=null;id=null;codec=null;return storage.load();}
   if(op==='camera')return storage.saveCamera(mapId,camera);
   if(op==='forest')return storage.saveForest(mapId,patch);
   throw Error('Unknown storage operation');
