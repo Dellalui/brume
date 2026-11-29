@@ -219,22 +219,22 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    wood=new T.CylinderGeometry(Math.max(.04,root[3]*.38),Math.max(.06,root[3]),top,4,1,true);
    wood.translate(root[0],top/2,root[1]);
   }else{
-   const crown=splitTreeRoots(tree.treeGraph).graph,graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
-   wood=unifiedTreeGeometry(T,graph,level==='high'?'high':'low');
+   const crown=level==='max'?tree.treeGraph:splitTreeRoots(tree.treeGraph).graph,graph=far?distantTreeGraph(crown,level==='far'?26:14):crown;
+   wood=unifiedTreeGeometry(T,graph,level==='high'||level==='max'?'high':'low');
   }
-  const leaves=impostor?canopyImpostorGeometry(T,clusters,config,level==='extreme'?2:level==='horizon'?4:8):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level);
+  const leaves=impostor?canopyImpostorGeometry(T,clusters,config,level==='extreme'?2:level==='horizon'?4:8):foliageGeometry(T,clusters,config,far?(level==='far'?'forest-far':'forest-distant'):level==='max'?'high':level);
   const result={key:recipe.key+':'+level,level,wood,leaves,woodMaterials:wood?woodMaterialsFor(config.material):null,leaf:leavesFor(config,impostor),triangles:triangles(wood)+triangles(leaves)};
   entry.levels.set(level,result);return result;
  }
  function clear(){for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1}
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal'){
-  quality=horizon?normalizeForestLOD(quality===true?'extreme':quality):'normal';
-  const extreme=quality==='extreme',fixed=extreme||quality==='low';
-  if(horizon)signature+='|forest:'+quality;
-  if(quality==='off'){const changed=meshes.length>0;clear();return changed;}
+  quality=normalizeForestLOD(quality===true?'extreme':quality);
+  if(!horizon&&quality!=='max')quality='normal';
+  const extreme=quality==='extreme',full=quality==='max',fixed=extreme||quality==='low'||full;
+  signature+='|forest:'+quality;
   if(signature===key&&previousMap===map)return syncClaims(map);clear();key=signature;previousMap=map;claimRevision=map.forestRevision||0;
   const sites=sortSites(candidates?filterBiomeVegetationSites(map,candidates,origin,radius,maxSites,horizon):biomeVegetationSites(map,rects,origin,radius,maxSites,horizon),origin);
-  const budget=(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
+  const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map(),dummy=new T.Object3D(),colors=new Map();
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
    const c=Math.cos(s.angle),si=Math.sin(s.angle);
@@ -248,7 +248,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const s of sites){
    const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
-    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,extreme?'extreme':horizon?'horizon':'distant');
+    const tier=horizon?horizonForestTier(s,origin,quality):null,template=model(recipe,full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
     if(triangleCount+template.triangles>coverageBudget)continue;
@@ -258,7 +258,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     const cost=triangles(simpleGeometries.cactus)*3;if(triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;shape(s,'cactus',0,0,1.0*k,.42,2,.42,'#6a9251');shape(s,'cactus',.4*k,0,1.05*k,.36,.30,.32,'#759b58');shape(s,'cactus',.58*k,0,1.36*k,.32,.88,.32,'#759b58');
    }else if(s.kind==='reeds'){
-    const cost=triangles(simpleGeometries.stem)*3;if(horizon&&dist>180||triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
+    const cost=triangles(simpleGeometries.stem)*3;if(!full&&horizon&&dist>180||triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
@@ -306,7 +306,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     const s=list[i];dummy.position.set(s.x-origin.x,s.z,s.y-origin.y);dummy.scale.setScalar(s.scale);dummy.rotation.set(0,-s.angle,0);dummy.updateMatrix();
     wood?.setMatrixAt(i,dummy.matrix);
     if(foliage){
-     const widen=horizon?s.coverageScale||1:1;
+     const widen=horizon&&!full?s.coverageScale||1:1;
      dummy.scale.set(s.scale*widen,s.scale,s.scale*widen);dummy.updateMatrix();foliage.setMatrixAt(i,dummy.matrix);
     }
    }
