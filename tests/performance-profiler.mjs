@@ -27,6 +27,13 @@ trace.pause(true);trace.record(920,2,stats(6,5,1));assert.equal(trace.frames().a
 trace.pause(false);trace.record(940,2,stats(7,5,1));assert.equal(trace.frames().at(-1).interval,null);
 trace.configure(false);const retained=trace.count();assert(retained>0);assert.equal(trace.record(960,2),undefined);assert.equal(trace.count(),retained);assert.equal(trace.report().frames.length,retained);trace.configure(true);trace.record(1000,4,stats(8,6,2));assert.equal(trace.frames().at(-1).interval,null);trace.configure(false);trace.reset();assert.equal(trace.frames().length,0);assert.equal(trace.events().length,0);
 assert.equal(trace.record(1020,2),undefined);assert.equal(summarizeFrames([]).fps,null);
+// Long CPU stalls must count as frames; an equally long idle gap must not.
+const stalls=createPerformanceTrace({observe:null});stalls.configure(true);
+stalls.record(100,4);stalls.record(1550,1450);stalls.record(1566,4);stalls.record(2500,3);
+assert.equal(stalls.frames()[1].interval,1450);
+assert.equal(stalls.frames()[3].interval,null);
+assert.equal(stalls.report().summary.worst,1450);
+assert(stalls.report().summary.fps<2);
 let calls=0,deleted=0,read=0,active=null,disjoint=false,qs=[];
 const ext={TIME_ELAPSED_EXT:35007,GPU_DISJOINT_EXT:36795};
 const gl={QUERY_RESULT_AVAILABLE:1,QUERY_RESULT:2,getExtension(name){calls++;assert.equal(name,'EXT_disjoint_timer_query_webgl2');return ext},createQuery(){const q={ready:false,ns:8000000};qs.push(q);return q},deleteQuery(q){assert(!q.deleted);q.deleted=true;deleted++},beginQuery(target,q){assert.equal(target,ext.TIME_ELAPSED_EXT);assert.equal(active,null);active=q},endQuery(){assert(active);active=null},getParameter(p){assert.equal(p,ext.GPU_DISJOINT_EXT);return disjoint},getQueryParameter(q,p){if(p===1)return q.ready;assert(q.ready,'never request unready GPU result');read++;return q.ns}};
