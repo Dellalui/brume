@@ -75,4 +75,19 @@ pendingLayer.rebuild([],opts,region);assert(pendingWorker.dead);
 pendingWorker.onmessage({data:{id:inFlight.id,protocol:inFlight.protocol,batch:batches[0]}});
 assert.equal(pendingLayer.advance(),false);assert.equal(pendingRoot.children.length,0);assert.equal(pendingLayer.stats().horizonFoliagePending,0);pendingLayer.dispose();
 
+
+const trackedOpts={map:{renderSettings:{far:80},buildRevision:1,forestBuildRevision:0},localVideo:{lod:'max',forestLOD:'extreme'}},trackedRoot=new T.Group(),tracked=createHorizonFoliage(trackedRoot);
+const moving=[tree('memo-a',100),tree('memo-b',350)];
+tracked.rebuild(moving,trackedOpts,region);
+const initialReads=tracked.stats().horizonFoliageSignatureReads,initialMesh=trackedRoot.children[0];
+assert.equal(initialReads,2);
+assert.equal(tracked.rebuild(moving.map(t=>({...t,dist:t.dist+16})),trackedOpts,shifted),false);
+assert.equal(tracked.stats().horizonFoliageSignatureReads,initialReads);
+assert.equal(tracked.stats().horizonFoliageSignatureHits,2);
+assert.equal(trackedRoot.children[0],initialMesh);
+trackedOpts.map.buildRevision++;
+moving[0].o.foliageMask=[1];
+assert(tracked.rebuild(moving,trackedOpts,region),'a structural foliage edit must be detected');
+assert.equal(tracked.stats().horizonFoliageSignatureReads,initialReads+2);
+tracked.dispose();
 console.log('PASS: transferable spatial foliage batches, one publication per frame, reuse, cancellation and cooperative fallback.');
