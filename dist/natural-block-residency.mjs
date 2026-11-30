@@ -17,7 +17,7 @@ function pristine(map,record,columns){
  for(let i=0;i<record.footprint.length;i+=2){
   const x=record.x+record.footprint[i],y=record.y+record.footprint[i+1],k=id(x,y),live=map.blocks?.[k]||{},expected=columns.get(k)||[];
   if(!W.activeCell(map,x,y)||map.ground?.[k]!==undefined||map.floor?.[k]!==undefined||Object.keys(live).length!==expected.length)return false;
-  for(const b of expected)if(live[b.z]!==b.material||W.blockSize(map,x,y,b.z)!==b.height||map.blockGroups?.[k+','+b.z]!=null||map.blockActivations?.[k+','+b.z]!==undefined)return false;
+  for(const b of expected)if(b.z<W.minBlockHeight(map)||b.z+b.height>W.maxBlockHeight(map)||live[b.z]!==b.material||W.blockSize(map,x,y,b.z)!==b.height||map.blockGroups?.[k+','+b.z]!=null||map.blockActivations?.[k+','+b.z]!==undefined)return false;
  }
  // Do not release supports beneath objects, actors or constructions, even
  // if none of the original voxels was explicitly edited.
@@ -53,7 +53,7 @@ export function releaseNaturalBlockTrees(map,centers,{radius=64,maxTrees=1,maxCh
   if(!pristine(map,r,columns)||!allowRelease(r.site,columns)){forget(s,k,true);continue;}
   // All checks finish before any mutation. A failed verification never
   // causes a partial eviction or a resurrected edited tree.
-  for(const list of columns.values())for(const b of list){if(W.setBlock(map,b.x,b.y,b.z,null))removedVoxels.push([b.x,b.y,b.z].join(','));}
+  for(const list of columns.values())for(const b of list){if(W.setBlock(map,b.x,b.y,b.z,null,b.height))removedVoxels.push([b.x,b.y,b.z].join(','));}
   const chunk=unclaim(r.site);if(chunk)changedChunks.add(chunk);
   forget(s,k);s.released++;removed++;
  }

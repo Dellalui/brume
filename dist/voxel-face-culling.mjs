@@ -44,6 +44,13 @@ export function createVoxelFaceCulling({maxIndexBytes=8*1024*1024,maxVariants=25
   if(byMask.has(mask)){const v=byMask.get(mask);if(v!==g){const e=lru.get(v);lru.delete(v);lru.set(v,e);}return v;}
   const idx=voxelDirectionalIndex(g,mask);
   if(!idx||idx.length===g.index.count){byMask.set(mask,g);return g;}
+  const required=idx.length*(g.attributes.position.count>65535?4:2);
+  if(required>maxIndexBytes||maxVariants<1)return g;
+  for(const [old,{g:owner,mask:oldMask}]of lru){if(lru.size<maxVariants&&indexBytes+required<=maxIndexBytes)break;if(active.some(([m])=>m.geometry===old))continue;removeVariant(owner,oldMask,old);}
+  if(lru.size>=maxVariants||indexBytes+required>maxIndexBytes)return g;
+  // Eviction can empty the current owner's mask map. Reattach it before
+  // publishing the new variant, with a fresh owner-dispose listener.
+  if(!variants.has(g)){variants.set(g,byMask);const fn=()=>{for(const [k,v]of [...byMask])removeVariant(g,k,v);};listeners.set(g,fn);g.addEventListener('dispose',fn);}
   const v=new T.BufferGeometry();for(const [k,a]of Object.entries(g.attributes))v.setAttribute(k,a);
   v.setIndex(idx);v.boundingBox=g.boundingBox;v.boundingSphere=g.boundingSphere;byMask.set(mask,v);lru.set(v,{g,mask});indexBytes+=v.index.array.byteLength;stats.voxelBackfaceVariants++;
   return v;

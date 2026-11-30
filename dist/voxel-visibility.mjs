@@ -24,14 +24,20 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
  function publish(m,indices){
   const old=cache.get(m),count=m.count;
   let e=old;
-  if(!e||e.geometry!==m.geometry||e.capacity<count){if(e)disposeEntry(e);const mesh=new T.InstancedMesh(m.geometry,m.material,count);mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;mesh.castShadow=false;mesh.raycast=()=>{};e={source:m,mesh,geometry:m.geometry,capacity:count,indices:[],version:-1};cache.set(m,e);cacheBytes+=count*64;}
+  if(!e||e.geometry!==m.geometry||e.capacity<count){if(e){cache.delete(m);disposeEntry(e);}
+   // Never evict a buffer used by this pass. If admission fails, draw the
+   // original mesh normally; memory pressure is not a visibility test.
+   if(count*64>maxCacheBytes)return false;
+   for(const [k,c]of cache){if(cacheBytes+count*64<=maxCacheBytes)break;if(active.includes(c))continue;cache.delete(k);disposeEntry(c);cacheEvictions++;}
+   if(cacheBytes+count*64>maxCacheBytes)return false;
+   const mesh=new T.InstancedMesh(m.geometry,m.material,count);mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;mesh.castShadow=false;mesh.raycast=()=>{};e={source:m,mesh,geometry:m.geometry,capacity:count,indices:[],version:-1};cache.set(m,e);cacheBytes+=count*64;}
   cache.delete(m);cache.set(m,e);
   const n=indices.length,mesh=e.mesh;
   if(e.version!==m.instanceMatrix.version||e.indices.length!==n||indices.some((v,i)=>v!==e.indices[i])){
    for(let i=0;i<n;i++){m.getMatrixAt(indices[i],local);mesh.setMatrixAt(i,local);}mesh.instanceMatrix.needsUpdate=true;e.indices=indices;e.version=m.instanceMatrix.version;stats.voxelVisibilityUploads++;
   }
   mesh.count=n;mesh.material=m.material;mesh.position.copy(m.position);mesh.quaternion.copy(m.quaternion);mesh.scale.copy(m.scale);mesh.matrix.copy(m.matrix);mesh.matrixAutoUpdate=m.matrixAutoUpdate;mesh.layers.mask=m.layers.mask;mesh.renderOrder=m.renderOrder;mesh.receiveShadow=m.receiveShadow;mesh.onBeforeRender=m.onBeforeRender;
-  active.push(e);m.visible=false;if(n)m.parent.add(mesh);
+  active.push(e);m.visible=false;if(n)m.parent.add(mesh);return true;
  }
  function begin(camera,roots,enabled=true){
   restore();trim();for(const k in stats)stats[k]=0;
@@ -92,7 +98,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
     if(!complete){stats.voxelVisibilityBudgetStops++;break;}
     // Do not upload a whole new matrix buffer to save just a few faces.
     if(!off&&!hidden||keep.length>0&&(off+hidden)*cost(m)<500)continue;
-    const saved=off+hidden;stats.voxelVisibilityFrustum+=off;stats.voxelVisibilityOccluded+=hidden;stats.voxelVisibilityTriangles+=saved*cost(m);stats.voxelVisibilityBatches++;publish(m,keep);
+    if(!publish(m,keep))continue;const saved=off+hidden;stats.voxelVisibilityFrustum+=off;stats.voxelVisibilityOccluded+=hidden;stats.voxelVisibilityTriangles+=saved*cost(m);stats.voxelVisibilityBatches++;
    }
   }catch(error){restore();stats.voxelVisibilityTriangles=stats.voxelVisibilityBatches=stats.voxelVisibilityFrustum=stats.voxelVisibilityOccluded=0;}
   finally{stats.voxelVisibilityMs=clock()-start;if(!stats.voxelVisibilityOccluded&&stats.voxelVisibilityTriangles<500000){if(++misses>=3)wait=Math.min(120,30*(misses-2));}else{misses=wait=0;}}

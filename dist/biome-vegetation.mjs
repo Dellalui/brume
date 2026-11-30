@@ -304,7 +304,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   if(!cached)yield;
   return result;
  }
- function clear(keepModels=false){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0;if(!keepModels)trimModels()}
+ function clear(keepModels=false){const hadWork=meshes.length>0||!!staged||previousMap!==null;cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0;if(!keepModels&&hadWork)trimModels()}
  function planSettings(quality,clusters,horizon,signature,map){
   if(usesBlockTrees(map))return {quality:'blocks',clusterMode:horizon?'128':'64',adaptive:false,signature:signature+'|block-trees:fixed|'+(horizon?'128':'64')};
   quality=normalizeForestLOD(quality===true?'extreme':quality);
