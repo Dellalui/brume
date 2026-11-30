@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {voxelTree,greedyTreeFaces} from '../dist/voxel-tree.mjs';
+const graph=[[0,0,.5,.2,-1,'round'],[0,0,3,.2,0,'round'],[1,0,4,.1,1,'round']];
+const clusters=[{x:0,y:0,z:4,rx:1.5,ry:1.5,rz:1.5}];
+const a=voxelTree(graph,clusters,{seed:42}),b=voxelTree(graph,clusters,{seed:42});
+assert.deepEqual(a,b);assert([...a.values()].some(c=>c.m===0));assert([...a.values()].some(c=>c.m===1));
+const faces=greedyTreeFaces(a);assert(faces.length*2<a.size*12);
+const box=new Map();for(let x=0;x<4;x++)for(let y=0;y<3;y++)for(let z=0;z<2;z++)box.set([x,y,z].join(','),{x,y,z,m:0});
+assert.equal(greedyTreeFaces(box).length,6);
+assert.equal(greedyTreeFaces(new Map()).length,0);
+console.log('PASS: deterministic voxel tree and greedy exposed faces.');
