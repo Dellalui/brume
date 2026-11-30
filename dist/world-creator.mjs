@@ -45,7 +45,8 @@ export function mountWorldCreator(doc){
   const debug=Object.fromEntries(debugKeys.filter(k=>!debugField(k).checked).map(k=>[k,false]));
   const key=JSON.stringify([input,d.x,d.y]);
   if(lastKey!==key){lastKey=key;lastGeneration=createTerrainGenerator(input,d.x,d.y);}
-  return Object.keys(debug).length?Object.freeze({...lastGeneration,debug:Object.freeze(debug)}):lastGeneration;
+  const treeMode=el('newWorldTreeMode')?.value==='organic'?'organic':'blocks';
+  return Object.freeze({...lastGeneration,treeMode,...(Object.keys(debug).length?{debug:Object.freeze(debug)}:{})});
  }
  function draw(){
   frame=0;const g=config();if(!g)return;
@@ -79,5 +80,5 @@ export function mountWorldCreator(doc){
  for(const k of debugKeys)debugField(k).onchange=refresh;
  el('newWorldDebugAll').onclick=()=>setDebug(true);el('newWorldDebugNone').onclick=()=>setDebug(false);
  el('newWorldReroll').onclick=()=>{randomSeed();refresh()};
- return {reset(){for(const k of debugKeys)debugField(k).checked=true;terrain.value='flat';preset.value=defaults.id;applyPreset();randomSeed();sky.value='natural';applySky();weather.value='fair';el('newWorldSkyEnabled').checked=true;lastKey='';refresh()},refresh,config,apply(map){return configureNewWorld(map,{generation:config(),appearance:{enabled:el('newWorldSkyEnabled').checked,weather:weather.value,zenith:el('newWorldZenith').value,horizon:el('newWorldHorizon').value,cloudColor:el('newWorldCloudColor').value}})}};
+ return {reset(){if(el('newWorldTreeMode'))el('newWorldTreeMode').value='blocks';for(const k of debugKeys)debugField(k).checked=true;terrain.value='flat';preset.value=defaults.id;applyPreset();randomSeed();sky.value='natural';applySky();weather.value='fair';el('newWorldSkyEnabled').checked=true;lastKey='';refresh()},refresh,config,apply(map){return configureNewWorld(map,{generation:config(),appearance:{enabled:el('newWorldSkyEnabled').checked,weather:weather.value,zenith:el('newWorldZenith').value,horizon:el('newWorldHorizon').value,cloudColor:el('newWorldCloudColor').value}})}};
 }

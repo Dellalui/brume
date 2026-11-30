@@ -8,6 +8,7 @@ import {seasonColor} from './environment.mjs';
 import {HORIZON_FOREST_SITE_LIMIT,createBiomeVegetation,createVegetationDependencyKey,biomeVegetationCandidates} from './biome-vegetation.mjs';
 import {normalizeForestLOD} from './render-detail.mjs';
 import {createHorizonFoliage} from './horizon-foliage.mjs';
+import {usesBlockTrees} from './voxel-tree.mjs';
 import {createFullTreeProxies} from './full-tree-proxies.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
@@ -100,7 +101,7 @@ function* farShapeSteps(map,region,radius,opts,woodCache,signatures){
  const ox=region.origin.x,oy=region.origin.y,groups=new Map(map.groups.map(g=>[g.id,g.visible])),fog=new Set(map.fog||[]),slice=opts.blockSlice??W.maxBlockHeight(map);
  const inRange=(x,y)=>Math.abs(x-ox)<=radius&&Math.abs(y-oy)<=radius;
  const visible=o=>o.visible!==false&&!o.secret&&(o.opacity??1)>.55&&groups.get(o.group)!==false&&W.levelOf(o)<=Math.max(map.editLevel||0,map.transitionLevel||0)&&!fog.has(W.cellKey(W.center(o).x,W.center(o).y));
- const bins=new Map(),shapes=[],trees=[],foliageTrees=[],fullTrees=[],full=normalizeForestLOD(opts.localVideo?.forestLOD)==='max';let work=0;
+ const bins=new Map(),shapes=[],trees=[],foliageTrees=[],fullTrees=[],full=usesBlockTrees(map)||normalizeForestLOD(opts.localVideo?.forestLOD)==='max';let work=0;
  const addBox=(x,y,z,w,d,h,kind,casts=true,angle=0,slot)=>{
   if(h<=0||w<=0||d<=0)return;const def=W.BLOCKS[kind]||W.BLOCKS.stone;
   shapes.push({kind:'box',x,y,z,w,d,h,color:def.side,casts:casts&&def.opaque,angle,slot,dist:Math.hypot(x-ox,y-oy)});
@@ -133,7 +134,7 @@ function* farShapeSteps(map,region,radius,opts,woodCache,signatures){
  trees.sort((a,b)=>a.dist-b.dist||String(a.o.id).localeCompare(String(b.o.id)));
  for(const {o,p,z,dist}of (full?trees:trees.slice(0,MAX_TREES))){
   yield;
-  if(full&&validTreeGraph(o.treeGraph)){fullTrees.push({o,p,z,dist});continue;}
+  if(full&&validTreeGraph(o.treeGraph)){fullTrees.push({o,p,z,dist,blocks:usesBlockTrees(map)});continue;}
   const quality=normalizeForestLOD(opts.localVideo?.forestLOD),range=quality==='high'?dist/1.5:dist,limit=quality==='extreme'?3:quality==='low'?6:range<160?32:range<320?20:range<640?12:6,token=JSON.stringify([p.x,p.y,z,o.facing,o.material,o.shadow,o.height,o.trunkRadius,o.canopy,o.w,limit,signatures.get(o)]);
   const cached=woodCache.get(o);
   if(cached?.token===token&&cached.graph===o.treeGraph){shapes.push(...cached.shapes);if(cached.real)foliageTrees.push({o,p,z,dist});continue;}
@@ -208,7 +209,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   for(const shape of shapes){if(++work%128===0)yield;const sx=Math.floor(shape.x/256),sy=Math.floor(shape.y/256),k=sx+','+sy+'|'+shape.kind+'|'+Number(shape.casts);
    if(!bins.has(k))bins.set(k,{x:sx*256,y:sy*256,list:[]});bins.get(k).list.push(shape);
   }
-  const foliagePlan=normalizeForestLOD(opts.localVideo?.forestLOD)==='max'?null:yield* foliage.planTargets(foliageTrees,opts,region,localEdit);
+  const foliagePlan=(usesBlockTrees(opts.map)||normalizeForestLOD(opts.localVideo?.forestLOD)==='max')?null:yield* foliage.planTargets(foliageTrees,opts,region,localEdit);
   return {key,shapes,foliageTrees,fullTrees,bins,foliagePlan};
  }
  function discardProxyPlan(){if(stagedProxy){proxyPlanDiscards++;stagedProxy=null;}}
@@ -285,7 +286,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    changed=true;proxyRebuilds++;
    if(!prepared){proxyPlanFallbacks++;prepared=finishPlan(proxyInputs(opts,region,radius,signature,localEdit,key));}
    const {bins,shapes,foliageTrees,fullTrees,foliagePlan}=prepared;
-   if(normalizeForestLOD(opts.localVideo?.forestLOD)==='max'){foliage.clear();fullProxies.rebuild(fullTrees);}else{fullProxies.clear();foliage.rebuild(foliageTrees,opts,region,foliagePlan);}
+   if(usesBlockTrees(map)||normalizeForestLOD(opts.localVideo?.forestLOD)==='max'){foliage.clear();fullProxies.rebuild(fullTrees);}else{fullProxies.clear();foliage.rebuild(foliageTrees,opts,region,foliagePlan);}
   for(const [k,b]of proxyBatches)if(!bins.has(k)){group.remove(b.mesh);b.mesh.dispose();proxyBatches.delete(k);}
   const colorCache=new Map();
   const same=(a,b)=>a===b||!!a&&a.kind===b.kind&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.w===b.w&&a.h===b.h&&a.d===b.d&&a.color===b.color&&a.angle===b.angle&&(!a.rotation&&!b.rotation||a.rotation&&b.rotation&&a.rotation.equals(b.rotation));

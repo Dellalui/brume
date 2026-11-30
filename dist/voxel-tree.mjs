@@ -46,3 +46,48 @@ export function greedyTreeFaces(cells,step=.5){
  }
  return faces;
 }
+
+// A block tree uses a half-cell lattice, with full leaf blocks and half-height
+// slabs. Thin wood occupies quarter-block footprints; all surfaces are merged.
+// The lattice is transient, not a collection of scene objects.
+export function blockTreeCells(graph,clusters,config={},seed=0){
+ const cells=voxelTree(graph,[],{step:.5,seed});
+ const hash=(x,y,z)=>{let n=Math.imul(x,73856093)^Math.imul(y,19349663)^Math.imul(z,83492791)^seed;n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967296};
+ const leafBlocks=new Map(),density=config.foliageDensity??.8;
+ if(density>0)for(const c of clusters){
+  const {x,y,z,rx,ry,rz}=c;if(![x,y,z,rx,ry,rz].every(Number.isFinite)||Math.min(rx,ry,rz)<=0)continue;
+  for(let k=Math.floor(z-rz);k<=Math.floor(z+rz);k++)for(let j=Math.floor(y-ry);j<=Math.floor(y+ry);j++)for(let i=Math.floor(x-rx);i<=Math.floor(x+rx);i++){
+   const q=((i+.5-x)/rx)**2+((j+.5-y)/ry)**2+((k+.5-z)/rz)**2;
+   if(q>1.15||q>.75&&hash(i,j,k)>.55+density*.45)continue;
+   const id=key(i,j,k),old=leafBlocks.get(id),height=q>.82&&hash(i,j,k)<.5?1:2;
+   leafBlocks.set(id,{i,j,k,height:Math.max(old?.height||0,height)});
+  }
+ }
+ for(const {i,j,k,height} of leafBlocks.values()){
+  const h=leafBlocks.has(key(i,j,k+1))?2:height;
+  for(let z=0;z<h;z++)for(let y=0;y<2;y++)for(let x=0;x<2;x++){
+   const p={x:i*2+x,y:j*2+y,z:k*2+z,m:1},id=key(p.x,p.y,p.z);if(!cells.has(id))cells.set(id,p);
+  }
+ }
+ return cells;
+}
+// Indexed two-material geometry. Graph coordinates x/y/z map to Three x/z/y,
+// a handedness change: reverse winding so the outer surfaces face outward.
+export function blockTreeGeometry(T,graph,clusters,config={},seed=0){
+ const faces=greedyTreeFaces(blockTreeCells(graph,clusters,config,seed));
+ function geometry(material){
+  const pos=[],normal=[],uv=[],index=[],g=new T.BufferGeometry();
+  for(const f of faces){
+   if(f.m!==material)continue;
+   const start=pos.length/3,n=[0,0,0];n[f.axis]=f.sign;
+   const a=(f.axis+1)%3,b=(f.axis+2)%3;
+   for(const p of f.points){pos.push(p[0],p[2],p[1]);normal.push(n[0],n[2],n[1]);uv.push(p[a],p[b]);}
+   index.push(start,start+2,start+1,start,start+3,start+2);
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);
+  if(index.length){g.computeBoundingBox();g.computeBoundingSphere();}
+  return g;
+ }
+ return {wood:geometry(0),leaves:geometry(1)};
+}
+export const usesBlockTrees=map=>map?.terrainGenerator?.treeMode==='blocks';

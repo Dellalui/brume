@@ -1,7 +1,7 @@
 import {TREE_GENERATOR_PROFILES,normalizeTreeConfig,generateLeaflessTree} from './organic-trees.mjs';
 import {treeTypeConfig} from './tree-types.mjs';
 import {packTreeGraph} from './unified-trees.mjs';
-import {voxelTree,greedyTreeFaces} from './voxel-tree.mjs';
+import {blockTreeCells,greedyTreeFaces} from './voxel-tree.mjs';
 import {foliageClusters,foliageConfig,foliageGeometry} from './tree-foliage.mjs';
 import {foliagePixels,foliageTextureKind,FOLIAGE_ALPHA_TEST,FOLIAGE_TEXTURE_SIZE} from './foliage-cards.mjs';
 import * as T from './vendor/three.module.min.js';
@@ -15,7 +15,7 @@ export function mountTreeGenerator(root,{materials,onSave,onEquip,getSaved=()=>[
  const voxelMode=root.querySelector('#treeVoxelPreview');
  let view=0,drag=null,current=null,previewCache=null,voxelCache=null;
  function drawVoxel(c,nodes,ctx){
-  const key=JSON.stringify(c);if(voxelCache?.key!==key){const graph=packTreeGraph(nodes),cells=voxelTree(graph,foliageClusters(graph,c,c.seed),{density:c.foliageDensity,seed:c.seed});voxelCache={key,cells,faces:greedyTreeFaces(cells)}}
+  const key=JSON.stringify(c);if(voxelCache?.key!==key){const graph=packTreeGraph(nodes),cells=blockTreeCells(graph,foliageClusters(graph,c,c.seed),c,c.seed);voxelCache={key,cells,faces:greedyTreeFaces(cells)}}
   const {cells,faces}=voxelCache,co=Math.cos(view+.7),si=Math.sin(view+.7),project=([x,y,z])=>[x*co-y*si,z+(x*si+y*co)*.35];
   const visible=faces.filter(f=>f.axis===2?f.sign>0:f.axis===0?f.sign*si<0:f.sign*co<0),points=faces.flatMap(f=>f.points.map(project)),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(0,...ys),maxY=Math.max(...ys),w=canvas.width,h=canvas.height,s=Math.min((w-40)/Math.max(1,maxX-minX),(h-40)/Math.max(1,maxY-minY));
   const screen=p=>[w/2+(p[0]-(minX+maxX)/2)*s,h-20-(p[1]-minY)*s];

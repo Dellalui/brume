@@ -7,6 +7,7 @@ import {structuralBuildRevision} from './stream-revisions.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
+import {blockTreeGeometry,usesBlockTrees} from './voxel-tree.mjs';
 import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
 import {canopyImpostorGeometry,canopyMaterial} from './canopy-impostor.mjs';
 export const FOREST_GRID=6;
@@ -255,6 +256,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   return leafMaterials.get(key);
  }
  function model(recipe,level){
+  if(recipe.blocks)level='max';
   let entry=models.get(recipe.key);
   if(!entry){
    const variant=treeVariant(recipe.config,recipe.variant);
@@ -263,6 +265,11 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   }
   if(entry.levels.has(level))return entry.levels.get(level);
   const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon'||level==='extreme',far=level==='far'||level==='distant';
+  if(recipe.blocks){
+   const {wood,leaves}=blockTreeGeometry(T,tree.treeGraph,clusters,config,tree.treeVariantSeed),key='block:'+config.foliageColor;
+   if(!leafMaterials.has(key)){const color=new T.MeshStandardMaterial({color:config.foliageColor,roughness:1});setupMaterial?.(color,{kind:'leaves',face:'side',projection:'uv'});leafMaterials.set(key,{color,depth:new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),distance:new T.MeshDistanceMaterial()});}
+   const result={key:recipe.key+':blocks',level,recipe,wood,leaves,woodMaterials:woodMaterialsFor(config.material)[0],leaf:leafMaterials.get(key),triangles:triangles(wood)+triangles(leaves)};entry.levels.set(level,result);return result;
+  }
   let wood=null;
   if(impostor){
    // Retain a thin grounded trunk even at the last tier. This avoids
@@ -281,14 +288,15 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  // A cold template can be expensive. Never build several such templates
  // in one cooperative slice; the synchronous fallback still drains them.
  function* plannedModel(recipe,level){
-  const cached=models.get(recipe.key)?.levels.has(level);
+  const cached=models.get(recipe.key)?.levels.has(recipe.blocks?'max':level);
   if(!cached)yield;
   const result=model(recipe,level);
   if(!cached)yield;
   return result;
  }
  function clear(){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
- function planSettings(quality,clusters,horizon,signature){
+ function planSettings(quality,clusters,horizon,signature,map){
+  if(usesBlockTrees(map))return {quality:'blocks',clusterMode:'64',adaptive:false,signature:signature+'|block-trees:64'};
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
   const clusterMode=horizon?normalizeForestClusters(clusters):'off';
@@ -297,12 +305,12 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  // Only shared immutable model templates are created during preparation.
  // All live mesh references and counters remain unchanged until commit.
  function* planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings){
-  const {quality,clusterMode,adaptive}=settings,extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=extreme||quality==='low'||full;
+  const {quality,clusterMode,adaptive}=settings,blocks=quality==='blocks',extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=blocks||extreme||quality==='low'||full;
   const revision=map.forestRevision||0;let count=0,triangleCount=0;
   const source=candidates??(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon));
   const filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon);
   yield;const sites=sortSites(filtered,origin);
-  const budget=full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
+  const budget=full||blocks?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
   yield;
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
@@ -317,7 +325,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   let step=0;
   for(const s of sites){
    if(++step%128===0)yield;
-   const recipe=biomeTreeRecipe(s),dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
+   let recipe=biomeTreeRecipe(s);if(recipe&&blocks)recipe={...recipe,key:'blocks:'+recipe.key,blocks:true};const dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
     const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=yield* plannedModel(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
@@ -367,13 +375,13 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    const {template,s,recipe}=p;
    const sectorSize=forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
-   bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full?s.coverageScale||1:1});
+   bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full&&!blocks?s.coverageScale||1:1});
   }
   return {bins,simpleBins,count,triangleCount,full,revision};
  }
  function cancelPreparation(){if(staged){planDiscards++;staged=null;}}
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
-  const settings=planSettings(quality,clusters,horizon,signature);
+  const settings=planSettings(quality,clusters,horizon,signature,map);
   if(previousMap===map&&key===settings.signature)return true;
   if(staged?.map!==map||staged?.key!==settings.signature){
    cancelPreparation();staged={map,key:settings.signature,iterator:planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings),result:null};
@@ -388,7 +396,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   return !!staged.result;
  }
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
-  const settings=planSettings(quality,clusters,horizon,signature);signature=settings.signature;
+  const settings=planSettings(quality,clusters,horizon,signature,map);signature=settings.signature;
   if(signature===key&&previousMap===map)return syncClaims(map);
   let plan;
   if(staged?.map===map&&staged.key===signature&&staged.result){plan=staged.result;staged=null;planCommits++;}
