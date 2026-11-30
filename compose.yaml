@@ -1,0 +1,12 @@
+services:
+  brume:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - brume-data:/app/data
+    restart: unless-stopped
+volumes:
+  brume-data:

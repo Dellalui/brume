@@ -7,7 +7,8 @@
     "benchmark": "node scripts/benchmark.mjs",
     "release": "python3 scripts/package-release.py",
     "test:browser": "node scripts/browser-smoke.cjs",
-    "roadmap": "node scripts/update-roadmap.mjs"
+    "roadmap": "node scripts/update-roadmap.mjs",
+    "start": "node server/index.mjs"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.8",

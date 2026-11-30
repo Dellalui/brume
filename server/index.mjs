@@ -1,0 +1,59 @@
+import {createServer} from 'node:http';
+import {createReadStream,readFileSync,writeFileSync,mkdirSync,statSync,realpathSync,existsSync} from 'node:fs';
+import {resolve,join,extname,sep} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {createSQLiteStorage,StorageError} from './storage.mjs';
+import {assertSafeJSON,MAX_CAMPAIGN_BYTES} from '../dist/campaign-transfer.mjs';
+const root=fileURLToPath(new URL('../dist/',import.meta.url));
+const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
+function json(res,status,body){if(res.destroyed)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));}
+function authenticate(req,token){
+ const expected=Buffer.from('Bearer '+token),actual=Buffer.from(req.headers.authorization||'');
+ if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw new StorageError(401,'Clé d’accès serveur incorrecte');
+ if(req.headers['sec-fetch-site']==='cross-site')throw new StorageError(403,'Origine interdite');
+ if(req.headers.origin){let origin;try{origin=new URL(req.headers.origin);}catch{throw new StorageError(403,'Origine interdite');}if(origin.host!==req.headers.host||!['http:','https:'].includes(origin.protocol))throw new StorageError(403,'Origine interdite');}
+}
+async function body(req){
+ if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw new StorageError(415,'JSON requis');
+ if(Number(req.headers['content-length'])>MAX_CAMPAIGN_BYTES)throw new StorageError(413,'Requête supérieure à 128 Mio');
+ let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>MAX_CAMPAIGN_BYTES)throw new StorageError(413,'Requête supérieure à 128 Mio');chunks.push(chunk);}
+ return assertSafeJSON(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+}
+export function createBrumeServer({directory,token,dist=root}){
+ if(typeof token!=='string'||token.length<24)throw Error('Clé serveur de 24 caractères minimum');
+ const store=createSQLiteStorage(directory),publicRoot=realpathSync(dist);
+ const server=createServer({requestTimeout:120000,headersTimeout:30000,maxHeaderSize:16384},async(req,res)=>{
+  try{
+   const url=new URL(req.url,'http://localhost'),path=url.pathname,method=req.method;
+   if(path.startsWith('/api/storage/')){
+    authenticate(req,token);const route=path.slice('/api/storage/'.length);
+    if(route==='world'&&method==='GET')return json(res,200,store.load());
+    if(route==='world'&&method==='PUT')return json(res,200,store.save(await body(req)));
+    if(route==='camera'&&method==='PATCH')return json(res,200,store.camera(await body(req)));
+    if(route==='forest'&&method==='PATCH')return json(res,200,store.forest(await body(req)));
+    if(route==='import'&&method==='POST'){const input=await body(req);return json(res,200,await store.importCampaign(input.bundle,input.expected));}
+    if(route.startsWith('image/')){const id=decodeURIComponent(route.slice(6));if(method==='GET')return json(res,200,{data:store.getImage(id)});if(method==='PUT'){const input=await body(req);return json(res,200,store.saveImage(id,input.data));}}
+    return json(res,404,{error:'Route inconnue'});
+   }
+   if(!['GET','HEAD'].includes(method))return json(res,405,{error:'Méthode interdite'});
+   if(path==='/'||path==='/dist'){res.writeHead(302,{Location:'/dist/'});return res.end();}
+   if(!path.startsWith('/dist/'))return json(res,404,{error:'Ressource inconnue'});
+   const relative=decodeURIComponent(path.slice(6))||'index.html',file=resolve(publicRoot,relative);
+   if(!file.startsWith(publicRoot+sep)||!existsSync(file)||!statSync(file).isFile()||!realpathSync(file).startsWith(publicRoot+sep))return json(res,404,{error:'Ressource inconnue'});
+   res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-cache');
+   if(file===join(publicRoot,'index.html')){const html=readFileSync(file,'utf8').replace('</head>','<meta name="brume-storage" content="server"></head>');res.setHeader('Cache-Control','no-store');return res.end(method==='HEAD'?undefined:html);}
+   if(method==='HEAD')return res.end();
+   const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
+  }catch(error){const status=error.status||((error instanceof SyntaxError||error.message&&/invalide|interdite|inconnu|complexe|manquante|nécessaire|absente|prise en charge|trop grande/i.test(error.message))?400:500);if(status===500)console.error('Stockage Brume :',error.message);if(!res.headersSent)json(res,status,{error:status===500?'Erreur de stockage serveur':error.message});else res.destroy();}
+ });
+ server.on('close',()=>store.close());
+ return server;
+}
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+ const directory=resolve(process.env.BRUME_DATA_DIR||'data'),host=process.env.BRUME_HOST||'127.0.0.1',port=Number(process.env.PORT||8080);mkdirSync(directory,{recursive:true,mode:0o700});
+ const tokenPath=join(directory,'access-token');let token=process.env.BRUME_TOKEN;
+ if(!token){try{writeFileSync(tokenPath,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600});}catch(error){if(error.code!=='EEXIST')throw error;}token=readFileSync(tokenPath,'utf8').trim();}
+ const server=createBrumeServer({directory,token});server.listen(port,host,()=>console.log('Brume SQLite : http://'+host+':'+port+' ; clé : '+(process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
+ for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
+}
