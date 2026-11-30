@@ -2,7 +2,7 @@
 import {spawn,spawnSync} from 'node:child_process';
 import {realpathSync,existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {join,relative} from 'node:path';
+import {join} from 'node:path';
 
 const root=realpathSync(fileURLToPath(new URL('../',import.meta.url)));
 const args=process.argv.slice(2);
@@ -26,8 +26,10 @@ function assertClean(){
  if(git(['status','--porcelain=v1','--untracked-files=normal']).out)throw Error('Modifications locales detectees. Committez-les ou sauvegardez-les vous-meme avant la mise a jour. --offline permet de lancer sans modifier les sources.');
 }
 function update(){
- const top=git(['rev-parse','--show-toplevel'],{allowFailure:true,quiet:true});
- if(top.status!==0||relative(root,realpathSync(top.out))!=='')throw Error('Ce dossier n’est pas un clone Git de Brume. Clonez le depot ou lancez avec --offline.');
+ // Git's own relative prefix is empty at its root, independent of drive
+ // letters, 8.3 paths, case, or MSYS/native pathname conversions.
+ const top=git(['rev-parse','--is-inside-work-tree','--show-prefix'],{allowFailure:true,quiet:true});
+ if(top.status!==0||top.out!=='true')throw Error('Ce dossier n’est pas un clone Git de Brume. Clonez le depot ou lancez avec --offline.');
  if(git(['branch','--show-current']).out!=='main')throw Error('La branche active doit etre main pour une mise a jour automatique. Utilisez --offline pour une autre branche.');
  assertClean();
  console.log('Recherche des mises a jour de origin/main...');

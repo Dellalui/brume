@@ -239,14 +239,14 @@ function shaderMapBody(spec){
  vec2 brumesGrainCoord=${spec.projection==='uv'?'brumesSurfaceUv':'brumesSurfacePosition.xz'};
  vec2 brumesGrainCell=${spec.projection==='uv'?'vec2(0.0)':'floor(brumesGrainCoord)+brumesSurfaceOrigin.xz'};
  uint brumesGrainSeed=brumesSurfaceHash(ivec2(brumesGrainCell));
- vec2 brumesGrainPoint=${spec.projection==='uv'?'brumesGrainCoord-0.5':'fract(brumesGrainCoord)-0.5'};
+ vec2 brumesGrainPoint=${spec.projection==='uv'?'brumesGrainCoord':'fract(brumesGrainCoord)-0.5'};
  brumesGrainPoint-=vec2(float(brumesGrainSeed&255u),float((brumesGrainSeed>>8u)&255u))/255.0*0.14-0.07;
  float brumesGrainRadius=length(brumesGrainPoint*vec2(1.0,1.13));
  float brumesGrainWave=brumesGrainRadius*78.0+0.65*sin(brumesGrainPoint.x*18.0)+0.4*sin(brumesGrainPoint.y*24.0);
  float brumesGrainWidth=max(length(dFdx(brumesGrainCoord)),length(dFdy(brumesGrainCoord)));
  float brumesGrainDetail=1.0-smoothstep(0.022,0.085,brumesGrainWidth);
  float brumesGrainRing=smoothstep(-0.3,0.6,sin(brumesGrainWave));
- float brumesGrainBark=smoothstep(0.43,0.5,max(abs(brumesGrainPoint.x),abs(brumesGrainPoint.y)));
+ float brumesGrainBark=${spec.projection==='uv'?'0.0':'smoothstep(0.43,0.5,max(abs(brumesGrainPoint.x),abs(brumesGrainPoint.y)))'};
  float brumesGrainPith=1.0-smoothstep(0.025,0.065,brumesGrainRadius);
  vec3 brumesGrainTone=mix(vec3(0.48,0.39,0.28),vec3(1.36,1.25,1.05),brumesGrainRing);
  brumesGrainTone=mix(brumesGrainTone,vec3(0.40,0.30,0.20),max(brumesGrainBark*0.86,brumesGrainPith*0.65));

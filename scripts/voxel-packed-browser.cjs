@@ -49,8 +49,32 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    camera.up.set(0,0,1);camera.position.set(.5,4,.5);camera.lookAt(.5,.5,.5);const topGreen=leafMean(read());
    camera.position.set(.5,-4,.5);camera.lookAt(.5,.5,.5);const bottomGreen=leafMean(read());
    if(topGreen<10||bottomGreen/topGreen<.32||bottomGreen>topGreen)throw Error('Incorrect transmitted skylight: '+bottomGreen+'/'+topGreen);
-   const glError=gpu.getContext().getError();cutout.dispose();plate.geometry.dispose();plate.material.dispose();surfaces.dispose();target.dispose();gpu.dispose();
-   return {changed,visible,triangles,stats,holes,leaves,topGreen,bottomGreen,glError};
+   cutout.dispose();gpu.shadowMap.enabled=false;hemi.intensity=.7;ambient.intensity=1;sun.intensity=0;
+   // Actual colour readback, not a string test: two greedily merged log
+   // caps must still have contrasting rings centered in each voxel.
+   const caps=createPackedVoxelLayer(cutoutRoot,(m,spec)=>surfaces.apply(m,spec),biomeTreeRecipe,{workerFactory:()=>null});
+   const wood=[{x:0,y:0,z:0,height:1,material:'oak'},{x:1,y:0,z:0,height:1,material:'oak'}];
+   caps.prepare(map,'caps',[],wood,true,false);caps.commit(map,'caps');
+   camera.position.set(1,5,.5);camera.lookAt(1,.5,.5);camera.left=camera.bottom=-1;camera.right=camera.top=1;camera.updateProjectionMatrix();
+   const capImage=read(),ranges=[];
+   for(let block=0;block<2;block++){
+    const values=[];for(let y=39;y<89;y++)for(let x=block*64+7;x<(block+1)*64-7;x++)values.push(capImage[(y*128+x)*4]);
+    values.sort((a,b)=>a-b);ranges.push(values[Math.floor(values.length*.9)]-values[Math.floor(values.length*.1)]);
+   }
+   if(ranges.some(r=>r<18))throw Error('Missing wood ring contrast: '+ranges);
+   // Leaves directly on the trunk, exactly the materialized-tree case:
+   // alpha holes must reveal wood rather than black voids. The shared
+   // interface contains only the opaque wood face, never two faces.
+   caps.prepare(map,'leaf-on-wood',[],[wood[0],{x:0,y:0,z:1,height:1,material:'treeleaves'}],true,false);caps.commit(map,'leaf-on-wood');
+   camera.position.set(.5,5,.5);camera.lookAt(.5,.5,.5);camera.left=camera.bottom=-.5;camera.right=camera.top=.5;camera.updateProjectionMatrix();
+   const layered=read();let revealedWood=0,canopy=0,voids=0;
+   for(let y=4;y<124;y++)for(let x=4;x<124;x++){
+    const i=(y*128+x)*4,r=layered[i],g=layered[i+1],b=layered[i+2];
+    if(r>g*1.08&&r>b*1.12)revealedWood++;else if(g>r*1.04)canopy++;if(r+g+b<10)voids++;
+   }
+   if(revealedWood<1000||canopy<2500||voids>10)throw Error('Incorrect foliage/wood interface: '+[revealedWood,canopy,voids]);
+   const glError=gpu.getContext().getError();caps.dispose();plate.geometry.dispose();plate.material.dispose();surfaces.dispose();target.dispose();gpu.dispose();
+   return {changed,visible,triangles,stats,holes,leaves,topGreen,bottomGreen,woodRingContrast:ranges,revealedWood,canopy,voids,glError};
   });
   assert.equal(result.glError,0);assert.equal(result.stats.planFallbacks,0);assert(result.stats.packedVoxelFaces>0);assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 packed voxel geometry, reference pixel parity, shadow pass, textured shader and dedicated worker',JSON.stringify(result));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
