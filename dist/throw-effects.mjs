@@ -336,6 +336,16 @@ export function flightTrail(from,to,t,out=[],{linear=false,length=5}={}){
  const distance=throwDistance(from,to),span=Math.min(linear?Math.max(0,t):1,length/Math.max(.001,distance));
  for(let i=0;i<24;i++)out[i]=flightPosition(from,to,t-span*(i+1)/24,out[i],linear);out.length=24;return out;
 }
+// Publish the visual hit first; the next frame commits the world edit.
+ // A flush removes the batch before invoking the callback (history may reenter).
+ export function createImpactFrameQueue(){
+  let pending=null;
+  return {
+   stage(map,impacts){if(!impacts.length)return;if(pending)throw Error('Uncommitted impact batch');pending={map,impacts};},
+   flush(map,commit){if(!pending)return false;const batch=pending;if(batch.map!==map)throw Error('Impact batch belongs to another map');pending=null;commit(batch.impacts);return true;},
+   get size(){return pending?.impacts.length||0;}
+  };
+ }
 export function createThrowQueue(namespace='throw'){
  let items=[],serial=0;
  const pointAt=(p,d)=>({x:p.from.x+p.direction.x*d,y:p.from.y+p.direction.y*d,z:p.from.z+p.direction.z*d});
@@ -367,7 +377,7 @@ export function createThrowQueue(namespace='throw'){
      const next=Math.min(p.maximum,Math.max(p.travel,(now-p.started)*p.config.speed/1000));
      if(next>p.travel){
       const hit=traceProjectile(map,pointAt(p,p.travel),pointAt(p,next),p.W);
-      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell};p.impactAt=p.started+p.travel/p.config.speed*1000;notify(p,onImpact)}
+      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell};p.impactAt=now;notify(p,onImpact)}
       else p.travel=next;
      }
      if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;continue}

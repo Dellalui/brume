@@ -121,11 +121,11 @@ export function impactEnvelope(kind,age,radius){
  const s=STYLES[kind]||STYLES.blast,t=sat(age/s.life),expand=1-Math.exp(-age*8.4);
  const growth=radius*(kind==='void'?.12+.9*(1-smooth(0,1.15,age)):.12+.78*expand+.11*t);
  return {width:growth,height:growth*s.vertical,lift:radius*(.08+.44*expand)*s.vertical,
-  alpha:smooth(0,.045,age)*(1-smooth(.43,1,t)),waveRadius:radius*(kind==='void'?1.5-1.3*smooth(0,.65,age):.2+1.18*smooth(0,.65,age)),
+  alpha:(.28+.72*smooth(0,.045,age))*(1-smooth(.43,1,t)),waveRadius:radius*(kind==='void'?1.5-1.3*smooth(0,.65,age):.2+1.18*smooth(0,.65,age)),
   waveAlpha:kind==='dust'?0:smooth(0,.045,age)*(1-smooth(.16,.72,age))};
 }
 export function createImpactBodies(){
- const geos={low:new T.SphereGeometry(1,32,20),balanced:new T.SphereGeometry(1,40,26),high:new T.SphereGeometry(1,56,36)};
+ const geos={low:new T.SphereGeometry(1,20,12),balanced:new T.SphereGeometry(1,28,18),high:new T.SphereGeometry(1,40,26)};
  // The vertex shader can expand the sphere beyond its initial bounding box.
  for(const g of Object.values(geos)){g.computeBoundingSphere();g.boundingSphere.radius*=1.25}
  const shapes=new Map();
@@ -136,15 +136,15 @@ export function createImpactBodies(){
   const p=STYLES[kind]||STYLES.blast,geometry=shaped(shape,quality),group=new T.Group();
   group.name='Corps 3D procédural';
   function material(shell){return new T.ShaderMaterial({uniforms:{
-   elapsed:{value:0},style:{value:p.index},shell:{value:shell},fade:{value:0},detailNoise:{value:['low','minimal'].includes(quality)?0:1},openDome:{value:shape==='dome'?1:0},
+   elapsed:{value:0},style:{value:p.index},shell:{value:shell},fade:{value:0},detailNoise:{value:quality==='high'&&!shell?1:0},openDome:{value:shape==='dome'?1:0},
    hotColor:{value:new T.Color(color||p.hot)},coldColor:{value:new T.Color(p.cold)},highlightColor:{value:new T.Color(p.highlight)}
   },vertexShader:impactVertexShader,fragmentShader:impactFragmentShader,transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,toneMapped:false,blending:shell?T.AdditiveBlending:T.NormalBlending})}
   const core=new T.Mesh(geometry,material(0)),wave=new T.Mesh(geos.low,material(1));
   core.name='Noyau turbulent 3D';wave.name='Front de pression 3D';group.add(core,wave);group.visible=false;
-  return {group,update(age,radius){
+  return {group,update(age,radius,close=false){
    group.visible=true;
    const v=impactEnvelope(kind,age,radius);
-   core.visible=v.alpha>.003;wave.visible=v.waveAlpha>.003;
+   core.visible=v.alpha>.003;wave.visible=!close&&v.waveAlpha>.003;core.material.uniforms.detailNoise.value=quality==='high'&&!close?1:0;
    core.scale.set(v.width,v.height,v.width);core.position.y=v.lift;
    wave.scale.set(v.waveRadius,v.waveRadius*.78,v.waveRadius);wave.position.y=radius*.18;
    for(const [mesh,fade]of [[core,v.alpha],[wave,v.waveAlpha]]){mesh.material.uniforms.elapsed.value=age;mesh.material.uniforms.fade.value=fade}

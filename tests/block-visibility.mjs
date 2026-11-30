@@ -13,7 +13,9 @@ assert(blockCutShader.includes('blockCenter')&&!blockCutShader.includes('blockWo
 const scene=fs.readFileSync(new URL('../dist/scene.mjs',import.meta.url),'utf8');
 assert(!scene.includes('blockCutAhead'));
 assert(scene.includes('tacticalOutside')&&scene.includes('tacticalInside'));
-assert(scene.includes('float manualFog=max(tacticalSample.g,'));
+assert(scene.includes('float manualFog=max(tacticalManualFog(tacticalOutside),tacticalManualFog(tacticalInside));'),'both face cells use the exact near/far fog lookup');
+const farFog=fs.readFileSync(new URL('../dist/far-manual-fog.mjs',import.meta.url),'utf8');
+assert(farFog.includes('texelFetch(tacticalFarFog')&&farFog.includes('texture2D(tacticalSight,(cell+0.5)/tacticalSize).g'),'far lookup preserves the near mask fallback');
 assert(!scene.includes('gl_FragColor.rgb=vec3(0.035,0.055,0.047)'));
 assert(scene.includes('gpu.shadowMap.type=T.PCFShadowMap'));
 assert(!fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8').includes('id="cutaway" type="checkbox" checked'));
