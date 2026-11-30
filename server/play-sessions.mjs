@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import * as W from '../dist/world.mjs';
 import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
-import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
+import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
 const hash=token=>createHash('sha256').update(token).digest('hex');
@@ -104,7 +104,10 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');
   if(input?.kind==='walk'&&(!canControlHero(r.map,actor,r.current)||r.map.combat?.active))fail(403,'Ce personnage ne peut pas se déplacer maintenant');
   const cmd=normalizeIntent(input);if(!cmd)fail(400,'Action joueur invalide');
-  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,pingAt:rate?.pingAt??-Infinity,walkBudget:rate?.walkBudget??18,walkAt:rate?.walkAt??now()};rates.set(g.id,rate);}if(++rate.count>12)fail(429,'Trop d’actions');
+  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,walkCount:0,pingAt:rate?.pingAt??-Infinity,walkBudget:rate?.walkBudget??18,walkAt:rate?.walkAt??now()};rates.set(g.id,rate);}
+  // Smaller walk batches need a separate request quota. The fixed-tick
+  // budget below still caps the actual movement speed independently.
+  if(cmd.kind==='walk'){if(++rate.walkCount>PLAY_WALK_REQUESTS_PER_SECOND)fail(429,'Trop de paquets de mouvement');}else if(++rate.count>12)fail(429,'Trop d’actions');
   if(cmd.kind==='ping'){
    if(now()-rate.pingAt<700)fail(429,'Attendez avant un nouveau ping');
    if(!allowedPoint(r.map,actor,cmd.point,64))fail(403,'Point hors de votre perception');

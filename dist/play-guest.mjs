@@ -7,7 +7,7 @@ import {normalizeSettings} from './settings-store.mjs';
 import {npcImageURL} from './npc-presets.mjs';
 import {campaignImageIds} from './campaign-transfer.mjs';
 import {createPlayAPI} from './play-api.mjs';
-import {PLAY_POLL_MS,PLAY_PING_MS,validPoint,playSettings} from './play-protocol.mjs';
+import {PLAY_POLL_MS,PLAY_WALK_SEND_MS,PLAY_IDLE_POLL_MS,PLAY_INTERPOLATION_MAX_MS,PLAY_PING_MS,validPoint,playSettings} from './play-protocol.mjs';
 import {paintPlayOverlay,mergePings} from './play-overlay.mjs';
 const $=id=>document.getElementById(id),canvas=$('guestGame'),hud=$('guestHud'),ctx=hud.getContext('2d'),cover=$('guestCover');
 const fragment=new URLSearchParams(location.hash.slice(1));let token=fragment.get('invite');if(!token)try{token=sessionStorage.getItem('brume-guest-token');}catch{}
@@ -53,7 +53,10 @@ function accept(next){
   if(!scene)scene=renderer(canvas);
  }
  state=next;const timestamp=performance.now(),seen=new Set(),free=!!next.walk&&!next.combat.active&&next.canMove;
- for(const o of next.actors){seen.add(o.id);let v=visualActors.get(o.id);if(!v){v={object:{...o},from:{x:o.x,y:o.y,voxelZ:o.voxelZ},to:o,at:timestamp};visualActors.set(o.id,v);}else{const old=v.object;v.from={x:old.x,y:old.y,voxelZ:old.voxelZ,facing:old.facing};v.to=o;v.duration=Math.max(80,Math.min(300,timestamp-v.at));v.at=timestamp;Object.assign(old,o);if(!o.showHealth){delete old.hp;delete old.max;}old.x=v.from.x;old.y=v.from.y;if(v.from.voxelZ!==undefined)old.voxelZ=v.from.voxelZ;}}
+ for(const o of next.actors){seen.add(o.id);let v=visualActors.get(o.id);if(!v){v={object:{...o},from:{x:o.x,y:o.y,voxelZ:o.voxelZ,facing:o.facing},to:o,at:timestamp,sampleAt:timestamp};visualActors.set(o.id,v);}else{const old=v.object,from={x:old.x,y:old.y,voxelZ:old.voxelZ,facing:old.facing};
+   // Repeated snapshots must not restart an in-progress interpolation.
+   if(['x','y','voxelZ','facing'].some(k=>v.to[k]!==o[k])){v.from=from;v.duration=Math.max(16,Math.min(PLAY_INTERPOLATION_MAX_MS,timestamp-v.sampleAt));v.at=timestamp;}
+   v.sampleAt=timestamp;v.to=o;Object.assign(old,o);if(!o.showHealth){delete old.hp;delete old.max;}old.x=from.x;old.y=from.y;old.facing=from.facing;if(from.voxelZ!==undefined)old.voxelZ=from.voxelZ;else delete old.voxelZ;}}
  for(const id of visualActors.keys())if(!seen.has(id))visualActors.delete(id);
  actor=visualActors.get(self.id).object;const objects=staticObjects.concat([...visualActors.values()].map(v=>v.object));if(!map.objects||map.objects.length!==objects.length||objects.some((o,i)=>map.objects[i]!==o))map.objects=objects;map.editLevel=W.levelOf(actor);map.camera.followId=actor.id;
  map.combat={active:next.combat.active,ids:next.combat.ids};map.environment=next.environment||map.environment;map.lighting=next.lighting||map.lighting;
@@ -64,11 +67,11 @@ function accept(next){
  $('guestStatus').textContent=self.name+' · '+(next.combat.active?'Tour '+next.combat.round+(next.canMove?' · À vous':' · Attendez votre tour'):'Exploration')+' · '+next.online+' connecté(s)';
  $('guestMove').disabled=!next.canMove;$('guestCrosshair').hidden=map.camera.mode!=='first';loadImages(newMap?map.objects:next.actors,knownMap);schedule();
 }
-async function poll(){if(stopped||polling)return;polling=true;try{accept(await api('state',{knownMap}));}catch(e){waiting(e.status===401?'Invitation invalide':'Connexion interrompue',e.status===401?'Ce lien a été révoqué ou n’existe plus.':'Reconnexion automatique lorsque le serveur répondra.');if(e.status===401)stopped=true;}finally{polling=false;if(!stopped)setTimeout(poll,PLAY_POLL_MS);}}
+async function poll(){if(stopped||polling)return;polling=true;const started=performance.now();try{accept(await api('state',{knownMap}));}catch(e){waiting(e.status===401?'Invitation invalide':'Connexion interrompue',e.status===401?'Ce lien a été révoqué ou n’existe plus.':'Reconnexion automatique lorsque le serveur répondra.');if(e.status===401)stopped=true;}finally{polling=false;if(!stopped)setTimeout(poll,Math.max(4,(state?.status==='ready'?PLAY_POLL_MS:PLAY_IDLE_POLL_MS)-(performance.now()-started)));}}
 function draw(){
  pendingFrame=false;const now=performance.now();if(noticeUntil&&now>=noticeUntil){$('guestNotice').hidden=true;noticeUntil=0;}
  if(!map||!scene||!actor||!state)return;
- let animating=false;for(const v of visualActors.values()){if(v.object===actor&&prediction.enabled)continue;const t=Math.min(1,(now-v.at)/(v.duration||PLAY_POLL_MS)),a=v.from,b=v.to,o=v.object;for(const k of ['x','y','voxelZ'])if(Number.isFinite(a[k])&&Number.isFinite(b[k]))o[k]=a[k]+(b[k]-a[k])*t;else if(b[k]!==undefined)o[k]=b[k];if(Number.isFinite(a.facing)&&Number.isFinite(b.facing))o.facing=a.facing+W.mod(b.facing-a.facing+Math.PI,W.TAU)*t-Math.PI*t;animating||=t<1&&(a.x!==b.x||a.y!==b.y||a.voxelZ!==b.voxelZ||a.facing!==b.facing);}
+ let animating=false;for(const v of visualActors.values()){if(v.object===actor&&prediction.enabled)continue;const t=Math.min(1,(now-v.at)/(v.duration||PLAY_POLL_MS)),a=v.from,b=v.to,o=v.object;for(const k of ['x','y','voxelZ'])if(Number.isFinite(a[k])&&Number.isFinite(b[k]))o[k]=a[k]+(b[k]-a[k])*t;else if(b[k]!==undefined)o[k]=b[k];if(t>=1&&b.voxelZ===undefined)delete o.voxelZ;if(Number.isFinite(a.facing)&&Number.isFinite(b.facing))o.facing=a.facing+W.mod(b.facing-a.facing+Math.PI,W.TAU)*t-Math.PI*t;else if(b.facing!==undefined)o.facing=b.facing;animating||=t<1&&(a.x!==b.x||a.y!==b.y||a.voxelZ!==b.voxelZ||a.facing!==b.facing);}
  if(transition){const t=Math.min(1,(now-transition.start)/650);map.camera.transition={from:transition.from,progress:t};if(t>=1){transition=null;delete map.camera.transition;}else animating=true;}
  if(prediction.enabled&&ready&&!map.combat.active){const controls=walkControls();animating=prediction.advance(map,controls,now)||animating;if(prediction.pose)putWalkPose(actor,prediction.pose);const eye=prediction.motion?.crouched?W.eyeHeight(actor)*.68:undefined;if(eye!==undefined)map.camera.firstEye=eye;else delete map.camera.firstEye;}
  let sight=new Map(),display=new Map(),allowed=new Set(),vision=new Set(),pending=false;
@@ -107,6 +110,7 @@ window.addEventListener('keydown',e=>{if(!ready||e.target?.matches?.('input,sele
 window.addEventListener('keyup',e=>{keys.delete(e.code);schedule();});window.addEventListener('blur',clearKeys);document.addEventListener('visibilitychange',()=>{if(document.hidden){clearKeys();prediction.pause();}else schedule();});
 async function sendWalk(){
  if(stopped)return;
+ const started=performance.now();
  if(ready&&state?.canMove&&!map?.combat.active&&!walkBusy){
   const packet=prediction.packet();if(packet){walkBusy=true;
    try{prediction.confirm(await api('action',packet));}
@@ -114,7 +118,7 @@ async function sendWalk(){
    finally{walkBusy=false;}
   }
  }
- if(!stopped)setTimeout(sendWalk,100);
+ if(!stopped)setTimeout(sendWalk,Math.max(4,PLAY_WALK_SEND_MS-(performance.now()-started)));
 }
 sendWalk();
 for(const k of ['Move','Ping','Measure'])$('guest'+k).onclick=()=>selectTool(k.toLowerCase());$('guestSettings').onclick=()=>{$('guestOptions').hidden=!$('guestOptions').hidden;clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();};for(const id of ['guestHealth','guestBars','guestHorizon'])$(id).onchange=schedule;window.addEventListener('resize',schedule);window.addEventListener('pagehide',()=>{stopped=true;clearKeys();scene?.dispose();});

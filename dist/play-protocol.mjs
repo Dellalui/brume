@@ -1,6 +1,7 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
-export const PLAY_VERSION=2,PLAY_POLL_MS=125,PLAY_HOST_POLL_MS=80,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
+// Independent 20 ms transport cadences; simulation remains fixed at 60 Hz.
+export const PLAY_VERSION=2,PLAY_POLL_MS=20,PLAY_HOST_POLL_MS=20,PLAY_WALK_SEND_MS=20,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
 export const WALK_HZ=60,WALK_DT=1/WALK_HZ,WALK_PACKET=12,WALK_WINDOW=90;
 export const validWalkStream=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
 export const playDefaults=Object.freeze({health:true,bars:true,names:true});
