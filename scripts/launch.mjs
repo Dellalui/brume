@@ -2,7 +2,7 @@
 import {spawn,spawnSync} from 'node:child_process';
 import {realpathSync,existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {join,resolve} from 'node:path';
+import {join,relative} from 'node:path';
 
 const root=realpathSync(fileURLToPath(new URL('../',import.meta.url)));
 const args=process.argv.slice(2);
@@ -27,7 +27,7 @@ function assertClean(){
 }
 function update(){
  const top=git(['rev-parse','--show-toplevel'],{allowFailure:true,quiet:true});
- if(top.status!==0||realpathSync(top.out)!==root)throw Error('Ce dossier n’est pas un clone Git de Brume. Clonez le depot ou lancez avec --offline.');
+ if(top.status!==0||relative(root,realpathSync(top.out))!=='')throw Error('Ce dossier n’est pas un clone Git de Brume. Clonez le depot ou lancez avec --offline.');
  if(git(['branch','--show-current']).out!=='main')throw Error('La branche active doit etre main pour une mise a jour automatique. Utilisez --offline pour une autre branche.');
  assertClean();
  console.log('Recherche des mises a jour de origin/main...');
