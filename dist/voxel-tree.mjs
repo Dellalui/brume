@@ -75,18 +75,23 @@ export function blockTreeCells(graph,clusters,config={},seed=0){
 // Indexed two-material geometry. Graph coordinates x/y/z map to Three x/z/y,
 // a handedness change: reverse winding so the outer surfaces face outward.
 export function blockTreeGeometry(T,graph,clusters,config={},seed=0){
- const faces=greedyTreeFaces(blockTreeCells(graph,clusters,config,seed));
+ return blockFacesGeometry(T,greedyTreeFaces(blockTreeCells(graph,clusters,config,seed)));
+}
+function blockFacesGeometry(T,faces,offsetX=0,offsetY=0){
  function geometry(material){
-  const pos=[],normal=[],uv=[],index=[],g=new T.BufferGeometry();
+  const pos=[],normal=[],uv=[],index=[],occluders=[],g=new T.BufferGeometry();
   for(const f of faces){
    if(f.m!==material)continue;
    const start=pos.length/3,n=[0,0,0];n[f.axis]=f.sign;
    const a=(f.axis+1)%3,b=(f.axis+2)%3;
-   for(const p of f.points){pos.push(p[0],p[2],p[1]);normal.push(n[0],n[2],n[1]);uv.push(p[a],p[b]);}
+   for(const p of f.points){pos.push(p[0]-offsetX,p[2],p[1]-offsetY);normal.push(n[0],n[2],n[1]);uv.push(p[a],p[b]);}
+   const area=Math.abs((f.points[2][a]-f.points[0][a])*(f.points[2][b]-f.points[0][b]));
+   if(area>=.5)occluders.push({points:f.points.flatMap(p=>[p[0]-offsetX,p[2],p[1]-offsetY]),normal:[n[0],n[2],n[1]],area});
    index.push(start,start+2,start+1,start,start+3,start+2);
   }
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);
   if(index.length){g.computeBoundingBox();g.computeBoundingSphere();}
+  g.userData.voxelOccluders=occluders.sort((a,b)=>b.area-a.area).slice(0,16);
   return g;
  }
  return {wood:geometry(0),leaves:geometry(1)};
@@ -109,4 +114,31 @@ export function treeWorldBlocks(graph,clusters,config={},seed=0,{x=0,y=0,z=0,ang
   out.push({...p,height,material:p.m===0?(config.material||'oak'):treeLeafMaterialKind(config)});
  }
  return out;
+}
+
+// Natural tree variants are quantized once in world units, independently
+// of the camera. Only the four grid-preserving rotations are allowed.
+// A single block layout is shared by the preview mesh and actual placement.
+export function naturalBlockTreeTransform(site,recipe){
+ const turns=((Math.round((site.angle||0)/(Math.PI/2))%4)+4)%4;
+ return {turns,angle:turns*Math.PI/2,scale:Math.max(.25,Math.round((recipe.scale||1)*4)/4)};
+}
+export function naturalBlockTreeLayout(graph,clusters,config,seed,scale=1){
+ return treeWorldBlocks(graph,clusters,config,seed,{x:.5,y:.5,z:0,scale});
+}
+export function naturalBlockTreeWorldBlocks(graph,clusters,config,seed,{x=0,y=0,z=0,angle=0,scale=1}={}){
+ const turns=naturalBlockTreeTransform({angle},{scale}).turns,bz=Math.floor(z*2+1e-7)/2;
+ return naturalBlockTreeLayout(graph,clusters,config,seed,scale).map(b=>{
+  let a=b.x,c=b.y;for(let i=0;i<turns;i++)[a,c]=[-c,a];
+  return {...b,x:Math.floor(x)+a,y:Math.floor(y)+c,z:bz+b.z};
+ });
+}
+export function naturalBlockTreeGeometry(T,graph,clusters,config,seed,scale=1){
+ const cells=new Map();
+ for(const b of naturalBlockTreeLayout(graph,clusters,config,seed,scale)){
+  for(let k=0;k<Math.round(b.height*2);k++)for(let j=0;j<2;j++)for(let i=0;i<2;i++){
+   const x=b.x*2+i,y=b.y*2+j,z=Math.round(b.z*2)+k;cells.set(key(x,y,z),{x,y,z,m:b.m});
+  }
+ }
+ return blockFacesGeometry(T,greedyTreeFaces(cells),.5,.5);
 }

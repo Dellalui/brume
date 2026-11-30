@@ -6,7 +6,7 @@ import {forestDrawTriangles} from './forest-clusters.mjs';
 // alpha-test foliage, approximate bounding boxes or guessed visibility.
 export function createTerrainDepth(columns=64,rows=36){
  const depth=new Float64Array(columns*rows),point=new T.Vector3(),clip=new T.Vector4(),polygon=[],edges=[];
- let view=null,projection=null,near=0,far=0,covered=0;
+ let view=null,projection=null,near=0,far=0,covered=0,pyramid=null;
  const screen=(x,y,z,out)=>{
   clip.set(x,y,z,1).applyMatrix4(projection);
   if(!Number.isFinite(clip.w)||clip.w<=0)return false;
@@ -15,7 +15,7 @@ export function createTerrainDepth(columns=64,rows=36){
  };
  function begin(camera){
   camera.updateMatrixWorld();view=camera.matrixWorldInverse;projection=camera.projectionMatrix;near=camera.near;far=camera.far;
-  depth.fill(Infinity);covered=0;
+  depth.fill(Infinity);covered=0;pyramid=null;
  }
  function add(plate){
   polygon.length=0;let farthest=0,minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -45,6 +45,29 @@ export function createTerrainDepth(columns=64,rows=36){
   return changed;
  }
  const projected={x:0,y:0};
+ // Conservative hierarchical Z buffer. A parent stores the farthest
+ // depth in its children; an uncovered pixel propagates Infinity.
+ function seal(){
+  pyramid=[{w:columns,h:rows,data:depth,step:1}];
+  while(pyramid.at(-1).w>1||pyramid.at(-1).h>1){const p=pyramid.at(-1),w=Math.ceil(p.w/2),h=Math.ceil(p.h/2),data=new Float64Array(w*h);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){let max=-Infinity;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const xx=x*2+dx,yy=y*2+dy;if(xx<p.w&&yy<p.h)max=Math.max(max,p.data[yy*p.w+xx]);}data[y*w+x]=max;}pyramid.push({w,h,data,step:p.step*2});
+  }
+ }
+ function rectangleHidden(x0,y0,x1,y1,limit){
+  if(!pyramid)seal();
+  function test(level,x,y){const p=pyramid[level],s=p.step,l=x*s,t=y*s,r=Math.min(columns,l+s)-1,b=Math.min(rows,t+s)-1;if(r<x0||l>x1||b<y0||t>y1)return true;
+   if(p.data[y*p.w+x]<limit)return true;
+   if(level===0||l>=x0&&r<=x1&&t>=y0&&b<=y1)return false;
+   const q=pyramid[level-1];for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const xx=x*2+dx,yy=y*2+dy;if(xx<q.w&&yy<q.h&&!test(level-1,xx,yy))return false;}return true;
+  }return test(pyramid.length-1,0,0);
+ }
+ function hiddenBox(box){
+  if(!covered||box.isEmpty())return false;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,nearest=Infinity;
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){point.set(x,y,z).applyMatrix4(view);const d=-point.z;if(d<=near+.02||d>=far-.02||!screen(point.x,point.y,point.z,projected))return false;nearest=Math.min(nearest,d);minX=Math.min(minX,projected.x);minY=Math.min(minY,projected.y);maxX=Math.max(maxX,projected.x);maxY=Math.max(maxY,projected.y);}
+  if(maxX<=0||minX>=columns||maxY<=0||minY>=rows)return false;
+  const x0=Math.max(0,Math.floor(minX-.04)),x1=Math.min(columns-1,Math.floor(maxX+.04)),y0=Math.max(0,Math.floor(minY-.04)),y1=Math.min(rows-1,Math.floor(maxY+.04));
+  return rectangleHidden(x0,y0,x1,y1,nearest-Math.max(.08,nearest*.001));
+ }
  function hidden(sphere){
   if(!covered||!Number.isFinite(sphere.radius)||sphere.radius<0)return false;
   point.copy(sphere.center).applyMatrix4(view);const x=point.x,y=point.y,z=point.z,r=sphere.radius,nearest=-z-r;
@@ -62,7 +85,7 @@ export function createTerrainDepth(columns=64,rows=36){
   for(let yy=y0;yy<=y1;yy++)for(let xx=x0;xx<=x1;xx++)if(depth[yy*columns+xx]+margin>=nearest)return false;
   return true;
  }
- return {begin,add,hidden,covered:()=>covered,total:columns*rows};
+ return {begin,add,hidden,hiddenBox,seal,covered:()=>covered,total:columns*rows};
 }
 // Frame-local visibility only. No change to world data, raycast, collision
 // or shadow-map contents. During a shadow update, retain every caster.

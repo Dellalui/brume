@@ -1,0 +1,88 @@
+import * as T from './vendor/three.module.min.js';
+import {createTerrainDepth} from './terrain-occlusion.mjs';
+import {forestDrawTriangles} from './forest-clusters.mjs';
+// Camera-local conservative visibility. Occluders are REAL opaque faces,
+// never an invented solid canopy box. Boxes are used only as outer bounds
+// of candidates. No hidden result survives a camera change or a world edit.
+export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,depthBudgetMs=2,maxFaces=512,maxOccluderTrees=48}={}){
+ const raster=createTerrainDepth(128,64),frustum=new T.Frustum(),pv=new T.Matrix4(),eye=new T.Vector3(),center=new T.Vector3(),sphere=new T.Sphere(),local=new T.Matrix4(),world=new T.Matrix4(),box=new T.Box3(),p=new T.Vector3(),normal=new T.Vector3();
+ const cache=new Map(),active=[],groups=[],plates=[],trees=[];
+ const stats={voxelVisibilityMs:0,voxelVisibilityCovered:0,voxelVisibilityOccluderFaces:0,voxelVisibilityTested:0,voxelVisibilityFrustum:0,voxelVisibilityOccluded:0,voxelVisibilityTriangles:0,voxelVisibilityBatches:0,voxelVisibilityBudgetStops:0,voxelVisibilityUploads:0};
+ function restore(){for(const e of active){e.source.visible=true;if(e.mesh?.parent)e.mesh.parent.remove(e.mesh);}active.length=0;}
+ function disposeEntry(e){e.mesh?.parent?.remove(e.mesh);e.mesh?.dispose();}
+ function dispose(){restore();for(const e of cache.values())disposeEntry(e);cache.clear();}
+ const cost=m=>m.geometry.index?.count/3||m.geometry.attributes.position.count/3;
+ function bounds(m,i,out){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);return out.copy(m.geometry.boundingBox).applyMatrix4(world);}
+ function publish(m,indices){
+  const old=cache.get(m),count=m.count;
+  let e=old;
+  if(!e||e.geometry!==m.geometry||e.capacity<count){if(e)disposeEntry(e);const mesh=new T.InstancedMesh(m.geometry,m.material,count);mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;mesh.castShadow=false;mesh.raycast=()=>{};e={source:m,mesh,geometry:m.geometry,capacity:count,indices:[],version:-1};cache.set(m,e);}
+  const n=indices.length,mesh=e.mesh;
+  if(e.version!==m.instanceMatrix.version||e.indices.length!==n||indices.some((v,i)=>v!==e.indices[i])){
+   for(let i=0;i<n;i++){m.getMatrixAt(indices[i],local);mesh.setMatrixAt(i,local);}mesh.instanceMatrix.needsUpdate=true;e.indices=indices;e.version=m.instanceMatrix.version;stats.voxelVisibilityUploads++;
+  }
+  mesh.count=n;mesh.material=m.material;mesh.position.copy(m.position);mesh.quaternion.copy(m.quaternion);mesh.scale.copy(m.scale);mesh.matrix.copy(m.matrix);mesh.matrixAutoUpdate=m.matrixAutoUpdate;mesh.layers.mask=m.layers.mask;mesh.renderOrder=m.renderOrder;mesh.receiveShadow=m.receiveShadow;mesh.onBeforeRender=m.onBeforeRender;
+  active.push(e);m.visible=false;if(n)m.parent.add(mesh);
+ }
+ function begin(camera,roots,enabled=true){
+  restore();for(const k in stats)stats[k]=0;
+  for(const [m,e]of cache)if(!m.parent||m.geometry!==e.geometry){disposeEntry(e);cache.delete(m);}
+  if(!enabled||!camera?.isPerspectiveCamera)return;
+  const start=clock(),expired=()=>clock()-start>=budgetMs,depthExpired=()=>clock()-start>=depthBudgetMs;
+  try{
+   camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   raster.begin(camera);groups.length=plates.length=trees.length=0;
+   for(const root of roots){if(!root.visible)continue;root.updateWorldMatrix(true,false);
+    for(const m of root.children){if(!m.visible||!m.layers.test(camera.layers)||!m.isMesh||m.count===0)continue;
+     if(!m.userData.voxelForest&&!m.userData.terrainOccluders)continue;
+     const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;if(!bound)continue;
+     m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
+     groups.push({m,d:Math.max(0,sphere.center.distanceTo(eye)-sphere.radius)});
+    }
+   }
+   groups.sort((a,b)=>a.d-b.d);
+   // Prioritize foreground terrain and crown plates. Each recorded face is
+   // an actual quad in the mesh; screen cells are written only if fully
+   // covered, making the proof conservative even through canopy holes.
+   for(const {m}of groups){
+    if(depthExpired()||plates.length>=maxFaces)break;
+    if(m.userData.terrainOccluders){for(const face of m.userData.terrainOccluders){if(plates.length>=maxFaces)break;plates.push(face);}}
+    if(!m.userData.voxelForest||!m.geometry.userData.voxelOccluders?.length||m.userData.biomeVegetationPart!=='foliage')continue;
+    for(let i=0;i<m.count&&trees.length<maxOccluderTrees*4;i++){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);center.setFromMatrixPosition(world);trees.push({m,i,d:center.distanceToSquared(eye)});}
+   }
+   for(const face of plates){if(depthExpired())break;if(raster.add(face))stats.voxelVisibilityOccluderFaces++;}
+   trees.sort((a,b)=>a.d-b.d);
+   const coordinates=new Array(12);
+   outer:for(const {m,i}of trees.slice(0,maxOccluderTrees)){
+    m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);
+    for(const face of m.geometry.userData.voxelOccluders){
+     if(depthExpired()||stats.voxelVisibilityOccluderFaces>=maxFaces)break outer;
+     normal.fromArray(face.normal).transformDirection(world);p.fromArray(face.points).applyMatrix4(world);if(normal.dot(center.copy(eye).sub(p))<=0)continue;
+     for(let j=0;j<12;j+=3){p.fromArray(face.points,j).applyMatrix4(world);p.toArray(coordinates,j);}
+     if(raster.add({points:coordinates}))stats.voxelVisibilityOccluderFaces++;
+    }
+   }
+   stats.voxelVisibilityCovered=raster.covered();if(raster.covered())raster.seal();
+   // Highest geometry cost first. Retain original caster meshes for sun
+   // and point light cameras; restore all originals before a mirror pass.
+   const candidates=groups.filter(({m})=>m.userData.voxelForest&&m.isInstancedMesh&&!m.castShadow&&m.geometry.boundingBox).sort((a,b)=>forestDrawTriangles(b.m,b.m.geometry)-forestDrawTriangles(a.m,a.m.geometry));
+   for(const {m}of candidates){
+    if(expired()){stats.voxelVisibilityBudgetStops++;break;}
+    const keep=[];let off=0,hidden=0,complete=true;
+    for(let i=0;i<m.count;i++){
+     if(i%16===0&&expired()){complete=false;break;}
+     bounds(m,i,box);stats.voxelVisibilityTested++;
+     if(!frustum.intersectsBox(box)){off++;continue;}
+     if(raster.covered()&&raster.hiddenBox(box)){hidden++;continue;}
+     keep.push(i);
+    }
+    if(!complete){stats.voxelVisibilityBudgetStops++;break;}
+    // Do not upload a whole new matrix buffer to save just a few faces.
+    if(!off&&!hidden||keep.length>0&&(off+hidden)*cost(m)<500)continue;
+    const saved=off+hidden;stats.voxelVisibilityFrustum+=off;stats.voxelVisibilityOccluded+=hidden;stats.voxelVisibilityTriangles+=saved*cost(m);stats.voxelVisibilityBatches++;publish(m,keep);
+   }
+  }catch(error){restore();stats.voxelVisibilityTriangles=stats.voxelVisibilityBatches=stats.voxelVisibilityFrustum=stats.voxelVisibilityOccluded=0;}
+  finally{stats.voxelVisibilityMs=clock()-start;}
+ }
+ return {begin,restore,dispose,stats:()=>({...stats})};
+}

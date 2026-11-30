@@ -2,7 +2,7 @@
 // deterministic site at a time into an ordinary persistent tree object.
 // No full-world generation, no regeneration of claimed/deleted sites.
 import * as W from './world.mjs';
-import {usesBlockTrees} from './voxel-tree.mjs';
+import {usesBlockTrees,naturalBlockTreeTransform} from './voxel-tree.mjs';
 import {placeTreeBlocks} from './tree-block-placement.mjs';
 import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
 import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe,vegetationSiteProbability} from './biome-vegetation.mjs';
@@ -93,7 +93,7 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    const existing=map.objects.find(o=>o.id===id);
    attempted++;
    if(usesBlockTrees(map)){
-    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:s.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,scale:recipe.scale,onPlaced:b=>addedVoxels.push([b.x,b.y,b.z].join(','))})>0)added++;}}
+    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const transform=naturalBlockTreeTransform(s,recipe),variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:transform.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,gridAligned:true,scale:transform.scale,onPlaced:b=>addedVoxels.push([b.x,b.y,b.z].join(','))})>0)added++;}}
    }else{const tree=existing?null:createNaturalTree(map,s);if(tree){map.objects.push(tree);added++;}}
    claim(map,s);changed=chunkChanged=true;
   }

@@ -7,7 +7,7 @@ import {structuralBuildRevision} from './stream-revisions.mjs';
 import {splitTreeRoots} from './tree-roots.mjs';
 import {treeTypeConfig,treeVariant} from './tree-types.mjs';
 import {unifiedTreeGeometry,validTreeGraph} from './unified-trees.mjs';
-import {blockTreeGeometry,usesBlockTrees,treeLeafMaterialKind} from './voxel-tree.mjs';
+import {naturalBlockTreeGeometry,naturalBlockTreeTransform,usesBlockTrees,treeLeafMaterialKind} from './voxel-tree.mjs';
 import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
 import {canopyImpostorGeometry,canopyMaterial} from './canopy-impostor.mjs';
 export const FOREST_GRID=6;
@@ -266,7 +266,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   if(entry.levels.has(level))return entry.levels.get(level);
   const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon'||level==='extreme',far=level==='far'||level==='distant';
   if(recipe.blocks){
-   const {wood,leaves}=blockTreeGeometry(T,tree.treeGraph,clusters,config,tree.treeVariantSeed),kind=treeLeafMaterialKind(config),key='block:'+kind;
+   const {wood,leaves}=naturalBlockTreeGeometry(T,tree.treeGraph,clusters,config,tree.treeVariantSeed,recipe.blockScale),kind=treeLeafMaterialKind(config),key='block:'+kind;
    if(!leafMaterials.has(key)){const color=new T.MeshStandardMaterial({color:config.foliageColor,roughness:1});setupMaterial?.(color,{kind,face:'side',projection:'box'});leafMaterials.set(key,{color,depth:new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),distance:new T.MeshDistanceMaterial()});}
    const result={key:recipe.key+':blocks',level,recipe,wood,leaves,woodMaterials:woodMaterialsFor(config.material)[0],leaf:leafMaterials.get(key),triangles:triangles(wood)+triangles(leaves)};entry.levels.set(level,result);return result;
   }
@@ -325,7 +325,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   let step=0;
   for(const s of sites){
    if(++step%128===0)yield;
-   let recipe=biomeTreeRecipe(s);if(recipe&&blocks)recipe={...recipe,key:'blocks:'+recipe.key,blocks:true};const dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
+   let recipe=biomeTreeRecipe(s);if(recipe&&blocks){const transform=naturalBlockTreeTransform(s,recipe);recipe={...recipe,key:'blocks:'+recipe.key+':'+transform.scale,blocks:true,blockScale:transform.scale,angle:transform.angle,scale:1};}const dist=Math.hypot(s.x-origin.x,s.y-origin.y),k=s.size;
    if(recipe){
     const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=yield* plannedModel(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
@@ -375,7 +375,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
    const {template,s,recipe}=p;
    const sectorSize=blocks&&horizon&&p.dist>256?256:forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+sectorSize+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
-   bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full&&!blocks?s.coverageScale||1:1});
+   bins.get(batchKey).sites.push({...s,...(blocks?{angle:recipe.angle,z:Math.floor(s.z*2+1e-7)/2}:{}),scale:recipe.scale,widen:horizon&&!full&&!blocks?s.coverageScale||1:1});
   }
   return {bins,simpleBins,count,triangleCount,full,revision};
  }
@@ -458,7 +458,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     m.count=next.length;
     if(last>=0){m.instanceMatrix.addUpdateRange?.(first*16,(last-first+1)*16);m.instanceMatrix.needsUpdate=true;}
     if(fresh){
-     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.userData.forestCluster=batchKey;m.raycast=()=>{};m.onBeforeRender=countCameraDraw;
+     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.userData.forestCluster=batchKey;m.userData.voxelForest=!!template.recipe.blocks;m.raycast=()=>{};m.onBeforeRender=countCameraDraw;
      if(part==='foliage'){m.customDepthMaterial=template.leaf.depth;m.customDistanceMaterial=template.leaf.distance;}
      parent.add(m);meshes.push(m);
     }
