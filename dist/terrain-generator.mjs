@@ -19,10 +19,12 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
 const number=(v,d,a,b)=>v!==''&&v!==null&&Number.isFinite(Number(v))?clamp(Math.round(Number(v)),a,b):d;
 export function hashSeed(seed){let h=2166136261;for(const c of String(seed)){h=Math.imul(h^c.charCodeAt(0),16777619)}return h|0}
+export const GENERATION_DEBUG_KEYS=Object.freeze(["terrain","trees","vegetation","ocean","lakes","rivers","shadows","reflections"]);
 export function normalizeGeneration(input={}){
  const version=[1,2,3,4].includes(input.version)?input.version:GENERATOR_VERSION,presets=version===1?LEGACY_PRESETS:TERRAIN_PRESETS;
  const p=presets.find(p=>p.id===input.preset)||presets[0];
- return {version,preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),...(version>=3?{landmass:number(input.landmass,p.landmass,4,32)}:{}),...(version>=4?{oceanDepth:number(input.oceanDepth,p.oceanDepth,12,MAX_OCEAN_DEPTH),mountainHeight:number(input.mountainHeight,p.mountainHeight,24,MAX_MOUNTAIN_HEIGHT)}:{}),...(version>=5?{biomeScale:number(input.biomeScale,p.biomeScale,2,24),temperature:number(input.temperature,p.temperature,0,100),humidity:number(input.humidity,p.humidity,0,100),erosion:number(input.erosion,p.erosion,0,100),rivers:number(input.rivers,p.rivers,0,100),vegetation:number(input.vegetation,p.vegetation,0,100)}:{}),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
+ const debug=Object.fromEntries(GENERATION_DEBUG_KEYS.filter(k=>input.debug?.[k]===false).map(k=>[k,false]));
+ return {version,...(version>=5&&Object.keys(debug).length?{debug}:{}),preset:input.preset==='custom'?'custom':p.id,seed:String(input.seed??'brume').slice(0,100),scale:number(input.scale,p.scale,48,1200),...(version>=3?{landmass:number(input.landmass,p.landmass,4,32)}:{}),...(version>=4?{oceanDepth:number(input.oceanDepth,p.oceanDepth,12,MAX_OCEAN_DEPTH),mountainHeight:number(input.mountainHeight,p.mountainHeight,24,MAX_MOUNTAIN_HEIGHT)}:{}),...(version>=5?{biomeScale:number(input.biomeScale,p.biomeScale,2,24),temperature:number(input.temperature,p.temperature,0,100),humidity:number(input.humidity,p.humidity,0,100),erosion:number(input.erosion,p.erosion,0,100),rivers:number(input.rivers,p.rivers,0,100),vegetation:number(input.vegetation,p.vegetation,0,100)}:{}),ocean:number(input.ocean,p.ocean,0,100),relief:number(input.relief,p.relief,0,100),roughness:number(input.roughness,p.roughness,0,100),lakes:number(input.lakes,p.lakes,0,100),originX:number(input.originX,0,0,262144),originY:number(input.originY,0,0,262144),offsetX:number(input.offsetX,0,-1000000,1000000),offsetY:number(input.offsetY,0,-1000000,1000000)};
 }
 export const hasGeneratedTerrain=map=>[1,2,3,4,GENERATOR_VERSION].includes(map?.terrainGenerator?.version);
 const landmassFactor=g=>g.version===1?1:g.version===2?4:number(g.landmass,LANDMASS_SCALE,4,32);
@@ -45,6 +47,7 @@ function context(g){
 }
 // Sample at absolute integer cell centers. No chunk-local seed or wrapping.
 function rawHeight(g,x,y,full=false){
+ if(g.version>=5&&g.debug?.terrain===false&&['trees','vegetation','ocean','lakes','rivers'].every(k=>g.debug[k]===false)){const p={height:2,water:null,waterKind:null,material:'grass',tint:BIOMES.plains.tint,biome:'plains',temperature:.5,humidity:.5,erosion:0,continentalness:1,mountain:0,drainage:0};return full?p:p.height;}
  const c=context(g),px=x-g.originX+g.offsetX,py=y-g.originY+g.offsetY;
  const macro=landmassScale(g);
  const wx=px+c.warpX.GetNoise(px,py)*macro*.23,wy=py+c.warpY.GetNoise(px,py)*macro*.23;
@@ -110,7 +113,8 @@ export function primeNaturalTerrain(map,x,y,w,d,decode){
  }
 }
 export function createTerrainGenerator(input,originX,originY){
- const g=normalizeGeneration({...input,originX,originY,offsetX:0,offsetY:0});
+ const {debug,...normalInput}=input;
+ const g=normalizeGeneration({...normalInput,originX,originY,offsetX:0,offsetY:0});
  // Pick a deterministic dry starting area without flattening the landscape.
  // For an all-ocean configuration, a dry start is not always possible.
  const candidates=[[0,0]],legacy=g.version===1,spawnStep=legacy?g.scale*.36:landmassScale(g)*.18;
@@ -129,7 +133,7 @@ export function createTerrainGenerator(input,originX,originY){
    if(p.height>=2&&p.height<=12&&[[2,0],[-2,0],[0,2],[0,-2]].every(([dx,dy])=>Math.abs(sampleGeneratedTerrain(g,originX+ox+dx,originY+oy+dy).height-p.height)<=1)){chosen=[ox,oy];break}
   }
  }
- return Object.freeze({...g,offsetX:chosen[0],offsetY:chosen[1]});
+ return Object.freeze(normalizeGeneration({...g,debug,offsetX:chosen[0],offsetY:chosen[1]}));
 }
 export function generatedGroundValue(map,x,y,winter=map.environment?.season==='winter'){
  const base=naturalTerrainAt(map,x,y),edit=map.ground?.[Math.floor(x)+','+Math.floor(y)],paint=map.floor?.[Math.floor(x)+','+Math.floor(y)]||'';

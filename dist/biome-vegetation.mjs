@@ -53,13 +53,14 @@ export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=fa
  do{next=iterator.next()}while(!next.done);return next.value;
 }
 function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon){
- const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0))return [];
+ const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0)||g.debug?.trees===false&&g.debug?.vegetation===false)return [];
  const sites=[],seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
  let step=0;
  for(const r of rects){
   if(++step%128===0)yield;
   const biome=BIOMES[r.biome];if(!biome?.density||Number.isFinite(r.water)||r.x>=x1||r.x+r.w<=x0||r.y>=y1||r.y+r.d<=y0)continue;
+  if((isNaturalTreeKind(biome.vegetation)?g.debug?.trees:g.debug?.vegetation)===false)continue;
   const probability=vegetationSiteProbability(biome,g.vegetation);
   for(let j=Math.floor(Math.max(y0,r.y)/GRID);j<=Math.floor(Math.min(y1,r.y+r.d-.001)/GRID);j++)for(let i=Math.floor(Math.max(x0,r.x)/GRID);i<=Math.floor(Math.min(x1,r.x+r.w-.001)/GRID);i++){
    const site=at(i,j),{x,y}=site;

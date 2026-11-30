@@ -10,6 +10,7 @@ const skyPresets=[
 ];
 const fields=['scale','landmass','ocean','oceanDepth','relief','mountainHeight','roughness','lakes','biomeScale','temperature','humidity','erosion','rivers','vegetation'];
 const defaults=TERRAIN_PRESETS[0];
+const debugKeys=["terrain","trees","vegetation","ocean","lakes","rivers","shadows","reflections"];
 export function configureNewWorld(map,{generation=null,appearance={}}={}){
  if(generation)map.terrainGenerator=generation;
  W.prepareBlocks(map);
@@ -25,6 +26,8 @@ export function generationLabel(map){if(!map.terrainGenerator)return 'Plat';retu
 export function mountWorldCreator(doc){
  const el=id=>doc.getElementById(id),terrain=el('newWorldTerrain'),preset=el('newWorldPreset'),sky=el('newWorldSkyPreset'),weather=el('newWorldWeather'),preview=el('newWorldPreview');
  const names={scale:'Scale',landmass:'Landmass',ocean:'Ocean',oceanDepth:'OceanDepth',relief:'Relief',mountainHeight:'MountainHeight',roughness:'Roughness',lakes:'Lakes',biomeScale:'BiomeScale',temperature:'Temperature',humidity:'Humidity',erosion:'Erosion',rivers:'Rivers',vegetation:'Vegetation'},field=k=>el('newWorld'+names[k]);
+ const debugField=k=>el("newWorldDebug-"+k);
+ const setDebug=enabled=>{for(const k of debugKeys)debugField(k).checked=enabled;refresh()};
  const option=(select,value,label)=>{const o=doc.createElement('option');o.value=value;o.textContent=label;select.append(o)};
  for(const p of TERRAIN_PRESETS)option(preset,p.id,p.label);option(preset,'custom','Personnalisé');
  for(const [id,label]of skyPresets)option(sky,id,label);option(sky,'custom','Personnalisé');
@@ -39,9 +42,10 @@ export function mountWorldCreator(doc){
  function config(){
   if(terrain.value!=='generated')return null;
   const d=dims(),input={preset:preset.value,seed:el('newWorldSeed').value.trim()||'brume',...Object.fromEntries(fields.map(k=>[k,Number(field(k).value)]))};
+  const debug=Object.fromEntries(debugKeys.filter(k=>!debugField(k).checked).map(k=>[k,false]));
   const key=JSON.stringify([input,d.x,d.y]);
   if(lastKey!==key){lastKey=key;lastGeneration=createTerrainGenerator(input,d.x,d.y);}
-  return lastGeneration;
+  return Object.keys(debug).length?Object.freeze({...lastGeneration,debug:Object.freeze(debug)}):lastGeneration;
  }
  function draw(){
   frame=0;const g=config();if(!g)return;
@@ -53,7 +57,7 @@ export function mountWorldCreator(doc){
    const p=sampleGeneratedTerrain(g,ox+(x+.5)*spanX/w,oy+(y+.5)*spanY/h);
    min=Math.min(min,p.height);max=Math.max(max,p.height);if(p.water!==null)wet++;
    if(p.biome)biomes.set(p.biome,(biomes.get(p.biome)||0)+1);
-   const hex=BIOMES[p.biome]?.color||TERRAIN_COLORS[p.water!==null?'water':p.material]||TERRAIN_COLORS.grass,n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*Math.max(0,1+p.height/(g.oceanDepth||12)):.78+.22*Math.min(1,Math.max(0,p.height)/(g.mountainHeight||24)),i=(y*w+x)*4;
+   const hex=(p.water===null&&['ocean','lake','river','deep_ocean','shelf','lagoon'].includes(p.biome)?TERRAIN_COLORS[p.material]:BIOMES[p.biome]?.color)||TERRAIN_COLORS[p.water!==null?'water':p.material]||TERRAIN_COLORS.grass,n=parseInt(hex.slice(1),16),shade=p.water!==null?.72+.28*Math.max(0,1+p.height/(g.oceanDepth||12)):.78+.22*Math.min(1,Math.max(0,p.height)/(g.mountainHeight||24)),i=(y*w+x)*4;
    img.data[i]=Math.round((n>>16&255)*shade);img.data[i+1]=Math.round((n>>8&255)*shade);img.data[i+2]=Math.round((n&255)*shade);img.data[i+3]=255;
   }
   ctx.putImageData(img,0,0);const px=(d.x-ox)/spanX*w,py=(d.y-oy)/spanY*h;ctx.strokeStyle='#f9e7b7';ctx.lineWidth=1;ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(px-6,py);ctx.lineTo(px+6,py);ctx.moveTo(px,py-6);ctx.lineTo(px,py+6);ctx.stroke();
@@ -72,6 +76,8 @@ export function mountWorldCreator(doc){
  for(const k of fields)field(k).oninput=()=>{preset.value='custom';refresh()};
  for(const id of ['newWorldWidth','newWorldHeight','newWorldSeed'])el(id).addEventListener('input',refresh);
  for(const id of ['newWorldZenith','newWorldHorizon','newWorldCloudColor'])el(id).addEventListener('input',()=>sky.value='custom');
+ for(const k of debugKeys)debugField(k).onchange=refresh;
+ el('newWorldDebugAll').onclick=()=>setDebug(true);el('newWorldDebugNone').onclick=()=>setDebug(false);
  el('newWorldReroll').onclick=()=>{randomSeed();refresh()};
- return {reset(){terrain.value='flat';preset.value=defaults.id;applyPreset();randomSeed();sky.value='natural';applySky();weather.value='fair';el('newWorldSkyEnabled').checked=true;lastKey='';refresh()},refresh,config,apply(map){return configureNewWorld(map,{generation:config(),appearance:{enabled:el('newWorldSkyEnabled').checked,weather:weather.value,zenith:el('newWorldZenith').value,horizon:el('newWorldHorizon').value,cloudColor:el('newWorldCloudColor').value}})}};
+ return {reset(){for(const k of debugKeys)debugField(k).checked=true;terrain.value='flat';preset.value=defaults.id;applyPreset();randomSeed();sky.value='natural';applySky();weather.value='fair';el('newWorldSkyEnabled').checked=true;lastKey='';refresh()},refresh,config,apply(map){return configureNewWorld(map,{generation:config(),appearance:{enabled:el('newWorldSkyEnabled').checked,weather:weather.value,zenith:el('newWorldZenith').value,horizon:el('newWorldHorizon').value,cloudColor:el('newWorldCloudColor').value}})}};
 }

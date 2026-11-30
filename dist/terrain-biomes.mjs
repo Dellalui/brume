@@ -94,7 +94,7 @@ export function sampleBiomeTerrain(g,c,px,py,coast,hills,ridge){
  const land=low+inland*(mountains+detail+dunes);
  const seabed=-depth*(.014+.986*smooth(0,.72,-coast));
  let h=lerp(seabed,land,smooth(-.10,.12,coast)),water=null,waterKind=null;
- const riverField=Math.abs(c.river.GetNoise(px,py)),riverAmount=(g.rivers??35)/100;
+ const riverField=Math.abs(c.river.GetNoise(px,py)),riverAmount=g.debug?.rivers===false?0:(g.rivers??35)/100;
  const width=.015+riverAmount*.065;
  const drainage=1-smooth(width,width*4,riverField);
  const basin=smooth(.29,.72,-c.basin.GetNoise(px,py));
@@ -102,7 +102,7 @@ export function sampleBiomeTerrain(g,c,px,py,coast,hills,ridge){
  // nearby lakes/channels coherent and does not carve through mountain ranges.
  if(coast>.075&&r<.38&&h<35){
   const level=INLAND_WATER_LEVEL,riverMask=riverAmount>0?drainage*smooth(.075,.14,coast)*(1-smooth(.12,.38,r)):0;
-  const lakeAmount=(g.lakes??30)/100;
+  const lakeAmount=g.debug?.lakes===false?0:(g.lakes??30)/100;
   const lakeMask=lakeAmount>0?smooth(.64-.45*lakeAmount,.94-.30*lakeAmount,basin)*(.90+.10*moistureBase):0;
   if(riverMask>.02){h=lerp(h,Math.min(h,level-1.5-riverMask*2),riverMask);if(riverMask>.50&&h<level-.25){water=level;waterKind='river'}}
   if(lakeMask>.05){h=lerp(h,Math.min(h,level-2-lakeMask*4),lakeMask);if(lakeMask>.43&&h<level-.25){water=level;waterKind='lake'}}
@@ -113,6 +113,8 @@ export function sampleBiomeTerrain(g,c,px,py,coast,hills,ridge){
  const temperature=clamp(temperatureBase-Math.max(0,h)/peak*.47);
  const humidity=clamp(moistureBase+drainage*.10-(temperature>.7?.08:0));
  const biome=classifyBiome({height:h,water,waterKind,coast,temperature,humidity,mountain:r,erosion:e,drainage,peak,depth});
+ if(waterKind==='ocean'&&g.debug?.ocean===false){water=null;waterKind=null}
+ if(g.debug?.terrain===false)h=water===null?2:water-2;
  const {material,tint}=BIOMES[biome];
  return {height:h,water,waterKind,material,tint,biome,temperature,humidity,erosion:e,continentalness:coast,mountain:r,drainage};
 }

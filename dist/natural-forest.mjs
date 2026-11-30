@@ -67,7 +67,7 @@ export function createNaturalTree(map,s){
 // Generate at most one real tree per frame. Chunk claims are saved in
 // separate sparse records; empty explored chunks also get a completion bit.
 export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2,canPromote=()=>true}={}){
- if(map.terrainGenerator?.version!==5||!(map.terrainGenerator.vegetation>0)||!centers.length)return {added:0,changed:false,pending:false};
+ if(map.terrainGenerator?.version!==5||map.terrainGenerator.debug?.trees===false||!(map.terrainGenerator.vegetation>0)||!centers.length)return {added:0,changed:false,pending:false};
  const wanted=new Map();
  for(const p of centers){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
   for(let cy=Math.max(0,Math.floor((p.y-radius)/cell));cy<=Math.min(Math.ceil(map.height/cell)-1,Math.floor((p.y+radius)/cell));cy++)for(let cx=Math.max(0,Math.floor((p.x-radius)/cell));cx<=Math.min(Math.ceil(map.width/cell)-1,Math.floor((p.x+radius)/cell));cx++){
