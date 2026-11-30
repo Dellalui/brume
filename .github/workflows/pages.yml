@@ -15,6 +15,9 @@ on:
       - 'scripts/sqlite-browser.cjs'
       - 'scripts/projects-browser.cjs'
       - 'server/**'
+      - 'lancer.cmd'
+      - 'lancer.sh'
+      - 'scripts/launch.mjs'
       - 'tests/npc-presets.mjs'
       - 'tests/shadow-stability.mjs'
       - 'tests/block-visibility.mjs'
@@ -40,6 +43,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  launchers:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Test local Git updates and platform launcher
+        run: node tests/launcher.mjs
   build:
     runs-on: ubuntu-latest
     permissions:
@@ -129,7 +146,7 @@ jobs:
           path: ${{ runner.temp }}/pages-site
   deploy:
     if: needs.build.outputs.pages_enabled == 'true'
-    needs: build
+    needs: [build, launchers]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

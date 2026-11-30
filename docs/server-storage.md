@@ -16,6 +16,14 @@ Pour tester sans saisir une clé longue : `npm run start:demo`, puis 127.0.0.1:8
 
 Docker : `docker compose up -d --build` puis, dans un terminal privé, `docker compose exec brume cat /app/data/access-token`. Le volume nommé persiste lors d'un redémarrage ou d'une reconstruction du conteneur. Ne pas le supprimer. Pour Railway ou un autre hébergeur, sélectionner explicitement Dockerfile.server, monter un volume persistant sur /app/data, configurer la clé et HTTPS. Le Dockerfile statique historique reste disponible et n'est pas remplacé automatiquement. N'exposez pas ce premier serveur sur Internet sans revue de sécurité ; la clé donne les droits complets du MJ et il n'y a pas de rôles individuels.
 
+## Lanceurs avec mise à jour Git
+
+Depuis un clone du dépôt sur `main`, ouvrir `lancer.cmd` (Windows) ou `./lancer.sh` (Linux). Le lanceur utilise le Node.js du PATH, vérifie la disponibilité de SQLite et tente une mise à jour fast-forward depuis le dépôt `origin` configuré. Ajouter `--demo` pour le test admin ou `--offline` pour ne lancer que les sources présentes, sans Git. Les deux options sont combinables. Le mode normal reste le défaut. Le port et les répertoires sont ceux du serveur existant ; aucun changement de configuration.
+
+La mise à jour est refusée en cas de modifications locales, fichiers non suivis, branche autre que main, commits locaux divergents ou en avance, échec de récupération, ou présence de fichiers suivis dans `data/` sur la version distante. Git ne doit pas écraser de fichiers ignorés lors de la fusion. Aucun reset, stash, clean ni changement de branche automatique. En cas de blocage, corriger la situation manuellement ou utiliser `--offline`. Depuis une archive sans Git, `--offline` est obligatoire. Les sources sont celles du dépôt de confiance configuré comme origin ; le lanceur ne sélectionne pas une version selon son résultat CI.
+
+Arrêter l'instance précédente (Ctrl+C), attendre la sauvegarde et exporter les campagnes importantes avant de relancer. Les bases SQLite et les fichiers d'images restent dans leur répertoire persistant ; aucune sauvegarde préalable ou migration de format n'est créée par le lanceur lui-même. Ne pas modifier le code source en cours de partie. Tests : [tests/launcher.mjs](../tests/launcher.mjs), sur Windows et Linux dans la CI.
+
 ## Migrer une campagne
 
 1. Dans le Brume d'origine (y compris GitHub Pages), ouvrir **Cartes → Exporter la campagne (.json)**. L'export lit la campagne en mémoire, même après un échec d'écriture. Les images personnelles référencées doivent être encore accessibles.

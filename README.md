@@ -81,6 +81,19 @@ L'accueil ouvre **Mes projets** : profils fictifs Alice et Bob, mot de passe `de
 
 Prérequis : navigateur moderne compatible WebGL2, Node.js 24 pour le mode serveur et les tests, Python 3 pour le mode statique et les archives.
 
+### Lanceurs Windows et Linux avec mise à jour Git
+
+Après avoir cloné le dépôt avec Git et installé Node.js 24 LTS, utiliser le lanceur depuis n'importe quel terminal (ou double-cliquer sur `lancer.cmd` pour le serveur normal) :
+
+| Mode | Windows | Linux |
+| --- | --- | --- |
+| Serveur SQLite normal | `lancer.cmd` | `./lancer.sh` |
+| Test SQLite (code admin) | `lancer.cmd --demo` | `./lancer.sh --demo` |
+| Sans mise à jour | `lancer.cmd --offline` | `./lancer.sh --offline` |
+| Test hors ligne | `lancer.cmd --demo --offline` | `./lancer.sh --demo --offline` |
+
+Sous PowerShell, préfixer le nom par `./` ou `.\`. Sur Linux, `sh lancer.sh` fonctionne aussi si le fichier n'a pas le droit d'exécution (archive ZIP). Les lanceurs vérifient Node.js et `node:sqlite`, puis récupèrent `origin/main` et avancent uniquement en fast-forward. Aucun reset, stash ou nettoyage automatique ; si la branche est différente, l'arbre de travail modifié, les commits divergents ou Git inaccessible, le lancement avec mise à jour est refusé. `--offline` démarre explicitement les fichiers présents, y compris depuis une archive sans Git. Les données de campagne restent hors de Git. Arrêter l'ancien serveur et exporter/sauvegarder les campagnes avant chaque mise à jour : le lanceur n'effectue pas de migration ni de sauvegarde automatique. Les mises à jour sont appliquées au démarrage, jamais en cours de partie. [Détails](docs/server-storage.md#lanceurs-avec-mise-à-jour-git).
+
 ### Mode serveur SQLite (nouveau)
 
 ```bash
