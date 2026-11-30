@@ -8,3 +8,12 @@ q.queue(true);for(let t=1400;t<2300;t+=100){until(t);q.queue(t!==1700)}until(230
 allow=false;q.queue(true);for(let t=2400;t<3300;t+=100){until(t);q.queue(true)}until(3300);assert.equal(flushed.at(-1).partial,false,'unconfirmed baseline forces full save');
 q.queue(true);q.cancel();const count=flushed.length;until(5000);assert.equal(flushed.length,count);
 console.log('PASS: bounded camera checkpoints, full quiet save, world-edit priority, fallback and cancellation.');
+
+// Block-world navigation may use quiet camera-only checkpoints. A dirty
+// world request must still dominate, and a stale baseline forces full.
+let quiet=true;allow=true;const fast=createSaveQueue(partial=>flushed.push({at:now,partial}),{clock:()=>now,canPatch:()=>allow,canPatchQuiet:()=>quiet,setTimer:(fn,ms)=>{timers.set(++serial,{fn,at:now+ms});return serial},clearTimer:id=>timers.delete(id)});
+fast.queue(true);until(5300);assert.deepEqual(flushed.at(-1),{at:5300,partial:true});let n=flushed.length;until(6600);assert.equal(flushed.length,n,'quiet camera patch does not requeue itself');
+fast.queue(true);until(6700);fast.queue(false);until(7000);assert.equal(flushed.at(-1).partial,false,'edits cannot be downgraded to a camera patch');
+allow=false;fast.queue(true);until(7300);assert.equal(flushed.at(-1).partial,false,'stale baseline still writes the full world');
+allow=true;quiet=false;fast.queue(true);until(7600);assert.equal(flushed.at(-1).partial,false,'legacy quiet full saves unchanged');
+console.log('PASS: verified quiet navigation patches without a full-world scan, exact mutation priority.');
