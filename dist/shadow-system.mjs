@@ -118,11 +118,11 @@ export function createLocalShadowQueue({interval=32,maxUploadDelay=24}={}){
   add(sun);
   for(const l of points)if(l.castShadow&&spheres.some(s=>!l.distance||s.center.distanceToSquared(l.position)<=(s.radius+l.distance)**2))add(l);
  }
- function take(now,uploading=false){
+ function take(now,uploading=false,minInterval=interval){
   for(const l of pending.keys())if(!l.castShadow)pending.delete(l);
   let selected=null,oldest=Infinity;
   for(const [l,since]of pending){
-   if(now-(last.get(l)??-Infinity)<interval)continue;
+   if(now-(last.get(l)??-Infinity)<Math.max(interval,minInterval))continue;
    if(uploading&&now-since<maxUploadDelay)continue;
    if(since<oldest){oldest=since;selected=l}
   }

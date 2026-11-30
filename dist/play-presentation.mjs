@@ -6,35 +6,33 @@ export function actorRenderPose(o,map){const p=W.center(o);return {x:p.x,y:p.y,z
 const changed=(a,b)=>a.x!==b.x||a.y!==b.y||a.z!==b.z||a.facing!==b.facing;
 function lerpPose(a,b,t){return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,facing:a.facing+(W.mod(b.facing-a.facing+Math.PI,W.TAU)-Math.PI)*t};}
 function samplePose(entry,now){
- const progress=clamp((now-entry.at)/entry.duration,0,1)*entry.path.length;
- const i=Math.min(entry.path.length-1,Math.floor(progress));
- return lerpPose(i?entry.path[i-1]:entry.from,entry.path[i],progress-i);
+ let from=entry.from,at=entry.at;
+ for(const node of entry.nodes){if(now<=node.at)return lerpPose(from,node.pose,clamp((now-at)/Math.max(.001,node.at-at),0,1));from=node.pose;at=node.at;}
+ return from;
 }
 export function createRemotePresentation(){
  const entries=new Map();let map=null;
  function reset(next=null){map=next;entries.clear();}
  function push(next,id,before,path,now,legacy=false){
   if(next!==map)reset(next);
-  if(!path.length)return;
-  const after=path.at(-1),last=entries.get(id);
-  if(!path.some((p,i)=>changed(i?path[i-1]:before,p)))return;
-  const continuous=last&&now-last.at<160&&!changed(last.path.at(-1),before);
+  if(!path.length||!path.some((p,i)=>changed(i?path[i-1]:before,p)))return;
+  const after=path.at(-1),last=entries.get(id),continuous=last&&now-last.received<160&&!changed(last.nodes.at(-1).pose,before);
   const from=continuous?samplePose(last,now):before;
   if(Math.hypot(after.x-from.x,after.y-from.y,after.z-from.z)>1.5){entries.delete(id);return;}
-  // Keep the remaining confirmed intermediate poses, not a straight line
-  // through a corner or a jump. Compress catch-up to a small visual buffer.
-  const remaining=continuous&&now-last.at<last.duration?last.path.slice(Math.floor(clamp((now-last.at)/last.duration,0,1)*last.path.length)):[];
-  const points=[...remaining,...path].slice(-12);
-  const interval=continuous?now-last.at:legacy?PLAY_INTERPOLATION_MAX_MS:path.length*WALK_DT*1000;
-  const duration=clamp(Math.max(interval,points.length*WALK_DT*1000),16,legacy?PLAY_INTERPOLATION_MAX_MS:60);
-  entries.set(id,{from,path:points,at:now,duration});
+  // Append to the existing simulation timeline. A packet arriving early
+  // must not repeatedly restart and stretch the same unfinished step.
+  const nodes=continuous?last.nodes.filter(n=>n.at>now).map(n=>({...n})):[];
+  let at=nodes.at(-1)?.at??now;
+  for(const pose of path){at+=legacy?PLAY_INTERPOLATION_MAX_MS:WALK_DT*1000;nodes.push({pose,at});}
+  const max=legacy?PLAY_INTERPOLATION_MAX_MS:60,span=at-now;
+  if(span>max)for(const n of nodes)n.at=now+(n.at-now)*max/span;
+  entries.set(id,{from,at:now,received:now,nodes});
  }
  return {reset,push(next,id,before,after,now){push(next,id,before,[after],now,true);},pushBatch(next,id,before,path,now){push(next,id,before,path,now);},sample(next,now){
-   if(next!==map)reset(next);
-   const poses=new Map();
-   for(const [id,e]of entries){if(now-e.at>=e.duration){if(now-e.at>160)entries.delete(id);continue;}poses.set(id,samplePose(e,now));}
-   return poses;
-  },remove(id){entries.delete(id);}};
+  if(next!==map)reset(next);const poses=new Map();
+  for(const [id,e]of entries){const end=e.nodes.at(-1).at;if(now>=end){if(now-e.received>160)entries.delete(id);continue;}poses.set(id,samplePose(e,now));}
+  return poses;
+ },remove(id){entries.delete(id);}};
 }
 // Send only visual fields, never damage recipes, collision targets or MJ metadata.
 const color=(v,fallback='#ffb05b')=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)?v:fallback;

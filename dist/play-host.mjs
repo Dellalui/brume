@@ -13,7 +13,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  function render(){
   if(!result||!dialog.open)return;
   for(const k of ['health','bars','names'])$('play-'+k).checked=result.settings?.[k]!==false;
-  const m=getState().map,heroes=m.objects.filter(o=>o.type==='hero'&&o.visible!==false&&!o.secret),stamp=JSON.stringify([result.invites,heroes.map(o=>[o.id,o.name]),m.id]);
+  const {map:m,actors}=getState(),heroes=(actors||m.objects).filter(o=>o.type==='hero'&&o.visible!==false&&!o.secret),stamp=JSON.stringify([result.invites,heroes.map(o=>[o.id,o.name]),m.id]);
   if(stamp===lastListKey)return;lastListKey=stamp;const root=$('playInviteList');root.replaceChildren();
   for(const g of result.invites||[]){
    const row=document.createElement('div');row.className='play-invite-row';const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');name.textContent=g.name;meta.textContent=g.online?'Connecté':'Hors ligne';info.append(name,meta);
@@ -39,7 +39,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
   let failed=false;
   {
    const s=getState(),m=s.map,stamp=s.stamp,full=lastMap!==m||lastStamp!==stamp,pings=queuedPings.splice(0,8);
-   flight=call('sync',{version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,effectsVisible:m.effectsVisible!==false,effects:m.effects||[],effectClock:Date.now(),impacts:s.impacts||[],pings});
+   flight=call('sync',{version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:s.actors||m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,effectsVisible:m.effectsVisible!==false,effects:m.effects||[],effectClock:Date.now(),impacts:s.impacts||[],pings});
    try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;queuedPings.unshift(...pings);}
     else{initialized=true;lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
    }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.status===400&&/Version/.test(e.message)?'Version de partie incompatible : mettez Brume à jour, redémarrez le serveur puis rechargez le MJ.':e.message);if(e.status===401||e.status===403||e.status===400&&/Version/.test(e.message)){running=false;}}
