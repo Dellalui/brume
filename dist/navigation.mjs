@@ -1,4 +1,5 @@
 import {structuralBuildRevision} from './stream-revisions.mjs';
+import {visitResidentVoxelCollision} from './resident-voxel-collision.mjs';
 import {hasBlockForm,formCollisionBoxes} from './block-forms.mjs';
 import * as T from './vendor/three.module.min.js';
 import * as W from './world.mjs';
@@ -84,6 +85,7 @@ export function boxesNear(map,origin,range,ignore,liquids=null,player=false){
  const x0=origin.x-range,x1=origin.x+range,z0=origin.z-range,z1=origin.z+range;
  const boxes=terrainBoxes(map,x0,x1,z0,z1).slice();
  const add=(...args)=>appendBox(boxes,...args);
+ visitResidentVoxelCollision(map,x0,x1,z0,z1,add);
  const groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
  for(const o of map.objects||[]){
   if(o.id===ignore||!player&&(o.visible===false||groups.get(o.group)===false||W.character(o))||W.isDoor(o)&&o.open)continue;

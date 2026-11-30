@@ -2,6 +2,7 @@
 // A face uses four uint16 values (8 bytes), not a matrix or a tree mesh.
 // World horizontal axes are x/y; z is counted in half-block units.
 import {BLOCKS} from './blocks.mjs';
+import {packCollisionColumns} from './resident-voxel-collision.mjs';
 import {naturalBlockTreeLayout,naturalBlockTreeTransform} from './voxel-tree.mjs';
 import {treeVariant} from './tree-types.mjs';
 import {treeFoliage} from './tree-foliage.mjs';
@@ -140,7 +141,7 @@ function buildSector(job,size){
  }
  let bytes=0,faces=0;const packed=[];
  for(const g of groups.values()){const p=finishGroup(g);bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
- return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes};
+ return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
 }
 export function decodePackedFace(data,i,sector){
  const a=data[i],b=data[i+1];return {x:sector.x+(a&255),y:sector.y+(a>>>8),z:sector.z+(b&1023),dir:b>>>10,w:data[i+2],h:data[i+3]};

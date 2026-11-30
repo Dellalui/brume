@@ -19,12 +19,55 @@ export function mergeTerrainRects(rects){
 const plane=p=>p.dx?p.x:p.y,along=p=>p.dx?p.y:p.x;
 const orientation=(a,b)=>a.dx-b.dx||a.dy-b.dy||plane(a)-plane(b);
 const sameWall=(a,b)=>a.dx===b.dx&&a.dy===b.dy&&plane(a)===plane(b);
-export function mergeTerrainWalls(walls){
+function mergeEqualTerrainWalls(walls){
  const rows=sweep(walls,(a,b)=>orientation(a,b)||a.z-b.z||a.h-b.h||along(a)-along(b),(a,b)=>{
   if(!sameWall(a,b)||a.z!==b.z||a.h!==b.h||along(a)+a.w/2!==along(b)-b.w/2)return null;
   const center=along(a)+b.w/2;return {...a,[a.dx?'y':'x']:center,w:a.w+b.w};
  });
  return sweep(rows,(a,b)=>orientation(a,b)||along(a)-along(b)||a.w-b.w||a.z-b.z,(a,b)=>sameWall(a,b)&&along(a)===along(b)&&a.w===b.w&&a.z+a.h/2===b.z-b.h/2?{...a,z:a.z+b.h/2,h:a.h+b.h}:null);
+}
+function repartitionWallPlane(list){
+ if(list.length<3)return list;
+ const us=new Set(),zs=new Set(),rects=[];
+ for(const p of list){
+  const u=along(p),r=[u-p.w/2,u+p.w/2,p.z-p.h/2,p.z+p.h/2];
+  if(!r.every(Number.isFinite)||r[0]>=r[1]||r[2]>=r[3])return list;
+  us.add(r[0]);us.add(r[1]);zs.add(r[2]);zs.add(r[3]);rects.push(r);
+ }
+ const u=[...us].sort((a,b)=>a-b),z=[...zs].sort((a,b)=>a-b);
+ // Cap temporary work on extremely irregular planes. The old exact
+ // partition remains valid and never loses geometry.
+ if((u.length-1)*(z.length-1)>65536||u.length>1025)return list;
+ const ui=new Map(u.map((v,i)=>[v,i])),zi=new Map(z.map((v,i)=>[v,i])),rows=new Array(z.length-1).fill(0n);
+ let work=0;
+ for(const r of rects){
+  const a=ui.get(r[0]),b=ui.get(r[1]),c=zi.get(r[2]),d=zi.get(r[3]);
+  if((work+=d-c)>131072)return list;
+  const mask=((1n<<BigInt(b-a))-1n)<<BigInt(a);
+  for(let j=c;j<d;j++)rows[j]|=mask;
+ }
+ const out=[],p=list[0];
+ for(let j=0;j<rows.length;j++){
+  let row=rows[j];
+  while(row){
+   const i=(row&-row).toString(2).length-1;let bits=row>>BigInt(i),w=0,h=1;
+   while(bits&1n){w++;bits>>=1n;}
+   const mask=((1n<<BigInt(w))-1n)<<BigInt(i);
+   while(j+h<rows.length&&(rows[j+h]&mask)===mask)h++;
+   for(let k=j;k<j+h;k++)rows[k]&=~mask;
+   const center=(u[i]+u[i+w])/2;
+   out.push({...p,[p.dx?'y':'x']:center,w:u[i+w]-u[i],z:(z[j]+z[j+h])/2,h:z[j+h]-z[j]});
+   if(out.length>=list.length)return list;
+   row=rows[j];
+  }
+ }
+ return out;
+}
+export function mergeTerrainWalls(walls){
+ const equal=mergeEqualTerrainWalls(walls),planes=new Map(),out=[];
+ for(const p of equal){const k=p.dx+','+p.dy+','+plane(p);let group=planes.get(k);if(!group){group=[];planes.set(k,group);}group.push(p);}
+ for(const group of planes.values())out.push(...repartitionWallPlane(group));
+ return out;
 }
 // Select actual large opaque faces, not synthetic solid mountain boxes.
 // Retain at most two plates per subcell so a whole horizon cannot flood

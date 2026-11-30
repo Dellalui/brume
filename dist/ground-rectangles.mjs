@@ -22,6 +22,23 @@ export function patchGroundEditIndex(map,index,columns){
  }
  return index;
 }
+export function greedyGroundCells(values,w,d,x,y,same){
+ function partition(transpose){
+  const used=new Uint8Array(w*d),rects=[],width=transpose?d:w,depth=transpose?w:d;
+  const at=(i,j)=>transpose?i*w+j:j*w+i;
+  for(let j=0;j<depth;j++)for(let i=0;i<width;i++){
+   const p=at(i,j);if(used[p])continue;
+   const value=values[p];let rw=1,rd=1;
+   while(i+rw<width&&!used[at(i+rw,j)]&&same(value,values[at(i+rw,j)]))rw++;
+   outer:while(j+rd<depth){for(let k=0;k<rw;k++){const q=at(i+k,j+rd);if(used[q]||!same(value,values[q]))break outer;}rd++;}
+   for(let v=j;v<j+rd;v++)for(let u=i;u<i+rw;u++)used[at(u,v)]=1;
+   rects.push({...value,x:x+(transpose?j:i),y:y+(transpose?i:j),w:transpose?rd:rw,d:transpose?rw:rd});
+  }
+  return rects;
+ }
+ const a=partition(false);if(a.length<=1)return a;
+ const b=partition(true);return b.length<a.length?b:a;
+}
 export function groundChunkDescriptor(map,cx,cy,index,previous){
  const x=cx*16,y=cy*16,w=Math.min(16,map.width-x),d=Math.min(16,map.height-y);
  if(w<=0||d<=0||!activeCell(map,x,y))return null;
@@ -30,14 +47,8 @@ export function groundChunkDescriptor(map,cx,cy,index,previous){
   const winter=map.environment?.season==='winter',signature=JSON.stringify([x,y,w,d,map.terrainGenerator,winter,edits]);
   if(previous?.signature===signature)return previous;
   const values=Array.from({length:w*d},(_,i)=>generatedGroundValue(map,x+i%w,y+Math.floor(i/w),winter));
-  const used=new Uint8Array(w*d),rects=[],same=(a,b)=>a.height===b.height&&a.type===b.type&&a.paint===b.paint&&a.water===b.water&&a.tint===b.tint&&a.biome===b.biome;
-  for(let j=0;j<d;j++)for(let i=0;i<w;i++){
-   const at=j*w+i;if(used[at])continue;const value=values[at];let rw=1,rd=1;
-   while(i+rw<w&&!used[at+rw]&&same(value,values[at+rw]))rw++;
-   outer:while(j+rd<d){for(let k=0;k<rw;k++){const p=(j+rd)*w+i+k;if(used[p]||!same(value,values[p]))break outer}rd++}
-   for(let yy=j;yy<j+rd;yy++)used.fill(1,yy*w+i,yy*w+i+rw);
-   rects.push({...value,x:x+i,y:y+j,w:rw,d:rd});
-  }
+  const same=(a,b)=>a.height===b.height&&a.type===b.type&&a.paint===b.paint&&a.water===b.water&&a.tint===b.tint&&a.biome===b.biome;
+  const rects=greedyGroundCells(values,w,d,x,y,same);
   return {signature,rects,cells:w*d};
  }
  const edits=[...(index.get(cx+','+cy)||[])].sort().map(key=>{const [x,y]=key.split(',').map(Number);return [x,y,Math.max(-16,Math.min(0,map.ground?.[key]??0)),map.floor?.[key]||'']}).filter(e=>e[2]!==0||!!e[3]);

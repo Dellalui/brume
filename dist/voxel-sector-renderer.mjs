@@ -3,6 +3,7 @@ import {BLOCKS} from './blocks.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
 import {packVoxelSectors} from './voxel-sector-meshing.mjs';
 import {forestDrawTriangles} from './forest-clusters.mjs';
+import {setResidentVoxelCollision} from './resident-voxel-collision.mjs';
 // One permanent quad, expanded in the vertex shader from eight bytes of
 // face data. No matrix, object, UV array or separate vertex buffer per face.
 const declarations=`
@@ -68,7 +69,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   return materials.get(k);
  }
  function drop(entry){for(const m of entry.meshes){parent.remove(m);m.geometry.dispose();}}
- function clear(){restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
+ function clear(){setResidentVoxelCollision(liveMap,sectors,null);restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
  function fail(){worker?.terminate();worker=null;pending=null;disabled=true;workerFallbacks++;onReady();}
  function ensure(){
   if(disabled||worker)return worker;
@@ -130,13 +131,16 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
     m.onAfterRender=function(renderer,scene,camera,geometry){if(shortened.delete(geometry))geometry.instanceCount=geometry.attributes.voxelFace.count;};
     parent.add(m);meshes.push(m);
    }
-   sectors.set(p.key,{signature:p.signature,meshes,faces:p.faces,bytes:p.bytes,voxels:p.voxels});builds++;
+   sectors.set(p.key,{signature:p.signature,meshes,faces:p.faces,bytes:p.bytes,voxels:p.voxels,collision:p.collision});builds++;
   }
-  liveKey=key;liveMap=map;siteCount=r.count;commits++;return true;
+  liveKey=key;liveMap=map;siteCount=r.count;commits++;
+  // Only the detailed 32-cell sectors carry physical occupancy. Far
+  // geometry must never add an invisible collision wall in the near view.
+  setResidentVoxelCollision(map,sectors,[...sectors.values()].some(s=>s.collision)?sectors:null);return true;
  }
  function stats(){
-  let faces=0,bytes=0,batches=0,voxels=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;}
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelWorkerMs:workerMs,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
+  let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;collisionBytes+=(s.collision?.offsets.byteLength||0)+(s.collision?.runs.byteLength||0);}
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
  return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){restoreRanges();activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();}};
 }
