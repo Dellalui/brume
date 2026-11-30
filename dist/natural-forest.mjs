@@ -4,6 +4,7 @@
 import * as W from './world.mjs';
 import {usesBlockTrees,naturalBlockTreeTransform} from './voxel-tree.mjs';
 import {placeTreeBlocks} from './tree-block-placement.mjs';
+import {rememberNaturalBlockTree,releaseNaturalBlockTrees} from './natural-block-residency.mjs';
 import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
 import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe,vegetationSiteProbability} from './biome-vegetation.mjs';
 import {treeVariant} from './tree-types.mjs';
@@ -68,8 +69,18 @@ export function createNaturalTree(map,s){
 }
 // Generate at most one real tree per frame. Chunk claims are saved in
 // separate sparse records; empty explored chunks also get a completion bit.
-export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2,canPromote=()=>true}={}){
- if(map.terrainGenerator?.version!==5||map.terrainGenerator.debug?.trees===false||!(map.terrainGenerator.vegetation>0)||!centers.length)return {added:0,changed:false,pending:false};
+export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2,canPromote=()=>true,residencyCenters=centers,canRelease=null}={}){
+ if(map.terrainGenerator?.version!==5||map.terrainGenerator.debug?.trees===false||!(map.terrainGenerator.vegetation>0))return {added:0,changed:false,pending:false};
+ if(usesBlockTrees(map)&&canRelease){
+  const released=releaseNaturalBlockTrees(map,residencyCenters,{canRelease,allowRelease:(site,columns)=>{
+   if(!forestSiteClaimed(map,site.x,site.y))return false;
+   // An overlapping claimed site could have been intentionally suppressed
+   // by this tree. Never unclaim such a footprint automatically.
+   const seen=new Set();for(const k of columns.keys()){const [x,y]=k.split(',').map(Number),ck=forestChunkKey(x,y);if(seen.has(ck))continue;seen.add(ck);for(const t of candidates(map,Math.floor(x/16),Math.floor(y/16)))if(forestCellKey(t.x,t.y)!==forestCellKey(site.x,site.y)&&columns.has(forestCellKey(t.x,t.y))&&forestSiteClaimed(map,t.x,t.y))return false;}return true;
+  },unclaim:site=>{const k=forestChunkKey(site.x,site.y),prior=map.naturalForest[k],ids=prior===true?candidates(map,Math.floor(site.x/16),Math.floor(site.y/16)).map(s=>forestCellKey(s.x,s.y)):prior||[];const left=ids.filter(id=>id!==forestCellKey(site.x,site.y));if(left.length)map.naturalForest[k]=left;else delete map.naturalForest[k];return k;}});
+  if(released.removed){map.forestRevision=(map.forestRevision||0)+1;map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;return {added:0,changed:true,pending:true,...released};}
+ }
+ if(!centers.length)return {added:0,changed:false,pending:false};
  const wanted=new Map();
  for(const p of centers){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
   for(let cy=Math.max(0,Math.floor((p.y-radius)/cell));cy<=Math.min(Math.ceil(map.height/cell)-1,Math.floor((p.y+radius)/cell));cy++)for(let cx=Math.max(0,Math.floor((p.x-radius)/cell));cx<=Math.min(Math.ceil(map.width/cell)-1,Math.floor((p.x+radius)/cell));cx++){
@@ -93,7 +104,7 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    const existing=map.objects.find(o=>o.id===id);
    attempted++;
    if(usesBlockTrees(map)){
-    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const transform=naturalBlockTreeTransform(s,recipe),variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:transform.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,gridAligned:true,scale:transform.scale,onPlaced:b=>addedVoxels.push([b.x,b.y,b.z].join(','))})>0)added++;}}
+    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const transform=naturalBlockTreeTransform(s,recipe),variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:transform.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};let layout=null;const placed=[];if(placeTreeBlocks(map,tree,{partial:true,gridAligned:true,scale:transform.scale,onPlan:p=>layout=p,onPlaced:b=>{placed.push(b);addedVoxels.push([b.x,b.y,b.z].join(','));}})>0){added++;if(canRelease)rememberNaturalBlockTree(map,s,layout,placed);}}}
    }else{const tree=existing?null:createNaturalTree(map,s);if(tree){map.objects.push(tree);added++;}}
    claim(map,s);changed=chunkChanged=true;
   }

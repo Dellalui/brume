@@ -31,18 +31,21 @@ export function voxelDirectionalIndex(geometry,mask){
  }
  return out;
 }
-export function createVoxelFaceCulling(){
+export function createVoxelFaceCulling({maxIndexBytes=8*1024*1024,maxVariants=256}={}){
  const extents=new WeakMap(),variants=new Map(),active=[],inverse=new T.Matrix4(),eye=new T.Vector3(),localEye=new T.Vector3(),pv=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere();
+ const lru=new Map(),listeners=new Map();let indexBytes=0,evictions=0;
+ function removeVariant(g,mask,v){const by=variants.get(g);by?.delete(mask);if(v!==g){indexBytes-=v.index.array.byteLength;lru.delete(v);v.dispose();evictions++;}if(by&&!by.size){variants.delete(g);const fn=listeners.get(g);if(fn)g.removeEventListener('dispose',fn);listeners.delete(g);}}
+ function trim(){while(lru.size&&(lru.size>maxVariants||indexBytes>maxIndexBytes)){const [v,{g,mask}]=lru.entries().next().value;removeVariant(g,mask,v);}}
  const stats={voxelBackfaceTriangles:0,voxelBackfaceMirrorTriangles:0,voxelBackfaceBatches:0,voxelBackfaceMs:0,voxelBackfaceVariants:0};
  function restore(){for(const [m,g]of active)m.geometry=g;active.length=0;}
- function startFrame(){restore();for(const k in stats)stats[k]=0;}
+ function startFrame(){restore();trim();for(const k in stats)stats[k]=0;}
  function variant(g,mask){
-  let byMask=variants.get(g);if(!byMask){byMask=new Map();variants.set(g,byMask);}
-  if(byMask.has(mask))return byMask.get(mask);
+  let byMask=variants.get(g);if(!byMask){byMask=new Map();variants.set(g,byMask);const fn=()=>{for(const [k,v]of [...byMask])removeVariant(g,k,v);};listeners.set(g,fn);g.addEventListener('dispose',fn);}
+  if(byMask.has(mask)){const v=byMask.get(mask);if(v!==g){const e=lru.get(v);lru.delete(v);lru.set(v,e);}return v;}
   const idx=voxelDirectionalIndex(g,mask);
   if(!idx||idx.length===g.index.count){byMask.set(mask,g);return g;}
   const v=new T.BufferGeometry();for(const [k,a]of Object.entries(g.attributes))v.setAttribute(k,a);
-  v.setIndex(idx);v.boundingBox=g.boundingBox;v.boundingSphere=g.boundingSphere;byMask.set(mask,v);stats.voxelBackfaceVariants++;
+  v.setIndex(idx);v.boundingBox=g.boundingBox;v.boundingSphere=g.boundingSphere;byMask.set(mask,v);lru.set(v,{g,mask});indexBytes+=v.index.array.byteLength;stats.voxelBackfaceVariants++;
   return v;
  }
  function begin(camera,roots,mirror=false){
@@ -65,5 +68,5 @@ export function createVoxelFaceCulling(){
   }catch(error){restore();}
   finally{stats.voxelBackfaceMs+=performance.now()-start;}
  }
- return {startFrame,begin,restore,stats:()=>({...stats}),dispose(){restore();for(const [g,vs]of variants)for(const v of vs.values())if(v!==g)v.dispose();variants.clear();}};
+ return {startFrame,begin,restore,stats:()=>({...stats,voxelBackfaceIndexBytes:indexBytes,voxelBackfaceCachedVariants:lru.size,voxelBackfaceCacheEvictions:evictions}),dispose(){restore();for(const [g,vs]of [...variants])for(const [mask,v]of [...vs])removeVariant(g,mask,v);}};
 }
