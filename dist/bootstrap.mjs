@@ -3,13 +3,13 @@ import {createWorldStorage} from './world-storage.mjs';
 import {createWorkerWorldStorage} from './world-save-client.mjs';
 import {startServerStorage} from './server-startup.mjs';
 async function readLocal(){
- let loaded=W.readSavedWorld(localStorage),exists=!!(localStorage.getItem('brumes-v4')||localStorage.getItem('brumes-v1')),storage=null;
+ let loaded=W.readSavedWorld(localStorage),exists=!!(localStorage.getItem('brumes-v4')||localStorage.getItem('brumes-v1')),storage=null,migrationError=false;
  try{
   storage=createWorkerWorldStorage(indexedDB);let saved;
   try{saved=await storage.load()}catch(error){storage.dispose();storage=createWorldStorage(indexedDB);saved=await storage.load();}
-  if(saved){exists=true;const checked=W.readSavedWorld({getItem:key=>key==='brumes-v4'?JSON.stringify(saved):null,setItem(){throw Error('Invalid indexed world')}});if(checked.recovered)throw Error('Sauvegarde IndexedDB invalide');loaded=checked;}
+  if(saved){exists=true;const checked=W.readSavedWorld({getItem:key=>key==='brumes-v4'?JSON.stringify(saved):null,setItem(){throw Error('Invalid indexed world')}});if(checked.recovered){migrationError=true;throw Error('Sauvegarde IndexedDB invalide');}loaded=checked;}
  }catch(error){storage?.dispose?.();storage=null;console.warn('Sauvegarde locale de secours utilisée.',error);}
- return {loaded,storage,exists};
+ return {loaded,storage,exists:exists&&!migrationError};
 }
 // Keep the application inert until the whole editor has initialized and the
 // first scheduled scene render can run. A partial import must never accept clicks.

@@ -32,5 +32,5 @@ export function validateDelta(delta,depth=0){
  else if(!Array.isArray(delta.removed)||delta.removed.some(k=>!safeKey(k)))throw Error('Suppression invalide');
  if(delta.kind==='array'&&(!Number.isInteger(delta.length)||delta.length<0||delta.length>1000000))throw Error('Longueur invalide');
  const keys=new Set();
- for(const entry of delta.edits){if(!Array.isArray(entry)||entry.length!==2||!safeKey(entry[0])||keys.has(entry[0]))throw Error('Clé de delta invalide');keys.add(entry[0]);validateDelta(entry[1],depth+1);}
+ for(const entry of delta.edits){if(!Array.isArray(entry)||entry.length!==2||!safeKey(entry[0])||keys.has(entry[0]))throw Error('Clé de delta invalide');if(delta.kind==='array'&&(!/^(0|[1-9]\d*)$/.test(entry[0])||Number(entry[0])>=delta.length))throw Error('Indice de delta invalide');keys.add(entry[0]);validateDelta(entry[1],depth+1);}
 }

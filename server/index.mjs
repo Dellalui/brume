@@ -53,7 +53,7 @@ export function createBrumeServer({directory,token,dist=root}){
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
  const directory=resolve(process.env.BRUME_DATA_DIR||'data'),host=process.env.BRUME_HOST||'127.0.0.1',port=Number(process.env.PORT||8080);mkdirSync(directory,{recursive:true,mode:0o700});
  const tokenPath=join(directory,'access-token');let token=process.env.BRUME_TOKEN;
- if(!token){try{writeFileSync(tokenPath,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600});}catch(error){if(error.code!=='EEXIST')throw error;}token=readFileSync(tokenPath,'utf8').trim();}
+ if(!token){try{writeFileSync(tokenPath,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600,flush:true});}catch(error){if(error.code!=='EEXIST')throw error;}token=readFileSync(tokenPath,'utf8').trim();}
  const server=createBrumeServer({directory,token});server.listen(port,host,()=>console.log('Brume SQLite : http://'+host+':'+port+' ; clé : '+(process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
 }

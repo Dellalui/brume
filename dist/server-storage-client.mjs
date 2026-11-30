@@ -29,7 +29,7 @@ export function createRemoteWorldStorage(api){
    throw error;
   }
  }
- return {kind:'server',load(){return serial(async()=>{if(blocked)throw Error('Révision serveur perdue : rechargez Brume');const state=await api.load();revision=state.revision;previous=state.world;return previous;});},
+ return {kind:'server',load(){return serial(async()=>{if(blocked)throw Error('Révision serveur perdue : rechargez Brume');const state=await api.load();revision=state.revision;previous=state.world;return structuredClone(previous);});},
  save(world){const snapshot=captureWorld(world,true);return serial(async()=>{requireRevision();const next=jsonCopy(snapshot);const delta=previous?snapshotDelta(previous,next):null;return send(expected=>api.save(previous?{expected,delta}:{expected,world:next}),next);});},
  saveCamera(mapId,camera){const snapshot=capture(camera,true);return serial(async()=>{requireRevision();const value=jsonCopy(snapshot),next=cameraCheckpoint(previous,mapId,value);return send(expected=>api.camera({expected,mapId,camera:value}),next);});},
  saveForest(mapId,patch){const snapshot=capture(patch,true);return serial(async()=>{requireRevision();const value=jsonCopy(snapshot),next=forestCheckpoint(previous,mapId,value);return send(expected=>api.forest({expected,mapId,patch:value}),next);});}};

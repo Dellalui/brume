@@ -8,12 +8,13 @@
     "release": "python3 scripts/package-release.py",
     "test:browser": "node scripts/browser-smoke.cjs",
     "roadmap": "node scripts/update-roadmap.mjs",
-    "start": "node server/index.mjs"
+    "start": "node server/index.mjs",
+    "test:sqlite-browser": "node scripts/sqlite-browser.cjs"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.8",
     "linkedom": "0.18.12",
     "playwright-core": "^1.65.1"
   },
-  "version": "2026.11.27-2"
+  "version": "2026.11.30-1"
 }

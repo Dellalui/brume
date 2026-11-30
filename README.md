@@ -36,7 +36,7 @@ Lorsque le MJ pourra **créer et faire jouer une aventure interactive complète*
 
 <!-- ROADMAP:START -->
 
-**37 / 145 tâches cochées · 26 % du périmètre listé.** `■■□□□□□□□□`
+**37 / 147 tâches cochées · 25 % du périmètre listé.** `■■□□□□□□□□`
 
 Les pourcentages comptent les livrables cochés, à poids égal : ni estimation du temps restant, ni taux de finition global du produit. Le périmètre évolue. « Partiel » indique un socle existant, pas un travail actuellement en cours.
 
@@ -44,7 +44,7 @@ Les pourcentages comptent les livrables cochés, à poids égal : ni estimation 
 | --- | --- | --- | ---: | --- | --- |
 | [Monde et exploration](ROADMAP.md#r01) | P1 | `■■■■■□□□□□` **50 %** | 5/10 | Partiel | Carte globale avec lieux, routes et découverte progressive. |
 | [Construction et création](ROADMAP.md#r02) | P1 | `■■■■■□□□□□` **50 %** | 5/10 | Partiel | Bibliothèque de structures complètes : auberges, villages, ruines, donjons. |
-| [Campagnes et protection des données](ROADMAP.md#r03) | P0 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Export portable complet : cartes, objets, blocs, événements, images et manifeste (A-001). |
+| [Campagnes et protection des données](ROADMAP.md#r03) | P0 | `■■□□□□□□□□` **25 %** | 3/12 | En cours | [EN COURS] Export portable : JSON versionné du monde actuel et images référencées, extension aux futures ressources/événements et validation réelle des grosses campagnes (A-001). [Implémentation](dist/campaign-transfer.mjs) |
 | [Personnages, combat et règles](ROADMAP.md#r04) | P1 | `■■■□□□□□□□` **36 %** | 5/14 | Partiel | Fiches personnalisables : caractéristiques, compétences, ressources et relations. |
 | [Moteur d'événements et targets](ROADMAP.md#r05) | P1 | `□□□□□□□□□□` **7 %** | 2/29 | Partiel | Registre versionné des événements et variables de campagne, carte, personnage. |
 | [Narration et régie MJ](ROADMAP.md#r06) | P1 | `■■□□□□□□□□` **22 %** | 2/9 | Partiel | Dialogues de PNJ à embranchements, réponses et conditions. |
@@ -73,9 +73,23 @@ La vue est recalculable depuis les tâches de `ROADMAP.md` avec `npm run roadmap
 
 Ces fonctionnalités ne constituent pas une promesse de multijoueur synchronisé. La vision du joueur est une fonction de présentation locale, pas une frontière de sécurité entre comptes.
 
-## Lancement local
+## Lancement local (serveur SQLite ou mode autonome)
 
-Prérequis : navigateur moderne compatible WebGL2, Node.js 24 et npm pour les tests, Python 3 pour le serveur statique et les archives.
+Prérequis : navigateur moderne compatible WebGL2, Node.js 24 pour le mode serveur et les tests, Python 3 pour le mode statique et les archives.
+
+### Mode serveur SQLite (nouveau)
+
+```bash
+git clone https://github.com/Dellalui/brume.git
+cd brume
+npm start
+```
+
+Ouvrir http://127.0.0.1:8080/ et saisir la clé créée dans `data/access-token`. Au premier lancement, importer une campagne JSON exportée depuis Brume, copier une campagne du même navigateur et de la même origine, ou démarrer la démonstration. Le serveur stocke l'état dans `data/brume.sqlite` et les images dans `data/images/`. Aucun paquet npm d'exécution n'est requis. Variante Docker : `docker compose up -d --build`, puis `docker compose exec brume cat /app/data/access-token` dans un terminal privé. Le volume `brume-data` conserve les données.
+
+### Mode autonome (navigateur, toujours disponible)
+
+GitHub Pages et le serveur statique ne possèdent pas de base serveur ; ils conservent IndexedDB. Pour migrer depuis Pages, ouvrir **Cartes → Exporter la campagne (.json)**, puis importer ce fichier dans le mode serveur. L'origine du site change : les données du navigateur ne sont pas directement accessibles entre domaines ou ports.
 
 ```bash
 git clone https://github.com/Dellalui/brume.git
@@ -96,7 +110,9 @@ Les sources actives se trouvent directement dans `dist/`. Il ne s'agit pas d'un 
 | Rendu et streaming | [scene.mjs](dist/scene.mjs), [horizon-scheduler.mjs](dist/horizon-scheduler.mjs), [surface-sectors.mjs](dist/surface-sectors.mjs) |
 | Forêt et géométrie voxel | [biome-vegetation.mjs](dist/biome-vegetation.mjs), [voxel-sector-meshing.mjs](dist/voxel-sector-meshing.mjs), [voxel-sector-renderer.mjs](dist/voxel-sector-renderer.mjs) |
 | Construction et impacts | [construction.mjs](dist/construction.mjs), [creative-tools.mjs](dist/creative-tools.mjs), [throw-effects.mjs](dist/throw-effects.mjs) |
-| Persistance | [world-storage.mjs](dist/world-storage.mjs), [world-save-client.mjs](dist/world-save-client.mjs), [history.mjs](dist/history.mjs) |
+| Persistance autonome | [world-storage.mjs](dist/world-storage.mjs), [world-save-client.mjs](dist/world-save-client.mjs), [history.mjs](dist/history.mjs) |
+| Persistance serveur | [server/index.mjs](server/index.mjs), [server/storage.mjs](server/storage.mjs), [server-storage-client.mjs](dist/server-storage-client.mjs) |
+| Transfert portable | [campaign-transfer.mjs](dist/campaign-transfer.mjs), [guide serveur SQLite](docs/server-storage.md) |
 | Diagnostic | [performance-trace.mjs](dist/performance-trace.mjs), [performance-panel.mjs](dist/performance-panel.mjs) |
 
 JavaScript natif (ES modules), Three.js r180, Three.quarks 0.16.0 et FastNoiseLite embarqués localement. Workers pour les traitements lourds, structures compactes, caches et publication progressive des secteurs. Pas de téléchargement de dépendances d'exécution depuis un CDN.
@@ -116,19 +132,20 @@ Pour les tests graphiques, disposer d'un Chromium compatible et définir si néc
 node scripts/voxel-packed-browser.cjs
 node scripts/surface-precision-browser.cjs
 npm run test:browser
+npm run test:sqlite-browser
 ```
 
 - [GitHub Actions](https://github.com/Dellalui/brume/actions) : tests avant publication GitHub Pages et vérification de la révision effectivement servie.
 - [GitHub Pages](.github/workflows/pages.yml) : source à configurer sur GitHub Actions dans Settings > Pages.
 - [Tests de pull request et archive](.github/workflows/tests.yml) : suite Node, régression WebGL de précision et ZIP de livraison.
-- [Docker/Railway](Dockerfile) : Caddy sert le dossier `dist/` sur `PORT` (8080 par défaut). Le déploiement Railway n'est pas attesté par les contrôles Pages.
+- [Docker/Railway statique](Dockerfile) : Caddy sert `dist/` sur `PORT`. [Docker serveur](Dockerfile.server) et [Compose](compose.yaml) ajoutent SQLite avec volume persistant. Le déploiement Railway serveur n'est pas attesté par les contrôles Pages ; il nécessite une configuration explicite du service et du volume.
 - Les changements exclusivement documentaires ne déclenchent pas une nouvelle publication du jeu avec le filtre actuel du workflow.
 
 Le numéro dans [package.json](package.json) est celui de la dernière version déclarée ; le SHA Git permet d'identifier exactement une révision publiée.
 
 ## Données et prudence
 
-Les campagnes sont conservées dans le navigateur (IndexedDB ; secours historique localStorage), avec un stockage distinct pour les images. Les données ne suivent pas automatiquement un changement de navigateur, de profil ou de domaine. Ne pas effacer les données du site sans sauvegarde vérifiée. Le développement d'un export/import complet et testé de campagne est prioritaire dans l'audit actuel.
+En mode autonome, les campagnes restent dans IndexedDB (secours historique localStorage). En mode serveur, SQLite est la source de vérité d'une campagne par répertoire de données ; les images sont des fichiers immuables indexés par la base. Le navigateur conserve les préférences locales. **Cartes → Exporter la campagne (.json)** exporte l'état courant en mémoire et les images référencées. Le transfert s'effectue à l'import du serveur ; remplacer une campagne serveur crée d'abord un fichier de secours. Les anciennes données IndexedDB ne sont jamais effacées par cette migration. Ne pas effacer les données du site ni un volume Docker sans avoir vérifié un export. Les limites actuelles (128 Mio, image manquante, mono-campagne, pas de multijoueur) sont décrites dans le [guide du stockage serveur](docs/server-storage.md).
 
 Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnelles, d'images privées ni de diagnostics contenant des données de campagne. Les licences des dépendances et ressources embarquées sont conservées dans leurs dossiers ; la volonté de distribuer Brume gratuitement et en open source est actée, mais la licence juridique propre au projet reste à choisir par le propriétaire.
 
@@ -137,6 +154,8 @@ Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnell
 - [Vision, identité et philosophie](VISION.md)
 - [Affichage, caméras et direction graphique](docs/rendering.md)
 - [Extension mobile et parties physiques sur réseau local](docs/mobile-local.md)
+- [Stockage SQLite, export et migration](docs/server-storage.md)
+- [Expérimentation SQLite initiale](docs/sqlite-feasibility.md)
 - [Critères de finition et recette d'aventure](docs/acceptance.md)
 - [Feuille de route et tâches](ROADMAP.md)
 - [Audits, priorités et règles de suivi](AUDIT.md)

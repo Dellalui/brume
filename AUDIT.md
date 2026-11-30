@@ -14,8 +14,8 @@ Ces états décrivent le dernier audit, pas nécessairement le code futur. Un co
 
 | ID | Priorité | Sujet | État au 30/11/2026 |
 | --- | --- | --- | --- |
-| A-001 | P0 | Export/import complet et récupération des campagnes | Ouvert |
-| A-002 | P1 | Quotas, erreurs IndexedDB, écritures concurrentes | Ouvert |
+| A-001 | P0 | Export/import complet et récupération des campagnes | En cours : [mode serveur et JSON portable](docs/server-storage.md), validation réelle et limites restantes |
+| A-002 | P1 | Quotas, erreurs IndexedDB, écritures concurrentes | En cours : conflits de révision serveur, quotas/erreurs mode autonome à traiter |
 | A-003 | P1 | Cohérence du déploiement et contrôles navigateur avant main | Ouvert |
 | A-004 | P1 | Coût géométrique de la forêt à 64–128 chunks | À mesurer |
 | A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | À mesurer |

@@ -36,7 +36,7 @@ export function createSQLiteStorage(directory){
   validId(id);const image=imageBytes(data),old=getImageRow.get(id);
   if(old&&(old.hash!==image.hash||old.mime!==image.mime))throw new StorageError(409,'Identifiant image déjà utilisé : '+id);
   const path=join(assets,image.hash);
-  if(!existsSync(path)){const temp=path+'.'+randomBytes(8).toString('hex')+'.tmp';writeFileSync(temp,image.bytes,{flag:'wx',mode:0o600});renameSync(temp,path);}
+  if(!existsSync(path)){const temp=path+'.'+randomBytes(8).toString('hex')+'.tmp';writeFileSync(temp,image.bytes,{flag:'wx',mode:0o600,flush:true});renameSync(temp,path);}
   else if(createHash('sha256').update(readFileSync(path)).digest('hex')!==image.hash)throw Error('Ressource corrompue');
   return {id,hash:image.hash,mime:image.mime,existing:!!old};
  }
@@ -58,7 +58,7 @@ export function createSQLiteStorage(directory){
  }
  return {load(){refresh();return {world,revision};},save(body){check(body.expected);
   const full=Object.hasOwn(body,'world'),diff=Object.hasOwn(body,'delta');if(full===diff||diff&&!world)throw bad('Sauvegarde invalide');
-  if(diff)validateDelta(body.delta);
+  if(diff){validateDelta(body.delta);if(body.delta===null)return {revision,changed:0,removed:0};}
   return commit(full?body.world:applySnapshotDelta(world,body.delta),body.expected);},
  camera(body){check(body.expected);return commit(cameraCheckpoint(world,body.mapId,body.camera),body.expected);},
  forest(body){check(body.expected);return commit(forestCheckpoint(world,body.mapId,body.patch),body.expected);},
@@ -72,7 +72,7 @@ export function createSQLiteStorage(directory){
    const previous=world,backup=JSON.stringify(await buildCampaignBundle(previous,getImage));
    if(Buffer.byteLength(backup)>MAX_CAMPAIGN_BYTES)throw bad('Sauvegarde précédente trop grande : remplacement refusé');
    const path=join(backups,'campaign-'+expected+'-'+randomBytes(8).toString('hex')+'.json'),temp=path+'.tmp';
-   writeFileSync(temp,backup,{flag:'wx',mode:0o600});renameSync(temp,path);
+   writeFileSync(temp,backup,{flag:'wx',mode:0o600,flush:true});renameSync(temp,path);
   }
   return commit(bundle.world,expected,prepared);
  },close(){db.close();}};

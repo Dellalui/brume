@@ -75,13 +75,15 @@ Priorité : P0
 - [x] **R03-01** Sauvegarde IndexedDB partitionnée, codec compact et deltas. [Preuve](dist/world-storage.mjs)
 - [x] **R03-02** Historique de récupération de sauvegarde invalide. [Preuve](dist/world.mjs)
 - [x] **R03-03** Stockage distinct des images personnelles. [Preuve](dist/editor.mjs)
-- [ ] **R03-04** Export portable complet : cartes, objets, blocs, événements, images et manifeste (A-001).
-- [ ] **R03-05** Import avec validation, aperçu, restauration et rollback sans écrasement (A-001).
-- [ ] **R03-06** Export de secours directement depuis la mémoire en cas d'échec de sauvegarde.
+- [ ] **R03-04** [EN COURS] Export portable : JSON versionné du monde actuel et images référencées, extension aux futures ressources/événements et validation réelle des grosses campagnes (A-001). [Implémentation](dist/campaign-transfer.mjs)
+- [ ] **R03-05** [EN COURS] Import serveur validé et transactionnel, sauvegarde préalable en cas de remplacement ; aperçu, import autonome et restauration interactive à terminer (A-001). [Implémentation](server/storage.mjs)
+- [ ] **R03-06** [EN COURS] Export de secours directement depuis la mémoire, avec tests de panne/quota et images indisponibles (A-001). [Implémentation](dist/campaign-transfer.mjs)
 - [ ] **R03-07** Gestion de quota, persistance, types d'erreurs et récupération (A-002).
 - [ ] **R03-08** Verrou multi-onglets ou conflit de révision, timeout worker (A-002).
 - [ ] **R03-09** Sauvegardes versionnées, duplications de campagne et restauration sur profil neuf.
 - [ ] **R03-10** Tests de migration, fichiers invalides et pertes de stockage.
+- [ ] **R03-11** [EN COURS] Mode serveur SQLite et fichiers, worker de sauvegarde, révisions et persistance après redémarrage ; valider CI et déploiement local réel. [Tests](tests/sqlite-server.mjs)
+- [ ] **R03-12** [EN COURS] Transfert de campagne complète navigateur → serveur et serveur → serveur, sans effacer l'origine ; valider parcours navigateur et volume persistant. [Guide](docs/server-storage.md)
 
 <a name="r04"></a>
 
@@ -288,6 +290,8 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 | 2026-11-30 | Alignement sur la vision du créateur : spawn, exploration/tours, patterns, scripting, caméras, auto-hébergement, affichage et recette. 37/137 tâches cochées ; les nouvelles tâches restent ouvertes | [Vision](VISION.md) · [Critères](docs/acceptance.md) |
 
 | 2026-11-30 | Ajout du chantier R12, mobile et parties physiques sur réseau local, conditionné à la stabilité et aux performances. 37/145 tâches cochées | [Mobile et LAN](docs/mobile-local.md) |
+
+| 2026-11-30 | Ajout du mode serveur SQLite et du transfert portable ; chantiers de migration en cours de validation, aucune case cochée par anticipation | [Guide](docs/server-storage.md) |
 
 ## Vue Kanban GitHub (optionnelle)
 
