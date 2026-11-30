@@ -59,10 +59,10 @@ function accept(next){
  map.combat={active:next.combat.active,ids:next.combat.ids};map.environment=next.environment||map.environment;map.lighting=next.lighting||map.lighting;
  chooseMode(next.combat.active,newMap&&oldMap?.id!==map.id);if(!next.canMove)clearKeys();
  if(free){prediction.reconcile(map,self,next.walk,newMap);if(prediction.pose)putWalkPose(actor,prediction.pose);}else{prediction.reset();delete map.camera.firstEye;}
- const nextLightKey=JSON.stringify([knownMap,map.lighting,map.editLevel,map.objects.filter(o=>W.character(o)&&(o.light||o.blocksSight)).map(o=>[o.id,Math.round(o.x*2),Math.round(o.y*2),Math.round(W.elevation(o,map)*2),o.light,o.blocksSight])]);
+ const nextLightKey=JSON.stringify([knownMap,map.lighting,map.editLevel,next.actors.filter(o=>o.light||o.blocksSight).map(o=>[o.id,Math.round(o.x*2),Math.round(o.y*2),Math.round(W.elevation(o,map)*2),o.light,o.blocksSight])]);
  if(!lights||nextLightKey!==lightKey){lightKey=nextLightKey;lights=W.buildLights(map);}visionEpoch++;pings=mergePings(pings,next.pings);$('guestTools').hidden=$('guestHelp').hidden=false;
  $('guestStatus').textContent=self.name+' · '+(next.combat.active?'Tour '+next.combat.round+(next.canMove?' · À vous':' · Attendez votre tour'):'Exploration')+' · '+next.online+' connecté(s)';
- $('guestMove').disabled=!next.canMove;$('guestCrosshair').hidden=map.camera.mode!=='first';loadImages(map.objects,knownMap);schedule();
+ $('guestMove').disabled=!next.canMove;$('guestCrosshair').hidden=map.camera.mode!=='first';loadImages(newMap?map.objects:next.actors,knownMap);schedule();
 }
 async function poll(){if(stopped||polling)return;polling=true;try{accept(await api('state',{knownMap}));}catch(e){waiting(e.status===401?'Invitation invalide':'Connexion interrompue',e.status===401?'Ce lien a été révoqué ou n’existe plus.':'Reconnexion automatique lorsque le serveur répondra.');if(e.status===401)stopped=true;}finally{polling=false;if(!stopped)setTimeout(poll,PLAY_POLL_MS);}}
 function draw(){

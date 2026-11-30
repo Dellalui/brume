@@ -997,7 +997,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
 // The MJ editor remains the only persistent writer. Replay numbered fixed
 // input ticks during network sync, independent of the MJ's render/visibility.
 {
- const walkAcks=new Map();let saveAt=0,changed=false;
+ const walkAcks=new Map();let saveAt=0,changed=false,batchCursor=0;
  const current=()=>map().combat?.active?combatants()[world.turn]?.id:null;
  const permitted=(c,m=map())=>c.mapId===m.id?m.objects.find(o=>o.id===c.actorId&&canControlHero(m,o,current())):null;
  function finishWalks(){if(changed){changed=false;save();}}
@@ -1006,7 +1006,9 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
   for(const [id,a]of walkAcks)if(assignments.get(id)!==a.actorId||a.mapId!==m.id||m.combat?.active)walkAcks.delete(id);
   let mutated=false;
   const deadline=performance.now()+12;
-  for(const c of batches||[]){
+  const incoming=batches||[],offset=incoming.length?batchCursor++%incoming.length:0;
+  for(let i=0;i<incoming.length;i++){
+   const c=incoming[(i+offset)%incoming.length];
    if(assignments.get(c.guestId)!==c.actorId)continue;
    const o=permitted(c,m);let a=walkAcks.get(c.guestId);
    if(!a||a.stream!==c.stream){a={guestId:c.guestId,actorId:c.actorId,mapId:c.mapId,stream:c.stream,ack:c.ack||0,motion:walkMotion(c.motion,c.actorId)};walkAcks.set(c.guestId,a);}

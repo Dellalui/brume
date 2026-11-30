@@ -29,7 +29,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
    if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];}
-   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.mapVersion=randomBytes(16).toString('hex');
+   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
   if(!Array.isArray(input.actors)||input.actors.length>5000||input.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages live invalides');
@@ -86,7 +86,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  function assigned(g,r){if(!r?.map||g.map_id!==r.map.id||!g.actor_id)return null;return r.map.objects.find(o=>o.id===g.actor_id&&o.type==='hero'&&o.visible!==false&&!o.secret&&!r.map.groups.some(x=>x.id===o.group&&x.visible===false))||null;}
  function walkStream(g,r,actor){
   let w=r.walks.get(g.id);
-  if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),budget:18,budgetAt:now(),lastAt:now()};r.walks.set(g.id,w);}
+  if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),lastAt:now()};r.walks.set(g.id,w);}
   return w;
  }
  function state(g,input){
@@ -94,7 +94,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!actor){imageAccess.delete(g.id);return {status:r?'waiting':'offline',name:g.name};}
   const map=r.map,config=settings(g.project),walls=W.obstacles(map,'blocksSight',W.levelOf(actor)),actors=[];
   for(const o of map.objects)if(W.character(o)&&actorVisible(map,actor,o,walls))actors.push(publicActor(o,config,o.id===actor.id));
-  const images=campaignImageIds([r.geometry.objects,actors]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:new Set(images),at:now()});
+  const images=new Set([...r.geometryImages,...campaignImageIds(actors)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
   const canMove=canControlHero(map,actor,r.current),w=canMove&&!combat?walkStream(g,r,actor):null;
@@ -102,9 +102,9 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  }
  function action(g,input){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');
-  if(input.kind==='walk'&&(!canControlHero(r.map,actor,r.current)||r.map.combat?.active))fail(403,'Ce personnage ne peut pas se déplacer maintenant');
+  if(input?.kind==='walk'&&(!canControlHero(r.map,actor,r.current)||r.map.combat?.active))fail(403,'Ce personnage ne peut pas se déplacer maintenant');
   const cmd=normalizeIntent(input);if(!cmd)fail(400,'Action joueur invalide');
-  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,pingAt:rate?.pingAt??-Infinity};rates.set(g.id,rate);}if(++rate.count>12)fail(429,'Trop d’actions');
+  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,pingAt:rate?.pingAt??-Infinity,walkBudget:rate?.walkBudget??18,walkAt:rate?.walkAt??now()};rates.set(g.id,rate);}if(++rate.count>12)fail(429,'Trop d’actions');
   if(cmd.kind==='ping'){
    if(now()-rate.pingAt<700)fail(429,'Attendez avant un nouveau ping');
    if(!allowedPoint(r.map,actor,cmd.point,64))fail(403,'Point hors de votre perception');
@@ -118,8 +118,8 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    if(fresh[0].seq!==w.accepted+1||w.frames.length+fresh.length>WALK_WINDOW){r.walks.delete(g.id);fail(409,'Flux de mouvement à resynchroniser');}
    // Real elapsed server time grants at most 60 simulation ticks/s, with
    // a small burst for packet jitter. No client-supplied duration or pose.
-   const at=now();w.budget=Math.min(24,w.budget+Math.max(0,at-w.budgetAt)*WALK_HZ/1000);w.budgetAt=at;
-   if(fresh.length>w.budget)fail(429,'Mouvement trop rapide');w.budget-=fresh.length;
+   const at=now();rate.walkBudget=Math.min(24,rate.walkBudget+Math.max(0,at-rate.walkAt)*WALK_HZ/1000);rate.walkAt=at;
+   if(fresh.length>rate.walkBudget)fail(429,'Mouvement trop rapide');rate.walkBudget-=fresh.length;
    w.frames.push(...fresh);w.lastAt=at;w.accepted=fresh.at(-1).seq;return {ok:true,stream:w.stream,accepted:w.accepted};
   }
   if(cmd.kind==='move'&&!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
@@ -131,8 +131,10 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!actor||!allowed||allowed.actorId!==actor.id||allowed.mapVersion!==r.mapVersion||now()-allowed.at>PLAY_HOST_TTL||!safeKey(id)||!allowed.ids.has(id))fail(404,'Image inaccessible');
   // Recheck currently visible actors; a prior allowed image must not grant
   // general read access after a character disappears or an assignment changes.
-  const walls=W.obstacles(r.map,'blocksSight',W.levelOf(actor)),objects=r.geometry.objects.concat(r.map.objects.filter(o=>W.character(o)&&actorVisible(r.map,actor,o,walls)).map(o=>publicActor(o,settings(g.project),o.id===actor.id)));
-  if(!campaignImageIds(objects).includes(id))fail(404,'Image inaccessible');
+  if(!r.geometryImages.has(id)){
+   const walls=W.obstacles(r.map,'blocksSight',W.levelOf(actor)),objects=r.map.objects.filter(o=>W.character(o)&&actorVisible(r.map,actor,o,walls)).map(o=>publicActor(o,settings(g.project),o.id===actor.id));
+   if(!campaignImageIds(objects).includes(id))fail(404,'Image inaccessible');
+  }
   const projectOwner=r.owner;return projects.storage(projectOwner,g.project).getImage(id);
  }
  return {manage(profile,id,action,input,authToken){const result=manage(profile,id,action,input,authToken);const r=rooms.get(id);if(r)r.owner=profile;return result;},guest(token,action,input){const g=guestAuth(token);if(action==='state')return state(g,input);if(action==='action')return actionHandler(g,input);if(action.startsWith('image/'))return {data:image(g,decodeURIComponent(action.slice(6)))};fail(404,'Route joueur inconnue');},close(){rooms.clear();presence.clear();rates.clear();imageAccess.clear();db.close();}};
