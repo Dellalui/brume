@@ -6,6 +6,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {createSQLiteStorage,StorageError} from './storage.mjs';
 import {createProjectService} from './projects.mjs';
 import {createPlayService} from './play-sessions.mjs';
+import {PLAY_HOST_POLL_MS} from '../dist/play-protocol.mjs';
 import {assertSafeJSON,MAX_CAMPAIGN_BYTES} from '../dist/campaign-transfer.mjs';
 const root=fileURLToPath(new URL('../dist/',import.meta.url));
 const types={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
@@ -59,7 +60,7 @@ export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
     const [id,action,...rest]=route.split('/');
     if(!action&&method==='GET')return json(res,200,projects.get(s.profile,id));
     if(action==='share'&&!rest.length&&method==='POST'){const input=await body(req);return json(res,200,projects.share(session().profile,id,input.target,input.enabled));}
-    if(action==='play'&&rest.length===1&&method==='POST'){const input=await body(req),current=session();return json(res,200,play.manage(current.profile,id,rest[0],input,current.token));}
+    if(action==='play'&&rest.length===1&&method==='POST'){const input=await body(req);if(rest[0]==='sync'&&input.paced===true)await new Promise(r=>setTimeout(r,PLAY_HOST_POLL_MS));const current=session();return json(res,200,play.manage(current.profile,id,rest[0],input,current.token));}
     if(action==='storage')return await storageRoute(rest.join('/'),()=>projects.storage(session().profile,id),false);
     return json(res,404,{error:'Route inconnue'});
    }

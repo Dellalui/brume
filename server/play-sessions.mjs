@@ -4,7 +4,8 @@ import {resolve} from 'node:path';
 import * as W from '../dist/world.mjs';
 import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
-import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
+import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
+import {walkMotion} from '../dist/play-motion.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
 const hash=token=>createHash('sha256').update(token).digest('hex');
 const validToken=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -24,10 +25,10 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   owner(profile,id);if(!validHost(input.host)||input.version!==PLAY_VERSION)fail(400,'Version ou hôte de session invalide');
   let room=roomFor(id);
   if(room&&(room.host!==input.host||room.authToken!==authToken))fail(409,'Une autre fenêtre MJ pilote déjà cette campagne');
-  if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),pings:[],serial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
+  if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
-   if(room.map?.id!==m.id){room.commands.clear();room.pings=[];}
+   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];}
    room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
@@ -38,10 +39,21 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.environment&&typeof input.environment==='object')map.environment=input.environment;
   if(input.lighting&&typeof input.lighting==='object')map.lighting=input.lighting;
   const assigned=list(id),valid=new Map(assigned.filter(a=>a.map_id===map.id&&a.actor_id).map(a=>[a.id,a.actor_id]));
+  // Acknowledgements describe the exact actor snapshot submitted by the MJ.
+  // Retain unacknowledged ticks until confirmed, including a lost HTTP reply.
+  const acknowledgements=new Map((Array.isArray(input.walkAcks)?input.walkAcks.slice(0,32):[]).filter(a=>a&&typeof a.guestId==='string').map(a=>[a.guestId,a]));
+  const walkBatches=[];
+  for(const [guestId,w]of room.walks){
+   const actor=map.objects.find(o=>o.id===w.actorId);
+   if(valid.get(guestId)!==w.actorId||map.combat?.active||!canControlHero(map,actor,room.current)){room.walks.delete(guestId);continue;}
+   const a=acknowledgements.get(guestId);
+   if(a?.stream===w.stream&&Number.isSafeInteger(a.ack)&&a.ack>=w.ack&&a.ack<=w.accepted){w.ack=a.ack;w.motion=walkMotion(a.motion);w.frames=w.frames.filter(f=>f.seq>w.ack);}
+   if(w.frames.length)walkBatches.push({guestId,actorId:w.actorId,mapId:map.id,stream:w.stream,frames:w.frames.slice(0,30)});
+  }
   const commands=[];for(const [key,c]of room.commands){room.commands.delete(key);if(c.mapId===map.id&&valid.get(c.guestId)===c.actorId&&now()-c.at<(c.kind==='walk'?PLAY_WALK_TTL:PLAY_WALK_TTL+1000))commands.push(c);}
   room.pings=room.pings.filter(p=>now()-p.at<PLAY_PING_MS);
   for(const p of (Array.isArray(input.pings)?input.pings.slice(0,8):[]))if(validPoint(p)&&W.activeCell(map,p.x,p.y))addPing(room,p,'MJ');
-  return {needMap:false,invites:assigned,settings:settings(id),commands,pings:room.pings.map(p=>({...p,age:now()-p.at})),mapId:map.id};
+  return {needMap:false,invites:assigned,settings:settings(id),commands,walkBatches,pings:room.pings.map(p=>({...p,age:now()-p.at})),mapId:map.id};
  }
  function addPing(room,point,name){room.pings.push({id:room.host+':'+(++room.serial),x:point.x,y:point.y,z:point.z,name,at:now()});if(room.pings.length>32)room.pings.shift();}
  function manage(profile,id,action,input,authToken){
@@ -57,19 +69,24 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    return {id:guestId,token,invites:list(id)};
   }
   const guest=typeof input.id==='string'&&byId.get(id,input.id);if(!guest)fail(404,'Invitation inconnue');
-  if(action==='revoke'){db.prepare('DELETE FROM invites WHERE project=? AND id=?').run(id,guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};}
-  if(action==='rotate'){const token=randomBytes(32).toString('hex');db.prepare('UPDATE invites SET token_hash=? WHERE id=?').run(hash(token),guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {id:guest.id,token,invites:list(id)};}
+  if(action==='revoke'){db.prepare('DELETE FROM invites WHERE project=? AND id=?').run(id,guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};}
+  if(action==='rotate'){const token=randomBytes(32).toString('hex');db.prepare('UPDATE invites SET token_hash=? WHERE id=?').run(hash(token),guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {id:guest.id,token,invites:list(id)};}
   if(action==='assign'){
    if(input.actorId!==null){const o=r.map?.objects.find(o=>o.id===input.actorId);if(!o||o.type!=='hero'||o.secret||o.visible===false||r.map.groups.some(g=>g.id===o.group&&g.visible===false))fail(400,'Choisissez un personnage joueur visible de la carte active');
     if(rows.all(id).some(a=>a.id!==guest.id&&a.map_id===r.map.id&&a.actor_id===o.id))fail(409,'Personnage déjà attribué');
    }
    db.prepare('UPDATE invites SET map_id=?,actor_id=? WHERE id=?').run(input.actorId===null?null:r.map.id,input.actorId,guest.id);
-   imageAccess.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};
+   imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};
   }
   fail(404,'Commande MJ inconnue');
  }
  function guestAuth(token){if(!validToken(token))fail(401,'Invitation invalide');const g=invite.get(hash(token));if(!g)fail(401,'Invitation révoquée ou inconnue');return g;}
  function assigned(g,r){if(!r?.map||g.map_id!==r.map.id||!g.actor_id)return null;return r.map.objects.find(o=>o.id===g.actor_id&&o.type==='hero'&&o.visible!==false&&!o.secret&&!r.map.groups.some(x=>x.id===o.group&&x.visible===false))||null;}
+ function walkStream(g,r,actor){
+  let w=r.walks.get(g.id);
+  if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),budget:18,budgetAt:now()};r.walks.set(g.id,w);}
+  return w;
+ }
  function state(g,input){
   presence.set(g.id,now());const r=roomFor(g.project),actor=assigned(g,r);
   if(!actor){imageAccess.delete(g.id);return {status:r?'waiting':'offline',name:g.name};}
@@ -78,10 +95,12 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const images=campaignImageIds([r.geometry.objects,actors]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:new Set(images),at:now()});
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
-  return {status:'ready',name:g.name,actorId:actor.id,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove:canControlHero(map,actor,r.current),pings,online:list(g.project).filter(x=>x.online).length};
+  const canMove=canControlHero(map,actor,r.current),w=canMove&&!combat?walkStream(g,r,actor):null;
+  return {status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
  }
  function action(g,input){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');
+  if(input.kind==='walk'&&(!canControlHero(r.map,actor,r.current)||r.map.combat?.active))fail(403,'Ce personnage ne peut pas se déplacer maintenant');
   const cmd=normalizeIntent(input);if(!cmd)fail(400,'Action joueur invalide');
   let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,pingAt:rate?.pingAt??-Infinity};rates.set(g.id,rate);}if(++rate.count>12)fail(429,'Trop d’actions');
   if(cmd.kind==='ping'){
@@ -90,6 +109,18 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    rate.pingAt=now();addPing(r,cmd.point,g.name);return {ok:true};
   }
   if(!canControlHero(r.map,actor,r.current)||cmd.kind==='walk'&&r.map.combat?.active)fail(403,'Ce personnage ne peut pas se déplacer maintenant');
+  if(cmd.kind==='walk'){
+   const w=walkStream(g,r,actor);if(cmd.stream!==w.stream)fail(409,'Flux de mouvement expiré');
+   const fresh=cmd.frames.filter(f=>f.seq>w.accepted);
+   if(!fresh.length)return {ok:true,stream:w.stream,accepted:w.accepted};
+   if(fresh[0].seq!==w.accepted+1||w.frames.length+fresh.length>WALK_WINDOW){r.walks.delete(g.id);fail(409,'Flux de mouvement à resynchroniser');}
+   // Real elapsed server time grants at most 60 simulation ticks/s, with
+   // a small burst for packet jitter. No client-supplied duration or pose.
+   const at=now();w.budget=Math.min(24,w.budget+Math.max(0,at-w.budgetAt)*WALK_HZ/1000);w.budgetAt=at;
+   if(fresh.length>w.budget)fail(429,'Mouvement trop rapide');w.budget-=fresh.length;
+   w.frames.push(...fresh);w.accepted=fresh.at(-1).seq;return {ok:true,stream:w.stream,accepted:w.accepted};
+  }
+  if(cmd.kind==='move'&&!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
   if(cmd.kind==='move'&&!allowedPoint(r.map,actor,cmd.point,16))fail(403,'Destination hors de portée ou masquée');
   r.commands.set(g.id+':'+cmd.kind,{...cmd,guestId:g.id,actorId:actor.id,mapId:r.map.id,at:now()});return {ok:true};
  }

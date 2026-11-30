@@ -1,6 +1,8 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
-export const PLAY_VERSION=1,PLAY_POLL_MS=250,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=650,PLAY_PING_MS=3500;
+export const PLAY_VERSION=2,PLAY_POLL_MS=125,PLAY_HOST_POLL_MS=80,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
+export const WALK_HZ=60,WALK_DT=1/WALK_HZ,WALK_PACKET=12,WALK_WINDOW=90;
+export const validWalkStream=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
 export const playDefaults=Object.freeze({health:true,bars:true,names:true});
 export const playSettings=s=>({health:s?.health!==false,bars:s?.bars!==false,names:s?.names!==false});
 export const validPoint=p=>p&&[p.x,p.y,p.z].every(Number.isFinite)&&Math.abs(p.x)<=1e7&&Math.abs(p.y)<=1e7&&Math.abs(p.z)<=1000;
@@ -48,8 +50,13 @@ export function allowedPoint(map,actor,p,range=64){
 export function normalizeIntent(input){
  if(!input||typeof input!=='object')return null;
  if(input.kind==='walk'){
-  if(![input.angle,input.forward,input.side].every(Number.isFinite)||Math.abs(input.forward)>1||Math.abs(input.side)>1||Math.abs(input.angle)>10000)return null;
-  return {kind:'walk',angle:W.mod(input.angle,W.TAU),forward:input.forward,side:input.side,jump:input.jump===true};
+  if(!validWalkStream(input.stream)||!Array.isArray(input.frames)||!input.frames.length||input.frames.length>WALK_PACKET)return null;
+  const frames=[];
+  for(const frame of input.frames){
+   if(!frame||!Number.isSafeInteger(frame.seq)||frame.seq<1||frame.seq>1e9||frames.length&&frame.seq!==frames.at(-1).seq+1||![frame.angle,frame.forward,frame.side].every(Number.isFinite)||Math.abs(frame.forward)>1||Math.abs(frame.side)>1||Math.abs(frame.angle)>10000)return null;
+   frames.push({seq:frame.seq,angle:W.mod(frame.angle,W.TAU),forward:frame.forward,side:frame.side,jump:frame.jump===true,crouch:frame.crouch===true,sprint:frame.sprint===true});
+  }
+  return {kind:'walk',stream:input.stream,frames};
  }
  if(input.kind==='move'||input.kind==='ping'){
   if(!validPoint(input.point))return null;

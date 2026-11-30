@@ -35,15 +35,19 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  }
  async function tick(){
   if(!running)return;
-  if(!busy){
+  if(busy){timer=setTimeout(tick,PLAY_POLL_MS);return;}
+  let failed=false;
+  {
    const s=getState(),m=s.map,stamp=s.stamp,full=lastMap!==m||lastStamp!==stamp,pings=queuedPings.splice(0,8);
-   flight=call('sync',{version:PLAY_VERSION,mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,pings});
+   flight=call('sync',{version:PLAY_VERSION,paced:true,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,pings});
    try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;queuedPings.unshift(...pings);}
-    else{lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
-   }catch(e){lastMap=null;lastStamp=null;onStop();status(e.message);if(e.status===401||e.status===403){running=false;}}
+    else{lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
+   }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.message);if(e.status===401||e.status===403){running=false;}}
    finally{flight=null;}
   }
-  if(running)timer=setTimeout(tick,PLAY_POLL_MS);
+  // The server paces successful sync requests. A hidden MJ tab no longer
+  // needs requestAnimationFrame or a throttled interval to simulate walking.
+  if(running){if(failed)timer=setTimeout(tick,500);else void tick();}
  }
  function start(){if(running)return;running=true;lastMap=null;lastStamp=null;tick();}
  async function stop(){running=false;clearTimeout(timer);onStop();try{await flight;await call('close');}catch{}result=null;lastMap=null;lastStamp=null;status('Session arrêtée. Les invitations sont conservées.');}

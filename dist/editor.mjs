@@ -20,7 +20,8 @@ import {lightKind,nextCarriedLight} from './carried-light.mjs';
 import {playerCameraMode,headingFromCamera,cameraFromHeading,walkPlayer,createPlayerMotion} from './player-control.mjs';
 import {mountCanvasHUD} from './canvas-hud.mjs';
 import {mountPlayHost} from './play-host.mjs';
-import {canControlHero,PLAY_WALK_TTL,PLAY_PING_MS,validPoint} from './play-protocol.mjs';
+import {canControlHero,PLAY_PING_MS,validPoint} from './play-protocol.mjs';
+import {applyWalkFrame,walkMotion} from './play-motion.mjs';
 import {mergePings} from './play-overlay.mjs';
 import {mountTreeGenerator} from './tree-generator-ui.mjs';
 import {createThrowComposer} from './throw-composer.mjs';
@@ -993,36 +994,38 @@ $('#generalSettingsButton').onclick=()=>settingsMenu.show();applyLocal();
 for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).onchange=e=>{const item=heldItem(),n=Number(e.target.value);if(item?.kind==='throw'&&Number.isFinite(n)){item[key]=key==='range'?Math.max(0,n):W.clamp(n,.1,300);queueSave();creativePreview()}};
 
 
-// The MJ editor is the only writer. Guest commands are constrained intents
-// and use the exact same collision, path and persistence rules as local play.
+// The MJ editor remains the only persistent writer. Replay numbered fixed
+// input ticks during network sync, independent of the MJ's render/visibility.
 {
- const walks=new Map();let framePending=false,last=0,saveAt=0,changed=false;
+ const walkAcks=new Map();let saveAt=0,changed=false;
  const current=()=>map().combat?.active?combatants()[world.turn]?.id:null;
  const permitted=(c,m=map())=>c.mapId===m.id?m.objects.find(o=>o.id===c.actorId&&canControlHero(m,o,current())):null;
- function finishWalks(){walks.clear();if(changed){changed=false;save();}last=0;}
- function step(time){
-  framePending=false;const m=map(),dt=Math.min(.05,Math.max(0,(time-(last||time))/1000));last=time;
-  let active=false,mutated=false;
-  for(const [id,c]of walks){
-   const o=permitted(c,m);if(!o||m.combat?.active||time-c.received>PLAY_WALK_TTL||document.body.dataset.worldLoading==='true'||moving?.actor===o){walks.delete(id);continue;}
-   active=true;if(c.forward||c.side||c.jump||!c.motion.grounded){const before=W.center(o);if(walkPlayer(m,o,c.angle,c.forward,c.side,dt,3.5,c.motion,{jump:c.jump})){mutated=true;changed=true;if(o.light||o.blocksSight){lights=null;lightCache.clear();}const p=W.center(o);if(Math.floor(before.x)!==Math.floor(p.x)||Math.floor(before.y)!==Math.floor(p.y))visibilityKey='';}}
-   if(o.facing!==headingFromCamera(c.angle)){o.facing=headingFromCamera(c.angle);mutated=true;changed=true;}
-  }
-  if(mutated){dirty=true;schedule();}
-  if(changed&&time-saveAt>=700){saveAt=time;changed=false;save();}
-  if(active){framePending=true;requestAnimationFrame(step);}else{last=0;if(changed){changed=false;save();}}
- }
- function commands(list,invites){
+ function finishWalks(){walkAcks.clear();if(changed){changed=false;save();}}
+ function commands(list,invites,batches){
   const m=map(),assignments=new Map(invites.filter(g=>g.map_id===m.id&&g.actor_id).map(g=>[g.id,g.actor_id]));
-  for(const [id,c]of walks)if(assignments.get(id)!==c.actorId||!permitted(c,m)||m.combat?.active)walks.delete(id);
-  for(const c of list||[]){if(assignments.get(c.guestId)!==c.actorId||document.body.dataset.worldLoading==='true')continue;const o=permitted(c,m);if(!o)continue;
-   if(c.kind==='walk'&&!m.combat?.active){const prior=walks.get(c.guestId);walks.set(c.guestId,{...c,received:performance.now(),motion:prior?.actorId===o.id?prior.motion:createPlayerMotion()});}
-   if(c.kind==='move'&&!moving&&!pathPending&&W.levelOf(o)===(m.editLevel||0)&&validPoint(c.point)&&Math.hypot(c.point.x-o.x,c.point.y-o.y)<17){
-    walks.delete(c.guestId);const dest={x:Math.floor(c.point.x),y:Math.floor(c.point.y),z:c.point.z},path=W.findPath(m,o,dest);if(path.length>1&&path.length<=24)beginMove(o,dest,null,false,path);
+  for(const [id,a]of walkAcks)if(assignments.get(id)!==a.actorId||a.mapId!==m.id||m.combat?.active)walkAcks.delete(id);
+  let mutated=false;
+  const deadline=performance.now()+12;
+  for(const c of batches||[]){
+   if(assignments.get(c.guestId)!==c.actorId)continue;
+   const o=permitted(c,m);let a=walkAcks.get(c.guestId);
+   if(!a||a.stream!==c.stream){a={guestId:c.guestId,actorId:c.actorId,mapId:c.mapId,stream:c.stream,ack:0,motion:walkMotion({},c.actorId)};walkAcks.set(c.guestId,a);}
+   for(const frame of c.frames){
+    if(frame.seq<=a.ack)continue;if(frame.seq!==a.ack+1||performance.now()>=deadline)break;
+    if(o&&!m.combat?.active&&document.body.dataset.worldLoading!=='true'&&moving?.actor!==o){
+     if(applyWalkFrame(m,o,frame,a.motion)){mutated=true;changed=true;if(o.light||o.blocksSight){lights=null;lightCache.clear();}}
+    }else a.motion=walkMotion({},c.actorId);
+    a.ack=frame.seq;
    }
   }
-  if(walks.size&&!framePending){framePending=true;requestAnimationFrame(step);}
+  for(const c of list||[]){if(assignments.get(c.guestId)!==c.actorId||document.body.dataset.worldLoading==='true')continue;const o=permitted(c,m);if(!o)continue;
+   if(c.kind==='move'&&m.combat?.active&&!moving&&!pathPending&&W.levelOf(o)===(m.editLevel||0)&&validPoint(c.point)&&Math.hypot(c.point.x-o.x,c.point.y-o.y)<17){
+    const dest={x:Math.floor(c.point.x),y:Math.floor(c.point.y),z:c.point.z},path=W.findPath(m,o,dest);if(path.length>1&&path.length<=24)beginMove(o,dest,null,false,path);
+   }
+  }
+  if(mutated){dirty=true;schedule();}
+  const now=performance.now();if(changed&&(now-saveAt>=700||!batches?.length)){saveAt=now;changed=false;save();}
  }
- livePlay=mountPlayHost({project:globalThis.brumesProject,getState:()=>({map:map(),stamp:[terrainEpoch,map().blockRevision||0,map().buildRevision||0,map().forestRevision||0].join(':'),current:current(),round:world.round||1}),onCommands:commands,onStop:()=>{finishWalks();livePings=[];pingArmed=false;$('#playPingButton').classList.remove('active');schedule();},onPings:(pings,id)=>{if(livePingMap!==id)livePings=[];livePingMap=id;livePings=mergePings(livePings,pings);if(livePings.length)schedule();}});
+ livePlay=mountPlayHost({project:globalThis.brumesProject,getState:()=>({map:map(),stamp:[terrainEpoch,map().blockRevision||0,map().buildRevision||0,map().forestRevision||0].join(':'),current:current(),round:world.round||1,walkAcks:[...walkAcks.values()]}),onCommands:commands,onStop:()=>{finishWalks();livePings=[];pingArmed=false;$('#playPingButton').classList.remove('active');schedule();},onPings:(pings,id)=>{if(livePingMap!==id)livePings=[];livePingMap=id;livePings=mergePings(livePings,pings);if(livePings.length)schedule();}});
  if(livePlay){$('#playPingButton').hidden=false;$('#playPingButton').onclick=()=>{if(!livePlay.running){toast('Ouvrez la session Joueurs pour partager des pings.');return;}if(document.pointerLockElement===canvas)document.exitPointerLock?.();pingArmed=!pingArmed;$('#playPingButton').classList.toggle('active',pingArmed);toast(pingArmed?'Cliquez un point du monde pour le signaler.':'Ping annulé.');};window.addEventListener('keydown',e=>{if(e.code==='Escape'&&pingArmed){pingArmed=false;$('#playPingButton').classList.remove('active');}});}
 }
