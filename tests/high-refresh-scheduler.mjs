@@ -5,10 +5,10 @@ const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8
 const schedule=source.split('\n').find(l=>l.startsWith('function schedule()'));
 assert(schedule);
 const paint=source.split('\n').find(l=>l.trimStart().startsWith('function paint()'));
-const start=paint.indexOf('if(!document.hidden&&(forestUpdate.pending||transitioning||visionPending||');
+const start=paint.indexOf('if(!document.hidden&&(!scene.worldReady(map())||forestUpdate.pending||transitioning||visionPending||');
 assert(start>=0);
 const tail=paint.slice(start,-1);
-const frames=[],state={pendingDraw:false,document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},blockEffectQueue:{size:0},scene:{hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:()=>{}};
+const frames=[],state={pendingDraw:false,document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},blockEffectQueue:{size:0},map:()=>({}),scene:{worldReady:()=>true,hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:()=>{}};
 vm.createContext(state);vm.runInContext(schedule,state);
 vm.runInContext(tail,state);vm.runInContext(tail,state);assert.equal(frames.length,1,'animation requests one native refresh');
 frames.shift()();state.throwQueue.size=0;vm.runInContext(tail,state);assert.equal(frames.length,0,'idle scene does not render');
@@ -16,5 +16,6 @@ state.scene.hasAnimation=()=>true;vm.runInContext(tail,state);assert.equal(frame
 state.scene.hasAnimation=()=>false;state.forestUpdate.pending=true;
 vm.runInContext(tail,state);vm.runInContext(tail,state);assert.equal(frames.length,1,'pending forest promotion requests one native refresh');frames.shift()();
 state.forestUpdate.pending=false;vm.runInContext(tail,state);assert.equal(frames.length,0,'completed forest returns to idle');
+state.scene.worldReady=()=>false;vm.runInContext(tail,state);assert.equal(frames.length,1,'loading requests refresh until actual publication');frames.shift()();state.scene.worldReady=()=>true;vm.runInContext(tail,state);assert.equal(frames.length,0,'completed loading returns to idle');
 state.document.hidden=true;state.forestUpdate.pending=true;vm.runInContext(tail,state);assert.equal(frames.length,0,'hidden tabs do not request animation frames even with pending forest work');
 console.log('PASS: native-refresh animation scheduling, coalescing, forest promotion, idle and hidden state.');

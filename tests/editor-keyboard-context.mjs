@@ -5,7 +5,7 @@ import {normalizeSettings,controlAction,historyShortcut} from '../dist/settings-
 const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 const start=source.indexOf('function keyDown(e){'),end=source.indexOf('function editingTarget(target)',start);
 assert(start>=0&&end>start);
-const canvas={},document={pointerLockElement:canvas},camera={mode:'fly'};
+const canvas={},document={pointerLockElement:canvas,body:{dataset:{worldLoading:'false'}}},camera={mode:'fly'};
 const controls=normalizeSettings({controls:{layout:'azerty'}}).controls;
 const undo=[],redo=[],actions=[],flyKeys=new Set(),pressedActions=new Map();
 let saves=0;
@@ -30,6 +30,7 @@ function down(key,code,opts={}){
 function up(key,code){
  context.event={key,code};vm.runInContext('keyUp(event)',context);
 }
+document.body.dataset.worldLoading='true';down('z','KeyW');assert.equal(flyKeys.size,0,'loading blocks camera input');document.body.dataset.worldLoading='false';
 assert(down('Control','ControlLeft',{ctrlKey:true}).defaultPrevented);
 assert(flyKeys.has('boost'));
 assert(down('z','KeyW',{ctrlKey:true}).defaultPrevented);
