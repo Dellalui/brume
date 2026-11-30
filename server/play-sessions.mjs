@@ -4,8 +4,9 @@ import {resolve} from 'node:path';
 import * as W from '../dist/world.mjs';
 import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
-import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
+import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
+import {packLiveEffects,packLiveImpacts,visibleLiveEffects} from '../dist/play-presentation.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
 const hash=token=>createHash('sha256').update(token).digest('hex');
 const validToken=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -28,7 +29,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
-   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];}
+   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impacts=[];}
    room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
@@ -38,6 +39,9 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   room.current=map.combat?.ids.includes(input.current)?input.current:null;room.round=Math.max(1,Math.floor(Number(input.round)||1));room.at=now();
   if(input.environment&&typeof input.environment==='object')map.environment=input.environment;
   if(input.lighting&&typeof input.lighting==='object')map.lighting=input.lighting;
+  room.effectsVisible=input.effectsVisible!==false;
+  room.effects=packLiveEffects(input.effects,input.effectClock,now());
+  room.impacts=packLiveImpacts(input.impacts);room.impactAt=now();
   const assigned=list(id),valid=new Map(assigned.filter(a=>a.map_id===map.id&&a.actor_id).map(a=>[a.id,a.actor_id]));
   // Acknowledgements describe the exact actor snapshot submitted by the MJ.
   // Retain unacknowledged ticks until confirmed, including a lost HTTP reply.
@@ -98,13 +102,17 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
   const canMove=canControlHero(map,actor,r.current),w=canMove&&!combat?walkStream(g,r,actor):null;
-  return {status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
+  const effectClock=now(),live=visibleLiveEffects(map,actor,r,effectClock,walls);
+  return {status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,effectsVisible:r.effectsVisible!==false,effectClock,...live,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
  }
  function action(g,input){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');
   if(input?.kind==='walk'&&(!canControlHero(r.map,actor,r.current)||r.map.combat?.active))fail(403,'Ce personnage ne peut pas se déplacer maintenant');
   const cmd=normalizeIntent(input);if(!cmd)fail(400,'Action joueur invalide');
-  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,pingAt:rate?.pingAt??-Infinity,walkBudget:rate?.walkBudget??18,walkAt:rate?.walkAt??now()};rates.set(g.id,rate);}if(++rate.count>12)fail(429,'Trop d’actions');
+  let rate=rates.get(g.id);if(!rate||now()-rate.start>=1000){rate={start:now(),count:0,walkCount:0,pingAt:rate?.pingAt??-Infinity,walkBudget:rate?.walkBudget??18,walkAt:rate?.walkAt??now()};rates.set(g.id,rate);}
+  // Smaller walk batches need a separate request quota. The fixed-tick
+  // budget below still caps the actual movement speed independently.
+  if(cmd.kind==='walk'){if(++rate.walkCount>PLAY_WALK_REQUESTS_PER_SECOND)fail(429,'Trop de paquets de mouvement');}else if(++rate.count>12)fail(429,'Trop d’actions');
   if(cmd.kind==='ping'){
    if(now()-rate.pingAt<700)fail(429,'Attendez avant un nouveau ping');
    if(!allowedPoint(r.map,actor,cmd.point,64))fail(403,'Point hors de votre perception');

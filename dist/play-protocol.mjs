@@ -1,6 +1,9 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
-export const PLAY_VERSION=2,PLAY_POLL_MS=125,PLAY_HOST_POLL_MS=80,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
+import {bodyCondition} from './body-condition.mjs';
+import {walletValues} from './character-ledger.mjs';
+// Independent 20 ms transport cadences; simulation remains fixed at 60 Hz.
+export const PLAY_VERSION=2,PLAY_POLL_MS=20,PLAY_HOST_POLL_MS=20,PLAY_WALK_SEND_MS=20,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
 export const WALK_HZ=60,WALK_DT=1/WALK_HZ,WALK_PACKET=12,WALK_WINDOW=90;
 export const validWalkStream=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
 export const playDefaults=Object.freeze({health:true,bars:true,names:true});
@@ -18,6 +21,7 @@ export function publicActor(o,settings,own=false){
  out.showHealth=health;
  if(health){out.hp=Number.isFinite(o.hp)?o.hp:20;out.max=Math.max(1,Number(o.max)||20);}
  out.bars=settings.bars&&Array.isArray(o.bars)?o.bars.filter(b=>b&&b.visible!==false).slice(0,32).map(b=>copyKeys(b,'name value max color visible')):[];
+ if(own){out.wallet=walletValues(o).slice(0,64);if(settings.health)out.bodyCondition=bodyCondition(o);}
  if(!settings.names&&!own)out.name=W.TYPES[o.type]||'Personnage';
  return out;
 }

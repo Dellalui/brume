@@ -63,10 +63,10 @@ export function drawFormIcon(ctx,x,y,size,d,shape,imageFor){
  }
  ctx.restore();
 }
-export function mountCanvasHUD(doc,api){
- const viewport=doc.getElementById('viewport'),world=doc.getElementById('map'),win=doc.defaultView,layer=doc.createElement('canvas'),ctx=layer.getContext('2d');
+export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldId='map'}={}){
+ const viewport=doc.getElementById(viewportId),world=doc.getElementById(worldId),win=doc.defaultView,layer=doc.createElement('canvas'),ctx=layer.getContext('2d');
  if(!viewport||!world||!ctx)return null;
- layer.id='canvasInterface';layer.setAttribute('aria-label','Inventaire, météo, horloge et menus de construction');viewport.append(layer);doc.body.classList.add('native-canvas-ui');doc.body.classList.add('canvas-camera-dock','canvas-inspector');
+ layer.id=guest?'guestPlayerHud':'canvasInterface';layer.setAttribute('aria-label',guest?'Barre du personnage, bourse et état du corps':'Inventaire, météo, horloge et menus de construction');viewport.append(layer);if(!guest){doc.body.classList.add('native-canvas-ui');doc.body.classList.add('canvas-camera-dock','canvas-inspector');}
  const colors=ARCANE;
  let weatherExpanded=false,weatherPage='presets',frame=0,regions=[],cursor={x:-1,y:-1},scroll=0,maxScroll=0,grid=null,lastCategory='',lastQuery='',lastFamily='',searching=false,familyOpen=false,down=null,drag=null,active=true,origin=null,layout=null,bodyExpanded=null,resourcePage=0,playerId=null,walletOpen=false,walletPage=0,monitorPage=0,monitorDrag=null;const monitorBars=new Map();
  const images=new Map(),listeners=[];
@@ -175,13 +175,13 @@ export function mountCanvasHUD(doc,api){
  }
  function drawPlayerBar(s,w,h){
   if(playerId!==s.player.id){playerId=s.player.id;resourcePage=0;walletOpen=false;walletPage=0}
-  const r=playerBarLayout(w,h);panel(r);
+  const r=playerBarLayout(w,h);panel(r);if(guest)region(r,'player-bar',()=>{});
   for(let i=0;i<9;i++){
    const cell={x:r.x+r.pad+i*(r.slot+r.gap),y:r.y+r.pad,w:r.slot,h:r.slot};
    box(cell,'#101e1dcc','#776448',5);
    text(String(i+1),cell.x+6,cell.y+9,12,9,colors.muted);
   }
-  drawPlayerResources(s,w,h);drawBody(s,w,h);drawWallet(s,w,h);
+  drawPlayerResources(s,w,h);if(!guest||s.player.body)drawBody(s,w,h);drawWallet(s,w,h);
  }
  function drawCameraDock(s,w,h){
   const c=s.camera;if(!c||s.open)return;
@@ -243,5 +243,5 @@ export function mountCanvasHUD(doc,api){
  on(viewport,'drop',e=>{const hit=target(e);if(hit?.dropTarget){consume(e);hit.dropTarget.ondrop?.(e);schedule()}},true);
  function handleKey(e){if(properties.key(e))return true;if(!searching||!api.state().open||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return false;let q=api.state().query;if(e.key==='Escape'||e.key==='Enter'||e.key==='Tab'){searching=false;schedule()}else if(e.key==='Backspace')api.search(q.slice(0,-1));else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)api.search((q+e.key).slice(0,120));else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')api.search('');else return false;e.preventDefault();return true}
  const resize=new win.ResizeObserver(schedule);resize.observe(viewport);on(win,'resize',schedule);on(doc,'pointerlockchange',schedule);
- draw();return{schedule,containsEvent,handleKey,dispose(){active=false;if(frame)win.cancelAnimationFrame(frame);resize.disconnect();properties.dispose();for(const off of listeners)off();layer.remove();doc.body.classList.remove('native-canvas-ui','canvas-camera-dock','canvas-inspector')}};
+ draw();return{schedule,containsEvent,handleKey,dispose(){active=false;if(frame)win.cancelAnimationFrame(frame);resize.disconnect();properties.dispose();for(const off of listeners)off();layer.remove();if(!guest)doc.body.classList.remove('native-canvas-ui','canvas-camera-dock','canvas-inspector')}};
 }
