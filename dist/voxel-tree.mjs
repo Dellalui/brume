@@ -91,3 +91,20 @@ export function blockTreeGeometry(T,graph,clusters,config={},seed=0){
  return {wood:geometry(0),leaves:geometry(1)};
 }
 export const usesBlockTrees=map=>map?.terrainGenerator?.treeMode==='blocks';
+
+// World storage accepts integer horizontal cells and half-height vertical
+// slots. Quantize the procedural recipe once into exactly those blocks.
+export function treeWorldBlocks(graph,clusters,config={},seed=0,{x=0,y=0,z=0,angle=0,scale=1}={}){
+ const cells=blockTreeCells(graph,clusters,config,seed),slots=new Map(),co=Math.cos(angle),si=Math.sin(angle);
+ for(const c of cells.values()){
+  const a=(c.x+.5)*.5*scale,b=(c.y+.5)*.5*scale,ix=Math.floor(x+a*co-b*si),iy=Math.floor(y+a*si+b*co),iz=Math.floor((z+(c.z+.5)*.5*scale)*2)/2;
+  const id=key(ix,iy,iz),old=slots.get(id);if(!old||c.m===0)slots.set(id,{x:ix,y:iy,z:iz,m:c.m});
+ }
+ const out=[],used=new Set();
+ for(const p of [...slots.values()].sort((a,b)=>a.z-b.z||a.x-b.x||a.y-b.y)){
+  const id=key(p.x,p.y,p.z);if(used.has(id))continue;
+  const next=key(p.x,p.y,p.z+.5),height=slots.get(next)?.m===p.m?1:.5;if(height===1)used.add(next);
+  out.push({...p,height,material:p.m===0?(config.material||'oak'):config.foliageColor&&config.foliageColor.toLowerCase()<'#52763a'?'darkleaves':'leaves'});
+ }
+ return out;
+}

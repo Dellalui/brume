@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {placeTreeBlocks} from '../dist/tree-block-placement.mjs';
+import {treeTypeConfig,treeVariant} from '../dist/tree-types.mjs';
+const map=W.newMap('blocks','Blocks',64,64),config=treeTypeConfig({key:'young'}),v=treeVariant(config,0);
+const tree={...W.newObject('tree',31,31,'tree'),w:2,d:2,baseZ:0,treeGraph:v.graph,treeConfig:config,treeVariantSeed:v.seed,material:config.material};
+assert(placeTreeBlocks(map,tree,{partial:true})>1);assert.equal(map.objects.length,0);
+const [key,col]=Object.entries(map.blocks)[0],[x,y]=key.split(',').map(Number),z=Number(Object.keys(col)[0]);const before=Object.values(map.blocks).reduce((n,c)=>n+Object.keys(c).length,0);
+assert(W.setBlock(map,x,y,z,null));assert.equal(Object.values(map.blocks).reduce((n,c)=>n+Object.keys(c).length,0),before-1);
+console.log('PASS: tree placement stores independent ordinary world blocks.');

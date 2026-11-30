@@ -2,6 +2,8 @@
 // deterministic site at a time into an ordinary persistent tree object.
 // No full-world generation, no regeneration of claimed/deleted sites.
 import * as W from './world.mjs';
+import {usesBlockTrees} from './voxel-tree.mjs';
+import {placeTreeBlocks} from './tree-block-placement.mjs';
 import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
 import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe,vegetationSiteProbability} from './biome-vegetation.mjs';
 import {treeVariant} from './tree-types.mjs';
@@ -90,7 +92,7 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    const id='natural-tree:'+forestCellKey(s.x,s.y);
    const existing=map.objects.find(o=>o.id===id);
    const tree=existing?null:createNaturalTree(map,s);attempted++;
-   if(tree){map.objects.push(tree);added++}
+   if(tree){if(usesBlockTrees(map)){if(placeTreeBlocks(map,tree,{partial:true})>0)added++;}else{map.objects.push(tree);added++}}
    claim(map,s);changed=chunkChanged=true;
   }
   if(sites.every(s=>forestSiteClaimed(map,s.x,s.y))){map.naturalForest??={};map.naturalForest[j.key]=true;changed=chunkChanged=true}
