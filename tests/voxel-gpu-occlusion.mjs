@@ -16,6 +16,11 @@ cull.begin(renderer,cam,[root],opts);assert(a.visible&&b.visible);assert.equal(r
 ready=true;cull.begin(renderer,cam,[root],opts);assert(a.visible&&!b.visible);assert(cull.stats().voxelGpuOcclusionTriangles>=512);assert.equal(results,2);cull.restore();assert(b.visible);
 cam.position.x=1;cam.updateMatrixWorld();cull.begin(renderer,cam,[root],opts);assert(b.visible,'camera motion invalidates old results');cull.restore();
 cull.begin(renderer,cam,[root],{...opts,key:null});assert(b.visible);cull.dispose();assert.equal(deleted,2);assert(!query);
+// Same conservative query protocol for a shader-expanded sector. The
+// full immutable attribute count, not a temporary draw prefix, is the key.
+const pg=new T.InstancedBufferGeometry();pg.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));pg.setAttribute('voxelFace',new T.InstancedBufferAttribute(new Uint16Array(4*1024),4));pg.instanceCount=1024;pg.boundingSphere=new T.Sphere(new T.Vector3(0,0,-15),3);
+const pm=new T.Mesh(pg,mat),pr=new T.Group();pm.userData.packedVoxelSector=true;pr.add(pm);
+const pc=createVoxelGpuOcclusion({settleFrames:0,maxQueries:1});pc.begin(renderer,cam,[pr],opts);draw(pm,false);pc.restore();pc.begin(renderer,cam,[pr],opts);assert(!pm.visible);pc.restore();assert(pm.visible);pg.attributes.voxelFace.needsUpdate=true;pc.begin(renderer,cam,[pr],opts);assert(pm.visible,'changed packed buffer invalidates hidden query');pc.dispose();pg.dispose();
 const item=(id,z,material=0,order=0)=>({id,z,material:{id:material},groupOrder:0,renderOrder:order});
 assert.deepEqual([item(1,.99,0),item(2,.1,4),item(3,.5,1,-1)].sort(voxelOpaqueSort).map(x=>x.id),[3,2,1]);
 const graph=[[0,0,.5,.2,-1,'round'],[0,0,3,.2,0,'round'],[1,0,4,.1,1,'round']],clusters=[{x:0,y:0,z:4,rx:2,ry:2,rz:2}];

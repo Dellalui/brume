@@ -53,6 +53,40 @@ function bitRows(rows,emit){
   }
  }
 }
+// A permanent directional ordering lets one instanced draw discard
+// a trailing range of provably back-facing quads without new buffers.
+// Bounds are exact for each material, not the entire sector envelope.
+const DRAW_ORDER=[5,1,3,0,2,4];
+function finishGroup(g){
+ let length=0;for(const d of g.dirs)length+=d.length;
+ const data=new Uint16Array(length),ranges=[],bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
+ let offset=0;
+ for(const dir of DRAW_ORDER){
+  const src=g.dirs[dir];if(!src.length)continue;
+  let plane=dir%2?Infinity:-Infinity;
+  for(let i=0;i<src.length;i+=4){
+   const a=src[i],b=src[i+1],x=a&255,z=a>>>8,y=(b&1023)*.5,w=src[i+2],h=src[i+3];
+   const hiX=x+(dir<2?0:w),hiY=y+(dir<4?h*.5:0),hiZ=z+(dir<2?w:dir>=4?h:0);
+   bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.min(bounds[1],y);bounds[2]=Math.min(bounds[2],z);
+   bounds[3]=Math.max(bounds[3],hiX);bounds[4]=Math.max(bounds[4],hiY);bounds[5]=Math.max(bounds[5],hiZ);
+   const p=dir<2?x:dir<4?z:y;plane=dir%2?Math.min(plane,p):Math.max(plane,p);
+  }
+  data.set(src,offset);offset+=src.length;ranges.push({dir,end:offset/4,plane});
+ }
+ return {kind:g.kind,face:g.face,data,ranges,bounds};
+}
+// Greedy merging along both axes. Keep the former interval strips when
+// the new rectangular partition would produce more quads.
+function sideRectangles(strips){
+ const rows=new Map(),old=[];
+ for(const {z,end,bits}of strips){
+  for(let y=z;y<end;y++)rows.set(y,(rows.get(y)||0n)|bits);
+  let r=bits;
+  while(r){const u=(r&-r).toString(2).length-1;let b=r>>BigInt(u),w=0;while(b&1n){w++;b>>=1n;}r&=~(((1n<<BigInt(w))-1n)<<BigInt(u));old.push([u,z,w,end-z]);}
+ }
+ const merged=[];bitRows(rows,(u,z,w,h)=>merged.push([u,z,w,h]));
+ return merged.length<=old.length?merged:old;
+}
 function buildSector(job,size){
  const {x:ox,y:oy,sites,blocks}=job,side=size+2,columns=new Map(),scratch=new Uint8Array(WIDTH_Z),occupied=new Map();
  const append=(x,y,z,h,m,priority)=>{
@@ -94,17 +128,18 @@ function buildSector(job,size){
   }
  }
  function emit(x,y,z,dir,w,h,m){
-  const k=m+':'+role(m,dir);let g=groups.get(k);if(!g){g={kind:VOXEL_MATERIALS[m],face:role(m,dir),data:[]};groups.set(k,g);}
+  const k=m+':'+role(m,dir);let g=groups.get(k);if(!g){g={kind:VOXEL_MATERIALS[m],face:role(m,dir),dirs:Array.from({length:6},()=>[])};groups.set(k,g);}
   if(x<0||x>size||y<0||y>size||z<minZ||z-minZ>=1024||w<1||h<1)throw Error('Packed voxel face outside sector');
-  g.data.push(x+(y<<8),z-minZ+(dir<<10),w,h);
+  g.dirs[dir].push(x+(y<<8),z-minZ+(dir<<10),w,h);
  }
  for(const {dir,z,m,rows}of tops.values())bitRows(rows,(x,y,w,h)=>emit(x,y,z,dir,w,h,m));
- for(const {dir,plane,z,end,m,bits}of sides.values()){
-  let r=bits;
-  while(r){const u=(r&-r).toString(2).length-1;let b=r>>BigInt(u),w=0;while(b&1n){w++;b>>=1n;}r&=~(((1n<<BigInt(w))-1n)<<BigInt(u));emit(dir<2?plane:u,dir<2?u:plane,z,dir,w,end-z,m);}
+ const sidePlanes=new Map();
+ for(const s of sides.values()){const k=s.dir+','+s.plane+','+s.m;if(!sidePlanes.has(k))sidePlanes.set(k,[]);sidePlanes.get(k).push(s);}
+ for(const list of sidePlanes.values()){
+  const {dir,plane,m}=list[0];for(const [u,z,w,h]of sideRectangles(list))emit(dir<2?plane:u,dir<2?u:plane,z,dir,w,h,m);
  }
  let bytes=0,faces=0;const packed=[];
- for(const g of groups.values()){const data=Uint16Array.from(g.data);bytes+=data.byteLength;faces+=data.length/4;packed.push({kind:g.kind,face:g.face,data});}
+ for(const g of groups.values()){const p=finishGroup(g);bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
  return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes};
 }
 export function decodePackedFace(data,i,sector){

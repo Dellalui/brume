@@ -37,22 +37,38 @@ function patchMaterial(material){
  material.customProgramCacheKey=()=>programKey+'|packed-voxel-face-v1';material.needsUpdate=true;return material;
 }
 const positions=new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),normals=new Int8Array([0,0,127,0,0,127,0,0,127,0,0,127]),uvs=new Float32Array([0,0,1,0,1,1,0,1]),indices=new Uint16Array([0,1,2,0,2,3]);
-export function packedSectorGeometry(sector,data){
+export function packedSectorGeometry(sector,data,metadata=null){
  const g=new T.InstancedBufferGeometry();
  g.setAttribute('position',new T.BufferAttribute(positions,3));g.setAttribute('normal',new T.BufferAttribute(normals,3,true));g.setAttribute('uv',new T.BufferAttribute(uvs,2));g.setIndex(new T.BufferAttribute(indices,1));
  g.setAttribute('voxelFace',new T.InstancedBufferAttribute(data,4,false));g.instanceCount=data.length/4;
- g.boundingBox=new T.Box3(new T.Vector3(0,0,0),new T.Vector3(sector.size,sector.height/2,sector.size));g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
+ const b=metadata?.bounds||[0,0,0,sector.size,sector.height/2,sector.size];
+ g.boundingBox=new T.Box3(new T.Vector3(...b.slice(0,3)),new T.Vector3(...b.slice(3)));g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere());
+ g.userData.packedDirectionRanges=metadata?.ranges||null;
  return g;
 }
+// In a perspective view, all faces of a direction are back-facing
+// only if the eye is beyond every plane of that direction. Never
+// shorten a range through a potentially visible face.
+export function packedVisiblePrefix(ranges,eye,full){
+ if(!ranges?.length)return full;
+ for(let i=ranges.length-1;i>=0;i--){
+  const {dir,end,plane}=ranges[i],v=dir<2?eye.x:dir<4?eye.z:eye.y;
+  const invisible=dir%2?v<plane-1e-5:v>plane+1e-5;
+  if(!invisible)return end;
+ }
+ return 0;
+}
 export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=()=>{},workerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('voxel-sector-worker.mjs'),{type:'module'})}={}){
- const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0;
+ const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0,backfaceTriangles=0,mirrorBackfaceTriangles=0;
+ const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();
+ function restoreRanges(){for(const g of shortened)g.instanceCount=g.attributes.voxelFace.count;shortened.clear();}
  const depth=patchMaterial(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})),distance=patchMaterial(new T.MeshDistanceMaterial());
  function material(kind,face){
   const k=kind+':'+face;if(!materials.has(k)){const def=BLOCKS[kind],m=new T.MeshStandardMaterial({color:def.side,roughness:1,shadowSide:T.DoubleSide});setupMaterial?.(m,{kind,face,projection:'box'});materials.set(k,patchMaterial(m));}
   return materials.get(k);
  }
  function drop(entry){for(const m of entry.meshes){parent.remove(m);m.geometry.dispose();}}
- function clear(){for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
+ function clear(){restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
  function fail(){worker?.terminate();worker=null;pending=null;disabled=true;workerFallbacks++;onReady();}
  function ensure(){
   if(disabled||worker)return worker;
@@ -92,10 +108,19 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
    let old=sectors.get(p.key);if(old?.signature===p.signature){reuses++;for(const m of old.meshes)m.castShadow=r.casts;continue;}
    if(old)drop(old);
    const meshes=[];
-   for(const f of p.groups){const g=packedSectorGeometry(p,f.data),m=new T.Mesh(g,material(f.kind,f.face));
+   for(const f of p.groups){const g=packedSectorGeometry(p,f.data,f),m=new T.Mesh(g,material(f.kind,f.face));
     m.position.set(p.x,p.z/2,p.y);m.receiveShadow=true;m.castShadow=r.casts;m.customDepthMaterial=depth;m.customDistanceMaterial=distance;
     m.userData.biomeVegetation=true;m.userData.packedVoxelSector=true;m.userData.biomeVegetationPart='packed';m.raycast=()=>{};
-    m.onBeforeRender=function(renderer,scene,camera,geometry,material,group){if(camera===activeCamera){cameraCalls++;cameraTriangles+=forestDrawTriangles(this,geometry,group);}};
+    m.onBeforeRender=function(renderer,scene,camera,geometry,material,group){
+     const full=geometry.attributes.voxelFace.count;geometry.instanceCount=full;
+     if(!this.castShadow&&camera.isPerspectiveCamera&&material.side===T.FrontSide&&!material.transparent&&!material.wireframe){
+      eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse.copy(this.matrixWorld).invert());
+      const count=packedVisiblePrefix(geometry.userData.packedDirectionRanges,eye,full);
+      if(count<full){geometry.instanceCount=count;shortened.add(geometry);if(camera===activeCamera)backfaceTriangles+=(full-count)*2;else if(activeCamera)mirrorBackfaceTriangles+=(full-count)*2;}
+     }
+     if(camera===activeCamera){cameraCalls++;cameraTriangles+=forestDrawTriangles(this,geometry,group);}
+    };
+    m.onAfterRender=function(renderer,scene,camera,geometry){if(shortened.delete(geometry))geometry.instanceCount=geometry.attributes.voxelFace.count;};
     parent.add(m);meshes.push(m);
    }
    sectors.set(p.key,{signature:p.signature,meshes,faces:p.faces,bytes:p.bytes,voxels:p.voxels});builds++;
@@ -104,7 +129,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
  }
  function stats(){
   let faces=0,bytes=0,batches=0,voxels=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;}
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelWorkerMs:workerMs};
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelWorkerMs:workerMs,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
- return {prepare,commit,clear,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){activeCamera=profile?camera:null;cameraCalls=cameraTriangles=0;},endFrame(){activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();}};
+ return {prepare,commit,clear,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){restoreRanges();activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();}};
 }

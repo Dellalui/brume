@@ -9,6 +9,9 @@ function depthBand(item){
 export function voxelOpaqueSort(a,b){
  return (a.groupOrder-b.groupOrder)||(a.renderOrder-b.renderOrder)||(depthBand(a)-depthBand(b))||(a.material.id-b.material.id)||(a.z-b.z)||(a.id-b.id);
 }
+const packed=m=>m.userData.packedVoxelSector&&m.geometry?.isInstancedBufferGeometry&&m.geometry.attributes.voxelFace;
+const versionOf=m=>m.isInstancedMesh?m.instanceMatrix.version:packed(m)?.version;
+const countOf=m=>m.isInstancedMesh?m.count:packed(m)?.count;
 const same=(a,b)=>!!a&&a.length===b.length&&b.every((x,i)=>x===a[i]);
 // Hardware queries enclose existing opaque draws, not extra proxy passes.
 // A zero sample count is valid only for the identical camera and scene.
@@ -42,7 +45,7 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
    if(stable<settleFrames)return;
    let pending=0;
    for(const [m,e]of entries){
-    if(!m.parent||e.geometry!==m.geometry||e.version!==m.instanceMatrix.version||e.count!==m.count){drop(e);entries.delete(m);continue;}
+    if(!m.parent||e.geometry!==m.geometry||e.version!==versionOf(m)||e.count!==countOf(m)){drop(e);entries.delete(m);continue;}
     if(!e.query)continue;
     if(!gl.getQueryParameter(e.query,gl.QUERY_RESULT_AVAILABLE)){pending++;continue;}
     e.result=!!gl.getQueryParameter(e.query,gl.QUERY_RESULT);drop(e);stats.voxelGpuOcclusionResults++;
@@ -52,8 +55,9 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
    for(const root of roots){if(!root?.visible)continue;root.updateWorldMatrix(true,false);
     for(const m of root.children){
      const mat=m.material;
-     if(!m.visible||!m.userData.voxelForest||!m.isInstancedMesh||!m.count||m.castShadow||!m.layers.test(camera.layers)||!m.boundingSphere||Array.isArray(mat)||!mat||mat.transparent||!mat.depthWrite||!mat.depthTest||!mat.colorWrite||mat.wireframe||mat.side!==T.FrontSide||m.geometry.groups.length)continue;
-     m.updateWorldMatrix(false,false);sphere.copy(m.boundingSphere).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
+     const bound=m.isInstancedMesh?m.boundingSphere:m.geometry?.boundingSphere;
+     if(!m.visible||!(m.userData.voxelForest&&m.isInstancedMesh||packed(m))||!countOf(m)||m.castShadow||!m.layers.test(camera.layers)||!bound||Array.isArray(mat)||!mat||mat.transparent||!mat.depthWrite||!mat.depthTest||!mat.colorWrite||mat.wireframe||mat.side!==T.FrontSide||m.geometry.groups.length)continue;
+     m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
      const cost=forestDrawTriangles(m,m.geometry),e=entries.get(m);
      if(e?.result===false){m.visible=false;hidden.push(m);stats.voxelGpuOcclusionHidden++;stats.voxelGpuOcclusionTriangles+=cost;continue;}
      if(e?.result===true||e?.query||cost<512)continue;
@@ -71,7 +75,7 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
      let q=null;try{
       q=gl.createQuery();if(!q)return;
       gl.beginQuery(target,q);
-      const e={query:q,geometry:m.geometry,version:m.instanceMatrix.version,count:m.count,result:undefined};
+      const e={query:q,geometry:m.geometry,version:versionOf(m),count:countOf(m),result:undefined};
       entries.set(m,e);active=e;issued++;stats.voxelGpuOcclusionQueries++;
      }catch{if(q)try{gl.deleteQuery(q);}catch{}}
     };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {packVoxelSectors,decodePackedFace} from '../dist/voxel-sector-meshing.mjs';
-import {packedSectorGeometry,patchPackedVoxelShader,createPackedVoxelLayer} from '../dist/voxel-sector-renderer.mjs';
+import {packedSectorGeometry,patchPackedVoxelShader,createPackedVoxelLayer,packedVisiblePrefix} from '../dist/voxel-sector-renderer.mjs';
 import {forestDrawTriangles} from '../dist/forest-clusters.mjs';
 const block=(x,y,z=0,height=1,material='stone')=>({x,y,z,height,material});
 const b=[block(31,0),block(32,0),block(32,1,.5,.5,'oak')];
@@ -27,7 +27,14 @@ const solid=[];for(let x=0;x<4;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)solid
 const merged=packVoxelSectors([],()=>null,solid,{size:32});assert.equal(merged.reduce((n,p)=>n+p.faces,0),6);assert.deepEqual(coverage(merged),reference(solid));
 let seed=13;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 for(let trial=0;trial<8;trial++){const blocks=[];for(let x=29;x<35;x++)for(let y=-3;y<3;y++)for(let z=-2;z<3;z++)if(rand()<.45)blocks.push(block(x,y,z,rand()<.5?.5:1,rand()<.5?'stone':'treeleaves'));assert.deepEqual(coverage(packVoxelSectors([],()=>null,blocks,{size:32})),reference(blocks));}
-const p=merged[0],g=packedSectorGeometry(p,p.groups[0].data),m=new T.Mesh(g);assert.equal(forestDrawTriangles(m,g),g.instanceCount*2);assert(!m.isInstancedMesh);
+const p=merged[0],g=packedSectorGeometry(p,p.groups[0].data,p.groups[0]),m=new T.Mesh(g);assert.equal(forestDrawTriangles(m,g),g.instanceCount*2);assert(!m.isInstancedMesh);
+assert.deepEqual(g.boundingBox.min.toArray(),[0,0,0]);assert.deepEqual(g.boundingBox.max.toArray(),[4,4,4]);
+const ranges=p.groups[0].ranges,data=p.groups[0].data;
+for(const x of [-8,2,10])for(const y of [-8,2,10])for(const z of [-8,2,10]){
+ const eye=new T.Vector3(x,y,z),count=packedVisiblePrefix(ranges,eye,data.length/4);
+ for(let i=count*4;i<data.length;i+=4){const f=decodePackedFace(data,i,p),v=f.dir<2?eye.x:f.dir<4?eye.z:eye.y,plane=f.dir<2?f.x-p.x:f.dir<4?f.y-p.y:(f.z-p.z)/2;assert(f.dir%2?v<plane:v>plane,'must not skip any potentially visible face');}
+}
+assert(packedVisiblePrefix(ranges,new T.Vector3(2,10,2),data.length/4)<data.length/4);
 const shader={vertexShader:'#include <beginnormal_vertex>\n#include <begin_vertex>\nbrumesSurfaceNormal=normal;\nvec3 tacticalN=normal;'};
 patchPackedVoxelShader(shader);assert(shader.vertexShader.includes('attribute vec4 voxelFace;'));assert(shader.vertexShader.includes('objectNormal=voxelNormal();'));assert(shader.vertexShader.includes('transformed=voxelPosition(position.xy)'));assert(shader.vertexShader.includes('tacticalN=voxelNormal()'));
 const root=new T.Group(),map={},layer=createPackedVoxelLayer(root,null,()=>null,{workerFactory:()=>null});

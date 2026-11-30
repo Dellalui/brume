@@ -52,7 +52,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
    raster.begin(camera);groups.length=plates.length=trees.length=0;
    for(const root of roots){if(!root.visible)continue;root.updateWorldMatrix(true,false);
     for(const m of root.children){if(!m.visible||!m.layers.test(camera.layers)||!m.isMesh||m.count===0)continue;
-     if(!m.userData.voxelForest&&!m.userData.terrainOccluders)continue;
+     if(!m.userData.voxelForest&&!m.userData.packedVoxelSector&&!m.userData.terrainOccluders)continue;
      const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;if(!bound)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
      const terrainWorldAligned=root.matrixWorld.elements.every((x,i)=>x===(i%5===0?1:0));
@@ -84,9 +84,18 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
    stats.voxelVisibilityCovered=raster.covered();if(raster.covered())raster.seal();
    // Highest geometry cost first. Retain original caster meshes for sun
    // and point light cameras; restore all originals before a mirror pass.
-   const candidates=groups.filter(({m})=>m.userData.voxelForest&&m.isInstancedMesh&&!m.castShadow&&m.geometry.boundingBox).sort((a,b)=>forestDrawTriangles(b.m,b.m.geometry)-forestDrawTriangles(a.m,a.m.geometry));
+   const candidates=groups.filter(({m})=>(m.userData.voxelForest&&m.isInstancedMesh||m.userData.packedVoxelSector)&&!m.castShadow&&m.geometry.boundingBox).sort((a,b)=>forestDrawTriangles(b.m,b.m.geometry)-forestDrawTriangles(a.m,a.m.geometry));
    for(const {m}of candidates){
     if(expired()){stats.voxelVisibilityBudgetStops++;break;}
+    if(m.userData.packedVoxelSector){
+     box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);stats.voxelVisibilityTested++;
+     if(!frustum.intersectsBox(box)||raster.covered()&&raster.hiddenBox(box)){
+      const off=!frustum.intersectsBox(box);active.push({source:m});m.visible=false;
+      if(off)stats.voxelVisibilityFrustum++;else stats.voxelVisibilityOccluded++;
+      stats.voxelVisibilityTriangles+=forestDrawTriangles(m,m.geometry);stats.voxelVisibilityBatches++;
+     }
+     continue;
+    }
     const keep=[];let off=0,hidden=0,complete=true;
     for(let i=0;i<m.count;i++){
      if(i%16===0&&expired()){complete=false;break;}
