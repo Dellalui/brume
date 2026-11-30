@@ -13,7 +13,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const project=await createProjectAPI({baseURL,token:owner.token}).create('Partie réseau test',await buildCampaignBundle(world,()=>null));
   const storage=createServerAPI({baseURL,token:owner.token,projectId:project.id});
   const executablePath=process.env.BRUME_CHROMIUM||execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim();
-  browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+  browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']});
   const errors=[],context=async()=>browser.newContext({viewport:{width:960,height:680}});
   async function pageFor(){const c=await context(),p=await c.newPage();p.on('pageerror',e=>errors.push(String(e)));return p;}
   const mj=await pageFor();await mj.goto(baseURL+'/dist/projects.html');await mj.locator('#profile').selectOption('alice');await mj.locator('#serverKey').fill(key);await mj.locator('#loginButton').click();
