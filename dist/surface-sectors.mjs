@@ -5,6 +5,7 @@ import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occup
 import {acceleratePlanePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
 import {mergeTerrainRects,mergeTerrainWalls,terrainOccluderPlates} from './terrain-mesh-optimization.mjs';
+import {wallCoverColor} from './terrain-wall-cover.mjs';
 export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
 function binFor(bins,x,y,size){
  const ox=Math.floor(x/size)*size,oy=Math.floor(y/size)*size,key=ox+','+oy;
@@ -65,7 +66,7 @@ export function horizonSurfaceSpecs(plan,season,radius=512,greedy=false){
  return ordered(bins).map(b=>{
   b.sectorSize=size;
   if(greedy){b.rects=mergeTerrainRects(b.rects);b.walls=mergeTerrainWalls(b.walls);}
-  b.signature=JSON.stringify([season,b.rects.map(p=>[p.x,p.y,p.w,p.d,p.height,p.type,p.paint,p.tint,p.biome,p.water]),b.walls.map(p=>[p.x,p.y,p.z,p.h,p.w,p.dx,p.dy])]);delete b.tokens;return b;
+  b.signature=JSON.stringify([season,b.rects.map(p=>[p.x,p.y,p.w,p.d,p.height,p.type,p.paint,p.tint,p.biome,p.water]),b.walls.map(p=>[p.x,p.y,p.z,p.h,p.w,p.dx,p.dy,p.cover||''])]);delete b.tokens;return b;
  });
 }
 const arrayMatrix=(a,i,x,y,z,w,h,d)=>{const k=i*16;a[k]=w;a[k+5]=h;a[k+10]=d;a[k+12]=x;a[k+13]=y;a[k+14]=z;a[k+15]=1};
@@ -98,15 +99,15 @@ export function packHorizonSector(spec,season,compact=false,wire=false){
  const ground=packGround(spec.rects,spec.ox,spec.oy,season,false,wire),walls=[];
  // A single oriented plane batch replaces four directional draw calls.
  if(spec.walls.length){
-  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16);
+  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16),colors=new Float32Array(spec.walls.length*3),palette=new Map();
   for(let i=0;i<spec.walls.length;i++){
-   const p=spec.walls[i],k=i*16;
+   const p=spec.walls[i],k=i*16,key=p.cover||'';let color=palette.get(key);if(!color){color=wallCoverColor(key);palette.set(key,color);}color.toArray(colors,i*3);
    if(wire){const j=i*6;transforms[j]=p.x-spec.ox;transforms[j+1]=p.z;transforms[j+2]=p.y-spec.oy;transforms[j+3]=p.w;transforms[j+4]=p.h;transforms[j+5]=p.dx===1?1:p.dx===-1?2:p.dy===1?3:0;continue;}
    matrices[k]=-p.dy*p.w;matrices[k+2]=p.dx*p.w;matrices[k+5]=p.h;
    matrices[k+8]=-p.dx;matrices[k+10]=-p.dy;
    matrices[k+12]=p.x-spec.ox;matrices[k+13]=p.z;matrices[k+14]=p.y-spec.oy;matrices[k+15]=1;
   }
-  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
+  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),colors,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
  return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,occluders:terrainOccluderPlates(spec.rects,spec.walls,spec.ox,spec.oy,spec.sectorSize||FAR_SURFACE_SIZE),rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }

@@ -18,7 +18,7 @@ export function mergeTerrainRects(rects){
 }
 const plane=p=>p.dx?p.x:p.y,along=p=>p.dx?p.y:p.x;
 const orientation=(a,b)=>a.dx-b.dx||a.dy-b.dy||plane(a)-plane(b);
-const sameWall=(a,b)=>a.dx===b.dx&&a.dy===b.dy&&plane(a)===plane(b);
+const sameWall=(a,b)=>a.dx===b.dx&&a.dy===b.dy&&plane(a)===plane(b)&&(a.cover||'')===(b.cover||'')&&(!a.cover||a.z+a.h/2===b.z+b.h/2);
 function mergeEqualTerrainWalls(walls){
  const rows=sweep(walls,(a,b)=>orientation(a,b)||a.z-b.z||a.h-b.h||along(a)-along(b),(a,b)=>{
   if(!sameWall(a,b)||a.z!==b.z||a.h!==b.h||along(a)+a.w/2!==along(b)-b.w/2)return null;
@@ -65,8 +65,8 @@ function repartitionWallPlane(list){
 }
 export function mergeTerrainWalls(walls){
  const equal=mergeEqualTerrainWalls(walls),planes=new Map(),out=[];
- for(const p of equal){const k=p.dx+','+p.dy+','+plane(p);let group=planes.get(k);if(!group){group=[];planes.set(k,group);}group.push(p);}
- for(const group of planes.values())out.push(...repartitionWallPlane(group));
+ for(const p of equal){const k=p.dx+','+p.dy+','+plane(p)+','+(p.cover||'')+(p.cover?','+(p.z+p.h/2):'');let group=planes.get(k);if(!group){group=[];planes.set(k,group);}group.push(p);}
+ for(const group of planes.values())out.push(...(group[0].cover?group:repartitionWallPlane(group)));
  return out;
 }
 // Select actual large opaque faces, not synthetic solid mountain boxes.

@@ -63,7 +63,8 @@ try{
   for(let j=0;j<legacy.walls.length;j++){
    assert.equal(wire.walls[j].stride,6);assert.deepEqual(unpackSurfaceMatrices(wire.walls[j]),legacy.walls[j].matrices);
    assert.deepEqual(wire.walls[j].sphere,legacy.walls[j].sphere);
-   legacyBytes+=legacy.walls[j].matrices.byteLength;
+   assert.deepEqual(wire.walls[j].colors,legacy.walls[j].colors);
+   legacyBytes+=legacy.walls[j].matrices.byteLength+(legacy.walls[j].colors?.byteLength||0);
   }
  }
  assert(firstCached.sectorTransferBytes<legacyBytes*.5,'more than half the packed transfer bytes saved on this terrain');

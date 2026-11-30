@@ -13,6 +13,7 @@ import {packedOpaqueKind} from './voxel-sector-meshing.mjs';
 import {createFullTreeProxies} from './full-tree-proxies.mjs';
 import {validTreeGraph} from './unified-trees.mjs';
 import {earthWallGeometry} from './local-surface-geometry.mjs';
+import {wallCoverAt,wallCoverForSurface,wallCoverColor} from './terrain-wall-cover.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {generatedHorizonPlan} from './generated-horizon.mjs';
 import {naturalWaterMesh} from './natural-water.mjs';
@@ -82,15 +83,16 @@ export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
  for(const r of excavations)for(const [dx,dy]of DIRECTIONS){
   const length=dx?r.d:r.w;
   const x=dx?(dx>0?r.x+r.w-1:r.x):r.x,y=dy?(dy>0?r.y+r.d-1:r.y):r.y;
-  let start=0,previous=null;
+  let start=0,previous=null,previousCover='';
   const flush=end=>{
    if(previous===null||previous<=r.height||end<=start)return;
    const middle=(start+end)/2;
-   walls.push({x:dx?x+.5+dx*.5:x+middle,y:dy?y+.5+dy*.5:y+middle,z:(r.height+previous)/2,h:previous-r.height,w:end-start,dx,dy});
+   walls.push({x:dx?x+.5+dx*.5:x+middle,y:dy?y+.5+dy*.5:y+middle,z:(r.height+previous)/2,h:previous-r.height,w:end-start,dx,dy,cover:previousCover});
   };
   for(let i=0;i<length;i++){
-   const high=height(x+dx+(dy?i:0),y+dy+(dx?i:0));
-   if(high!==previous){flush(i);start=i;previous=high;}
+   const nx=x+dx+(dy?i:0),ny=y+dy+(dx?i:0),high=height(nx,ny),season=map.environment?.season;
+   const cover=(region.cell(nx,ny)||exact.has(id(Math.floor(nx/16),Math.floor(ny/16))))?wallCoverAt(map,nx,ny):wallCoverForSurface({type:season==='winter'?3:0},season);
+   if(high!==previous||cover!==previousCover){flush(i);start=i;previous=high;previousCover=cover;}
   }
   flush(length);
  }
@@ -282,8 +284,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
    m.position.set(region.origin.x,0,region.origin.y);m.castShadow=true;m.receiveShadow=true;
    m.userData.horizonWall=true;m.raycast=()=>{};
    dummy.rotation.set(0,0,0);
-   for(let i=0;i<list.length;i++){const p=list[i];dummy.position.set(p.x-region.origin.x,p.z,p.y-region.origin.y);dummy.scale.set(p.dy?p.w:1,p.h,p.dx?p.w:1);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);}
-   m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();group.add(m);
+   for(let i=0;i<list.length;i++){const p=list[i];dummy.position.set(p.x-region.origin.x,p.z,p.y-region.origin.y);dummy.scale.set(p.dy?p.w:1,p.h,p.dx?p.w:1);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.setColorAt(i,wallCoverColor(p.cover));}
+   m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();group.add(m);
   }
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }

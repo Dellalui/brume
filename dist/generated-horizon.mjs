@@ -1,7 +1,7 @@
 import {activeCell} from './chunk-index.mjs';
 import {groundChunkDescriptor} from './ground-rectangles.mjs';
-import {sampleGeneratedTerrain,terrainSurfaceValue} from './terrain-generator.mjs';
-import {groundAt} from './blocks.mjs';
+import {sampleGeneratedTerrain,terrainSurfaceValue,generatedGroundValue} from './terrain-generator.mjs';
+import {wallCoverForSurface} from './terrain-wall-cover.mjs';
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]],id=(x,y)=>x+','+y;
 const coarseTiles=new WeakMap();
 function coarseTile(generator,x,y,w,d,step,winter){
@@ -53,21 +53,21 @@ export function generatedHorizonPlan(map,region,tiles,edits,chunks,quality='1'){
  }
  function neighbor(x,y,axis){
   if(!activeCell(map,x,y))return null;
-  if(region.cell(x,y))return {height:groundAt(map,x,y),end:(axis==='x'?x:y)+1};
+  if(region.cell(x,y))return {...generatedGroundValue(map,x,y,winter),end:(axis==='x'?x:y)+1};
   const t=owners.get(id(Math.floor(x/16),Math.floor(y/16)));if(!t)return null;
-  if(t.exact)return {height:groundAt(map,x,y),end:(axis==='x'?x:y)+1};
+  if(t.exact)return {...generatedGroundValue(map,x,y,winter),end:(axis==='x'?x:y)+1};
   const i=t.x+Math.floor((x-t.x)/t.step)*t.step,j=t.y+Math.floor((y-t.y)/t.step)*t.step,r=t.cells.get(id(i,j));
-  return r?{height:r.height,end:axis==='x'?r.x+r.w:r.y+r.d}:null;
+  return r?{...r,end:axis==='x'?r.x+r.w:r.y+r.d}:null;
  }
  // The lower side owns every exposed wall, even across different cell sizes.
  // Split on the actual neighbor boundary, merging equal-height runs.
  for(const r of rects)for(const [dx,dy]of dirs){
   const len=dx?r.d:r.w,x=dx?(dx>0?r.x+r.w-1:r.x):r.x,y=dy?(dy>0?r.y+r.d-1:r.y):r.y;
-  let start=0,previous=null,i=0;
-  const flush=end=>{if(previous===null||previous<=r.height||end<=start)return;const mid=(start+end)/2;walls.push({x:dx?x+.5+dx*.5:x+mid,y:dy?y+.5+dy*.5:y+mid,z:(r.height+previous)/2,h:previous-r.height,w:end-start,dx,dy});};
+  let start=0,previous=null,previousCover='',i=0;
+  const flush=end=>{if(previous===null||previous<=r.height||end<=start)return;const mid=(start+end)/2;walls.push({x:dx?x+.5+dx*.5:x+mid,y:dy?y+.5+dy*.5:y+mid,z:(r.height+previous)/2,h:previous-r.height,w:end-start,dx,dy,cover:previousCover});};
   while(i<len){
    const n=neighbor(x+dx+(dy?i:0),y+dy+(dx?i:0),dx?'y':'x'),high=n?.height??null;
-   if(high!==previous){flush(i);start=i;previous=high;}
+   const cover=wallCoverForSurface(n,map.environment?.season);if(high!==previous||cover!==previousCover){flush(i);start=i;previous=high;previousCover=cover;}
    i=Math.min(len,Math.max(i+1,n?n.end-(dx?y:x):i+1));
   }
   flush(len);

@@ -32,7 +32,7 @@ self.onmessage=({data})=>{
    // as well as the packed geometry. The renderer only needs counts,
    // merged water rectangles and a small list of vegetation candidates.
    plan={generationVersion:5,chunks:plan.chunks,tileCount:plan.tiles.length,rectCount:plan.rects.length,wallCount:plan.walls.length,vegetationSites,packedSectors,...(sectorCache?{sectorCacheSession:cacheSession,sectorCacheReuses:reused}: {})};
-   for(const s of plan.packedSectors){if(s.ground){transfers.push((s.ground.transforms||s.ground.matrices).buffer,s.ground.types.buffer);if(s.ground.colors)transfers.push(s.ground.colors.buffer)}for(const wall of s.walls||[])transfers.push((wall.transforms||wall.matrices).buffer)}
+   for(const s of plan.packedSectors){if(s.ground){transfers.push((s.ground.transforms||s.ground.matrices).buffer,s.ground.types.buffer);if(s.ground.colors)transfers.push(s.ground.colors.buffer)}for(const wall of s.walls||[]){transfers.push((wall.transforms||wall.matrices).buffer);if(wall.colors)transfers.push(wall.colors.buffer)}}
   }
   if(plan.smooth)for(const k of Object.keys(plan.smooth)){const a=k==='indices'?new Uint32Array(plan.smooth[k]):new Float32Array(plan.smooth[k]);plan.smooth[k]=a;transfers.push(a.buffer);}
   if(sectorCache&&plan.generationVersion===5)plan.sectorTransferBytes=transfers.reduce((n,b)=>n+b.byteLength,0);
