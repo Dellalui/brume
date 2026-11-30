@@ -1,0 +1,136 @@
+// Fixed-resolution sector surfaces, independent of the origin of a block.
+// A face uses four uint16 values (8 bytes), not a matrix or a tree mesh.
+// World horizontal axes are x/y; z is counted in half-block units.
+import {BLOCKS} from './blocks.mjs';
+import {naturalBlockTreeLayout,naturalBlockTreeTransform} from './voxel-tree.mjs';
+import {treeVariant} from './tree-types.mjs';
+import {treeFoliage} from './tree-foliage.mjs';
+export const VOXEL_MATERIALS=Object.freeze(['',...Object.keys(BLOCKS)]);
+const materialIds=new Map(VOXEL_MATERIALS.map((k,i)=>[k,i]));
+const leaf=id=>['treeleaves','darktreeleaves','leaves','darkleaves'].includes(VOXEL_MATERIALS[id]);
+export const packedOpaqueKind=kind=>!!BLOCKS[kind]?.opaque&&!BLOCKS[kind].emissive&&!['grass','crystal'].includes(kind);
+const key=(x,y)=>x+','+y,MIN_Z=-320,MAX_Z=640,WIDTH_Z=MAX_Z-MIN_Z;
+const role=(id,dir)=>['oak','pinewood','birchwood'].includes(VOXEL_MATERIALS[id])&&dir>=4?(dir===5?'top':'bottom'):'side';
+const blueprintCache=new Map();
+const BLUEPRINT_BUDGET=4*1024*1024;let blueprintBytes=0;
+function blueprint(site,recipe){
+ const tr=naturalBlockTreeTransform(site,recipe),id=recipe.key+':'+tr.scale+':'+tr.turns;
+ let value=blueprintCache.get(id);
+ if(value){blueprintCache.delete(id);blueprintCache.set(id,value);return value;}
+ const v=treeVariant(recipe.config,recipe.variant),tree={type:'tree',treeGraph:v.graph,treeConfig:recipe.config,treeVariantSeed:v.seed};
+ const columns=new Map();
+ for(const b of naturalBlockTreeLayout(v.graph,treeFoliage(tree),recipe.config,v.seed,tr.scale)){
+  let x=b.x,y=b.y;for(let i=0;i<tr.turns;i++)[x,y]=[-y,x];
+  const k=key(x,y),m=materialIds.get(b.material);if(!m)continue;
+  if(!columns.has(k))columns.set(k,{x,y,runs:[]});
+  columns.get(k).runs.push([b.z*2,b.height*2,m]);
+ }
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,minZ=Infinity,maxZ=-Infinity;const data=[];
+ for(const {x,y,runs}of columns.values()){
+  minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+  let prev=null;
+  for(const [z,h,m]of runs.sort((a,b)=>a[0]-b[0])){
+   minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z+h);
+   if(prev&&prev[2]+prev[3]===z&&prev[4]===m)prev[3]+=h;
+   else{prev=[x,y,z,h,m];data.push(prev);}
+  }
+ }
+ const runs=Int16Array.from(data.flat());value={id,runs,minX,minY,maxX,maxY,minZ,maxZ};
+ while(blueprintCache.size&&blueprintBytes+runs.byteLength>BLUEPRINT_BUDGET){const k=blueprintCache.keys().next().value;blueprintBytes-=blueprintCache.get(k).runs.byteLength;blueprintCache.delete(k);}
+ if(runs.byteLength<=BLUEPRINT_BUDGET){blueprintCache.set(id,value);blueprintBytes+=runs.byteLength;}
+ return value;
+}
+// Rectangles are greedy merged across all blocks in a sector, not per
+// tree. A one-column halo participates in visibility but never owns faces.
+function bitRows(rows,emit){
+ for(const y of [...rows.keys()].sort((a,b)=>a-b)){
+  let r=rows.get(y)||0n;
+  while(r){const x=(r&-r).toString(2).length-1;let bits=r>>BigInt(x),w=0,h=1;while(bits&1n){w++;bits>>=1n;}
+   const mask=((1n<<BigInt(w))-1n)<<BigInt(x);
+   while(((rows.get(y+h)||0n)&mask)===mask)h++;
+   for(let j=0;j<h;j++)rows.set(y+j,(rows.get(y+j)||0n)&~mask);
+   emit(x,y,w,h);r=rows.get(y)||0n;
+  }
+ }
+}
+function buildSector(job,size){
+ const {x:ox,y:oy,sites,blocks}=job,side=size+2,columns=new Map(),scratch=new Uint8Array(WIDTH_Z),occupied=new Map();
+ const append=(x,y,z,h,m,priority)=>{
+  x-=ox;y-=oy;if(x< -1||x>size||y< -1||y>size||!m)return;
+  const lo=Math.max(MIN_Z,z),hi=Math.min(MAX_Z,z+h);if(hi<=lo)return;
+  const i=(y+1)*side+x+1;let c=columns.get(i);if(!c){c=[];columns.set(i,c);}c.push(lo,hi,m,priority);
+ };
+ for(const s of sites){const a=s.layout.runs;for(let i=0;i<a.length;i+=5)append(s.x+a[i],s.y+a[i+1],s.z+a[i+2],a[i+3],a[i+4],leaf(a[i+4])?0:1);}
+ for(const b of blocks)append(b[0],b[1],b[2],b[3],b[4],2);
+ let minZ=Infinity,maxZ=-Infinity,voxels=0;
+ for(const [i,c]of columns){
+  let lo=MAX_Z,hi=MIN_Z;
+  for(let j=0;j<c.length;j+=4){lo=Math.min(lo,c[j]);hi=Math.max(hi,c[j+1]);}
+  scratch.fill(0,lo-MIN_Z,hi-MIN_Z);
+  for(let priority=0;priority<=2;priority++)for(let j=0;j<c.length;j+=4)if(c[j+3]===priority)scratch.fill(c[j+2],c[j]-MIN_Z,c[j+1]-MIN_Z);
+  const runs=[];
+  for(let z=lo;z<hi;){const m=scratch[z-MIN_Z];let end=z+1;while(end<hi&&scratch[end-MIN_Z]===m)end++;
+   if(m){runs.push(z,end,m);minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,end);voxels+=end-z;}z=end;
+  }
+  if(runs.length)occupied.set(i,runs);
+ }
+ columns.clear();
+ if(!occupied.size)return {key:job.key,x:ox,y:oy,size,z:0,height:0,groups:[],voxels:0,faces:0,bytes:0};
+ const tops=new Map(),sides=new Map(),groups=new Map(),empty=[];
+ function top(x,y,z,m,dir){const k=[dir,z,m].join(',');let e=tops.get(k);if(!e){e={dir,z,m,rows:new Map()};tops.set(k,e);}e.rows.set(y,(e.rows.get(y)||0n)|(1n<<BigInt(x)));}
+ function strip(dir,plane,u,z,end,m){const k=[dir,plane,z,end,m].join(',');let e=sides.get(k);if(!e){e={dir,plane,z,end,m,bits:0n};sides.set(k,e);}e.bits|=1n<<BigInt(u);}
+ function visibleIntervals(lo,hi,neighbor,emit){
+  let at=lo;for(let j=0;j<neighbor.length&&at<hi;j+=3){const a=neighbor[j],b=neighbor[j+1];if(b<=at)continue;if(a>=hi)break;if(a>at)emit(at,Math.min(a,hi));at=Math.max(at,b);}
+  if(at<hi)emit(at,hi);
+ }
+ for(const [i,c]of occupied){
+  const x=i%side-1,y=Math.floor(i/side)-1;if(x<0||y<0||x>=size||y>=size)continue;
+  const neighbors=[occupied.get(i-1)||empty,occupied.get(i+1)||empty,occupied.get(i-side)||empty,occupied.get(i+side)||empty];
+  for(let j=0;j<c.length;j+=3){
+   const lo=c[j],hi=c[j+1],m=c[j+2];
+   if(j===0||c[j-2]<lo)top(x,y,lo,m,4);
+   if(j+3===c.length||c[j+3]>hi)top(x,y,hi,m,5);
+   for(let dir=0;dir<4;dir++)visibleIntervals(lo,hi,neighbors[dir],(z,end)=>strip(dir,dir<2?x+(dir===1?1:0):y+(dir===3?1:0),dir<2?y:x,z,end,m));
+  }
+ }
+ function emit(x,y,z,dir,w,h,m){
+  const k=m+':'+role(m,dir);let g=groups.get(k);if(!g){g={kind:VOXEL_MATERIALS[m],face:role(m,dir),data:[]};groups.set(k,g);}
+  if(x<0||x>size||y<0||y>size||z<minZ||z-minZ>=1024||w<1||h<1)throw Error('Packed voxel face outside sector');
+  g.data.push(x+(y<<8),z-minZ+(dir<<10),w,h);
+ }
+ for(const {dir,z,m,rows}of tops.values())bitRows(rows,(x,y,w,h)=>emit(x,y,z,dir,w,h,m));
+ for(const {dir,plane,z,end,m,bits}of sides.values()){
+  let r=bits;
+  while(r){const u=(r&-r).toString(2).length-1;let b=r>>BigInt(u),w=0;while(b&1n){w++;b>>=1n;}r&=~(((1n<<BigInt(w))-1n)<<BigInt(u));emit(dir<2?plane:u,dir<2?u:plane,z,dir,w,end-z,m);}
+ }
+ let bytes=0,faces=0;const packed=[];
+ for(const g of groups.values()){const data=Uint16Array.from(g.data);bytes+=data.byteLength;faces+=data.length/4;packed.push({kind:g.kind,face:g.face,data});}
+ return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes};
+}
+export function decodePackedFace(data,i,sector){
+ const a=data[i],b=data[i+1];return {x:sector.x+(a&255),y:sector.y+(a>>>8),z:sector.z+(b&1023),dir:b>>>10,w:data[i+2],h:data[i+3]};
+}
+// Explicit blocks use the same voxel runs and override overlapping
+// procedural cells. Exact descriptors authorize reuse of a resident
+// buffer; never infer equality from a hash or a merely similar shape.
+export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[]}={}){
+ if(![32,64,128].includes(size))throw Error('Invalid voxel sector side');
+ const jobs=new Map(),old=new Map(known);
+ function job(ix,iy){const id=key(ix,iy);let j=jobs.get(id);if(!j){j={key:size+':'+id,x:ix*size,y:iy*size,sites:[],blocks:[]};jobs.set(id,j);}return j;}
+ function bins(x0,y0,x1,y1,fn){for(let iy=Math.floor((y0-1)/size);iy<=Math.floor((y1+1)/size);iy++)for(let ix=Math.floor((x0-1)/size);ix<=Math.floor((x1+1)/size);ix++)fn(job(ix,iy));}
+ const ordered=sites.slice().sort((a,b)=>a.x-b.x||a.y-b.y||a.z-b.z);
+ for(const site of ordered){const recipe=recipeFor(site);if(!recipe)continue;const layout=blueprint(site,recipe);if(!layout.runs.length)continue;
+  const x=Math.floor(site.x),y=Math.floor(site.y),z=Math.floor(site.z*2+1e-7),s={x,y,z,layout};
+  bins(x+layout.minX,y+layout.minY,x+layout.maxX,y+layout.maxY,j=>j.sites.push(s));
+ }
+ for(const b of explicit){if(!packedOpaqueKind(b.material)||!Number.isInteger(b.x)||!Number.isInteger(b.y)||!Number.isInteger(b.z*2)||![.5,1].includes(b.height))continue;const v=[b.x,b.y,b.z*2,b.height*2,materialIds.get(b.material)];bins(b.x,b.y,b.x,b.y,j=>j.blocks.push(v));}
+ const result=[];
+ for(const j of jobs.values()){
+  j.blocks.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||a[3]-b[3]||a[4]-b[4]);
+  const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id]),j.blocks]);
+  if(old.get(j.key)===signature){result.push({key:j.key,signature,reuse:true});continue;}
+  const plan=buildSector(j,size);if(plan.faces)result.push({...plan,signature});
+ }
+ return result;
+}
+export function packedBlueprintStats(){return {packedBlueprints:blueprintCache.size,packedBlueprintBytes:blueprintBytes};}

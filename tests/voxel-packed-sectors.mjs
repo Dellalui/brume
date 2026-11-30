@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {packVoxelSectors,decodePackedFace} from '../dist/voxel-sector-meshing.mjs';
+import {packedSectorGeometry,patchPackedVoxelShader,createPackedVoxelLayer} from '../dist/voxel-sector-renderer.mjs';
+import {forestDrawTriangles} from '../dist/forest-clusters.mjs';
+const block=(x,y,z=0,height=1,material='stone')=>({x,y,z,height,material});
+const b=[block(31,0),block(32,0),block(32,1,.5,.5,'oak')];
+function coverage(plans){
+ const faces=[];
+ for(const p of plans)for(const g of p.groups)for(let i=0;i<g.data.length;i+=4){
+  const {x,y,z,dir,w,h}=decodePackedFace(g.data,i,p);
+  for(let u=0;u<w;u++)for(let v=0;v<h;v++)faces.push([g.kind,dir,x+(dir>=2?u:0),y+(dir<2?u:dir>=4?v:0),z+(dir<4?v:0)].join(','));
+ }
+ return faces.sort();
+}
+function reference(blocks){
+ const cells=new Map(),faces=[];
+ for(const b of blocks)for(let j=0;j<b.height*2;j++)cells.set([b.x,b.y,b.z*2+j].join(','),b.material);
+ const dirs=[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]];
+ for(const [k,m]of cells){const [x,y,z]=k.split(',').map(Number);for(let dir=0;dir<6;dir++){const [dx,dy,dz]=dirs[dir];if(!cells.has([x+dx,y+dy,z+dz].join(',')))faces.push([m,dir,x+Math.max(0,dx),y+Math.max(0,dy),z+Math.max(0,dz)].join(','));}}
+ return faces.sort();
+}
+const plans=packVoxelSectors([],()=>null,b,{size:32});assert.deepEqual(coverage(plans),reference(b));
+assert(plans.every(p=>p.bytes===p.faces*8));assert(plans.every(p=>p.groups.every(g=>g.data instanceof Uint16Array)));
+const reused=packVoxelSectors([],()=>null,b,{size:32,known:plans.map(p=>[p.key,p.signature])});assert.equal(reused.filter(p=>p.reuse).length,plans.length);
+const solid=[];for(let x=0;x<4;x++)for(let y=0;y<4;y++)for(let z=0;z<4;z++)solid.push(block(x,y,z));
+const merged=packVoxelSectors([],()=>null,solid,{size:32});assert.equal(merged.reduce((n,p)=>n+p.faces,0),6);assert.deepEqual(coverage(merged),reference(solid));
+let seed=13;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+for(let trial=0;trial<8;trial++){const blocks=[];for(let x=29;x<35;x++)for(let y=-3;y<3;y++)for(let z=-2;z<3;z++)if(rand()<.45)blocks.push(block(x,y,z,rand()<.5?.5:1,rand()<.5?'stone':'treeleaves'));assert.deepEqual(coverage(packVoxelSectors([],()=>null,blocks,{size:32})),reference(blocks));}
+const p=merged[0],g=packedSectorGeometry(p,p.groups[0].data),m=new T.Mesh(g);assert.equal(forestDrawTriangles(m,g),g.instanceCount*2);assert(!m.isInstancedMesh);
+const shader={vertexShader:'#include <beginnormal_vertex>\n#include <begin_vertex>\nbrumesSurfaceNormal=normal;\nvec3 tacticalN=normal;'};
+patchPackedVoxelShader(shader);assert(shader.vertexShader.includes('attribute vec4 voxelFace;'));assert(shader.vertexShader.includes('objectNormal=voxelNormal();'));assert(shader.vertexShader.includes('transformed=voxelPosition(position.xy)'));assert(shader.vertexShader.includes('tacticalN=voxelNormal()'));
+const root=new T.Group(),map={},layer=createPackedVoxelLayer(root,null,()=>null,{workerFactory:()=>null});
+assert(layer.prepare(map,'a',[],solid,true,false));assert(layer.commit(map,'a'));assert.equal(root.children.length,1);assert.equal(layer.stats().packedVoxelFaces,6);
+const mesh=root.children[0];assert(layer.prepare(map,'b',[],solid,true,false));assert(layer.commit(map,'b'));assert.equal(root.children[0],mesh);assert(layer.stats().batchReuses>0);
+assert(layer.prepare(map,'c',[],[],true,false));assert(layer.commit(map,'c'));assert.equal(root.children.length,0);layer.dispose();g.dispose();
+console.log('PASS: exact cross-sector voxel faces, half blocks, compact 8-byte quads, reusable geometry and no tree object rendering.');

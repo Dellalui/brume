@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {geometryBufferBytes} from './voxel-memory.mjs';
 import {installVoxelDirectionalDraw} from './voxel-face-culling.mjs';
+import {createPackedVoxelLayer} from './voxel-sector-renderer.mjs';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
 import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
@@ -227,7 +228,7 @@ export function distantTreeGraph(graph,limit=24){
 export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
 const LEVELS=['high','low','far','distant','silhouette','horizon'];
 const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
-export function createBiomeVegetation(parent,setupMaterial=null){
+function createLegacyBiomeVegetation(parent,setupMaterial=null){
  let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1,staged=null,planSlices=0,planCommits=0,planFallbacks=0,planDiscards=0,planFrameMs=0;
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map(),treeBatches=new Map();
  const IDLE_MODEL_BYTES=8*1024*1024,IDLE_MODEL_COUNT=64;let modelEvictions=0,modelBytes=0,idleModelBytes=0;
@@ -565,4 +566,34 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();
   for(const g of Object.values(simpleGeometries))g.dispose();simpleMaterial.dispose();
  }};
+}
+
+export function createBiomeVegetation(parent,setupMaterial=null,options={}){
+ const legacy=createLegacyBiomeVegetation(parent,setupMaterial),packed=createPackedVoxelLayer(parent,setupMaterial,biomeTreeRecipe,options);
+ let mode=false,input=null,explicit={key:0,blocks:[]};
+ function setPackedBlocks(next){explicit=next||{key:0,blocks:[]};}
+ function inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon){
+  const key=JSON.stringify([signature,map.forestRevision||0,explicit.key,casts,horizon]);
+  if(input?.map===map&&input.key===key)return input;
+  const source=candidates??biomeVegetationCandidates(map,rects,origin,radius,horizon),sites=filterBiomeVegetationSites(map,source,origin,radius,maxSites,horizon);
+  const trees=[],simple=[];for(const s of sites)(biomeTreeRecipe(s)?trees:simple).push(s);
+  input={map,key,trees,simple,blocks:explicit.blocks};return input;
+ }
+ function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();input=null;mode=next;}return mode;}
+ function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
+  if(!switchMode(map))return legacy.prepare(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters,clock,budgetMs,maxSlices);
+  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
+  return packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon)&&legacy.prepare(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters,clock,budgetMs,maxSlices);
+ }
+ function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
+  if(!switchMode(map))return legacy.rebuild(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters);
+  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
+  if(!packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon))return false;
+  const changed=packed.commit(map,p.key);
+  return legacy.rebuild(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters)||changed;
+ }
+ function details(){
+  const a=legacy.details();if(!mode)return a;const b=packed.stats(),out={...a};for(const [k,v]of Object.entries(b))out[k]=typeof v==='boolean'?!!(a[k]||v):typeof v==='number'?(a[k]||0)+v:v;return out;
+ }
+ return {prepare,rebuild,setPackedBlocks,clear(){legacy.clear();packed.clear();input=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();},beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();input=null;}};
 }
