@@ -1,26 +1,38 @@
 // Presentation never mutates authoritative movement or persistence.
 import * as W from './world.mjs';
-import {PLAY_INTERPOLATION_MAX_MS,validPoint} from './play-protocol.mjs';
+import {PLAY_INTERPOLATION_MAX_MS,PLAY_FLIGHT_LINGER_MS,WALK_DT,validPoint} from './play-protocol.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function actorRenderPose(o,map){const p=W.center(o);return {x:p.x,y:p.y,z:W.elevation(o,map),facing:o.facing||0};}
 const changed=(a,b)=>a.x!==b.x||a.y!==b.y||a.z!==b.z||a.facing!==b.facing;
+function lerpPose(a,b,t){return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,facing:a.facing+(W.mod(b.facing-a.facing+Math.PI,W.TAU)-Math.PI)*t};}
 function samplePose(entry,now){
- const t=clamp((now-entry.at)/entry.duration,0,1),a=entry.from,b=entry.to;
- return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,facing:a.facing+(W.mod(b.facing-a.facing+Math.PI,W.TAU)-Math.PI)*t};
+ const progress=clamp((now-entry.at)/entry.duration,0,1)*entry.path.length;
+ const i=Math.min(entry.path.length-1,Math.floor(progress));
+ return lerpPose(i?entry.path[i-1]:entry.from,entry.path[i],progress-i);
 }
 export function createRemotePresentation(){
  const entries=new Map();let map=null;
  function reset(next=null){map=next;entries.clear();}
- return {reset,push(next,id,before,after,now){
-   if(next!==map)reset(next);
-   if(!changed(before,after))return;
-   const last=entries.get(id),from=last?samplePose(last,now):before;
-   if(Math.hypot(after.x-from.x,after.y-from.y,after.z-from.z)>1.5){entries.delete(id);return;}
-   entries.set(id,{from,to:after,at:now,duration:clamp(last?now-last.at:PLAY_INTERPOLATION_MAX_MS,16,PLAY_INTERPOLATION_MAX_MS)});
-  },sample(next,now){
+ function push(next,id,before,path,now,legacy=false){
+  if(next!==map)reset(next);
+  if(!path.length)return;
+  const after=path.at(-1),last=entries.get(id);
+  if(!path.some((p,i)=>changed(i?path[i-1]:before,p)))return;
+  const continuous=last&&now-last.at<160&&!changed(last.path.at(-1),before);
+  const from=continuous?samplePose(last,now):before;
+  if(Math.hypot(after.x-from.x,after.y-from.y,after.z-from.z)>1.5){entries.delete(id);return;}
+  // Keep the remaining confirmed intermediate poses, not a straight line
+  // through a corner or a jump. Compress catch-up to a small visual buffer.
+  const remaining=continuous&&now-last.at<last.duration?last.path.slice(Math.floor(clamp((now-last.at)/last.duration,0,1)*last.path.length)):[];
+  const points=[...remaining,...path].slice(-12);
+  const interval=continuous?now-last.at:legacy?PLAY_INTERPOLATION_MAX_MS:path.length*WALK_DT*1000;
+  const duration=clamp(Math.max(interval,points.length*WALK_DT*1000),16,legacy?PLAY_INTERPOLATION_MAX_MS:60);
+  entries.set(id,{from,path:points,at:now,duration});
+ }
+ return {reset,push(next,id,before,after,now){push(next,id,before,[after],now,true);},pushBatch(next,id,before,path,now){push(next,id,before,path,now);},sample(next,now){
    if(next!==map)reset(next);
    const poses=new Map();
-   for(const [id,e]of entries){if(now-e.at>=e.duration){entries.delete(id);continue;}poses.set(id,samplePose(e,now));}
+   for(const [id,e]of entries){if(now-e.at>=e.duration){if(now-e.at>160)entries.delete(id);continue;}poses.set(id,samplePose(e,now));}
    return poses;
   },remove(id){entries.delete(id);}};
 }
@@ -34,7 +46,7 @@ export function packLiveImpacts(input){
  return input.slice(0,64).flatMap(e=>{
   if(!e||typeof e.id!=='string'||e.id.length>120||!validPoint(e.position)||!['flight','impact'].includes(e.phase)||!e.config||e.secret||e.visible===false)return [];
   const c=e.config,config={id:typeof c.id==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.id)?c.id:'blast',color:color(c.color),flightColor:color(c.flightColor,color(c.color)),radius:num(c.radius,1,.05,30),visualScale:num(c.visualScale,1,.05,5),flightSize:num(c.flightSize,1,.05,5),trailLength:num(c.trailLength,5,0,30),strength:num(c.strength,1,0,5),duration:num(c.duration,3,.016,60),shape:typeof c.shape==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.shape)?c.shape:'sphere',flightStyle:['orb','ribbon','beads','bare'].includes(c.flightStyle)?c.flightStyle:'orb',visualQuality:c.visualQuality==='high'?'high':'auto'};
-  return [{id:e.id,position:point(e.position),tail:validPoint(e.tail)?point(e.tail):point(e.position),phase:e.phase,level:level(e.level),age:num(e.age,0,0,60),config}];
+  return [{id:e.id,position:point(e.position),tail:validPoint(e.tail)?point(e.tail):point(e.position),phase:e.phase,level:level(e.level),age:num(e.age,0,0,60),...(e.phase==='flight'?{flightFinished:e.flightFinished===true,flightSample:Number.isSafeInteger(e.flightSample)?clamp(e.flightSample,0,1e9):0}:{}),config}];
  });
 }
 export function packLiveEffects(input,sourceNow,receivedNow){
@@ -47,25 +59,26 @@ export function packLiveEffects(input,sourceNow,receivedNow){
  });
 }
 export function ageLiveImpacts(input,elapsed){
- return input.flatMap(e=>{const age=e.age+(e.phase==='impact'?Math.max(0,elapsed)/1000:0);return e.phase==='impact'&&age>=e.config.duration?[]:[{...e,age}];});
+ return input.flatMap(e=>{const age=e.age+Math.max(0,elapsed)/1000;return (e.phase==='impact'?age>=e.config.duration:age*1000>=PLAY_FLIGHT_LINGER_MS)?[]:[{...e,age}];});
 }
-// Keep completed impacts until their visual lifetime expires, even when a
-// later HTTP snapshot omits them. Flight samples are never replayed.
+// Keep completed impacts, plus the final confirmed projectile segment,
+// across HTTP snapshots. Never extend the life of a repeated sample.
 export function createLiveImpactFeed(){
  const entries=new Map();
  function snapshot(now){
-  const out=[];for(const [id,e]of entries){const age=e.event.phase==='impact'?Math.max(0,(now-e.started)/1000):0;
-   if(e.event.phase==='impact'?age>=e.event.config.duration:now-e.at>250){entries.delete(id);continue;}
+  const out=[];for(const [id,e]of entries){const age=Math.max(0,(now-e.started)/1000);
+   if(e.event.phase==='impact'?age>=e.event.config.duration:age*1000>=PLAY_FLIGHT_LINGER_MS){entries.delete(id);continue;}
    out.push({...e.event,age});
   }return out;
  }
  return {clear(){entries.clear();},update(input,now){
   snapshot(now);const seen=new Set();
   for(const raw of packLiveImpacts(input)){seen.add(raw.id);const old=entries.get(raw.id);const event=raw.phase==='impact'?{...raw,config:{...raw.config,duration:Math.max(.25,raw.config.duration)}}:raw;
-   const started=old?.event.phase==='impact'&&event.phase==='impact'?Math.min(old.started,now-event.age*1000):now-event.age*1000;
+   const same=old?.event.phase===event.phase&&(event.phase==='impact'||old.event.flightSample===event.flightSample&&old.event.flightFinished===event.flightFinished);
+   const started=same?Math.min(old.started,now-event.age*1000):now-event.age*1000;
    entries.set(event.id,{event,at:now,started});
   }
-  for(const [id,e]of entries)if(e.event.phase==='flight'&&!seen.has(id))entries.delete(id);
+  for(const [id,e]of entries)if(e.event.phase==='flight'&&!e.event.flightFinished&&!seen.has(id))entries.delete(id);
   while(entries.size>64)entries.delete(entries.keys().next().value);
   return snapshot(now);
  },snapshot};
@@ -86,6 +99,14 @@ export function visibleLiveEffects(map,actor,room,now,walls){
  }
  const effects=(room.effectsVisible===false?[]:room.effects||[]).filter(e=>(e.endsAt===null||e.endsAt>now)&&visible({x:e.x,y:e.y,z:W.elevation({x:e.x-.5,y:e.y-.5,w:1,d:1,level:e.level},map)+.1},e.level));
  const active=room.impactFeed?room.impactFeed.snapshot(now):ageLiveImpacts(room.impacts||[],now-(room.impactAt??now));
- const impacts=active.flatMap(e=>{const p=e.phase==='impact'?exposed(e.position,e.level):visible(e.position,e.level)?e.position:null;if(!p)return [];return [{...e,position:p,tail:e.phase==='flight'&&visible(e.tail,e.level)?e.tail:p}];});
+ const impacts=active.flatMap(e=>{
+  if(e.phase==='impact'){const p=exposed(e.position,e.level);return p?[{...e,position:p,tail:p}]:[];}
+  // Only release a contiguous visible portion of the already travelled path.
+  // Never transmit the planned target or an unseen part of the trail.
+  const a=e.tail,b=e.position,d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z),n=Math.max(1,Math.min(48,Math.ceil(d/.35)));let start=null,last=null,run=null;
+  for(let i=0;i<=n;i++){const t=i/n,q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};const p=i===n&&e.flightFinished?exposed(q,e.level):visible(q,e.level)?q:null;
+   if(p){start??=p;last=p;run={tail:start,position:last};}else{start=null;last=null;}}
+  return run?[{...e,...run}]:[];
+ });
  return {effects,impacts};
 }

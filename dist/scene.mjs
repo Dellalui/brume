@@ -930,7 +930,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   l.shadow.bias=-.00025;l.shadow.normalBias=.012;l.shadow.radius=map.blockLighting?.softness??2;
   if(k!==l.userData.shadowKey||oldCast!==l.castShadow){
    l.userData.shadowKey=k;
-   if(l.castShadow){l.shadow.camera.near=.05;l.shadow.camera.far=Math.max(.1,l.distance||8);l.shadow.camera.updateProjectionMatrix();requestShadow(l,map.terrainGenerator?.version===5,shadowClock())}
+   if(l.castShadow){l.shadow.camera.near=.05;l.shadow.camera.far=Math.max(.1,l.distance||8);l.shadow.camera.updateProjectionMatrix();requestShadow(l,map.terrainGenerator?.version===5||!!opts.remotePoses?.size,shadowClock())}
   }
  });
  if(W.hasTallTerrain(map)){sun.position.sub(sun.target.position).normalize().multiplyScalar(256).add(sun.target.position);}
@@ -948,7 +948,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  }
  const shakeOffset=cameraShake.sample(audioListener,feedbackTime);if(shakeOffset){const scale=opts.feedbackPreferences?.shakeScale??1;shakeOffset.x*=scale;shakeOffset.y*=scale;shakeOffset.z*=scale}if(cameraShake.size)animations=true;phase('audio / secousses');
  const shadowNow=shadowClock();localShadows.mark(changedShadowBounds,sun,pointLights,shadowNow);if(farSun.castShadow)localShadows.mark(changedShadowBounds,farSun,[],shadowNow);changedShadowBounds.length=0;
- const pacedShadows=map.terrainGenerator?.version===5;
+ const pacedShadows=map.terrainGenerator?.version===5||!!opts.remotePoses?.size;
  if(shadowDirty&&((!pacedShadows&&!opts.remotePoses?.size&&!['first','third'].includes(map.camera.mode))||!lastShadowRefresh||performance.now()-lastShadowRefresh>=(tacticalMotion?250:100))){
   lastShadowRefresh=performance.now();requestShadow(sun,pacedShadows,shadowNow);requestShadow(farSun,pacedShadows,shadowNow);for(const l of pointLights)requestShadow(l,pacedShadows,shadowNow);
   shadowDirty=false;if(!pacedShadows)localShadows.clear();
