@@ -38,7 +38,7 @@ assert(packedVisiblePrefix(ranges,new T.Vector3(2,10,2),data.length/4)<data.leng
 const shader={vertexShader:'#include <beginnormal_vertex>\n#include <begin_vertex>\nbrumesSurfaceNormal=normal;\nvec3 tacticalN=normal;'};
 patchPackedVoxelShader(shader);assert(shader.vertexShader.includes('attribute vec4 voxelFace;'));assert(shader.vertexShader.includes('objectNormal=voxelNormal();'));assert(shader.vertexShader.includes('transformed=voxelPosition(position.xy)'));assert(shader.vertexShader.includes('tacticalN=voxelNormal()'));
 const root=new T.Group(),map={},layer=createPackedVoxelLayer(root,null,()=>null,{workerFactory:()=>null});
-assert(layer.prepare(map,'a',[],solid,true,false));assert(layer.commit(map,'a'));assert.equal(root.children.length,1);assert.equal(layer.stats().packedVoxelFaces,6);
-const mesh=root.children[0];assert(layer.prepare(map,'b',[],solid,true,false));assert(layer.commit(map,'b'));assert.equal(root.children[0],mesh);assert(layer.stats().batchReuses>0);
+assert(!layer.isCurrent(map,'a'));assert(layer.prepare(map,'a',[],solid,true,false));assert(!layer.isCurrent(map,'a'),'prepared buffers are not yet displayed');assert(layer.commit(map,'a'));assert(layer.isCurrent(map,'a'));assert.equal(root.children.length,1);assert.equal(layer.stats().packedVoxelFaces,6);
+const mesh=root.children[0];assert(layer.prepare(map,'b',[],solid,true,false));assert(layer.isCurrent(map,'a'));assert(!layer.isCurrent(map,'b'));assert(layer.commit(map,'b'));assert(layer.isCurrent(map,'b'));assert.equal(root.children[0],mesh);assert(layer.stats().batchReuses>0);
 assert(layer.prepare(map,'c',[],[],true,false));assert(layer.commit(map,'c'));assert.equal(root.children.length,0);layer.dispose();g.dispose();
 console.log('PASS: exact cross-sector voxel faces, half blocks, compact 8-byte quads, reusable geometry and no tree object rendering.');

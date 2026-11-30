@@ -570,7 +570,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
 
 export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  const legacy=createLegacyBiomeVegetation(parent,setupMaterial),packed=createPackedVoxelLayer(parent,setupMaterial,biomeTreeRecipe,options);
- let mode=false,inputMap=null,inputSerial=0,explicit={key:0,blocks:[]};const inputsCache=new Map();
+ let mode=false,inputMap=null,inputSerial=0,displayReadyMap=null,explicit={key:0,blocks:[]};const inputsCache=new Map();
  function setPackedBlocks(next){explicit=next||{key:0,blocks:[]};}
  function inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon){
 
@@ -586,7 +586,7 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
   const key=old&&equalSites(old.trees,trees)&&equalSites(old.simple,simple)?old.key:++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks};
   inputsCache.delete(stamp);inputsCache.set(stamp,p);while(inputsCache.size>3)inputsCache.delete(inputsCache.keys().next().value);return p;
  }
- function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;mode=next;}return mode;}
+ function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;displayReadyMap=null;mode=next;}return mode;}
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   if(!switchMode(map))return legacy.prepare(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters,clock,budgetMs,maxSlices);
   const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
@@ -595,12 +595,14 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
   if(!switchMode(map))return legacy.rebuild(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters);
   const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
-  if(!packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon))return false;
+  if(!packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon)){displayReadyMap=null;return false;}
   const changed=packed.commit(map,p.key);
-  return legacy.rebuild(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters)||changed;
+  if(!packed.isCurrent(map,p.key)){displayReadyMap=null;return changed;}
+  const simpleChanged=legacy.rebuild(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters);
+  displayReadyMap=map;return simpleChanged||changed;
  }
  function details(){
   const a=legacy.details();if(!mode)return a;const b=packed.stats(),out={...a};for(const [k,v]of Object.entries(b))out[k]=typeof v==='boolean'?!!(a[k]||v):typeof v==='number'?(a[k]||0)+v:v;return out;
  }
- return {prepare,rebuild,setPackedBlocks,clear(){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();},beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();inputsCache.clear();inputMap=null;}};
+ return {prepare,rebuild,setPackedBlocks,readyFor:map=>!usesBlockTrees(map)||displayReadyMap===map,clear(){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;displayReadyMap=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();},beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();inputsCache.clear();inputMap=null;}};
 }

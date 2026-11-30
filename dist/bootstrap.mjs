@@ -13,7 +13,7 @@ app.inert=true;
 try{
  await import('./editor.mjs');
  await new Promise(resolve=>requestAnimationFrame(resolve));
- app.inert=false;
+ app.inert=document.body.dataset.worldLoading==='true';
  document.body.dataset.editorReady='true';
 }catch(error){
  console.error('Initialisation de Brume impossible',error);

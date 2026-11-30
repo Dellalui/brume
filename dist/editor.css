@@ -72,3 +72,16 @@ canvas:focus{outline:none}.toolgrid{grid-template-columns:repeat(4,minmax(0,1fr)
 
 /* Quick profiler controls are independent of the FPS preference and above the canvas HUD. */
 #performanceDock{position:absolute;top:12px;right:12px;z-index:41;display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:calc(100% - 24px);pointer-events:none}#performanceDock #performanceHud,.workspace-ui #performanceDock #performanceHud{position:static;min-width:118px;max-width:100%;overflow:hidden}#performanceDock .profiler-quick{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}#performanceDock button{padding:5px 8px;min-height:27px;font-size:11px;background:#172a22ef;border-color:#68816d;box-shadow:0 2px 5px #0005;color:#e5eee6}#performanceDock button[aria-pressed=true]{color:#ffc2ae;border-color:#b56a55;background:#482f27}#performanceDock button[aria-expanded=true]{border-color:#dcc891;color:#f0dda7}#performanceDock button:disabled{opacity:.55;cursor:default}#profilerQuickStatus{font-size:10px;color:#c9decd;text-shadow:0 1px 3px #000;background:#14231ee8;border-radius:3px;padding:2px 5px;pointer-events:none}#performanceProfiler{top:116px;max-height:calc(100% - 165px);z-index:42}#performanceProfiler .profiler-tools{flex-wrap:wrap;justify-content:flex-end}#performanceProfiler [data-profiler-close]{font-size:15px;line-height:1} @media(max-width:850px){#performanceDock{top:8px;right:8px}#performanceDock button{font-size:10px;padding:4px 6px}#performanceProfiler{top:112px;max-height:calc(100% - 155px)}}
+
+/* The scene continues rendering beneath an opaque startup gate. No fake
+   percentages: release is driven by the actual published forest plan. */
+#worldLoading{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:#101b18;color:#e9dec0;text-align:center;cursor:progress}
+#worldLoading[hidden]{display:none!important}
+.world-loading-content{max-width:min(440px,90vw);padding:32px;display:grid;justify-items:center;gap:15px}
+.world-loading-brand{letter-spacing:.27em;font-size:14px;color:#baa572}
+.world-loading-content strong{font-size:24px;font-weight:600}
+.world-loading-content p{font-size:15px;margin:0;line-height:1.5;color:#d4d7c7}
+.world-loading-content small{font-size:12px;color:#a5b2a3}
+.world-loading-orbit{width:44px;height:44px;border:2px solid #405044;border-top-color:#c9ad72;border-radius:50%;animation:world-loading-spin .9s linear infinite}
+@keyframes world-loading-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.world-loading-orbit{animation:none;border-color:#c9ad72}}

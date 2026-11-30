@@ -18,3 +18,14 @@ const occluder=new T.Mesh(new T.BoxGeometry(40,40,1),mat);occluder.position.z=-1
 const visibility=createVoxelVisibility({clock:()=>0});visibility.begin(cam,[group]);assert(!m.visible,'occluded expensive instance must be omitted');const compact=group.children.find(x=>x!==m&&x!==occluder);assert.equal(compact?.count,1);assert(visibility.stats().voxelVisibilityOccluded>=1);assert(visibility.stats().voxelVisibilityTriangles>=500);visibility.restore();assert(m.visible);assert(!compact.parent);m.castShadow=true;visibility.begin(cam,[group]);assert(m.visible,'keep shadow casters');visibility.restore();m.castShadow=false;occluder.visible=false;visibility.begin(cam,[group]);assert(m.visible,'no stale occlusion after occluder removal');visibility.dispose();
 wood.dispose();leaves.dispose();g.dispose();mat.dispose();occluder.geometry.dispose();
 console.log('PASS: canonical grid tree, conservative hierarchical depth, near geometry and canopy hole retained.');
+
+// Enlarging a continuous trunk must never leave artificial half-cell
+// gaps. The original centre-only mapping fails at 1.5 and 2.
+const straight=[[0,0,0,.15,-1,'round'],[0,0,6,.15,0,'round']];
+for(const scale of [1.25,1.5,1.75,2,2.5]){
+ const blocks=naturalBlockTreeLayout(straight,[],{foliageDensity:0},1,scale).filter(b=>b.x===0&&b.y===0&&b.m===0),slots=new Set();
+ for(const b of blocks)for(let z=b.z;z<b.z+b.height;z+=.5)slots.add(z);
+ assert(slots.size>=13*scale,'enlarged trunk retains its volume');
+ for(let z=Math.min(...slots);z<=Math.max(...slots);z+=.5)assert(slots.has(z),'no scale-induced half-block gap at '+scale+' / '+z);
+}
+console.log('PASS: enlarged deterministic block-tree trunks remain solid.');

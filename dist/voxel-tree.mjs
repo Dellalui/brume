@@ -141,6 +141,9 @@ export function treeWorldBlocks(graph,clusters,config={},seed=0,{x=0,y=0,z=0,ang
   const a=(c.x+.5)*.5*scale,b=(c.y+.5)*.5*scale,ix=Math.floor(x+a*co-b*si),iy=Math.floor(y+a*si+b*co),iz=Math.floor((z+(c.z+.5)*.5*scale)*2)/2;
   const id=key(ix,iy,iz),old=slots.get(id);if(!old||c.m===0)slots.set(id,{x:ix,y:iy,z:iz,m:c.m});
  }
+ return worldBlocksFromSlots(slots,config);
+}
+function worldBlocksFromSlots(slots,config){
  const out=[],used=new Set();
  for(const p of [...slots.values()].sort((a,b)=>a.z-b.z||a.x-b.x||a.y-b.y)){
   const id=key(p.x,p.y,p.z);if(used.has(id))continue;
@@ -158,7 +161,20 @@ export function naturalBlockTreeTransform(site,recipe){
  return {turns,angle:turns*Math.PI/2,scale:Math.max(.25,Math.round((recipe.scale||1)*4)/4)};
 }
 export function naturalBlockTreeLayout(graph,clusters,config,seed,scale=1){
- return treeWorldBlocks(graph,clusters,config,seed,{x:.5,y:.5,z:0,scale});
+ // Scaling just the centres of half-cells skips vertical slots when
+ // scale exceeds one. Rasterize the actual scaled cell volume instead.
+ // Keep the old small-tree layout and material priority unchanged.
+ if(scale<=1)return treeWorldBlocks(graph,clusters,config,seed,{x:.5,y:.5,z:0,scale});
+ const slots=new Map(),step=.5*scale,eps=1e-9;
+ for(const c of blockTreeCells(graph,clusters,config,seed).values()){
+  const x0=Math.floor(.5+c.x*step+eps),x1=Math.ceil(.5+(c.x+1)*step-eps);
+  const y0=Math.floor(.5+c.y*step+eps),y1=Math.ceil(.5+(c.y+1)*step-eps);
+  const z0=Math.floor(c.z*scale+eps),z1=Math.ceil((c.z+1)*scale-eps);
+  for(let iz=z0;iz<z1;iz++)for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+   const z=iz*.5,k=key(x,y,z),old=slots.get(k);if(!old||c.m===0)slots.set(k,{x,y,z,m:c.m});
+  }
+ }
+ return worldBlocksFromSlots(slots,config);
 }
 export function naturalBlockTreeWorldBlocks(graph,clusters,config,seed,{x=0,y=0,z=0,angle=0,scale=1}={}){
  const turns=naturalBlockTreeTransform({angle},{scale}).turns,bz=Math.floor(z*2+1e-7)/2;
