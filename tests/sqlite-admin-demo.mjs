@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {request} from 'node:http';
 import {mkdtempSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -33,7 +34,8 @@ try{
  const html=await(await fetch(baseURL+'/dist/projects.html')).text();
  assert(html.includes('name="brume-demo-admin" content="true"'));
  const forwarded=await fetch(baseURL+'/api/storage/world',{headers:{Authorization:'Bearer admin','X-Forwarded-For':'203.0.113.1'}});assert.equal(forwarded.status,403);
- const badHost=await fetch(baseURL+'/api/storage/world',{headers:{Authorization:'Bearer admin',Host:'demo.example.invalid'}});assert.equal(badHost.status,403);
+ // Fetch may normalize Host to the URL authority; use the raw HTTP client.
+ const badHostStatus=await new Promise((resolve,reject)=>{const req=request(baseURL+'/api/storage/world',{headers:{Authorization:'Bearer admin',Host:'demo.example.invalid'}},res=>{res.resume();resolve(res.statusCode);});req.on('error',reject);req.end();});assert.equal(badHostStatus,403);
  const login=createProjectAPI({baseURL});await assert.rejects(login.login('alice','demo','wrong'),/incorrecte/);
  const auth=await login.login('alice','demo','admin'),projects=createProjectAPI({baseURL,token:auth.token});
  const bundle=await buildCampaignBundle(defaultWorld(),()=>null),project=await projects.create('Test admin SQLite',bundle);
