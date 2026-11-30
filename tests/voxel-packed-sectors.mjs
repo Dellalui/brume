@@ -42,3 +42,13 @@ assert(!layer.isCurrent(map,'a'));assert(layer.prepare(map,'a',[],solid,true,fal
 const mesh=root.children[0];assert(layer.prepare(map,'b',[],solid,true,false));assert(layer.isCurrent(map,'a'));assert(!layer.isCurrent(map,'b'));assert(layer.commit(map,'b'));assert(layer.isCurrent(map,'b'));assert.equal(root.children[0],mesh);assert(layer.stats().batchReuses>0);
 assert(layer.prepare(map,'c',[],[],true,false));assert(layer.commit(map,'c'));assert.equal(root.children.length,0);layer.dispose();g.dispose();
 console.log('PASS: exact cross-sector voxel faces, half blocks, compact 8-byte quads, reusable geometry and no tree object rendering.');
+
+// A staged near region is built by the same worker protocol as the far
+// region, without replacing its currently displayed geometry prematurely.
+const mock={postMessage(data){this.sent=data},terminate(){}},asyncRoot=new T.Group(),asyncLayer=createPackedVoxelLayer(asyncRoot,null,()=>null,{workerFactory:()=>mock});
+assert(asyncLayer.prepare(map,'live',[],solid,true,false));assert(asyncLayer.commit(map,'live'));
+const liveMesh=asyncRoot.children[0];assert(!asyncLayer.prepare(map,'incoming',[],b,true,false,true));assert.equal(mock.sent.size,32);assert.equal(asyncRoot.children[0],liveMesh);
+mock.onmessage({data:{id:mock.sent.id,plans:packVoxelSectors([],()=>null,b,{size:32,known:mock.sent.known}),ms:2}});
+assert(asyncLayer.prepare(map,'incoming',[],b,true,false,true));assert(asyncLayer.isCurrent(map,'live'));assert(asyncLayer.commit(map,'incoming'));assert(asyncLayer.isCurrent(map,'incoming'));
+assert(asyncLayer.prepare(map,'edit',[],[],true,false),'direct edits must not wait on a worker');assert(asyncLayer.commit(map,'edit'));assert.equal(asyncRoot.children.length,0);asyncLayer.dispose();
+console.log('PASS: asynchronous incoming near voxel sectors and synchronous live edits.');

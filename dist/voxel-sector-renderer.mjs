@@ -84,14 +84,21 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   }catch{fail();}
   return worker;
  }
- function prepare(map,key,sites,blocks,casts,horizon){
+ function prepare(map,key,sites,blocks,casts,horizon,background=false){
   if(liveMap&&liveMap!==map||pending&&pending.map!==map)clear();
-  if(liveMap===map&&liveKey===key||ready.get(key)?.map===map)return true;
+  if(liveMap===map&&liveKey===key)return true;
+  const prepared=ready.get(key);
+  if(prepared?.map===map){
+   if(!prepared.plans.some(p=>p.reuse&&sectors.get(p.key)?.signature!==p.signature))return true;
+   ready.delete(key);
+  }
   const known=liveMap===map?[...sectors].map(([k,s])=>[k,s.signature]):[];
-  if(horizon&&ensure()){
+  // Incoming near sectors are prepared on a worker as well. Live near
+  // edits remain synchronous so picking/destruction never sees old cells.
+  if((horizon||background)&&ensure()){
    if(pending)return false;
    pending={id:++serial,key,map,count:sites.length,casts};
-   try{worker.postMessage({id:serial,sites,blocks,size:128,known});return false;}catch{fail();}
+   try{worker.postMessage({id:serial,sites,blocks,size:horizon?128:32,known});return false;}catch{fail();}
   }
   const start=performance.now(),plans=packVoxelSectors(sites,recipeFor,blocks,{size:horizon?128:32,known});workerMs=performance.now()-start;
   ready.set(key,{map,count:sites.length,casts,plans});return true;

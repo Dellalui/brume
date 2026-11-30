@@ -590,7 +590,7 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   if(!switchMode(map))return legacy.prepare(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters,clock,budgetMs,maxSlices);
   const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
-  return packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon)&&legacy.prepare(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters,clock,budgetMs,maxSlices);
+  return packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon,true)&&legacy.prepare(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters,clock,budgetMs,maxSlices);
  }
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
   if(!switchMode(map))return legacy.rebuild(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters);
