@@ -81,13 +81,35 @@ function terrainBoxes(map,x0,x1,z0,z1){
  if(cacheable&&boxes.length<=8192){entry.windows.set(key,boxes);if(entry.windows.size>4)entry.windows.delete(entry.windows.keys().next().value)}
  return boxes;
 }
-export function boxesNear(map,origin,range,ignore,liquids=null,player=false){
+// Natural forest positions are covered by the same structural revisions
+// as the renderer's forest index. Ordinary objects and actors stay live.
+export function createWalkCollisionIndex(){
+ const cell=16,bins=new Map(),overflow=[],dynamic=[];let previous=null,builds=0,visits=0;
+ function ensure(map){
+  const stamp=[map.objects,map.objects.length,map.buildRevision||0,map.forestBuildRevision||0,map.blockRevision||0];
+  if(previous?.map===map&&stamp.every((v,i)=>v===previous.stamp[i]))return;
+  previous={map,stamp};bins.clear();overflow.length=dynamic.length=0;builds++;
+  for(const o of map.objects){
+   if(o.type!=='tree'||!o.naturalTreeSite){dynamic.push(o);continue;}
+   const b=W.collisionBounds(o),x0=Math.floor(b.x/cell),x1=Math.floor((b.x+b.w)/cell),y0=Math.floor(b.y/cell),y1=Math.floor((b.y+b.h)/cell);
+   if(![x0,x1,y0,y1].every(Number.isSafeInteger)||(x1-x0+1)*(y1-y0+1)>64){overflow.push(o);continue;}
+   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const k=x+','+y;let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(o);}
+  }
+ }
+ return {candidates(map,x0,x1,y0,y1){
+  ensure(map);const a=Math.floor(x0/cell),b=Math.floor(x1/cell),c=Math.floor(y0/cell),d=Math.floor(y1/cell);
+  if((b-a+1)*(d-c+1)>bins.size*4+64){visits=map.objects.length;return map.objects;}
+  const seen=new Set(overflow);for(let y=c;y<=d;y++)for(let x=a;x<=b;x++)for(const o of bins.get(x+','+y)||[])seen.add(o);
+  visits=dynamic.length+seen.size;return [...dynamic,...seen];
+ },actors(map){ensure(map);return dynamic.filter(W.character);},stats:()=>({builds,visits})};
+}
+export function boxesNear(map,origin,range,ignore,liquids=null,player=false,collisionIndex=null){
  const x0=origin.x-range,x1=origin.x+range,z0=origin.z-range,z1=origin.z+range;
  const boxes=terrainBoxes(map,x0,x1,z0,z1).slice();
  const add=(...args)=>appendBox(boxes,...args);
  visitResidentVoxelCollision(map,x0,x1,z0,z1,add);
  const groups=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
- for(const o of map.objects||[]){
+ for(const o of collisionIndex?.candidates(map,x0,x1,z0,z1)??map.objects??[]){
   if(o.id===ignore||!player&&(o.visible===false||groups.get(o.group)===false||W.character(o))||W.isDoor(o)&&o.open)continue;
   if(o.type==='block'?!(W.BLOCKS[o.material||'stone']?.solid||!player&&o.material==='lava'):!(o.blocking||player&&W.character(o)||!player&&o.blocksSight))continue;
   const b=W.collisionBounds(o);if(b.x+b.w<x0||b.x>x1||b.y+b.h<z0||b.y>z1)continue;

@@ -22,6 +22,7 @@ import {mountCanvasHUD} from './canvas-hud.mjs';
 import {mountPlayHost} from './play-host.mjs';
 import {canControlHero,PLAY_PING_MS,validPoint} from './play-protocol.mjs';
 import {applyWalkFrame,walkMotion} from './play-motion.mjs';
+import {createWalkCollisionIndex} from './navigation.mjs';
 import {actorRenderPose,createRemotePresentation,createLiveImpactFeed} from './play-presentation.mjs';
 import {mergePings} from './play-overlay.mjs';
 import {mountTreeGenerator} from './tree-generator-ui.mjs';
@@ -1019,15 +1020,15 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
 // The MJ editor remains the only persistent writer. Replay numbered fixed
 // input ticks during network sync, independent of the MJ's render/visibility.
 {
- const walkAcks=new Map();let saveAt=0,changed=false,batchCursor=0;
+ const walkAcks=new Map(),remoteCollision=createWalkCollisionIndex();let changed=false,batchCursor=0,lastMotionAt=-Infinity,dirtySince=0,lastMotionSave=-Infinity,lightsPending=false,lastLightRefresh=-Infinity;
  const current=()=>map().combat?.active?combatants()[world.turn]?.id:null;
- const permitted=(c,m=map())=>c.mapId===m.id?m.objects.find(o=>o.id===c.actorId&&canControlHero(m,o,current())):null;
- function finishWalks(){remotePresentation.reset();liveImpactMap=null;liveImpactFeed.clear();if(changed){changed=false;save();}}
+ const permitted=(c,m=map())=>c.mapId===m.id?remoteCollision.actors(m).find(o=>o.id===c.actorId&&canControlHero(m,o,current())):null;
+ function finishWalks(){remotePresentation.reset();liveImpactMap=null;liveImpactFeed.clear();if(lightsPending){lightsPending=false;lights=null;dirty=true;lightCache.clear();}if(changed||lastMotionSave>lastFullSaveAt){changed=false;lastMotionSave=-Infinity;save();}}
  function commands(list,invites,batches){
   const m=map(),assignments=new Map(invites.filter(g=>g.map_id===m.id&&g.actor_id).map(g=>[g.id,g.actor_id]));
   for(const [id,a]of walkAcks)if(assignments.get(id)!==a.actorId||a.mapId!==m.id||m.combat?.active){walkAcks.delete(id);remotePresentation.remove(a.actorId);}
   let mutated=false;
-  const deadline=performance.now()+12;
+  const deadline=performance.now()+4;
   const incoming=batches||[],offset=incoming.length?batchCursor++%incoming.length:0;
   for(let i=0;i<incoming.length;i++){
    const c=incoming[(i+offset)%incoming.length];
@@ -1037,7 +1038,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
    for(const frame of c.frames){
     if(frame.seq<=a.ack)continue;if(frame.seq!==a.ack+1||performance.now()>=deadline)break;
     if(o&&!m.combat?.active&&document.body.dataset.worldLoading!=='true'&&moving?.actor!==o){
-     if(applyWalkFrame(m,o,frame,a.motion)){mutated=true;changed=true;if(o.light||o.blocksSight){lights=null;lightCache.clear();}}poses.push(actorRenderPose(o,m));
+     if(applyWalkFrame(m,o,frame,a.motion,remoteCollision)){mutated=true;if(o.light||o.blocksSight)lightsPending=true;}poses.push(actorRenderPose(o,m));
     }else a.motion=walkMotion({},c.actorId);
     a.ack=frame.seq;
    }
@@ -1048,9 +1049,12 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
     const dest={x:Math.floor(c.point.x),y:Math.floor(c.point.y),z:c.point.z},path=W.findPath(m,o,dest);if(path.length>1&&path.length<=24)beginMove(o,dest,null,false,path);
    }
   }
-  if(mutated){if(viewMode!=='mj'||!lights)dirty=true;schedule();}
-  const now=performance.now();if(changed&&(now-saveAt>=700||!batches?.length)){saveAt=now;changed=false;queueSave();}
+  const now=performance.now();if(mutated){if(!changed)dirtySince=now;changed=true;lastMotionAt=now;if(viewMode!=='mj'||!lights)dirty=true;schedule();}
+  if(lightsPending&&(viewMode!=='mj'||now-lastLightRefresh>=100||now-lastMotionAt>=100)){lastLightRefresh=now;lightsPending=false;lights=null;dirty=true;lightCache.clear();schedule();}
+  // Avoid serializing a huge world several times per second while walking.
+  // A quiet stop saves promptly; continuous motion has a bounded checkpoint.
+  if(changed&&(now-lastMotionAt>=250||now-dirtySince>=2500)){lastMotionSave=now;changed=false;queueSave();}
  }
- livePlay=mountPlayHost({project:globalThis.brumesProject,getState:()=>({map:map(),stamp:[terrainEpoch,map().blockRevision||0,map().buildRevision||0,map().forestRevision||0].join(':'),current:current(),round:world.round||1,walkAcks:[...walkAcks.values()],impacts:liveImpactsForSync()}),onCommands:commands,onStop:()=>{finishWalks();livePings=[];pingArmed=false;$('#playPingButton').classList.remove('active');schedule();},onPings:(pings,id)=>{if(livePingMap!==id)livePings=[];livePingMap=id;livePings=mergePings(livePings,pings);if(livePings.length)schedule();}});
+ livePlay=mountPlayHost({project:globalThis.brumesProject,getState:()=>({map:map(),actors:remoteCollision.actors(map()),stamp:[terrainEpoch,map().blockRevision||0,map().buildRevision||0,map().forestRevision||0].join(':'),current:current(),round:world.round||1,walkAcks:[...walkAcks.values()],impacts:liveImpactsForSync()}),onCommands:commands,onStop:()=>{finishWalks();livePings=[];pingArmed=false;$('#playPingButton').classList.remove('active');schedule();},onPings:(pings,id)=>{if(livePingMap!==id)livePings=[];livePingMap=id;livePings=mergePings(livePings,pings);if(livePings.length)schedule();}});
  if(livePlay){$('#playPingButton').hidden=false;$('#playPingButton').onclick=()=>{if(!livePlay.running){toast('Ouvrez la session Joueurs pour partager des pings.');return;}if(document.pointerLockElement===canvas)document.exitPointerLock?.();pingArmed=!pingArmed;$('#playPingButton').classList.toggle('active',pingArmed);toast(pingArmed?'Cliquez un point du monde pour le signaler.':'Ping annulé.');};window.addEventListener('keydown',e=>{if(e.code==='Escape'&&pingArmed){pingArmed=false;$('#playPingButton').classList.remove('active');}});}
 }
