@@ -7,7 +7,8 @@ import {forestDrawTriangles} from './forest-clusters.mjs';
 export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,depthBudgetMs=2,maxFaces=512,maxOccluderTrees=48}={}){
  const raster=createTerrainDepth(256,128),frustum=new T.Frustum(),pv=new T.Matrix4(),eye=new T.Vector3(),center=new T.Vector3(),sphere=new T.Sphere(),local=new T.Matrix4(),world=new T.Matrix4(),box=new T.Box3(),p=new T.Vector3(),normal=new T.Vector3();
  const cache=new Map(),boundsCache=new WeakMap(),active=[],groups=[],plates=[],trees=[];
- const stats={voxelVisibilityMs:0,voxelVisibilityCovered:0,voxelVisibilityOccluderFaces:0,voxelVisibilityTested:0,voxelVisibilityFrustum:0,voxelVisibilityOccluded:0,voxelVisibilityTriangles:0,voxelVisibilityBatches:0,voxelVisibilityBudgetStops:0,voxelVisibilityUploads:0};
+ let misses=0,wait=0,previousPose=null,previousProjection=null;
+ const stats={voxelVisibilitySkipped:0,voxelVisibilityMs:0,voxelVisibilityCovered:0,voxelVisibilityOccluderFaces:0,voxelVisibilityTested:0,voxelVisibilityFrustum:0,voxelVisibilityOccluded:0,voxelVisibilityTriangles:0,voxelVisibilityBatches:0,voxelVisibilityBudgetStops:0,voxelVisibilityUploads:0};
  function restore(){for(const e of active){e.source.visible=true;if(e.mesh?.parent)e.mesh.parent.remove(e.mesh);}active.length=0;}
  function disposeEntry(e){e.mesh?.parent?.remove(e.mesh);e.mesh?.dispose();}
  function dispose(){restore();for(const e of cache.values())disposeEntry(e);cache.clear();}
@@ -32,7 +33,10 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
  function begin(camera,roots,enabled=true){
   restore();for(const k in stats)stats[k]=0;
   for(const [m,e]of cache)if(!m.parent||m.geometry!==e.geometry){disposeEntry(e);cache.delete(m);}
-  if(!enabled||!camera?.isPerspectiveCamera)return;
+  if(!enabled||!camera?.isPerspectiveCamera){misses=wait=0;previousPose=previousProjection=null;return;}
+  camera.updateMatrixWorld();const pose=camera.matrixWorld.elements,projection=camera.projectionMatrix.elements;
+  if(!previousPose||!previousProjection||projection.some((x,i)=>x!==previousProjection[i])||(pose[12]-previousPose[12])**2+(pose[13]-previousPose[13])**2+(pose[14]-previousPose[14])**2>16||pose[8]*previousPose[8]+pose[9]*previousPose[9]+pose[10]*previousPose[10]<.995){misses=wait=0;previousPose=pose.slice();previousProjection=projection.slice();}
+  if(wait>0){wait--;stats.voxelVisibilitySkipped=1;return;}
   const start=clock(),expired=()=>clock()-start>=budgetMs,depthExpired=()=>clock()-start>=depthBudgetMs;
   try{
    camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -88,7 +92,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
     const saved=off+hidden;stats.voxelVisibilityFrustum+=off;stats.voxelVisibilityOccluded+=hidden;stats.voxelVisibilityTriangles+=saved*cost(m);stats.voxelVisibilityBatches++;publish(m,keep);
    }
   }catch(error){restore();stats.voxelVisibilityTriangles=stats.voxelVisibilityBatches=stats.voxelVisibilityFrustum=stats.voxelVisibilityOccluded=0;}
-  finally{stats.voxelVisibilityMs=clock()-start;}
+  finally{stats.voxelVisibilityMs=clock()-start;if(!stats.voxelVisibilityOccluded&&stats.voxelVisibilityTriangles<500000){if(++misses>=3)wait=Math.min(120,30*(misses-2));}else{misses=wait=0;}}
  }
  return {begin,restore,dispose,stats:()=>({...stats})};
 }

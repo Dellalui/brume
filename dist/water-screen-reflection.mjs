@@ -300,6 +300,9 @@ void main(){
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }`;
+export function canReusePlanarMirror(entry,{key,level,now,maxAge,pose,projection,layers}){
+ return !!entry&&key!==null&&maxAge>0&&entry.key===key&&entry.level===level&&entry.layers===layers&&now>=entry.now&&now-entry.now<maxAge&&pose.every((x,i)=>x===entry.pose[i])&&projection.every((x,i)=>x===entry.projection[i]);
+}
 export function createScreenWaterPass(water){
  const ocean=water.userData.oceanUniforms,frustum=new T.Frustum(),pv=new T.Matrix4(),size=new T.Vector2(),worldBox=new T.Box3(),eye=new T.Vector3(),camera=new T.Camera(),scene=new T.Scene();
  const uniforms={mirrorColor0:{value:null},mirrorColor1:{value:null},mirrorMatrix0:{value:new T.Matrix4()},mirrorMatrix1:{value:new T.Matrix4()},mirrorPlanes:{value:new T.Vector2()},mirrorTexel:{value:new T.Vector2(1,1)},mediumDensity:{value:0},mediumTop:{value:0},mediumBottom:{value:0},mediumColor:{value:new T.Color()},mediumBounds:{value:new T.Vector4(-80,-80,80,80)},useProjection:{value:1},genericSteps:{value:16},projectedColor:{value:null},projectedInlandColor:{value:null},projectedTexel:{value:new T.Vector2(1,1)},projectedPlanes:{value:new T.Vector2()},sceneColor:{value:null},sceneDepth:{value:null},oceanNormals:ocean.oceanNormals,sceneProjection:{value:new T.Matrix4()},sceneInverseProjection:{value:new T.Matrix4()},viewToWorld:{value:new T.Matrix3()},waterUp:{value:new T.Vector3()},resolution:{value:new T.Vector2(1,1)},worldAnchor:{value:new T.Vector2()},nearClip:{value:.1},farClip:{value:100},planeOffsets:{value:new T.Vector2()},time:ocean.oceanTime,wind:ocean.oceanWind,intensity:ocean.oceanReflection,reflectionMix:{value:0},reflectionFloor:{value:0},distortion:{value:0},blur:{value:0},maxDistance:{value:48},steps:{value:16}};
@@ -315,15 +318,16 @@ export function createScreenWaterPass(water){
  const points=new T.Points(pointGeometry,pointMaterial);points.frustumCulled=false;projectionScene.add(points);
  const savedClear=new T.Color();
  const projectionTargets=[null,null],projectionMaps=[uniforms.projectedColor,uniforms.projectedInlandColor];
+ const mirrorCache=[null,null];let mirrorReuses=0;
  const mirrorTargets=[null,null],mirrorMaps=[uniforms.mirrorColor0,uniforms.mirrorColor1],mirrorMatrices=[uniforms.mirrorMatrix0,uniforms.mirrorMatrix1],mirrorCamera=new T.PerspectiveCamera();
  let target=null,backgroundCopy=null,mirrorPasses=0,mirrorPixels=0,transmissionCopies=0,mediumActive=0,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];let transmissionComposite=0;
  function releasePlane(i){projectionTargets[i]?.dispose();projectionTargets[i]=null;projectionMaps[i].value=null;}
  function releaseProjection(){releasePlane(0);releasePlane(1);uniforms.projectedPlanes.value.set(0,0);pointGeometry.instanceCount=0;}
- function releaseMirror(i){mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
+ function releaseMirror(i){mirrorCache[i]=null;mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
  function releaseMirrors(){releaseMirror(0);releaseMirror(1);uniforms.mirrorPlanes.value.set(0,0);}
  function release(){releaseProjection();releaseMirrors();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
- function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,foregroundEffects=[]}={}){
-  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);status=SCREEN_WATER_STATUS.off;transmissionComposite=0;
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,prepareMirror=null,afterMirror=null,mirrorCacheKey=null,mirrorRefreshMs=0,foregroundEffects=[]}={}){
+  worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);mirrorReuses=0;status=SCREEN_WATER_STATUS.off;transmissionComposite=0;
   mode=normalizeWaterDecor(mode);const immersed=!!medium&&medium.density>0;
   let transmissionOnly=!immersed&&(mode==='off'||ocean.oceanReflection.value<=0);
   let transmissionStatus=mode==='off'?SCREEN_WATER_STATUS.off:SCREEN_WATER_STATUS.intensity;
@@ -453,6 +457,15 @@ export function createScreenWaterPass(water){
     u.projectedTexel.value.set(1/budget.w,1/budget.h);projectedWidth=budget.w;projectedHeight=budget.h;
    }
    if(mirrorBudget){
+    const now=performance.now(),pose=main.matrixWorld.elements,projection=main.projectionMatrix.elements;
+    const wanted=[];for(let i=0;i<2;i++)if(mirrorLevels.includes(levels[i])){
+     const rt=mirrorTargets[i],entry=mirrorCache[i];
+     if(rt&&rt.width===mirrorBudget.w&&rt.height===mirrorBudget.h&&rt.texture.type===type&&canReusePlanarMirror(entry,{key:mirrorCacheKey,level:levels[i],now,maxAge:mirrorRefreshMs,pose,projection,layers:main.layers.mask})){
+      mirrorMaps[i].value=rt.texture;u.mirrorPlanes.value.setComponent(i,1);mirrorReuses++;
+     }else wanted.push(i);
+    }
+    u.mirrorTexel.value.set(1/mirrorBudget.w,1/mirrorBudget.h);
+    if(wanted.length){
     // Main-camera occlusion culling is not valid for a reflected view.
     // Restore its temporary visibility flags before drawing the mirror.
     beforeMirror?.();
@@ -463,8 +476,8 @@ export function createScreenWaterPass(water){
      for(const g of waterGroups)for(const m of g?.children||[])if(m.userData.naturalWater||m.userData.liquidKind==='water'||m.userData.liquidSource)hide(m);
      if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;}
      gpu.autoClear=true;
-     for(let i=0;i<2;i++){
-      if(!mirrorLevels.includes(levels[i]))continue;
+     for(const i of wanted){
+      mirrorCache[i]=null;
       const reflected=reflectedWaterCamera(main,levels[i],mirrorCamera);if(!reflected)continue;
       let rt=mirrorTargets[i];
       if(!rt||rt.width!==mirrorBudget.w||rt.height!==mirrorBudget.h||rt.texture.type!==type){
@@ -473,7 +486,8 @@ export function createScreenWaterPass(water){
        rt.texture.name='Planar reflection - slot '+i;rt.texture.generateMipmaps=false;
       }
       reflectionViewTransform(main,reflected,mirrorMatrices[i].value);
-      gpu.setRenderTarget(rt);gpu.render(world,reflected);
+      gpu.setRenderTarget(rt);try{prepareMirror?.(reflected);gpu.render(world,reflected);}finally{afterMirror?.();}
+      mirrorCache[i]=mirrorCacheKey!==null?{key:mirrorCacheKey,level:levels[i],now,pose:pose.slice(),projection:projection.slice(),layers:main.layers.mask}:null;
       mirrorMaps[i].value=rt.texture;u.mirrorPlanes.value.setComponent(i,1);
       mirrorPasses++;mirrorPixels+=mirrorBudget.count;
      }
@@ -482,13 +496,14 @@ export function createScreenWaterPass(water){
      for(const m of hidden)m.visible=true;
      if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}
     }
+    }
    }
    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=false;
    mesh.material=transmissionOnly?transmissionMaterial:material;gpu.render(scene,camera);composites=1;transmissionComposite=Number(transmissionOnly);
-   steps=immersed||transmissionOnly?0:project?(genericWater?u.genericSteps.value:0):planar&&mirrorPasses===planeCount&&!genericWater?0:u.steps.value;width=w;height=h;status=immersed?SCREEN_WATER_STATUS.immersed:transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.active;return !transmissionOnly;
+   steps=immersed||transmissionOnly?0:project?(genericWater?u.genericSteps.value:0):planar&&mirrorPasses+mirrorReuses===planeCount&&!genericWater?0:u.steps.value;width=w;height=h;status=immersed?SCREEN_WATER_STATUS.immersed:transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.active;return !transmissionOnly;
   }finally{
    water.onBeforeRender=oldWaterHook;ocean.oceanSceneReady.value=0;ocean.oceanSSRMask.value=0;gpu.setRenderTarget(prior,face,mip);gpu.setClearColor(savedClear,oldAlpha);gpu.autoClear=auto;gpu.info.autoReset=infoAuto;
   }
  }
- return {render,dispose(){release();geometry.dispose();material.dispose();transmissionMaterial.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterMedium:mediumActive,waterTransmissionCopies:transmissionCopies,waterTransmissionComposite:transmissionComposite,waterMirrorPasses:mirrorPasses,waterMirrorPixels:mirrorPixels,waterSSRPlaneMask:planeMask,waterSSRVisiblePlanes:visiblePlanes,waterSSRGeneric:genericWater,waterSSRLevel0:levels[0]??null,waterSSRLevel1:levels[1]??null,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
+ return {render,dispose(){release();geometry.dispose();material.dispose();transmissionMaterial.dispose();pointGeometry.dispose();pointMaterial.dispose();},stats:()=>({waterSSRWorldRenders:worldRenders,waterSSRComposites:composites,waterSSRSteps:steps,waterSSRWidth:width,waterSSRHeight:height,waterSSRUnsupported:unsupported,waterSSRStatus:status,waterSSRHDR:hdr,waterMedium:mediumActive,waterTransmissionCopies:transmissionCopies,waterTransmissionComposite:transmissionComposite,waterMirrorPasses:mirrorPasses,waterMirrorReuses:mirrorReuses,waterMirrorPixels:mirrorPixels,waterSSRPlaneMask:planeMask,waterSSRVisiblePlanes:visiblePlanes,waterSSRGeneric:genericWater,waterSSRLevel0:levels[0]??null,waterSSRLevel1:levels[1]??null,waterSSPRSamples:projectedSamples,waterSSPRPasses:projectionPasses,waterSSPRWidth:projectedWidth,waterSSPRHeight:projectedHeight})};
 }

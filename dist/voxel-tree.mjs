@@ -24,7 +24,17 @@ export function voxelTree(graph,clusters,{step=.5,density=.8,seed=0}={}){
  }
  return cells;
 }
-export function greedyTreeFaces(cells,step=.5){
+function partitionFaceMask(source,transpose=false){
+ const mask=new Set(transpose?[...source].map(k=>k.split(',').reverse().join(',')):source),rects=[];
+ const ordered=[...mask].map(k=>k.split(',').map(Number)).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+ for(const [x,y]of ordered){if(!mask.has(x+','+y))continue;let w=1,h=1;while(mask.has((x+w)+','+y))w++;
+  outer:while(true){for(let i=0;i<w;i++)if(!mask.has((x+i)+','+(y+h)))break outer;h++;}
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++)mask.delete((x+i)+','+(y+j));
+  rects.push(transpose?[y,x,h,w]:[x,y,w,h]);
+ }
+ return rects;
+}
+export function greedyTreeFaces(cells,step=.5,{compareAxes=true}={}){
  const planes=new Map();
  for(const c of cells.values())for(let a=0;a<3;a++)for(const sign of [-1,1]){
   const p=[c.x,c.y,c.z],n=p.slice();n[a]+=sign;
@@ -35,12 +45,8 @@ export function greedyTreeFaces(cells,step=.5){
  const faces=[];
  for(const [id,mask] of planes){
   const [a,sign,plane,m]=id.split(',').map(Number),u=(a+1)%3,v=(a+2)%3;
-  const ordered=[...mask].map(k=>k.split(',').map(Number)).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
-  for(const [x,y] of ordered){
-   if(!mask.has(x+','+y))continue;let w=1,h=1;
-   while(mask.has((x+w)+','+y))w++;
-   outer:while(true){for(let i=0;i<w;i++)if(!mask.has((x+i)+','+(y+h)))break outer;h++}
-   for(let j=0;j<h;j++)for(let i=0;i<w;i++)mask.delete((x+i)+','+(y+j));
+  const rows=partitionFaceMask(mask),cols=compareAxes?partitionFaceMask(mask,true):rows;
+  for(const [x,y,w,h]of (cols.length<rows.length?cols:rows)){
    const points=[[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([i,j])=>{const p=[];p[a]=plane*step;p[u]=i*step;p[v]=j*step;return p});
    if(sign<0)points.reverse();faces.push({points,m,axis:a,sign});
   }
