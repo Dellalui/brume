@@ -13,7 +13,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const T=await import('/dist/vendor/three.module.min.js'),{createPackedVoxelLayer}=await import('/dist/voxel-sector-renderer.mjs'),{biomeTreeRecipe}=await import('/dist/biome-vegetation.mjs'),{BLOCKS}=await import('/dist/blocks.mjs'),{createSurfaceLibrary}=await import('/dist/surface-textures.mjs');
    const {applyVoxelFoliage,isVoxelFoliage,createVoxelFoliageShadows}=await import('/dist/voxel-foliage-texture.mjs');
    const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(128,128);const target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.OrthographicCamera(-3,3,3,-3,.1,50);
-   camera.position.set(5,5,6);camera.lookAt(1,.5,.5);const sun=new T.DirectionalLight(0xffffff,2);sun.position.set(4,8,3);scene.add(sun,new T.AmbientLight(0xffffff,.7));
+   camera.position.set(5,5,6);camera.lookAt(1,.5,.5);const sun=new T.DirectionalLight(0xffffff,2),ambient=new T.AmbientLight(0xffffff,.7),hemi=new T.HemisphereLight(0xffffff,0x26301f,.5);sun.position.set(4,8,3);scene.add(sun,ambient,hemi);
    const root=new T.Group(),reference=new T.Group();scene.add(root,reference);
    const blocks=[{x:0,y:0,z:0,height:1,material:'stone'},{x:1,y:0,z:0,height:1,material:'stone'},{x:1,y:1,z:0,height:.5,material:'treeleaves'}],map={};
    const layer=createPackedVoxelLayer(root,null,biomeTreeRecipe,{workerFactory:()=>null});
@@ -41,9 +41,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    camera.position.set(.5,.5,4);camera.lookAt(.5,.5,.5);camera.left=camera.bottom=-.5;camera.right=camera.top=.5;camera.updateProjectionMatrix();
    const plate=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0xff0000}));plate.position.set(.5,.5,-.1);scene.add(plate);
    const image=read();let holes=0,leaves=0;for(let y=3;y<125;y++)for(let x=3;x<125;x++){const i=(y*128+x)*4;if(image[i]>180&&image[i+1]<25&&image[i+2]<25)holes++;else if(image[i+1]>image[i])leaves++;}
-   if(holes<500||leaves<4000)throw Error('Missing real foliage cutout: '+holes+'/'+leaves);
+   if(holes<1500||leaves<3500)throw Error('Missing irregular foliage cutout: '+holes+'/'+leaves);
+   // With a black ground hemisphere and no direct/ambient lamp, underside
+   // light is solely the new transmitted sky term, not material emission.
+   scene.remove(plate);sun.intensity=ambient.intensity=0;hemi.groundColor.set(0x000000);hemi.intensity=1;
+   const leafMean=data=>{let sum=0,n=0;for(let y=4;y<124;y++)for(let x=4;x<124;x++){const i=(y*128+x)*4;if(data[i+1]>data[i]&&data[i+1]>data[i+2]){sum+=data[i+1];n++;}}return n?sum/n:0;};
+   camera.up.set(0,0,1);camera.position.set(.5,4,.5);camera.lookAt(.5,.5,.5);const topGreen=leafMean(read());
+   camera.position.set(.5,-4,.5);camera.lookAt(.5,.5,.5);const bottomGreen=leafMean(read());
+   if(topGreen<10||bottomGreen/topGreen<.32||bottomGreen>topGreen)throw Error('Incorrect transmitted skylight: '+bottomGreen+'/'+topGreen);
    const glError=gpu.getContext().getError();cutout.dispose();plate.geometry.dispose();plate.material.dispose();surfaces.dispose();target.dispose();gpu.dispose();
-   return {changed,visible,triangles,stats,holes,leaves,glError};
+   return {changed,visible,triangles,stats,holes,leaves,topGreen,bottomGreen,glError};
   });
   assert.equal(result.glError,0);assert.equal(result.stats.planFallbacks,0);assert(result.stats.packedVoxelFaces>0);assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 packed voxel geometry, reference pixel parity, shadow pass, textured shader and dedicated worker',JSON.stringify(result));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
