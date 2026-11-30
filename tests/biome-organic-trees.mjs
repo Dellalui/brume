@@ -15,7 +15,7 @@ const sites=biomeVegetationSites(map,rects,origin,50);
 assert(sites.length>6);
 for(const b of Object.values(BIOMES)){
  const tree=['conifer','deciduous','tropical','savanna'].includes(b.vegetation);
- assert(Math.abs(vegetationSiteProbability(b,80)-b.density*.8*(tree?.5:1))<1e-12);
+ assert(Math.abs(vegetationSiteProbability(b,80)-b.density*.8*(tree?.425:1))<1e-12);
 }
 // A large square below the extra distance-thinning threshold: new trees
 // are an exact subset of the previous deterministic forest, not relocated.
@@ -23,12 +23,12 @@ const square={x:x-240,y:y-240,w:480,d:480,height:8,water:null,biome:'temperate_f
 for(let j=Math.floor(square.y/FOREST_GRID);j<Math.ceil((square.y+square.d)/FOREST_GRID);j++)for(let i=Math.floor(square.x/FOREST_GRID);i<Math.ceil((square.x+square.w)/FOREST_GRID);i++){
  const s=forestGridSite(map.terrainGenerator,i,j);
  if(s.x<square.x||s.x>=square.x+square.w||s.y<square.y||s.y>=square.y+square.d)continue;
- const k=s.x+','+s.y;if(s.roll<.74)previous.add(k);if(s.roll<.37)expected.add(k);
+ const k=s.x+','+s.y;if(s.roll<.37)previous.add(k);if(s.roll<.74*.425)expected.add(k);
 }
 const reduced=biomeVegetationCandidates(map,[square],origin,400,true);
 assert.deepEqual(new Set(reduced.map(s=>s.x+','+s.y)),expected);
 assert(reduced.every(s=>previous.has(s.x+','+s.y)));
-assert(reduced.length/previous.size>.47&&reduced.length/previous.size<.53,'half density over a large sample');
+assert(reduced.length/previous.size>.82&&reduced.length/previous.size<.88,'15% lower density over a large sample');
 assert.deepEqual(biomeVegetationCandidates(map,[square],origin,400,false),reduced,'same tree sites in both render layers');
 const keys=new Set(TREE_GENERATOR_PROFILES.map(p=>p.key));
 for(const [biome,kind] of [['temperate_forest','deciduous'],['taiga','conifer'],['tropical_rainforest','tropical'],['savanna','savanna'],['tundra','shrub']]){

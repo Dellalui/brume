@@ -20,7 +20,7 @@ export const forestCellKey=(x,y)=>Math.floor(x)+','+Math.floor(y);
 export const isNaturalTreeKind=kind=>['conifer','deciduous','tropical','savanna'].includes(kind);
 // Reduce natural tree density, not the grid spacing or seed: survivors
 // retain their exact position, species and scale in near and far layers.
-export const NATURAL_TREE_DENSITY_FACTOR=.5;
+export const NATURAL_TREE_DENSITY_FACTOR=.425;
 export const vegetationSiteProbability=(biome,vegetation)=>biome.density*vegetation/100*(isNaturalTreeKind(biome.vegetation)?NATURAL_TREE_DENSITY_FACTOR:1);
 export function forestSiteClaimed(map,x,y){
  const claims=map.naturalForest?.[forestChunkKey(x,y)];
