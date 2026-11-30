@@ -4,7 +4,7 @@ const color=(value,fallback)=>typeof value==='string'&&/^#[a-f0-9]{6}$/i.test(va
 // need a separate, accessible player-facing presentation.
 export function selfEffects(actor,map){
  if(!actor||!map||map.effectsVisible===false||map.camera?.mode!=='first')return [];
- const out=[],fx=actor.effect,def=fx&&W.FX[fx.kind];
+ const out=[],fx=actor.effect,def=fx&&Object.hasOwn(W.FX,fx.kind)?W.FX[fx.kind]:null;
  if(def&&!fx.muted)out.push({label:def.name,color:color(fx.color,def.color)});
  if(actor.aura?.enabled)out.push({label:'Aura active',color:color(actor.aura.color,'#a4a0ff')});
  return out;

@@ -103,10 +103,11 @@ export function visibleLiveEffects(map,actor,room,now,walls){
   if(e.phase==='impact'){const p=exposed(e.position,e.level);return p?[{...e,position:p,tail:p}]:[];}
   // Only release a contiguous visible portion of the already travelled path.
   // Never transmit the planned target or an unseen part of the trail.
-  const a=e.tail,b=e.position,d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z),n=Math.max(1,Math.min(48,Math.ceil(d/.35)));let start=null,last=null,run=null;
-  for(let i=0;i<=n;i++){const t=i/n,q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};const p=i===n&&e.flightFinished?exposed(q,e.level):visible(q,e.level)?q:null;
-   if(p){start??=p;last=p;run={tail:start,position:last};}else{start=null;last=null;}}
-  return run?[{...e,...run}]:[];
+  if(e.level!==actorLevel)return [];
+  const a=e.tail,b=e.position,d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z),n=Math.max(1,Math.min(48,Math.ceil(d/.35)));let head=null,tail=null;
+  for(let i=n;i>=0;i--){const t=i/n,q={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};const p=i===n&&e.flightFinished?exposed(q,e.level):visible(q,e.level)?q:null;
+   if(p){head??=p;tail=p;}else if(head)break;}
+  return head?[{...e,position:head,tail}]:[];
  });
  return {effects,impacts};
 }
