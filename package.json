@@ -9,6 +9,7 @@
     "test:browser": "node scripts/browser-smoke.cjs",
     "roadmap": "node scripts/update-roadmap.mjs",
     "start": "node server/index.mjs",
+    "start:demo": "node server/index.mjs --demo-admin",
     "test:sqlite-browser": "node scripts/sqlite-browser.cjs"
   },
   "devDependencies": {

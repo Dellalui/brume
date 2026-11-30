@@ -2,6 +2,10 @@
 
 Les Brumes propose un accueil avec deux profils fictifs : **Alice** et **Bob**, mot de passe **demo**. Il ne s'agit pas de comptes personnels sécurisés. Aucune inscription, adresse email, identité externe ni lien de partage public. Le serveur exige en plus sa clé d'hôte existante (data/access-token ou BRUME_TOKEN).
 
+## Test admin SQLite local
+
+`npm run start:demo` ouvre le serveur de test sur 127.0.0.1:8081 (PORT configurable). Alice/Bob utilisent toujours `demo` comme mot de passe et `admin` comme code serveur. L'accueil préremplit ce code seulement lorsque le serveur indique explicitement son mode de test. Données dans `data/demo-admin/`, séparées du stockage normal. Les clés courtes restent interdites sur le serveur normal. Ce mode est strictement local et refuse les hôtes non locaux et les en-têtes de proxy ; ne pas le publier.
+
 ## Parcours
 
 1. Choisir Alice ou Bob et entrer dans l'atelier. Sur serveur, saisir aussi la clé.

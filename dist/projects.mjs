@@ -5,9 +5,10 @@ import {createProjectAPI,serverProjectMode,readProjectSession,storeProjectSessio
 import {buildCampaignBundle,readCampaignFile} from './campaign-transfer.mjs';
 const $=id=>document.getElementById(id),server=serverProjectMode(),local=server?null:createLocalProjectCatalog(indexedDB);
 let session=readProjectSession(server),projects=[],tab='owned',importing=false,sharedProject=null,busy=false;
-const modeText=server?'Serveur SQLite · profils fictifs derrière la clé du serveur. Le partage donne un accès d’édition, pas une session multijoueur.':'Navigateur autonome · projets enregistrés sur cet appareil. Le partage entre profils est une démonstration locale, pas une transmission Internet.';
+const demoAdmin=server&&!!document.querySelector('meta[name="brume-demo-admin"][content="true"]');
+const modeText=demoAdmin?'SQLite · mode admin de test sur localhost. Données de démonstration séparées. Aucun accès public.':server?'Serveur SQLite · profils fictifs derrière la clé du serveur. Le partage donne un accès d’édition, pas une session multijoueur.':'Navigateur autonome · projets enregistrés sur cet appareil. Le partage entre profils est une démonstration locale, pas une transmission Internet.';
 $('serverKeyField').hidden=!server;$('serverKey').required=server;$('modeDescription').textContent=modeText;$('projectMode').textContent=modeText;
-if(server)try{$('serverKey').value=sessionStorage.getItem('brume-server-access')||'';}catch{}
+if(demoAdmin){$('serverKey').value='admin';$('serverKeyHint').textContent='Code de test : admin. Serveur local uniquement.';}else if(server)try{$('serverKey').value=sessionStorage.getItem('brume-server-access')||'';}catch{}
 function api(){return createProjectAPI({token:session?.token});}
 const message=text=>{$('workspaceStatus').textContent=text||'';};
 function showLogin(){session=null;$('loginPanel').hidden=false;$('projectsPanel').hidden=true;$('demoPassword').value=DEMO_PASSWORD;}

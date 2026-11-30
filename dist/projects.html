@@ -8,7 +8,7 @@
  <form id="loginForm">
  <label for="profile">Profil fictif</label><select id="profile"><option value="alice">Alice</option><option value="bob">Bob</option></select>
  <label for="demoPassword">Mot de passe de démonstration</label><input id="demoPassword" type="password" value="demo" required autocomplete="off">
- <div id="serverKeyField" hidden><label for="serverKey">Clé d'accès de votre serveur</label><input id="serverKey" type="password" autocomplete="off"><p class="small">Fichier data/access-token de l'hôte. La clé n'est pas le mot de passe fictif.</p></div>
+ <div id="serverKeyField" hidden><label for="serverKey">Clé d'accès de votre serveur</label><input id="serverKey" type="password" autocomplete="off"><p id="serverKeyHint" class="small">Fichier data/access-token de l'hôte. La clé n'est pas le mot de passe fictif.</p></div>
  <button type="submit" id="loginButton" class="primary">Entrer dans l'atelier</button></form>
  <p class="small">Profils de test : Alice et Bob. Mot de passe : <code>demo</code>. Aucun compte réel, aucune inscription.</p>
  <p class="small" id="modeDescription"></p><a class="legacy-link" href="./index.html">Ouvrir mon ancienne campagne</a>

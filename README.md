@@ -91,6 +91,14 @@ npm start
 
 Ouvrir http://127.0.0.1:8080/, choisir un profil de démonstration et saisir la clé créée dans `data/access-token`. Créer ou importer un projet. Le serveur stocke le catalogue dans `data/projects/catalog.sqlite` et chaque projet dans `data/projects/<id>/` ; la campagne historique reste dans `data/brume.sqlite` et `data/images/`. Aucun paquet npm d'exécution n'est requis. Variante Docker : `docker compose up -d --build`, puis `docker compose exec brume cat /app/data/access-token` dans un terminal privé. Le volume `brume-data` conserve les données.
 
+### Test SQLite avec le code admin
+
+```bash
+npm run start:demo
+```
+
+Ouvrir http://127.0.0.1:8081/ ; profils Alice/Bob, mot de passe `demo`, code serveur `admin` prérempli. Le mode de test écoute uniquement sur localhost, refuse les requêtes proxifiées et utilise `data/demo-admin/` sans ouvrir la base normale. Ne pas l'utiliser pour des données réelles ou l'exposer à Internet. Le mode `npm start` conserve sa clé forte.
+
 ### Mode autonome (navigateur, toujours disponible)
 
 GitHub Pages et le serveur statique ne possèdent pas de base serveur ; ils conservent IndexedDB. Pour migrer depuis Pages, ouvrir **Cartes → Exporter la campagne (.json)**, puis importer ce fichier dans le mode serveur. L'origine du site change : les données du navigateur ne sont pas directement accessibles entre domaines ou ports.

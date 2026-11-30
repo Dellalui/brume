@@ -21,11 +21,14 @@ async function body(req){
  let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>MAX_CAMPAIGN_BYTES)throw new StorageError(413,'Requête supérieure à 128 Mio');chunks.push(chunk);}
  return assertSafeJSON(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
-export function createBrumeServer({directory,token,dist=root}){
- if(typeof token!=='string'||token.length<24)throw Error('Clé serveur de 24 caractères minimum');
+// Deliberately weak test code, permitted only in an explicitly selected,
+// loopback-only demo instance with its own data directory.
+export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
+ if(demoAdmin?token!=='admin':typeof token!=='string'||token.length<24)throw Error(demoAdmin?'Code de démonstration invalide':'Clé serveur de 24 caractères minimum');
  const store=createSQLiteStorage(directory),projects=createProjectService(directory),publicRoot=realpathSync(dist);
  const server=createServer({requestTimeout:120000,headersTimeout:30000,maxHeaderSize:16384},async(req,res)=>{
   try{
+   if(demoAdmin&&(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host||'')||Object.keys(req.headers).some(k=>k==='forwarded'||k.startsWith('x-forwarded-'))))throw new StorageError(403,'Mode admin de test réservé au localhost, sans proxy');
    const url=new URL(req.url,'http://localhost'),path=url.pathname,method=req.method;
    async function storageRoute(route,getStore,allowImport){
     if(route==='world'&&method==='GET')return json(res,200,getStore().load());
@@ -57,7 +60,7 @@ export function createBrumeServer({directory,token,dist=root}){
    const relative=decodeURIComponent(path.slice(6))||'index.html',file=resolve(publicRoot,relative);
    if(!file.startsWith(publicRoot+sep)||!existsSync(file)||!statSync(file).isFile()||!realpathSync(file).startsWith(publicRoot+sep))return json(res,404,{error:'Ressource inconnue'});
    res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-cache');
-   if(file===join(publicRoot,'index.html')||file===join(publicRoot,'projects.html')){const html=readFileSync(file,'utf8').replace('</head>','<meta name="brume-storage" content="server"></head>');res.setHeader('Cache-Control','no-store');return res.end(method==='HEAD'?undefined:html);}
+   if(file===join(publicRoot,'index.html')||file===join(publicRoot,'projects.html')){const html=readFileSync(file,'utf8').replace('</head>','<meta name="brume-storage" content="server">'+(demoAdmin?'<meta name="brume-demo-admin" content="true">':'')+'</head>');res.setHeader('Cache-Control','no-store');return res.end(method==='HEAD'?undefined:html);}
    if(method==='HEAD')return res.end();
    const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
   }catch(error){const status=error.status||((error instanceof SyntaxError||error.message&&/invalide|interdite|inconnu|complexe|manquante|nécessaire|absente|prise en charge|trop grande/i.test(error.message))?400:500);if(status===500)console.error('Stockage Brume :',error.message);if(!res.headersSent)json(res,status,{error:status===500?'Erreur de stockage serveur':error.message});else res.destroy();}
@@ -66,9 +69,13 @@ export function createBrumeServer({directory,token,dist=root}){
  return server;
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- const directory=resolve(process.env.BRUME_DATA_DIR||'data'),host=process.env.BRUME_HOST||'127.0.0.1',port=Number(process.env.PORT||8080);mkdirSync(directory,{recursive:true,mode:0o700});
- const tokenPath=join(directory,'access-token');let token=process.env.BRUME_TOKEN;
+ const demoAdmin=process.argv.includes('--demo-admin');
+ // Do not honor the production data directory or token in test mode.
+ const directory=demoAdmin?resolve('data','demo-admin'):resolve(process.env.BRUME_DATA_DIR||'data'),host=demoAdmin?'127.0.0.1':process.env.BRUME_HOST||'127.0.0.1',port=Number(process.env.PORT||(demoAdmin?8081:8080));
+ if(demoAdmin&&process.env.BRUME_HOST&&!['127.0.0.1','localhost','::1'].includes(process.env.BRUME_HOST))throw Error('Le mode admin de test ne peut pas être exposé au réseau.');
+ mkdirSync(directory,{recursive:true,mode:0o700});
+ const tokenPath=join(directory,'access-token');let token=demoAdmin?'admin':process.env.BRUME_TOKEN;
  if(!token){try{writeFileSync(tokenPath,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600,flush:true});}catch(error){if(error.code!=='EEXIST')throw error;}token=readFileSync(tokenPath,'utf8').trim();}
- const server=createBrumeServer({directory,token});server.listen(port,host,()=>console.log('Brume SQLite : http://'+host+':'+port+' ; clé : '+(process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
+ const server=createBrumeServer({directory,token,demoAdmin});server.listen(port,host,()=>console.log('Brume SQLite'+(demoAdmin?' [DÉMO ADMIN LOCALE]':'')+' : http://'+host+':'+server.address().port+' ; clé : '+(demoAdmin?'admin (test uniquement)':process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
 }
