@@ -17,7 +17,7 @@ export function buildReliefWorkerResult(payload){
  const region=chunks?{cell:(x,y)=>chunks.has(Math.floor(x/16)+','+Math.floor(y/16))}:null;
  const images=new Map(imageIds.map(id=>[id,true])),groupsById=new Map(map.groups.map(g=>[g.id,g])),results=[],transfer=[];
  for(const task of tasks){
-  const occ={hiddenObjects:new Set(task.hiddenObjects),hiddenVoxels:new Set(task.hiddenVoxels),fullUnits:new Set(task.fullUnits)};
+  const occ={hiddenObjects:new Set(task.hiddenObjects),hiddenVoxels:new Set(task.hiddenVoxels),fullUnits:new Set(task.fullUnits),cutoutUnits:new Set(task.cutoutUnits)};
   const entry=buildReliefSector(task.src,{map,occ,region,origin,size,cut,slice,mode,large,greedy,images,groupsById});
   for(const plan of entry.plans)transfer.push(pack(plan));
   results.push({key:task.key,entry});

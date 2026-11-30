@@ -64,7 +64,7 @@ export function greedyTreeFaces(cells,step=.5,{compareAxes=true,binary=true}={})
  const planes=new Map();
  for(const c of cells.values())for(let a=0;a<3;a++)for(const sign of [-1,1]){
   const p=[c.x,c.y,c.z],n=p.slice();n[a]+=sign;
-  if(cells.has(key(...n)))continue;
+  const neighbor=cells.get(key(...n));if(neighbor&&!(c.m===0&&neighbor.m===1))continue;
   const u=(a+1)%3,v=(a+2)%3,plane=p[a]+(sign>0?1:0),id=[a,sign,plane,c.m].join(',');
   if(!planes.has(id))planes.set(id,new Set());planes.get(id).add(p[u]+','+p[v]);
  }

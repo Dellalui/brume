@@ -1,3 +1,4 @@
+import {isVoxelFoliage} from './voxel-foliage-texture.mjs';
 // Face order follows Three.BoxGeometry: +X,-X,+Y,-Y,+Z,-Z in
 // render coordinates (world x, height z, world y).
 const FACE_DIRS=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]];
@@ -38,7 +39,7 @@ export function mergeReliefFaces(cells,face){
  return out;
 }
 const planCost=p=>p.cells.length*(p.face===null?12:2);
-export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false,vertical=false){
+export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false,vertical=false,cutoutUnits=new Set()){
  const out=[];
  for(const [kind,cells] of groups){
   const bins=new Map(),split=chunked||cells.length>=96;
@@ -48,11 +49,11 @@ export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=
   }
   for(const [chunk,list]of bins){
    const prefix=kind+'|'+chunk+'|'+(cutaway?'cut':'solid');
-   const solid=opaque(kind);
+   const solid=opaque(kind),cutout=isVoxelFoliage(kind),covered=k=>fullUnits.has(k)||cutout&&cutoutUnits.has(k);
    const mask=b=>{
     if(cutaway||!solid||!unit(b))return 63;
     let m=0;
-    for(let i=0;i<6;i++){const [dx,dy,dz]=FACE_DIRS[i];if(!fullUnits.has((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))m|=1<<i}
+    for(let i=0;i<6;i++){const [dx,dy,dz]=FACE_DIRS[i];if(!covered((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))m|=1<<i}
     return m;
    };
    const masks=list.map(mask),classic=[];
@@ -73,7 +74,7 @@ export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=
  return out;
 }
 // Independently reusable 16^3 plans; include dependencies across slab boundaries.
-export function reliefSlabPlans(groups,fullUnits,cutaway,opaque,greedy,previous=new Map()){
+export function reliefSlabPlans(groups,fullUnits,cutaway,opaque,greedy,previous=new Map(),cutoutUnits=new Set()){
  const bins=new Map(),slabs=new Map(),plans=[];let builds=0,hits=0;
  for(const [kind,cells]of groups)for(const b of cells){
   const k=Math.floor((b.x+.5)/16)+','+Math.floor((b.y+.5)/16)+','+Math.floor(b.z/16);
@@ -81,10 +82,10 @@ export function reliefSlabPlans(groups,fullUnits,cutaway,opaque,greedy,previous=
   const g=bins.get(k);if(!g.has(kind))g.set(kind,[]);g.get(kind).push(b);
  }
  for(const [k,g]of bins){
-  const sig=JSON.stringify([cutaway,greedy,[...g].map(([kind,cells])=>[kind,reliefSignature(cells),!cutaway&&opaque(kind)?cells.map(b=>unit(b)?FACE_DIRS.reduce((m,[dx,dy,dz],i)=>m|(Number(fullUnits.has((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))<<i),0):0):null])]);
+  const sig=JSON.stringify([cutaway,greedy,[...g].map(([kind,cells])=>[kind,reliefSignature(cells),!cutaway&&opaque(kind)?cells.map(b=>unit(b)?FACE_DIRS.reduce((m,[dx,dy,dz],i)=>m|(Number(fullUnits.has((b.x+dx)+','+(b.y+dy)+','+(b.z+dz))||isVoxelFoliage(kind)&&cutoutUnits.has((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))<<i),0):0):null])]);
   let entry=previous.get(k);
   if(entry?.signature===sig)hits++;
-  else{entry={signature:sig,plans:reliefPlan(g,fullUnits,cutaway,opaque,true,greedy,true).map(plan=>({...plan,signature:reliefSignature(plan.cells)}))};builds++;}
+  else{entry={signature:sig,plans:reliefPlan(g,fullUnits,cutaway,opaque,true,greedy,true,cutoutUnits).map(plan=>({...plan,signature:reliefSignature(plan.cells)}))};builds++;}
   slabs.set(k,entry);plans.push(...entry.plans);
  }
  return {plans,slabs,builds,hits};

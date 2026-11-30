@@ -2,6 +2,7 @@ import {structuralBuildRevision} from './stream-revisions.mjs';
 import {maxBlockHeight} from './vertical-limits.mjs';
 import * as W from './world.mjs';
 import {hasBlockForm} from './block-forms.mjs';
+import {isVoxelFoliage} from './voxel-foliage-texture.mjs';
 const EPS=1e-6,BUCKET=4;
 const key=(x,y,z)=>`${x},${y},${z}`;
 // Conservative face coverage: partial seams, glass and rotated pieces never hide neighbours.
@@ -27,13 +28,13 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
  };
  for(const [column,entries]of columns){
   const [x,y]=column.split(',').map(Number);if(region&&!region.cell(x,y)||!W.activeCell(map,x,y))continue;
-  for(const [base,kind]of Object.entries(entries)){const z=+base,h=W.blockSize(map,x,y,z),id=key(x,y,z),def=W.BLOCKS[kind];if(!def||z>=slice||groups.get(map.blockGroups?.[id])?.visible===false)continue;add({id,voxel:true,min:[x,y,z],max:[x+1,y+1,z+h],opaque:def.opaque&&def.opacity===1,canHide:true})}
+  for(const [base,kind]of Object.entries(entries)){const z=+base,h=W.blockSize(map,x,y,z),id=key(x,y,z),def=W.BLOCKS[kind];if(!def||z>=slice||groups.get(map.blockGroups?.[id])?.visible===false)continue;add({id,voxel:true,min:[x,y,z],max:[x+1,y+1,z+h],opaque:def.opaque&&def.opacity===1,cutout:isVoxelFoliage(kind),canHide:true})}
  }
  for(const o of objects){
   if(o.type!=='block'||hasBlockForm(o)||o.visible===false||groups.get(o.group)?.visible===false||mode!=='mj'&&o.secret||region&&!region.object(o))continue;
   const turn=(o.facing||0)/(Math.PI/2);if(Math.abs(turn-Math.round(turn))>EPS)continue;
   const b=W.bounds(o),z=W.elevation(o,map),def=W.BLOCKS[o.material||'stone'];if(z>=slice)continue;
-  add({id:o.id,min:[b.x,b.y,z],max:[b.x+b.w,b.y+b.h,z+o.height],opaque:!!def?.opaque&&def.opacity===1&&(o.opacity??1)===1&&!o.imageId,canHide:!o.effect?.kind&&!o.aura?.enabled});
+  add({id:o.id,min:[b.x,b.y,z],max:[b.x+b.w,b.y+b.h,z+o.height],opaque:!!def?.opaque&&def.opacity===1&&(o.opacity??1)===1&&!o.imageId,cutout:isVoxelFoliage(o.material),canHide:!o.effect?.kind&&!o.aura?.enabled});
  }
  const detach=(map,k,b)=>{const list=map.get(k);if(!list)return;const i=list.indexOf(b);if(i>=0)list.splice(i,1);if(!list.length)map.delete(k)};
  // Full cubes need only unit membership when there are no partial targets.
@@ -49,7 +50,7 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
  function hidden(box,active,hasUnit){
   if(!box.canHide)return false;
   for(let axis=0;axis<3;axis++)for(let side=0;side<2;side++){
-   if(box.unit){const n=[...box.unit];n[axis]+=side?1:-1;if(hasUnit(key(...n)))continue;if(!partialGrid.size)return false}
+   if(box.unit){const n=[...box.unit];n[axis]+=side?1:-1;if(hasUnit(key(...n),box.cutout))continue;if(!partialGrid.size)return false}
    const u=(axis+1)%3,v=(axis+2)%3,candidates=box.unit?partialGrid:grid;
    const min=[...box.min],max=[...box.max],at=side?box.max[axis]:box.min[axis];min[axis]=at-EPS;max[axis]=at+EPS;
    const found=new Set(),rects=[];
@@ -57,7 +58,7 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
     for(let y=Math.floor(min[1]/BUCKET);y<=Math.floor(max[1]/BUCKET);y++)
      for(let z=Math.floor(min[2]/BUCKET);z<=Math.floor(max[2]/BUCKET);z++)
       for(const b of candidates.get(key(x,y,z))||[]){
-       if(b===box||found.has(b)||!active(b)||b.min[axis]>at+EPS||b.max[axis]<at-EPS||!(side?b.max[axis]>at+EPS:b.min[axis]<at-EPS))continue;
+       if(b===box||found.has(b)||!active(b)||b.cutout&&!box.cutout||b.min[axis]>at+EPS||b.max[axis]<at-EPS||!(side?b.max[axis]>at+EPS:b.min[axis]<at-EPS))continue;
        if(b.max[u]<=box.min[u]+EPS||b.min[u]>=box.max[u]-EPS||b.max[v]<=box.min[v]+EPS||b.min[v]>=box.max[v]-EPS)continue;
        found.add(b);rects.push([b.min[u],b.max[u],b.min[v],b.max[v]]);
       }
@@ -102,9 +103,10 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
 }
 // Reference implementation for callers and exact-parity tests.
 export function buildBlockOcclusion(map,options={}){
- const index=prepareBlockOcclusion(map,options),fullUnits=new Set(index.unitOwners.keys()),hiddenObjects=new Set(),hiddenVoxels=new Set();
- for(const box of index.boxes)if(index.hidden(box,()=>true,k=>fullUnits.has(k)))(box.voxel?hiddenVoxels:hiddenObjects).add(box.id);
- return {hiddenObjects,hiddenVoxels,fullUnits,candidates:index.boxes.length};
+ const index=prepareBlockOcclusion(map,options),fullUnits=new Set(),cutoutUnits=new Set(),hiddenObjects=new Set(),hiddenVoxels=new Set();
+ for(const [k,owners] of index.unitOwners)for(const b of owners)(b.cutout?cutoutUnits:fullUnits).add(k);
+ for(const box of index.boxes)if(index.hidden(box,()=>true,(k,cutout)=>fullUnits.has(k)||cutout&&cutoutUnits.has(k)))(box.voxel?hiddenVoxels:hiddenObjects).add(box.id);
+ return {hiddenObjects,hiddenVoxels,fullUnits,cutoutUnits,candidates:index.boxes.length};
 }
 function forSectors(x0,y0,x1,y1,fn){
  for(let y=Math.floor(y0/SECTOR);y<=Math.floor(y1/SECTOR);y++)for(let x=Math.floor(x0/SECTOR);x<=Math.floor(x1/SECTOR);x++)fn(x+','+y);
@@ -144,19 +146,19 @@ export function createChunkOcclusionCache(){
  }
  function collect(map,{region=null,objects=map.objects,slice=maxBlockHeight(map),mode='mj',epoch=0}={}){
   const s=prepare(map,slice,mode,epoch,map.terrainGenerator?.treeMode==='blocks'&&region?.chunks?region.chunks:null),activeObjects=new Set(objects.map(o=>o.id)),activeVoxel=k=>!region||region.chunks.has(k),active=b=>b.voxel?activeVoxel(b.sector):activeObjects.has(b.id);
-  const hasUnit=k=>s.index.unitOwners.get(k)?.some(active)??false;
+  const hasUnit=(k,cutout)=>s.index.unitOwners.get(k)?.some(b=>(cutout||!b.cutout)&&active(b))??false;
   const wanted=region?new Set(region.chunks):new Set(s.groups.keys());
   for(const id of activeObjects){const b=s.placedById.get(id);if(b)wanted.add(b.sector)}
-  const hiddenObjects=new Set(),hiddenVoxels=new Set(),fullUnits=new Set();let candidates=0;activeSectors=new Map();
+  const hiddenObjects=new Set(),hiddenVoxels=new Set(),fullUnits=new Set(),cutoutUnits=new Set();let candidates=0;activeSectors=new Map();
   for(const id of wanted){
    const g=s.groups.get(id);if(!g)continue;
    const signature=g.voxelDeps.map(k=>activeVoxel(k)?'1':'0').join('')+'|'+g.placedDeps.map(b=>active(b)?'1':'0').join('');
    let result=g.variants.get(signature);
    if(result){chunkHits++;g.variants.delete(signature);g.variants.set(signature,result)}
    else{
-    chunkBuilds++;result={hiddenObjects:[],hiddenVoxels:[],fullUnits:[],candidates:0};
+    chunkBuilds++;result={hiddenObjects:[],hiddenVoxels:[],fullUnits:[],cutoutUnits:[],candidates:0};
     for(const box of g.boxes)if(active(box)){
-     result.candidates++;if(box.unitKey!==undefined)result.fullUnits.push(box.unitKey);
+     result.candidates++;if(box.unitKey!==undefined)(box.cutout?result.cutoutUnits:result.fullUnits).push(box.unitKey);
      if(s.index.hidden(box,active,hasUnit))(box.voxel?result.hiddenVoxels:result.hiddenObjects).push(box.id);
     }
     g.variants.set(signature,result);
@@ -164,10 +166,11 @@ export function createChunkOcclusionCache(){
    }
    activeSectors.set(id,result);candidates+=result.candidates;
    for(const k of result.fullUnits)fullUnits.add(k);
+   for(const k of result.cutoutUnits)cutoutUnits.add(k);
    for(const k of result.hiddenObjects)hiddenObjects.add(k);
    for(const k of result.hiddenVoxels)hiddenVoxels.add(k);
   }
-  return {hiddenObjects,hiddenVoxels,fullUnits,candidates};
+  return {hiddenObjects,hiddenVoxels,fullUnits,cutoutUnits,candidates};
  }
  // Only the explicit destructive-impact transaction can use this fast
  // path. Other editing, undo, group changes and dynamic-elevation placed
@@ -208,7 +211,7 @@ export function createChunkOcclusionCache(){
    for(const col of columns){const [x,y]=col.split(',').map(Number),sk=sector(x,y);if(!scanned.has(sk)){scanned.add(sk);for(const b of s.groups.get(sk)?.boxes||[])if(b.voxel)append(oldColumns,b.min[0]+','+b.min[1],b);}}
    const final=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns].map(k=>[k,map.blocks[k]||{}]),objects:[]}).boxes,old=new Map();
    for(const col of columns)for(const box of oldColumns.get(col)||[])old.set(box.id,box);
-   const same=(a,b)=>a&&a.opaque===b.opaque&&a.canHide===b.canHide&&a.min.every((v,i)=>v===b.min[i]&&a.max[i]===b.max[i]);
+   const same=(a,b)=>a&&a.opaque===b.opaque&&a.cutout===b.cutout&&a.canHide===b.canHide&&a.min.every((v,i)=>v===b.min[i]&&a.max[i]===b.max[i]);
    for(const box of final)if(same(old.get(box.id),box))old.delete(box.id);else additions.push(box);
    eraseIds=[...old.keys()];
    if(additions.some(b=>!s.index.canInsert(b))){s.index.enableGrid();gridPromotions++;}

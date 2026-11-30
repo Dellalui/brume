@@ -209,11 +209,7 @@ function shaderMapBody(spec){
  else brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural,brumesUVTile);
 `;
  }else body+='brumesColor=brumesSurfaceSample(map,brumesUV,brumesSurfaceNatural,brumesUVTile);\n';
- if(spec.endGrain)body+=`
- float brumesRadius=length(${spec.projection==='uv'?'brumesSurfaceUv':'brumesSurfaceRelative.xz'}+vec2(0.07,-0.05));
- float brumesRing=0.5+0.5*sin(brumesRadius*91.0+sin(brumesSurfaceRelative.x*18.0)*0.7);
- brumesColor.rgb*=mix(0.66,1.1,smoothstep(0.08,0.38,brumesRing));
-`;
+
  if(spec.birch)body+=`
  vec2 brumesBirchGrid=vec2(brumesUV.x*6.0,brumesUV.y*23.0);
  uint brumesBirchHash=brumesSurfaceHash(ivec2(floor(brumesBirchGrid))+brumesUVTile*ivec2(6,23));
@@ -235,6 +231,27 @@ function shaderMapBody(spec){
  body+=`
  vec3 brumesAlbedo=brumesDetailMode>0.5?vec3(brumesDetail(brumesColor.rgb)):brumesColor.rgb;
 `;
+ // End grain must modulate the final albedo, not the compressed photograph
+ // detail. One unit of world-aligned wood gets its own pith and rings,
+ // including on greedy sector quads. Derivatives of the unwrapped coordinate
+ // suppress subpixel rings at distance without a hard LOD boundary.
+ if(spec.endGrain)body+=`
+ vec2 brumesGrainCoord=${spec.projection==='uv'?'brumesSurfaceUv':'brumesSurfacePosition.xz'};
+ vec2 brumesGrainCell=${spec.projection==='uv'?'vec2(0.0)':'floor(brumesGrainCoord)+brumesSurfaceOrigin.xz'};
+ uint brumesGrainSeed=brumesSurfaceHash(ivec2(brumesGrainCell));
+ vec2 brumesGrainPoint=${spec.projection==='uv'?'brumesGrainCoord-0.5':'fract(brumesGrainCoord)-0.5'};
+ brumesGrainPoint-=vec2(float(brumesGrainSeed&255u),float((brumesGrainSeed>>8u)&255u))/255.0*0.14-0.07;
+ float brumesGrainRadius=length(brumesGrainPoint*vec2(1.0,1.13));
+ float brumesGrainWave=brumesGrainRadius*78.0+0.65*sin(brumesGrainPoint.x*18.0)+0.4*sin(brumesGrainPoint.y*24.0);
+ float brumesGrainWidth=max(length(dFdx(brumesGrainCoord)),length(dFdy(brumesGrainCoord)));
+ float brumesGrainDetail=1.0-smoothstep(0.022,0.085,brumesGrainWidth);
+ float brumesGrainRing=smoothstep(-0.3,0.6,sin(brumesGrainWave));
+ float brumesGrainBark=smoothstep(0.43,0.5,max(abs(brumesGrainPoint.x),abs(brumesGrainPoint.y)));
+ float brumesGrainPith=1.0-smoothstep(0.025,0.065,brumesGrainRadius);
+ vec3 brumesGrainTone=mix(vec3(0.48,0.39,0.28),vec3(1.36,1.25,1.05),brumesGrainRing);
+ brumesGrainTone=mix(brumesGrainTone,vec3(0.40,0.30,0.20),max(brumesGrainBark*0.86,brumesGrainPith*0.65));
+ brumesAlbedo*=mix(vec3(0.96),brumesGrainTone,brumesGrainDetail);
+ `;
  if(spec.ore)body+='brumesAlbedo=mix(brumesAlbedo,brumesOreAccent*1.35,brumesOreMask*0.8);\n';
  if(spec.grassCap)body+=`
  // Integer cycles per 100 units make the edge pattern invariant when
@@ -393,7 +410,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.wallCover,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'')+(spec.farTexture?'|far-mip-bias-v1':'')+(spec.treeTextureLOD?'|tree-texture-footprint-v1':'');
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.endGrain?'|end-grain-v2':'')+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'')+(spec.farTexture?'|far-mip-bias-v1':'')+(spec.treeTextureLOD?'|tree-texture-footprint-v1':'');
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,wallCover:spec.wallCover,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;

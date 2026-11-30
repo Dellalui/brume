@@ -17,7 +17,7 @@ function reference(blocks){
  const cells=new Map(),faces=[];
  for(const b of blocks)for(let j=0;j<b.height*2;j++)cells.set([b.x,b.y,b.z*2+j].join(','),b.material);
  const dirs=[[-1,0,0],[1,0,0],[0,-1,0],[0,1,0],[0,0,-1],[0,0,1]];
- for(const [k,m]of cells){const [x,y,z]=k.split(',').map(Number);for(let dir=0;dir<6;dir++){const [dx,dy,dz]=dirs[dir];if(!cells.has([x+dx,y+dy,z+dz].join(',')))faces.push([m,dir,x+Math.max(0,dx),y+Math.max(0,dy),z+Math.max(0,dz)].join(','));}}
+ for(const [k,m]of cells){const [x,y,z]=k.split(',').map(Number);for(let dir=0;dir<6;dir++){const [dx,dy,dz]=dirs[dir];const neighbor=cells.get([x+dx,y+dy,z+dz].join(',')),cutout=k=>['treeleaves','darktreeleaves'].includes(k);if(!neighbor||cutout(neighbor)&&!cutout(m))faces.push([m,dir,x+Math.max(0,dx),y+Math.max(0,dy),z+Math.max(0,dz)].join(','));}}
  return faces.sort();
 }
 const plans=packVoxelSectors([],()=>null,b,{size:32});assert.deepEqual(coverage(plans),reference(b));

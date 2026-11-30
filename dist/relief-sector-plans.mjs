@@ -34,8 +34,8 @@ export function buildReliefSector(src,args){
     add(cells,o.material||'stone',{id:o.id,object:o,x:o.x+o.w/2-.5,y:o.y+o.d/2-.5,z,h:o.height,w:o.w,d:o.d,angle:o.facing||0});
    }
    const solid=new Map([...cells].filter(([kind])=>!special.has(kind)));
-   const vertical=large&&hasTallTerrain(map)?reliefSlabPlans(solid,occ.fullUnits||new Set(),cut,opaque,greedy,src.previousSlabs):null;
-   const plans=vertical?.plans??(large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null);
+   const vertical=large&&hasTallTerrain(map)?reliefSlabPlans(solid,occ.fullUnits||new Set(),cut,opaque,greedy,src.previousSlabs,occ.cutoutUnits):null;
+   const plans=vertical?.plans??(large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy,false,occ.cutoutUnits).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null);
  return {cells,earth,plans,slabs:vertical?.slabs,slabBuilds:vertical?.builds||0,slabHits:vertical?.hits||0};
 }
 // Retain the actual CPU face plans, not just the GPU instance buffers.
@@ -110,7 +110,7 @@ export function createReliefSectorPlans(){
    for(const list of all.values()){
     const voxels=list.filter(c=>c.id===undefined),placed=list.filter(c=>c.id!==undefined).sort((a,b)=>objectOrder.get(a.id)-objectOrder.get(b.id));list.splice(0,list.length,...voxels,...placed);
    }
-   for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false,greedy))plans.push({...plan,signature:reliefSignature(plan.cells)});
+   for(const plan of reliefPlan(all,occ.fullUnits||new Set(),cut,opaque,false,greedy,false,occ.cutoutUnits))plans.push({...plan,signature:reliefSignature(plan.cells)});
   }
   state={map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,specialGroups};
   return {groups:new Map(specialGroups),plans,earth:new Map([...entries].filter(([,e])=>e.earth.length).map(([k,e])=>[k,e.earth]))};
@@ -135,11 +135,11 @@ export function createReliefSectorPlans(){
     for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const id=(x+dx)+','+(y+dy);if(map.ground?.[id]!==undefined)snapshot.ground[id]=map.ground[id]}
    }
    for(const o of src.objects)if(images.get(o.imageId))imageIds.add(o.imageId);
-   const [cx,cy]=key.split(',').map(Number),fullUnits=[];
-   for(let y=cy-1;y<=cy+1;y++)for(let x=cx-1;x<=cx+1;x++)for(const unit of sectorResults.get(x+','+y)?.fullUnits||EMPTY)fullUnits.push(unit);
+   const [cx,cy]=key.split(',').map(Number),fullUnits=[],cutoutUnits=[];
+   for(let y=cy-1;y<=cy+1;y++)for(let x=cx-1;x<=cx+1;x++){const result=sectorResults.get(x+','+y);for(const unit of result?.fullUnits||EMPTY)fullUnits.push(unit);for(const unit of result?.cutoutUnits||EMPTY)cutoutUnits.push(unit);}
    // Retained plans stay on the main thread; never clone old matrices.
    const {previousSlabs,...workerSource}=src;
-   tasks.push({key,src:workerSource,fullUnits,hiddenVoxels:sectorResults.get(key)?.hiddenVoxels||EMPTY,hiddenObjects:src.objects.filter(o=>occ.hiddenObjects.has(o.id)).map(o=>o.id)});
+   tasks.push({key,src:workerSource,fullUnits,cutoutUnits,hiddenVoxels:sectorResults.get(key)?.hiddenVoxels||EMPTY,hiddenObjects:src.objects.filter(o=>occ.hiddenObjects.has(o.id)).map(o=>o.id)});
   }
   return {map:snapshot,region:region?{chunks:[...region.chunks]}:null,origin,size,cut,slice,mode,large,greedy,imageIds:[...imageIds],tasks};
  }

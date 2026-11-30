@@ -6,11 +6,15 @@ import {packCollisionColumns} from './resident-voxel-collision.mjs';
 import {naturalBlockTreeLayout,naturalBlockTreeTransform} from './voxel-tree.mjs';
 import {treeVariant} from './tree-types.mjs';
 import {treeFoliage} from './tree-foliage.mjs';
+import {isVoxelFoliage} from './voxel-foliage-texture.mjs';
 export const VOXEL_MATERIALS=Object.freeze(['',...Object.keys(BLOCKS)]);
 const materialIds=new Map(VOXEL_MATERIALS.map((k,i)=>[k,i]));
 const leafIds=new Set(['treeleaves','darktreeleaves','leaves','darkleaves'].map(k=>materialIds.get(k)));const leaf=id=>leafIds.has(id);
 export const packedOpaqueKind=kind=>!!BLOCKS[kind]?.opaque&&!BLOCKS[kind].emissive&&!['grass','crystal'].includes(kind);
 const key=(x,y)=>x+','+y,MIN_Z=-320,MAX_Z=640,WIDTH_Z=MAX_Z-MIN_Z;
+const cutoutIds=new Set(VOXEL_MATERIALS.map((kind,id)=>isVoxelFoliage(kind)?id:-1).filter(id=>id>=0));
+// A cutout shell may hide another leaf face, never a solid face behind it.
+const hides=(source,neighbor)=>!cutoutIds.has(neighbor)||cutoutIds.has(source);
 const woodIds=new Set(['oak','pinewood','birchwood'].map(k=>materialIds.get(k)));const role=(id,dir)=>woodIds.has(id)&&dir>=4?(dir===5?'top':'bottom'):'side';
 const blueprintCache=new Map();
 const BLUEPRINT_BUDGET=4*1024*1024;let blueprintBytes=0;
@@ -117,8 +121,8 @@ function buildSector(job,size){
  const tops=new Map(),sides=new Map(),groups=new Map(),empty=[];
  function top(x,y,z,m,dir){const k=[dir,z,m].join(',');let e=tops.get(k);if(!e){e={dir,z,m,rows:new Map()};tops.set(k,e);}e.rows.set(y,(e.rows.get(y)||0n)|(1n<<BigInt(x)));}
  function strip(dir,plane,u,z,end,m){const k=[dir,plane,z,end,m].join(',');let e=sides.get(k);if(!e){e={dir,plane,z,end,m,bits:0n};sides.set(k,e);}e.bits|=1n<<BigInt(u);}
- function visibleIntervals(lo,hi,neighbor,emit){
-  let at=lo;for(let j=0;j<neighbor.length&&at<hi;j+=3){const a=neighbor[j],b=neighbor[j+1];if(b<=at)continue;if(a>=hi)break;if(a>at)emit(at,Math.min(a,hi));at=Math.max(at,b);}
+ function visibleIntervals(lo,hi,neighbor,m,emit){
+  let at=lo;for(let j=0;j<neighbor.length&&at<hi;j+=3){const a=neighbor[j],b=neighbor[j+1];if(b<=at||!hides(m,neighbor[j+2]))continue;if(a>=hi)break;if(a>at)emit(at,Math.min(a,hi));at=Math.max(at,b);}
   if(at<hi)emit(at,hi);
  }
  for(const [i,c]of occupied){
@@ -126,9 +130,9 @@ function buildSector(job,size){
   const neighbors=[occupied.get(i-1)||empty,occupied.get(i+1)||empty,occupied.get(i-side)||empty,occupied.get(i+side)||empty];
   for(let j=0;j<c.length;j+=3){
    const lo=c[j],hi=c[j+1],m=c[j+2];
-   if(j===0||c[j-2]<lo)top(x,y,lo,m,4);
-   if(j+3===c.length||c[j+3]>hi)top(x,y,hi,m,5);
-   for(let dir=0;dir<4;dir++)visibleIntervals(lo,hi,neighbors[dir],(z,end)=>strip(dir,dir<2?x+(dir===1?1:0):y+(dir===3?1:0),dir<2?y:x,z,end,m));
+   if(j===0||c[j-2]<lo||!hides(m,c[j-1]))top(x,y,lo,m,4);
+   if(j+3===c.length||c[j+3]>hi||!hides(m,c[j+5]))top(x,y,hi,m,5);
+   for(let dir=0;dir<4;dir++)visibleIntervals(lo,hi,neighbors[dir],m,(z,end)=>strip(dir,dir<2?x+(dir===1?1:0):y+(dir===3?1:0),dir<2?y:x,z,end,m));
   }
  }
  function emit(x,y,z,dir,w,h,m){
