@@ -1,5 +1,6 @@
 // Experimental voxel tree: one deterministic volume, one greedy surface.
 // Coordinates use the growth graph convention: x/y horizontal, z vertical.
+import {prepareVoxelDirectionalRanges} from './voxel-face-culling.mjs';
 const key=(x,y,z)=>x+','+y+','+z;
 export function voxelTree(graph,clusters,{step=.5,density=.8,seed=0}={}){
  const cells=new Map(),put=(x,y,z,m)=>{const k=key(x,y,z);if(m===0||!cells.has(k))cells.set(k,{x,y,z,m})};
@@ -24,7 +25,7 @@ export function voxelTree(graph,clusters,{step=.5,density=.8,seed=0}={}){
  }
  return cells;
 }
-function partitionFaceMask(source,transpose=false){
+function partitionFaceMaskReference(source,transpose=false){
  const mask=new Set(transpose?[...source].map(k=>k.split(',').reverse().join(',')):source),rects=[];
  const ordered=[...mask].map(k=>k.split(',').map(Number)).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
  for(const [x,y]of ordered){if(!mask.has(x+','+y))continue;let w=1,h=1;while(mask.has((x+w)+','+y))w++;
@@ -34,7 +35,32 @@ function partitionFaceMask(source,transpose=false){
  }
  return rects;
 }
-export function greedyTreeFaces(cells,step=.5,{compareAxes=true}={}){
+// Sparse rows of occupancy bits. Merge a run with subsequent rows using
+// AND and clear the whole rectangle at once. Keep the exact old traversal
+// order and a safe fallback for unusually wide custom trees.
+function partitionFaceMaskBinary(source,transpose=false){
+ const points=[];let minX=Infinity,maxX=-Infinity;
+ for(const k of source){const sep=k.indexOf(','),a=Number(k.slice(0,sep)),b=Number(k.slice(sep+1)),x=transpose?b:a,y=transpose?a:b;points.push([x,y]);minX=Math.min(minX,x);maxX=Math.max(maxX,x);}
+ if(!points.length)return [];
+ if(maxX-minX>4096)return partitionFaceMaskReference(source,transpose);
+ const rows=new Map();
+ for(const [x,y]of points)rows.set(y,(rows.get(y)||0n)|(1n<<BigInt(x-minX)));
+ const result=[];
+ for(const y of [...rows.keys()].sort((a,b)=>a-b)){
+  let row=rows.get(y)||0n;
+  while(row){
+   const shift=(row&-row).toString(2).length-1;let runBits=row>>BigInt(shift),w=0,h=1;
+   while(runBits&1n){w++;runBits>>=1n;}
+   const run=((1n<<BigInt(w))-1n)<<BigInt(shift);
+   while(((rows.get(y+h)||0n)&run)===run)h++;
+   for(let j=0;j<h;j++)rows.set(y+j,(rows.get(y+j)||0n)&~run);
+   const x=minX+shift;result.push(transpose?[y,x,h,w]:[x,y,w,h]);row=rows.get(y)||0n;
+  }
+ }
+ return result;
+}
+export function greedyTreeFaces(cells,step=.5,{compareAxes=true,binary=true}={}){
+ const partitionFaceMask=binary?partitionFaceMaskBinary:partitionFaceMaskReference;
  const planes=new Map();
  for(const c of cells.values())for(let a=0;a<3;a++)for(const sign of [-1,1]){
   const p=[c.x,c.y,c.z],n=p.slice();n[a]+=sign;
@@ -97,8 +123,8 @@ function blockFacesGeometry(T,faces,offsetX=0,offsetY=0){
    if(area>=.5)occluders.push({points:f.points.flatMap(p=>[p[0]-offsetX,p[2],p[1]-offsetY]),normal:[n[0],n[2],n[1]],area});
    index.push(ids[0],ids[2],ids[1],ids[0],ids[3],ids[2]);
   }
-  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);
-  if(index.length){g.computeBoundingBox();g.computeBoundingSphere();}
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Int8BufferAttribute(normal.map(n=>n*127),3,true));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);
+  if(index.length){g.computeBoundingBox();g.computeBoundingSphere();prepareVoxelDirectionalRanges(g);}
   g.userData.voxelOccluders=occluders.sort((a,b)=>b.area-a.area).slice(0,16);
   return g;
  }

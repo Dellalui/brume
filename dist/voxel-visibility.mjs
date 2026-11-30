@@ -36,7 +36,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
   if(e.version!==m.instanceMatrix.version||e.indices.length!==n||indices.some((v,i)=>v!==e.indices[i])){
    for(let i=0;i<n;i++){m.getMatrixAt(indices[i],local);mesh.setMatrixAt(i,local);}mesh.instanceMatrix.needsUpdate=true;e.indices=indices;e.version=m.instanceMatrix.version;stats.voxelVisibilityUploads++;
   }
-  mesh.count=n;mesh.material=m.material;mesh.position.copy(m.position);mesh.quaternion.copy(m.quaternion);mesh.scale.copy(m.scale);mesh.matrix.copy(m.matrix);mesh.matrixAutoUpdate=m.matrixAutoUpdate;mesh.layers.mask=m.layers.mask;mesh.renderOrder=m.renderOrder;mesh.receiveShadow=m.receiveShadow;mesh.onBeforeRender=m.onBeforeRender;
+  mesh.count=n;mesh.material=m.material;mesh.position.copy(m.position);mesh.quaternion.copy(m.quaternion);mesh.scale.copy(m.scale);mesh.matrix.copy(m.matrix);mesh.matrixAutoUpdate=m.matrixAutoUpdate;mesh.layers.mask=m.layers.mask;mesh.renderOrder=m.renderOrder;mesh.receiveShadow=m.receiveShadow;mesh.onBeforeRender=m.onBeforeRender;mesh.onAfterRender=m.onAfterRender;
   active.push(e);m.visible=false;if(n)m.parent.add(mesh);return true;
  }
  function begin(camera,roots,enabled=true){

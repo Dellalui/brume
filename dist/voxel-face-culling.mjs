@@ -31,49 +31,103 @@ export function voxelDirectionalIndex(geometry,mask){
  }
  return out;
 }
-export function createVoxelFaceCulling({maxIndexBytes=8*1024*1024,maxVariants=256}={}){
- const extents=new WeakMap(),variants=new Map(),active=[],inverse=new T.Matrix4(),eye=new T.Vector3(),localEye=new T.Vector3(),pv=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere();
- const lru=new Map(),listeners=new Map();let indexBytes=0,evictions=0;
- function removeVariant(g,mask,v){const by=variants.get(g);by?.delete(mask);if(v!==g){indexBytes-=v.index.array.byteLength;lru.delete(v);v.dispose();evictions++;}if(by&&!by.size){variants.delete(g);const fn=listeners.get(g);if(fn)g.removeEventListener('dispose',fn);listeners.delete(g);}}
- function trim(){while(lru.size&&(lru.size>maxVariants||indexBytes>maxIndexBytes)){const [v,{g,mask}]=lru.entries().next().value;removeVariant(g,mask,v);}}
- const stats={voxelBackfaceTriangles:0,voxelBackfaceMirrorTriangles:0,voxelBackfaceBatches:0,voxelBackfaceMs:0,voxelBackfaceVariants:0};
- function restore(){for(const [m,g]of active)m.geometry=g;active.length=0;}
- function startFrame(){restore();trim();for(const k in stats)stats[k]=0;}
- function variant(g,mask){
-  let byMask=variants.get(g);if(!byMask){byMask=new Map();variants.set(g,byMask);const fn=()=>{for(const [k,v]of [...byMask])removeVariant(g,k,v);};listeners.set(g,fn);g.addEventListener('dispose',fn);}
-  if(byMask.has(mask)){const v=byMask.get(mask);if(v!==g){const e=lru.get(v);lru.delete(v);lru.set(v,e);}return v;}
-  const idx=voxelDirectionalIndex(g,mask);
-  if(!idx||idx.length===g.index.count){byMask.set(mask,g);return g;}
-  const required=idx.length*(g.attributes.position.count>65535?4:2);
-  if(required>maxIndexBytes||maxVariants<1)return g;
-  for(const [old,{g:owner,mask:oldMask}]of lru){if(lru.size<maxVariants&&indexBytes+required<=maxIndexBytes)break;if(active.some(([m])=>m.geometry===old))continue;removeVariant(owner,oldMask,old);}
-  if(lru.size>=maxVariants||indexBytes+required>maxIndexBytes)return g;
-  // Eviction can empty the current owner's mask map. Reattach it before
-  // publishing the new variant, with a fresh owner-dispose listener.
-  if(!variants.has(g)){variants.set(g,byMask);const fn=()=>{for(const [k,v]of [...byMask])removeVariant(g,k,v);};listeners.set(g,fn);g.addEventListener('dispose',fn);}
-  const v=new T.BufferGeometry();for(const [k,a]of Object.entries(g.attributes))v.setAttribute(k,a);
-  v.setIndex(idx);v.boundingBox=g.boundingBox;v.boundingSphere=g.boundingSphere;byMask.set(mask,v);lru.set(v,{g,mask});indexBytes+=v.index.array.byteLength;stats.voxelBackfaceVariants++;
-  return v;
+// A permanent index buffer, partitioned into six direction groups plus an
+// optional unclassified group. One WebGL draw can select a contiguous
+// range: skip only provably back-facing prefix/suffix groups. Hidden groups
+// in the middle remain submitted rather than allocating an index variant.
+const ORDER=[2,0,4,6,5,1,3];
+const plans=new WeakMap(),passes=new WeakMap(),extents=new WeakMap(),installed=new WeakSet(),drawRecords=new WeakMap();
+function vertexDirection(normal,i){
+ const x=normal.getX(i),y=normal.getY(i),z=normal.getZ(i);
+ if(Math.abs(x)>.999&&Math.abs(y)<.001&&Math.abs(z)<.001)return x>0?1:0;
+ if(Math.abs(y)>.999&&Math.abs(x)<.001&&Math.abs(z)<.001)return y>0?3:2;
+ if(Math.abs(z)>.999&&Math.abs(x)<.001&&Math.abs(y)<.001)return z>0?5:4;
+ return 6;
+}
+export function prepareVoxelDirectionalRanges(g){
+ if(plans.has(g))return plans.get(g);
+ if(!g?.index||!g.attributes.normal||g.groups.length||g.index.count%3||g.drawRange.start!==0||g.drawRange.count<g.index.count)return null;
+ const source=g.index.array,normal=g.attributes.normal,counts=new Uint32Array(7),dirs=new Uint8Array(source.length/3);
+ for(let i=0;i<source.length;i+=3){
+  const a=vertexDirection(normal,source[i]),b=vertexDirection(normal,source[i+1]),c=vertexDirection(normal,source[i+2]),d=a===b&&a===c?a:6;
+  dirs[i/3]=d;counts[d]+=3;
  }
- function begin(camera,roots,mirror=false){
-  restore();if(!camera?.isPerspectiveCamera)return;
-  const start=performance.now();
-  try{
-   camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-   for(const root of roots){if(!root.visible)continue;root.updateWorldMatrix(true,false);
-    for(const m of root.children){
-     if(!m.visible||!m.userData.voxelForest||!m.isInstancedMesh||!m.count||m.castShadow||Array.isArray(m.material)||m.material.side!==T.FrontSide||!m.geometry.boundingBox||m.geometry.groups.length||!m.geometry.index||!m.boundingSphere||!m.layers.test(camera.layers))continue;
-     m.updateWorldMatrix(false,false);sphere.copy(m.boundingSphere).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
-     let e=extents.get(m);if(!e||e.version!==m.instanceMatrix.version||e.count!==m.count){e={version:m.instanceMatrix.version,count:m.count,groups:voxelInstanceExtents(m)};extents.set(m,e);}
-     if(!e.groups)continue;
-     inverse.copy(m.matrixWorld).invert();localEye.copy(eye).applyMatrix4(inverse);
-     const g=m.geometry,mask=voxelBackfaceMask(e.groups,localEye,g.boundingBox);if(!mask)continue;
-     const v=variant(g,mask);if(v===g)continue;
-     active.push([m,g]);m.geometry=v;stats[mirror?'voxelBackfaceMirrorTriangles':'voxelBackfaceTriangles']+=(g.index.count-v.index.count)*m.count/3;stats.voxelBackfaceBatches++;
-    }
-   }
-  }catch(error){restore();}
-  finally{stats.voxelBackfaceMs+=performance.now()-start;}
+ const offsets=new Uint32Array(7);let end=0;
+ for(const d of ORDER){offsets[d]=end;end+=counts[d];}
+ const cursor=offsets.slice(),sorted=new source.constructor(source.length);
+ for(let i=0;i<source.length;i+=3){const d=dirs[i/3],j=cursor[d];sorted[j]=source[i];sorted[j+1]=source[i+1];sorted[j+2]=source[i+2];cursor[d]+=3;}
+ // Called at template creation, before any WebGL upload. No camera-driven
+ // setIndex, BufferGeometry creation or GL buffer disposal is needed.
+ g.setIndex(new T.BufferAttribute(sorted,1));
+ const ranges=new Uint32Array(128);
+ for(let mask=0;mask<64;mask++){
+  let first=end,last=0;
+  for(const d of ORDER)if(counts[d]&&(d===6||!(mask&(1<<d)))){first=Math.min(first,offsets[d]);last=Math.max(last,offsets[d]+counts[d]);}
+  ranges[mask*2]=last>first?first:0;ranges[mask*2+1]=Math.max(0,last-first);
  }
- return {startFrame,begin,restore,stats:()=>({...stats,voxelBackfaceIndexBytes:indexBytes,voxelBackfaceCachedVariants:lru.size,voxelBackfaceCacheEvictions:evictions}),dispose(){restore();for(const [g,vs]of [...variants])for(const [mask,v]of [...vs])removeVariant(g,mask,v);}};
+ const plan={ranges,index:g.index,count:source.length};plans.set(g,plan);return plan;
+}
+function cachedExtents(m){
+ const version=m.instanceMatrix.version;
+ let e=extents.get(m);
+ if(!e||e.version!==version||e.count!==m.count){e={version,count:m.count,groups:voxelInstanceExtents(m)};extents.set(m,e);}
+ return e.groups;
+}
+function release(record){
+ if(!record.active)return;
+ record.geometry.setDrawRange(record.start,record.count);
+ record.active=false;record.pass.active.delete(record);record.geometry=null;record.pass=null;
+}
+function selectRange(m,camera,g,material,group){
+ const pass=passes.get(camera);
+ if(!pass||!m.isInstancedMesh||m.castShadow||!m.count||group||!g.boundingBox||material?.side!==T.FrontSide||material.transparent||material.wireframe)return;
+ const plan=plans.get(g);
+ if(!plan||plan.index!==g.index||g.drawRange.start!==0||g.drawRange.count<plan.count)return;
+ const stats=pass.stats;
+ if(pass.workMs>=pass.budgetMs){stats.voxelBackfaceBudgetSkips++;return;}
+ // Tiny batches do not justify a separate CPU test. Never hide a batch
+ // solely because its cost or the per-pass CPU budget is small.
+ if(plan.count*m.count/3<pass.minTriangles)return;
+ const start=pass.clock();
+ try{
+  const groups=cachedExtents(m);if(!groups)return;
+  pass.inverse.copy(m.matrixWorld).invert();pass.localEye.copy(pass.eye).applyMatrix4(pass.inverse);
+  const mask=voxelBackfaceMask(groups,pass.localEye,g.boundingBox),offset=plan.ranges[mask*2],count=plan.ranges[mask*2+1];
+  if(count>=plan.count)return;
+  let record=drawRecords.get(m);if(record?.active)return;
+  if(!record){record={active:false};drawRecords.set(m,record);}
+  Object.assign(record,{geometry:g,start:g.drawRange.start,count:g.drawRange.count,pass,active:true});
+  pass.active.add(record);g.setDrawRange(offset,count);
+  stats[pass.mirror?'voxelBackfaceMirrorTriangles':'voxelBackfaceTriangles']+=(plan.count-count)*m.count/3;stats.voxelBackfaceBatches++;
+ }finally{const ms=pass.clock()-start;pass.workMs+=ms;stats.voxelBackfaceMs+=ms;}
+}
+// Install once, at instance publication. The callbacks use "this" so the
+// visibility compactor can share them without capturing the source mesh.
+// Three invokes onBeforeRender before reading geometry.drawRange; the
+// original callback sees the actual range for profiling. Restore before
+// any later draw, including another instance sharing the same geometry.
+export function installVoxelDirectionalDraw(m){
+ if(installed.has(m))return;installed.add(m);
+ const before=m.onBeforeRender,after=m.onAfterRender;
+ m.onBeforeRender=function(renderer,scene,camera,g,material,group){
+  selectRange(this,camera,g,material,group);
+  before?.call(this,renderer,scene,camera,g,material,group);
+ };
+ m.onAfterRender=function(renderer,scene,camera,g,material,group){
+  const r=drawRecords.get(this);if(r?.active&&r.geometry===g)release(r);
+  after?.call(this,renderer,scene,camera,g,material,group);
+ };
+}
+export function createVoxelFaceCulling({clock=()=>performance.now(),budgetMs=2,minTriangles=512}={}){
+ let camera=null,pass=null;
+ const stats={voxelBackfaceTriangles:0,voxelBackfaceMirrorTriangles:0,voxelBackfaceBatches:0,voxelBackfaceMs:0,voxelBackfaceVariants:0,voxelBackfaceBudgetSkips:0};
+ const eye=new T.Vector3(),inverse=new T.Matrix4(),localEye=new T.Vector3(),active=new Set();
+ function restore(){if(pass){for(const r of active)release(r);if(passes.get(camera)===pass)passes.delete(camera);}camera=null;pass=null;}
+ function startFrame(){restore();for(const k in stats)stats[k]=0;}
+ function begin(next,roots,mirror=false){
+  restore();if(!next?.isPerspectiveCamera||budgetMs<=0)return;
+  next.updateMatrixWorld();eye.setFromMatrixPosition(next.matrixWorld);camera=next;
+  pass={stats,active,eye,inverse,localEye,clock,budgetMs,minTriangles,workMs:0,mirror};passes.set(camera,pass);
+ }
+ return {startFrame,begin,restore,stats:()=>({...stats,voxelBackfaceIndexBytes:0,voxelBackfaceCachedVariants:0,voxelBackfaceCacheEvictions:0}),dispose:restore};
 }

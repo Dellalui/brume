@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {geometryBufferBytes} from './voxel-memory.mjs';
+import {installVoxelDirectionalDraw} from './voxel-face-culling.mjs';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
 import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
@@ -469,7 +470,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     m.count=next.length;
     if(last>=0){m.instanceMatrix.addUpdateRange?.(first*16,(last-first+1)*16);m.instanceMatrix.needsUpdate=true;}
     if(fresh){
-     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.userData.forestCluster=batchKey;m.userData.voxelForest=!!template.recipe.blocks;m.raycast=()=>{};m.onBeforeRender=countCameraDraw;
+     m.position.set(anchor.x,0,anchor.y);m.receiveShadow=true;m.castShadow=casts;m.userData.biomeVegetation=true;m.userData.biomeVegetationPart=part;m.userData.biomeVegetationLOD=template.level;m.userData.forestCluster=batchKey;m.userData.voxelForest=!!template.recipe.blocks;m.raycast=()=>{};m.onBeforeRender=countCameraDraw;if(template.recipe.blocks)installVoxelDirectionalDraw(m);
      if(part==='foliage'){m.customDepthMaterial=template.leaf.depth;m.customDistanceMaterial=template.leaf.distance;}
      parent.add(m);meshes.push(m);
     }
