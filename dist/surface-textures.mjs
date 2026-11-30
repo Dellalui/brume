@@ -31,7 +31,7 @@ const MATERIAL_ASSET={
  basalt:'stone',infernal:'stone',ash:'dirt',magma:'lava',obsidian:'marble',soul:'sand',hellbrick:'brick',glowstone:'stone'
 };
 
-const COLORED=new Set(['clay','mud','granite','slate','coal','iron','copper','gold','crystal','birchwood','darkplanks','paleplanks','stonebrick','tile','white','red','blue','purple','mossbrick','darkleaves','darktreeleaves','hay','cactus','glass','water','basalt','infernal','ash','obsidian','soul','hellbrick','glowstone']);
+const COLORED=new Set(['clay','mud','granite','slate','coal','iron','copper','gold','crystal','birchwood','darkplanks','paleplanks','stonebrick','tile','white','red','blue','purple','mossbrick','darkleaves','treeleaves','darktreeleaves','hay','cactus','glass','water','basalt','infernal','ash','obsidian','soul','hellbrick','glowstone']);
 const ORES=new Set(['coal','iron','copper','gold','crystal','glowstone']);
 
 /** A palette entry is also used by inventory thumbnails and material audits. */
@@ -253,7 +253,7 @@ function shaderMapBody(spec){
 }
 
 export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}={}){
- const entries=new Map(),records=new Map(),quality={value:1};let disposed=false;
+ const entries=new Map(),records=new Map(),quality={value:1},treeTextureFootprint={value:1000000};let disposed=false;
  const maxAnisotropy=Math.max(1,Math.min(8,Number(anisotropy)||1));
  const makeCanvas=createCanvas||(()=>globalThis.document?.createElement?.('canvas'));
  function configure(texture,key,state){
@@ -311,7 +311,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
   if(disposed)throw Error('Surface library has been disposed');
   const kind=options.kind||'stone',face=options.face||((options.projection==='ground'||options.terrain)?'ground':'side'),def=surfaceDefinition(kind,face);
   const spec={...def,projection:options.projection||'box',terrain:!!options.terrain,smoothTerrain:!!options.smoothTerrain,farTexture:!!options.farTexture,
-   detailOnly:options.detailOnly??def.detailOnly,grassCap:options.grassCap??def.grassCap};
+   detailOnly:options.detailOnly??def.detailOnly,grassCap:options.grassCap??def.grassCap,treeTextureLOD:['oak','pinewood','birchwood','leaves','darkleaves','treeleaves','darktreeleaves'].includes(kind)};
   const previous=records.get(material);
   const before=previous?.before||material.onBeforeCompile;
   const originalKey=previous?.originalKey||material.customProgramCacheKey.call(material);
@@ -322,7 +322,7 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
   if(options.detailOnly!==true)material.color.set(def.color);
   const uniforms={
    brumesSurfaceScale:{value:def.scale},brumesSurfaceNatural:{value:def.natural?1:0},brumesSurfaceQuality:quality,
-   brumesSurfaceDetail:{value:spec.detailOnly?1:0},brumesOreAccent:{value:new T.Color(def.ore||'#ffffff')}
+   brumesSurfaceDetail:{value:spec.detailOnly?1:0},brumesTreeTextureFootprint:treeTextureFootprint,brumesOreAccent:{value:new T.Color(def.ore||'#ffffff')}
   };
   if(spec.smoothTerrain){material.userData.terrainWinter={value:0};uniforms.brumesTerrainWinter=material.userData.terrainWinter;}
   if(spec.grassCap)uniforms.brumesGrassTexture={value:texture('grass')};
@@ -349,18 +349,26 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    if(spec.grassCap)fragmentDeclarations+='uniform sampler2D brumesGrassTexture;\n';
    shader.vertexShader=vertexDeclarations+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+vertexBody);
+   if(spec.treeTextureLOD){
+    fragmentDeclarations='uniform float brumesTreeTextureFootprint;\n'+fragmentDeclarations;
+    fragmentDeclarations=fragmentDeclarations.replace('vec4 a=brumesTileSample(image,uv,cell,dx,dy);',`float footprint=max(length(dx),length(dy))*float(textureSize(image,0).x);
+     float blend=smoothstep(brumesTreeTextureFootprint*.5,brumesTreeTextureFootprint,footprint);
+     if(blend>=1.0)return textureGrad(image,uv,dx,dy);
+     vec4 a=brumesTileSample(image,uv,cell,dx,dy);`)
+     .replace('return mix(mix(a,b,w.x),mix(c,d,w.x),w.y);','vec4 detail=mix(mix(a,b,w.x),mix(c,d,w.x),w.y); if(blend<=0.0)return detail; return mix(detail,textureGrad(image,uv,dx,dy),blend);');
+   }
    if(spec.farTexture)fragmentDeclarations=fragmentDeclarations.replace('if(natural<0.5||brumesSurfaceQuality<0.5)return texture2D(image,uv);','return texture2D(image,uv,2.5);');
    shader.fragmentShader=fragmentDeclarations+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
   const shaderFlags=[spec.projection,spec.terrain,spec.grassCap,spec.endGrain,spec.birch,spec.ribbed,!!spec.ore].join(':');
-  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'')+(spec.farTexture?'|far-mip-bias-v1':'');
+  material.customProgramCacheKey=()=>originalKey+'|brumes-surfaces-v3:'+shaderFlags+(spec.terrain?'|natural-sand-v1':'')+(spec.smoothTerrain?'|smooth-material-v1':'')+(spec.farTexture?'|far-mip-bias-v1':'')+(spec.treeTextureLOD?'|tree-texture-footprint-v1':'');
   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:spec.projection,
    terrain:spec.terrain,detailOnly:spec.detailOnly,rotationMode:def.rotationMode};
   material.needsUpdate=true;
   return material;
  }
- return{texture,apply,setQuality(value){quality.value=value==='fast'?0:1},
+ return{texture,apply,setQuality(value){quality.value=value==='fast'?0:1},setTreeTextureQuality(value,enabled=true){treeTextureFootprint.value=enabled?({extreme:3,low:6,normal:12,high:24,max:1000000}[value]??12):1000000},
   stats(){return{textures:entries.size,materials:records.size,loaded:[...entries.values()].filter(e=>e.state==='loaded').length,pending:[...entries.values()].filter(e=>e.state==='loading').length,failed:[...entries.values()].filter(e=>e.state==='error').length};},
   dispose(){if(disposed)return;disposed=true;for(const entry of entries.values()){if(entry.image){entry.image.onload=entry.image.onerror=null;}entry.texture.dispose();}entries.clear();for(const[material,record]of records)material.removeEventListener('dispose',record.release);records.clear();}
  };

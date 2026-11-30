@@ -11,6 +11,6 @@ export function treeBlockPlan(map,tree,{partial=false,scale=1}={}){
 }
 export function placeTreeBlocks(map,tree,options){
  const blocks=treeBlockPlan(map,tree,options);let count=0;
- for(const b of blocks)if(W.setBlock(map,b.x,b.y,b.z,b.material,b.height))count++;
+ for(const b of blocks)if(W.setBlock(map,b.x,b.y,b.z,b.material,b.height)){count++;options?.onPlaced?.(b);}
  return count;
 }

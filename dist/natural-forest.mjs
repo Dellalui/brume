@@ -80,7 +80,7 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
  }
  const jobs=[...wanted.values()].sort((a,b)=>a.dist-b.dist||a.cy-b.cy||a.cx-b.cx);
  if(!jobs.length)return {added:0,changed:false,pending:false};
- let added=0,changed=false,attempted=0,visited=0;const changedChunks=[];
+ let added=0,changed=false,attempted=0,visited=0;const changedChunks=[],addedVoxels=[];
  for(const j of jobs){
   if(attempted>=maxTrees||visited>=maxChunks)break;visited++;
   const sites=candidates(map,j.cx,j.cy).filter(s=>!forestSiteClaimed(map,s.x,s.y));let chunkChanged=false;
@@ -93,7 +93,7 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    const existing=map.objects.find(o=>o.id===id);
    attempted++;
    if(usesBlockTrees(map)){
-    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:s.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,scale:recipe.scale})>0)added++;}}
+    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:s.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,scale:recipe.scale,onPlaced:b=>addedVoxels.push([b.x,b.y,b.z].join(','))})>0)added++;}}
    }else{const tree=existing?null:createNaturalTree(map,s);if(tree){map.objects.push(tree);added++;}}
    claim(map,s);changed=chunkChanged=true;
   }
@@ -102,5 +102,5 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
  }
  if(changed)map.forestRevision=(map.forestRevision||0)+1;
  if(added){map.buildRevision=(map.buildRevision||0)+1;map.forestBuildRevision=(map.forestBuildRevision||0)+1;}
- return {added,changed,changedChunks,pending:jobs.some(j=>map.naturalForest?.[j.key]!==true)};
+ return {added,changed,changedChunks,...(usesBlockTrees(map)?{addedVoxels}:{}),pending:jobs.some(j=>map.naturalForest?.[j.key]!==true)};
 }

@@ -35,8 +35,9 @@ export function greedyTreeFaces(cells,step=.5){
  const faces=[];
  for(const [id,mask] of planes){
   const [a,sign,plane,m]=id.split(',').map(Number),u=(a+1)%3,v=(a+2)%3;
-  while(mask.size){
-   const [x,y]=mask.values().next().value.split(',').map(Number);let w=1,h=1;
+  const ordered=[...mask].map(k=>k.split(',').map(Number)).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+  for(const [x,y] of ordered){
+   if(!mask.has(x+','+y))continue;let w=1,h=1;
    while(mask.has((x+w)+','+y))w++;
    outer:while(true){for(let i=0;i<w;i++)if(!mask.has((x+i)+','+(y+h)))break outer;h++}
    for(let j=0;j<h;j++)for(let i=0;i<w;i++)mask.delete((x+i)+','+(y+j));
@@ -91,6 +92,7 @@ export function blockTreeGeometry(T,graph,clusters,config={},seed=0){
  return {wood:geometry(0),leaves:geometry(1)};
 }
 export const usesBlockTrees=map=>map?.terrainGenerator?.treeMode==='blocks';
+export const treeLeafMaterialKind=config=>config?.foliageColor&&config.foliageColor.toLowerCase()<'#52763a'?'darktreeleaves':'treeleaves';
 
 // World storage accepts integer horizontal cells and half-height vertical
 // slots. Quantize the procedural recipe once into exactly those blocks.
@@ -104,7 +106,7 @@ export function treeWorldBlocks(graph,clusters,config={},seed=0,{x=0,y=0,z=0,ang
  for(const p of [...slots.values()].sort((a,b)=>a.z-b.z||a.x-b.x||a.y-b.y)){
   const id=key(p.x,p.y,p.z);if(used.has(id))continue;
   const next=key(p.x,p.y,p.z+.5),height=slots.get(next)?.m===p.m?1:.5;if(height===1)used.add(next);
-  out.push({...p,height,material:p.m===0?(config.material||'oak'):config.foliageColor&&config.foliageColor.toLowerCase()<'#52763a'?'darktreeleaves':'treeleaves'});
+  out.push({...p,height,material:p.m===0?(config.material||'oak'):treeLeafMaterialKind(config)});
  }
  return out;
 }

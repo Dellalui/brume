@@ -44,11 +44,12 @@ export function naturalWaterOccupancy(map,edit=null){
  // Re-evaluate every solid in those columns, including placed footprints.
  // Unknown edits and dynamic-elevation objects keep the full path.
  const local=old&&edit?.impactOnly&&edit.map===map&&edit.previousBlockRevision===old.blockRevision&&edit.previousStructuralBuildRevision===old.structural&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0)&&edit.previousObjects===old.objects&&old.context===context&&old.blocks===map.blocks&&old.ground===map.ground&&old.generator===map.terrainGenerator&&old.chunks===map.chunks&&old.fixed&&edit.removedTreesOnly&&Array.isArray(edit.changes.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground;
- const dirty=local?new Set([...edit.changes.groundColumns,...[...edit.changes.voxels,...(edit.changes.addedVoxels||[])].map(k=>k.split(',').slice(0,2).join(','))]):null;
+ const voxelPlacement=old&&edit?.manualRemoval&&edit.changes?.voxelPlacement===true&&edit.map===map&&edit.previousBlockRevision===old.blockRevision&&edit.previousBuildRevision===old.buildRevision&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0)&&old.context===context&&old.blocks===map.blocks&&old.ground===map.ground&&old.objects===map.objects&&old.generator===map.terrainGenerator&&old.chunks===map.chunks&&old.fixed&&old.objectCount===map.objects.length;
+ const dirty=(local||voxelPlacement)?new Set([...edit.changes.groundColumns,...[...edit.changes.voxels,...(edit.changes.addedVoxels||[])].map(k=>k.split(',').slice(0,2).join(','))]):null;
  const dirtyCells=dirty?[...dirty].map(k=>k.split(',').map(Number)):null;
  const holes=new Map(),samples=new Map(),visible=new Map((map.groups||[]).map(g=>[g.id,g.visible!==false]));
- if(local||appendOnly)for(const row of old.mask.rows.values())for(const v of row){const k=v.x+','+v.y;if(!dirty?.has(k))holes.set(k,v);}
- if(local){localPatches++;localColumns+=dirty.size;}else if(!appendOnly)fullBuilds++;
+ if(local||voxelPlacement||appendOnly)for(const row of old.mask.rows.values())for(const v of row){const k=v.x+','+v.y;if(!dirty?.has(k))holes.set(k,v);}
+ if(local||voxelPlacement){localPatches++;localColumns+=dirty.size;}else if(!appendOnly)fullBuilds++;
  const check=(x,y,lo,hi,polygon=null)=>{
   if(!W.activeCell(map,x,y))return;
   const key=x+','+y;let g=samples.get(key);

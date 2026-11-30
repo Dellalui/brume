@@ -175,12 +175,13 @@ export function createChunkOcclusionCache(){
  }
  function finishRemoval(map,epoch,token,changes,onDirty,impactOnly=false){
   if(!token||token.state!==state||token.map!==map||!changes)return false;
-  const s=state,excavation=changes.excavation,added=changes.addedVoxels||[];
+  const s=state,excavation=changes.excavation,added=changes.addedVoxels||[],voxelPlacement=changes.voxelPlacement===true;
+  if(voxelPlacement&&(excavation||changes.ground!==0||changes.voxels.length||changes.objects.length||changes.groundColumns?.length||!added.length||new Set(added).size!==added.length))return false;
   // Only the exact single-column manual journal admits mixed changes.
   if(excavation){
    const column=excavation.column;
    if(typeof column!=='string'||changes.ground!==1||changes.groundColumns?.length!==1||changes.groundColumns[0]!==column||!Number.isInteger(excavation.writes)||excavation.writes<0||excavation.writes!==added.length||[...changes.voxels,...added].some(id=>id.split(',').slice(0,2).join(',')!==column))return false;
-  }else if(added.length){
+  }else if(added.length&&!voxelPlacement){
    // Lateral impacts may materialize surviving soil in several columns.
    // Admit only the exact final additions in the declared excavated columns.
    const columns=new Set(changes.groundColumns||[]);
@@ -220,7 +221,7 @@ export function createChunkOcclusionCache(){
     if((oldColumns.get(column)||[]).some(b=>b.min[2]<top-EPS&&b.max[2]>Number(z)+EPS&&!removed.has(b.id)))return false;
    }
    additions=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns],objects:[]}).boxes;
-   if(additions.some(b=>!s.index.canInsert(b)))return false;
+   if(additions.some(b=>!s.index.canInsert(b))){if(!voxelPlacement)return false;s.index.enableGrid();gridPromotions++;}
   }
   const erase=(box,dependents)=>{
    if(!box)return;

@@ -3,7 +3,7 @@
 // repeated species/variants, without baking a forest into duplicate buffers.
 import * as T from './vendor/three.module.min.js';
 import {unifiedTreeGeometry} from './unified-trees.mjs';
-import {blockTreeGeometry} from './voxel-tree.mjs';
+import {blockTreeGeometry,treeLeafMaterialKind} from './voxel-tree.mjs';
 import {treeFoliage,foliageGeometry,foliageMaterial} from './tree-foliage.mjs';
 const triangles=g=>g?.index?g.index.count/3:g?g.attributes.position.count/3:0;
 export function createFullTreeProxies(parent,setupMaterial=null){
@@ -22,7 +22,7 @@ export function createFullTreeProxies(parent,setupMaterial=null){
   }
   const leafKey=JSON.stringify([blocks,o.treeConfig]);
   if(leaf&&!leafMaterials.has(leafKey)){
-   const color=blocks?new T.MeshStandardMaterial({color:o.treeConfig?.foliageColor||'#52763a',roughness:1}):foliageMaterial(T,o.treeConfig);setupMaterial?.(color,blocks?{kind:'leaves',face:'side',projection:'uv'}:undefined);
+   const color=blocks?new T.MeshStandardMaterial({color:o.treeConfig?.foliageColor||'#52763a',roughness:1}):foliageMaterial(T,o.treeConfig);setupMaterial?.(color,blocks?{kind:treeLeafMaterialKind(o.treeConfig),face:'side',projection:'box'}:undefined);
    const depth=new T.MeshDepthMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide,depthPacking:T.RGBADepthPacking});
    const distance=new T.MeshDistanceMaterial({map:color.map,alphaTest:color.alphaTest,side:T.DoubleSide});
    leafMaterials.set(leafKey,{color,depth,distance});
