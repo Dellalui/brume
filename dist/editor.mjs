@@ -2,7 +2,7 @@ import {screenWaterStatusLabel} from './water-screen-reflection.mjs';
 import {FOREST_LOD_LEVELS,normalizePlayerViewDistance,playerViewDistance} from './render-detail.mjs';
 import {createPerformanceTrace} from './performance-trace.mjs';
 import {mountPerformancePanel} from './performance-panel.mjs';
-import {advanceNaturalForest} from './natural-forest.mjs';
+import {advanceNaturalForest,breakNaturalTreeBlock} from './natural-forest.mjs';
 import {naturalBlockResidencyStats} from './natural-block-residency.mjs';
 import {usesBlockTrees} from './voxel-tree.mjs';
 import {placeTreeBlocks} from './tree-block-placement.mjs';
@@ -751,14 +751,14 @@ function creativePreview(e){
  if(['brush','fogbrush'].includes(item?.kind)){let p=creativePoint(),box=CT.brushBox(p,item,false);drawBrush=box?{...box,zone:true}:null;schedule();return}if(['frame','pipette'].includes(item?.kind)){drawBrush=null;schedule();return}
  if(item?.kind==='selection'){if(creativeZone)drawBrush={...creativeZone,zone:true};schedule();return}if(item?.kind==='inspect'){drawBrush=null;schedule();return}
  const now=Date.now();if(e&&now-creativePreviewTime<45)return;creativePreviewTime=now;
- const {x,y}=creativeCoordinates(),reach=world.builder?.reach||12,isTree=item?.kind==='treeType';
+ const {x,y}=creativeCoordinates(),reach=world.builder?.reach||12,isTree=item?.kind==='treeType',breaking=creativeStroke?.button===0;
  // Trees only need the terrain/support hit; never raycast every leaf of
  // nearby trees just to retrieve an unused object id.
- const {point:p,id}=isTree?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach);
- const targetBox=isTree?null:creativeTargetBox(p,id,x,y),point=withFormAim(p,x,y);
+ const {point:p,id}=isTree&&!breaking?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach);
+ const targetBox=isTree&&!breaking?null:creativeTargetBox(p,id,x,y),point=withFormAim(p,x,y);
  // A left-button stroke is destroying, not placing. Avoid collision,
  // geometry and placement validation for a ghost that cannot be used.
- if(creativeStroke?.button===0&&!isTree){drawBrush=targetBox?{target:targetBox}:null;schedule();return;}
+ if(breaking){drawBrush=targetBox?{target:targetBox}:null;schedule();return;}
  const build=()=>{let i=0;const parts=C.placement(item,point,world,()=> 'preview-'+i++);return {parts,error:parts.length?C.placementError(map(),parts):''}};
  const {parts,error}=isTree?treePreviewCache.get(map(),world,item,point,terrainEpoch,build):build();
  if(!parts.length){const had=!!drawBrush;drawBrush=targetBox?{target:targetBox}:null;if(had||drawBrush||!isTree)schedule();return}
@@ -822,6 +822,12 @@ function creativeUse(){
  if(creativeStroke.button===0){
   const id=aim.id||p.objectId||p.placedBlock?.id,o=map().objects.find(o=>o.id===id);
   if(o){if(locked(o)){toast('Cet élément ou son groupe est verrouillé.');return}if(creativeStroke.seen.has(o.id))return;creativeStroke.seen.add(o.id);soundMaterial=o.material||'stone';if(o.type==='block'){supportAreas.push(W.bounds(o));removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[o.id],ground:0,groundColumns:[]}}map().objects=map().objects.filter(t=>t.id!==o.id);if(selection===o.id)selection=null;changed=true}
+  else if(p.naturalTree){const b=p.block,key=b.x+','+b.y+','+b.z;if(creativeStroke.seen.has(key))return;
+   const broken=breakNaturalTreeBlock(map(),p);if(!broken)return;
+   creativeStroke.seen.add(broken.id);supportColumns.add(W.cellKey(broken.block.x,broken.block.y));soundMaterial=broken.material;changed=true;
+   // This is a materialization plus removal, not a removal-only edit.
+   // Leave the incremental proof unset and publish exact live geometry.
+  }
   else if(p.block){const b=p.block,base=W.blockBase(map(),b.x,b.y,b.z);if(base===null)return;const key=b.x+','+b.y+','+base,gid=map().blockGroups?.[key];if(map().groups.find(g=>g.id===gid)?.locked){toast('Ce groupe est verrouillé.');return}if(creativeStroke.seen.has(key))return;creativeStroke.seen.add(key);
    removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[key],objects:[],ground:0,groundColumns:[]};
    supportColumns.add(W.cellKey(b.x,b.y));soundMaterial=W.blockAt(map(),b.x,b.y,base);changed=W.setBlock(map(),b.x,b.y,base,null);if(changed&&map().blockGroups)delete map().blockGroups[key]}else{const b=CT.targetCell(p);if(b&&W.activeCell(map(),b.x,b.y)){const key='ground:'+b.x+','+b.y+','+b.z;if(!creativeStroke.seen.has(key)){creativeStroke.seen.add(key);
@@ -856,7 +862,7 @@ function renderActorFootprint(o){if(!W.character(o))return;let area=document.cre
 function creativeConfig(){const item=heldItem();if(['brush','fogbrush'].includes(item?.kind))return item;world.builder.zoneTool??=CT.defaultToolConfig();return world.builder.zoneTool}
 function syncCreativeSettings(){if(!$('#editMaterial'))return;$('#creativeReach').value=world.builder?.reach||12;const conf=creativeConfig();for(const[id,key]of [['editSize','size'],['editHeight','height'],['editMaterial','material'],['editShape','shape'],['editMask','mask'],['editSeed','seed']])$('#'+id).value=conf[key]??CT.defaultToolConfig()[key];$('#editPatternEnabled').checked=!!conf.patternEnabled;$('#volumeSettings').hidden=!['brush','selection'].includes(heldItem()?.kind);renderCreativePattern();}
 function renderCreativePattern(){const conf=creativeConfig();conf.pattern??=CT.defaultToolConfig().pattern;const root=$('#editPatternRows');if(!root)return;root.replaceChildren();root.hidden=!conf.patternEnabled;for(const [index,row]of conf.pattern.entries()){let wrap=document.createElement('div');wrap.className='edit-pattern-row';let select=document.createElement('select');select.setAttribute('aria-label','Matériau du motif '+(index+1));for(let[id,label]of [['air','Air (retirer)'],...Object.entries(W.BLOCKS).map(([id,b])=>[id,b.name])]){let op=document.createElement('option');op.value=id;op.textContent=label;select.append(op)}select.value=row.material;select.onchange=e=>{row.material=e.target.value;queueSave()};let weight=document.createElement('input');weight.type='number';weight.min=0;weight.max=100;weight.step=1;weight.value=row.weight;weight.setAttribute('aria-label','Pourcentage '+(index+1));weight.onchange=e=>{row.weight=Number(e.target.value);queueSave();renderCreativePattern()};let remove=document.createElement('button');remove.textContent='×';remove.setAttribute('aria-label','Retirer le matériau '+(index+1));remove.onclick=()=>{conf.pattern.splice(index,1);queueSave();renderCreativePattern()};wrap.append(select,weight,remove);root.append(wrap)}const sum=conf.pattern.reduce((s,r)=>s+Number(r.weight||0),0);$('#editPatternTotal').textContent=conf.patternEnabled?'Total : '+sum+' %'+(sum===100?'':' · attendu : 100 %'):'';}
-function sampleCreative(){const p=creativePoint(),id=creativePick(),o=p.placedBlock||map().objects.find(o=>o.id===id),material=o?o.material:p.block?W.blockAt(map(),p.block.x,p.block.y,p.block.z):(p.ground?'grass':null);if(o?.treeConfig&&o.treeGraph){assignSlot(makeTreeItem(o.treeConfig));toast('Type d’arbre équipé');return}if(material){assignSlot({kind:'block',material,w:o?.w||1,d:o?.d||1,h:o?.height||(p.block?W.blockSize(map(),p.block.x,p.block.y,p.block.z):1),yaw:(o?.facing||0)*180/Math.PI,step:1,shape:o?.blockForm||'box',...(['water','lava'].includes(material)?{liquidMode:o?.liquidMode==='volume'?'volume':'source',liquidStyle:normalizeLiquidStyle(material,o?.liquidStyle)}:{})});toast('Matériau équipé : '+W.BLOCKS[material].name)}else if(o){assignSlot({kind:'object',type:o.type,variant:o.variant,yaw:(o.facing||0)*180/Math.PI,step:1});toast('Élément équipé : '+o.name)}}
+function sampleCreative(){const p=creativePoint(),id=creativePick(),o=p.placedBlock||map().objects.find(o=>o.id===id),material=o?o.material:p.material??(p.block?W.blockAt(map(),p.block.x,p.block.y,p.block.z):(p.ground?'grass':null));if(o?.treeConfig&&o.treeGraph){assignSlot(makeTreeItem(o.treeConfig));toast('Type d’arbre équipé');return}if(material){assignSlot({kind:'block',material,w:o?.w||1,d:o?.d||1,h:o?.height||p.blockHeight||(p.block?W.blockSize(map(),p.block.x,p.block.y,p.block.z):1),yaw:(o?.facing||0)*180/Math.PI,step:1,shape:o?.blockForm||'box',...(['water','lava'].includes(material)?{liquidMode:o?.liquidMode==='volume'?'volume':'source',liquidStyle:normalizeLiquidStyle(material,o?.liquidStyle)}:{})});toast('Matériau équipé : '+W.BLOCKS[material].name)}else if(o){assignSlot({kind:'object',type:o.type,variant:o.variant,yaw:(o.facing||0)*180/Math.PI,step:1});toast('Élément équipé : '+o.name)}}
 function useCreativeBrush(p,item,remove){if(![p.x,p.y,p.z].every(Number.isFinite)||!W.activeCell(map(),p.x,p.y))return;let box=CT.brushBox(p,item,remove);if(!box)return;const key=[box.x,box.y,box.z,remove].join(',');if(creativeStroke.seen.has(key))return;creativeStroke.seen.add(key);try{let changed=0;if(item.kind==='fogbrush'){for(let y=box.y;y<box.y+box.d;y++)for(let x=box.x;x<box.x+box.w;x++){if(!W.activeCell(map(),x,y))continue;let k=W.cellKey(x,y),i=map().fog.indexOf(k);if(remove&&i>=0){map().fog.splice(i,1);changed++}else if(!remove&&i<0){map().fog.push(k);changed++}}}else{if(item.operation==='terrain'){box.h=1;box.z=Math.floor(p.z)-(remove?1:0)}let plan=CT.planEdit(map(),box,item,remove);changed=CT.applyEdit(map(),plan);if(plan.skipped)$('#hint').textContent=plan.skipped+' positions protégées.'}if(changed){creativeStroke.changed=true;settleBlockActors();invalidate();creativeAimDirty=true;}}catch(error){toast(error.message)}}
 function creativeZonePlan(remove=false){if(!creativeZone)throw Error('Définissez les coins A et B avec la baguette.');let box={...creativeZone,z:Math.floor(creativeZone.z),h:Math.max(1,Math.ceil(creativeZone.h))};return CT.planEdit(map(),box,world.builder.zoneTool||CT.defaultToolConfig(),remove)}
 function editCreativeZone(apply=false,remove=false){try{const plan=creativeZonePlan(remove);$('#creativeEditReport').textContent=plan.count+' modifications prévues · '+plan.skipped+' éléments / positions protégés.';drawBrush={...plan.box,zone:true};schedule();if(apply&&plan.count){change(()=>{CT.applyEdit(map(),plan);settleBlockActors()});$('#creativeEditReport').textContent='Opération appliquée · Ctrl + Z pour annuler.'}}catch(error){$('#creativeEditReport').textContent=error.message;toast(error.message)}}
@@ -873,7 +879,7 @@ function placeCreativeFrame(p){if(!p.placedBlock){placeSurface(p);return}const n
 function creativeTargetBox(p,id,x,y){
  const o=(id?map().objects.find(o=>o.id===id):null)||p.placedBlock;
  if(o){if(o.type==='tree'){const b=rayTreeBox(o,W.elevation(o,map()),scene.interactionRay(x,y),world.builder?.reach||12);return b?{x:b.x,y:b.y,z:b.baseZ,w:b.w,d:b.d,h:b.height,angle:0}:null}if(W.isSegment(o)){const b=W.bounds(o);return{x:b.x,y:b.y,z:W.elevation(o,map()),w:b.w,d:b.h,h:o.height||1,angle:0}}return{x:o.x,y:o.y,z:W.elevation(o,map()),w:o.w||1,d:o.d||1,h:o.height||1,angle:o.facing||0}}
- const b=CT.targetCell(p);return b&&W.activeCell(map(),b.x,b.y)?{...b,w:1,d:1,h:p.block?W.blockSize(map(),b.x,b.y,b.z):1,angle:0}:null;
+ const b=CT.targetCell(p);return b&&W.activeCell(map(),b.x,b.y)?{...b,w:1,d:1,h:p.blockHeight??(p.block?W.blockSize(map(),b.x,b.y,b.z):1),angle:0}:null;
 }
 
 /* Command palette and MJ scene bookmarks. All actions use the live editor API. */

@@ -82,6 +82,18 @@ export function materializeNaturalImpactSite(map,site,cell,point,beforeChange,ch
  claim(map,site);map.forestRevision=(map.forestRevision||0)+1;changes.naturalTreePromotions=(changes.naturalTreePromotions||0)+1;
  return {kind:'voxel',id:[contact.x,contact.y,contact.z].join(','),cell};
 }
+// Manual construction uses the same on-demand promotion as impacts, but
+// only removes the single clicked block. Never register the edited tree
+// for pristine eviction, so the hole survives unloading and save/reload.
+export function breakNaturalTreeBlock(map,p,beforeChange=()=>{}){
+ if(!p?.naturalTree||!p.block)return null;
+ const b=p.block,changes={addedVoxels:[]},contact=materializeNaturalImpactSite(map,p.naturalTree,[b.x,b.y],{z:b.z+(p.blockHeight||1)*.5},beforeChange,changes);
+ if(!contact)return null;
+ const [x,y,z]=contact.id.split(',').map(Number),material=W.blockAt(map,x,y,z);
+ if(!material||!W.setBlock(map,x,y,z,null))return null;
+ if(map.blockGroups)delete map.blockGroups[contact.id];
+ return {id:contact.id,material,block:{x,y,z},addedVoxels:changes.addedVoxels};
+}
 // Generate at most one real tree per frame. Chunk claims are saved in
 // separate sparse records; empty explored chunks also get a completion bit.
 export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks=2,canPromote=()=>true,residencyCenters=centers,canRelease=null}={}){

@@ -65,7 +65,7 @@ export function visitResidentTreeColumn(map,x,y,z0,z1,emit){
    while(lo<hi){const mid=(lo+hi)>>>1,i=mid*5;if(runs[i+1]<b||runs[i+1]===b&&runs[i]<a)lo=mid+1;else hi=mid;}
    for(let i=lo*5;i<runs.length&&runs[i]===a&&runs[i+1]===b;i+=5){
     const base=(z+runs[i+2])/2,height=runs[i+3]/2;
-    if(base<=z1&&base+height>=z0)emit(base,height,site);
+    if(base<=z1&&base+height>=z0)emit(base,height,site,runs[i+4]);
    }
   }
  }

@@ -44,7 +44,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    if(holes<1500||leaves<3500)throw Error('Missing irregular foliage cutout: '+holes+'/'+leaves);
    // With a black ground hemisphere and no direct/ambient lamp, underside
    // light is solely the new transmitted sky term, not material emission.
-   scene.remove(plate);sun.intensity=ambient.intensity=0;hemi.groundColor.set(0x000000);hemi.intensity=1;
+   scene.remove(plate);sun.intensity=ambient.intensity=0;hemi.groundColor.set(0x000000);hemi.intensity=4;
    const leafMean=data=>{let sum=0,n=0;for(let y=4;y<124;y++)for(let x=4;x<124;x++){const i=(y*128+x)*4;if(data[i+1]>data[i]&&data[i+1]>data[i+2]){sum+=data[i+1];n++;}}return n?sum/n:0;};
    camera.up.set(0,0,1);camera.position.set(.5,4,.5);camera.lookAt(.5,.5,.5);const topGreen=leafMean(read());
    camera.position.set(.5,-4,.5);camera.lookAt(.5,.5,.5);const bottomGreen=leafMean(read());
