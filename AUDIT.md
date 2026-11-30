@@ -1,0 +1,44 @@
+# Journal des audits techniques de Brume
+
+Ce document est l'index permanent des audits. Chaque audit est un instantané daté, lié à un commit précis, avec ses preuves et limites. Il ne faut pas écraser un ancien rapport pour faire disparaître un problème : ajouter un nouveau rapport et mettre à jour le suivi.
+
+## Historique
+
+| Date (Europe/Paris) | Révision auditée | Rapport | Validation connue |
+| --- | --- | --- | --- |
+| 2026-11-30 | [`7fc0b8b`](https://github.com/Dellalui/brume/commit/7fc0b8b0cec6bdcf37a315bc7da709fc45c64b38) | [Audit initial complet](docs/audits/2026-11-30.md) | [174/174 programmes, WebGL et Pages OK](https://github.com/Dellalui/brume/actions/runs/46430291531) |
+
+## Suivi initial des priorités
+
+Ces états décrivent le dernier audit, pas nécessairement le code futur. Un constat passe à « corrigé et vérifié » uniquement avec un commit et une preuve.
+
+| ID | Priorité | Sujet | État au 30/11/2026 |
+| --- | --- | --- | --- |
+| A-001 | P0 | Export/import complet et récupération des campagnes | Ouvert |
+| A-002 | P1 | Quotas, erreurs IndexedDB, écritures concurrentes | Ouvert |
+| A-003 | P1 | Cohérence du déploiement et contrôles navigateur avant main | Ouvert |
+| A-004 | P1 | Coût géométrique de la forêt à 64–128 chunks | À mesurer |
+| A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | À mesurer |
+| A-006 | P1 | Cohérence terrain, visée, collisions et persistance | À renforcer |
+| A-007 | P1 | Mémoire longue durée et coûts cachés des caches | À mesurer |
+| A-008 | P2 | Qualité visuelle du feuillage et ombres | À mesurer |
+| A-009 | P2 | Modularisation editor/scene et contrats de révision | Ouvert |
+| A-010 | P2 | Robustesse du chargement et accessibilité de l'interface | Ouvert |
+| A-011 | P2 | Ressources, poids des textures et démarrage à froid | À mesurer |
+| A-012 | P1 | Sécurité des données importées, dépendances et pipeline | Ouvert |
+| A-013 | P2 | Versionnement, licences, livraison reproductible | Ouvert |
+| A-014 | P2 | Lisibilité des capacités VTT et frontières MJ/joueur | Ouvert |
+| A-015 | P2 | Banc de performance reproductible et non-régression | Ouvert |
+
+P0 : protection des données ou blocage majeur à traiter avant de nouveaux travaux risqués. P1 : risque important pour la fiabilité, la sécurité ou l'expérience. P2 : amélioration planifiée. P3 : entretien non urgent. La priorité n'est pas une preuve d'exploitabilité ou de panne.
+
+## Ajouter un audit
+
+1. Relever le SHA de main et la dernière révision effectivement publiée. Lire le dernier rapport.
+2. Copier [le modèle](docs/audits/TEMPLATE.md) dans `docs/audits/AAAA-MM-JJ.md` (suffixe `-02`, etc. si plusieurs audits le même jour).
+3. Distinguer preuves de CI, lecture du code, observations utilisateur et mesures reproduites. Noter les machines, paramètres, scénarios, limites.
+4. Reprendre les IDs existants pour suivre les problèmes ; ajouter de nouveaux IDs si nécessaire. Pour chaque fermeture : commit, test, mesure ou reproduction.
+5. Ajouter une ligne à cet index, actualiser la table de suivi et le lien « dernier audit » du [README](README.md).
+6. Vérifier les liens et ne publier ni campagne personnelle ni secret. Les rapports restent dans Git, sans modifier inutilement le runtime.
+
+Faire un nouvel audit après les changements importants de moteur ou de stockage, et comparer les mêmes scénarios plutôt que les seuls FPS instantanés.
