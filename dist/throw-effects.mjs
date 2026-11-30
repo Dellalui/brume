@@ -362,20 +362,20 @@ export function createThrowQueue(namespace='throw'){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
    const length=Math.hypot(direction.x,direction.y,direction.z);if(length<1e-8)return false;
    const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length},config=throwConfig(item),maximum=shotDistance(map,from,dir,config.range);
-   const p={id:namespace+'-'+(++serial),map,from:{...from},direction:dir,W,maximum,travel:0,config,layers:impactLayers(config),started:now,impactAt:null};
+   const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},direction:dir,W,maximum,travel:0,config,layers:impactLayers(config),started:now,impactAt:null};
    p.to=pointAt(p,maximum);p.duration=maximum/config.speed*1000;items.push(p);return true;
   },
   // Retain the explicit A-to-B recipe API for scripted effects and callers.
   launch(map,enabled,from,to,item,W,now){
    if(!enabled||!validImpact(map,to,W)||![from?.x,from?.y,from?.z,now].every(Number.isFinite))return false;
    const config=throwConfig(item),distance=throwDistance(from,to);if(config.range!==0&&distance>config.range+1e-6)return false;const duration=Math.max(16,distance/config.speed*1000);
-   items.push({id:namespace+'-'+(++serial),map,from:{...from},to:{x:to.x,y:to.y,z:to.z},config,layers:impactLayers(config),started:now,duration,impactAt:null});return true;
+   items.push({id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},to:{x:to.x,y:to.y,z:to.z},config,layers:impactLayers(config),started:now,duration,impactAt:null});return true;
   },
   impact(map,point,item,W,now,level=map.editLevel||0){
    if(!validImpact(map,point,W)||!Number.isFinite(now)||items.length>=32)return false;
    const config=throwConfig(item);items.push({id:namespace+'-'+(++serial),map,to:{x:point.x,y:point.y,z:point.z},config,layers:impactLayers(config),level,impactAt:now,started:now,duration:0});return true;
   },
-  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null}={}){
+  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null}={}){
    if(!enabled){items=[];return []}
    items=items.filter(p=>p.map===map);
    const visible=[];
@@ -387,11 +387,13 @@ export function createThrowQueue(namespace='throw'){
       if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;notify(p,onImpact)}
       else p.travel=next;
      }
-     if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;continue}
-    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;notify(p,onImpact)}
+     if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;}
+     if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.travel>0){const tail=pointAt(p,Math.max(0,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id,config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
+     if(p.missed)continue;
+    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;notify(p,onImpact);if(onFlightEnd){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
     if(p.impactAt===null){
      const linear=!!p.direction,t=linear?p.travel/p.maximum:(now-p.started)/p.duration,tailT=linear?t-p.config.trailLength/p.maximum:t-p.config.trailLength/Math.max(.001,throwDistance(p.from,p.to));
-     const flight={id:p.id,config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0};
+     const flight={id:p.id,config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0,level:p.level,flightSample:++p.flightSample};
      if(deferTrails){flight.flightFrom=p.from;flight.flightTo=p.to;flight.flightProgress=t;flight.flightLinear=linear}
      else flight.trail=flightTrail(p.from,p.to,t,[],{linear,length:p.config.trailLength});
      visible.push(flight);continue;

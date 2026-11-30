@@ -19,6 +19,12 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  const rows=db.prepare('SELECT id,name,map_id,actor_id,created FROM invites WHERE project=? ORDER BY created,id'),invite=db.prepare('SELECT * FROM invites WHERE token_hash=?'),byId=db.prepare('SELECT * FROM invites WHERE project=? AND id=?');
  const setting=db.prepare('SELECT payload FROM play_settings WHERE project=?');
  function owner(profile,id){const p=projects.get(profile,id);if(p.role!=='owner')fail(403,'Seul le propriétaire MJ gère la session');return p;}
+ // A host heartbeat may sleep briefly, but a newly accepted input wakes it.
+ function wakeHost(r){r.inputSerial=(r.inputSerial||0)+1;for(const wake of r.waiters||[])wake();}
+ function waitForSync(id,input,authToken,delay){
+  const r=roomFor(id);if(!r||input.map||r.host!==input.host||r.authToken!==authToken||r.inputSerial!==r.deliveredInputSerial)return Promise.resolve();
+  return new Promise(resolve=>{r.waiters??=new Set();let timer;const finish=()=>{clearTimeout(timer);r.waiters.delete(finish);resolve();};r.waiters.add(finish);timer=setTimeout(finish,delay);});
+ }
  const settings=id=>playSettings(JSON.parse(setting.get(id)?.payload||'{}'));
  function roomFor(id){const r=rooms.get(id);if(r&&now()-r.at<=PLAY_HOST_TTL)return r;if(r)rooms.delete(id);return null;}
  function list(id){return rows.all(id).map(r=>({...r,online:presence.has(r.id)&&now()-presence.get(r.id)<PLAY_HOST_TTL}));}
@@ -26,7 +32,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   owner(profile,id);if(!validHost(input.host)||input.version!==PLAY_VERSION)fail(400,'Version ou hôte de session invalide');
   let room=roomFor(id);
   if(room&&(room.host!==input.host||room.authToken!==authToken))fail(409,'Une autre fenêtre MJ pilote déjà cette campagne');
-  if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
+  if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,inputSerial:0,deliveredInputSerial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
    if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();}
@@ -59,6 +65,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const commands=[];for(const [key,c]of room.commands){room.commands.delete(key);if(c.mapId===map.id&&valid.get(c.guestId)===c.actorId&&now()-c.at<(c.kind==='walk'?PLAY_WALK_TTL:PLAY_WALK_TTL+1000))commands.push(c);}
   room.pings=room.pings.filter(p=>now()-p.at<PLAY_PING_MS);
   for(const p of (Array.isArray(input.pings)?input.pings.slice(0,8):[]))if(validPoint(p)&&W.activeCell(map,p.x,p.y))addPing(room,p,'MJ');
+  room.deliveredInputSerial=room.inputSerial;
   return {needMap:false,invites:assigned,settings:settings(id),commands,walkBatches,pings:room.pings.map(p=>({...p,age:now()-p.at})),mapId:map.id};
  }
  function addPing(room,point,name){room.pings.push({id:room.host+':'+(++room.serial),x:point.x,y:point.y,z:point.z,name,at:now()});if(room.pings.length>32)room.pings.shift();}
@@ -128,11 +135,11 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    // a small burst for packet jitter. No client-supplied duration or pose.
    const at=now();rate.walkBudget=Math.min(24,rate.walkBudget+Math.max(0,at-rate.walkAt)*WALK_HZ/1000);rate.walkAt=at;
    if(fresh.length>rate.walkBudget)fail(429,'Mouvement trop rapide');rate.walkBudget-=fresh.length;
-   w.frames.push(...fresh);w.lastAt=at;w.accepted=fresh.at(-1).seq;return {ok:true,stream:w.stream,accepted:w.accepted};
+   w.frames.push(...fresh);w.lastAt=at;w.accepted=fresh.at(-1).seq;wakeHost(r);return {ok:true,stream:w.stream,accepted:w.accepted};
   }
   if(cmd.kind==='move'&&!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
   if(cmd.kind==='move'&&!allowedPoint(r.map,actor,cmd.point,16))fail(403,'Destination hors de portée ou masquée');
-  r.commands.set(g.id+':'+cmd.kind,{...cmd,guestId:g.id,actorId:actor.id,mapId:r.map.id,at:now()});return {ok:true};
+  r.commands.set(g.id+':'+cmd.kind,{...cmd,guestId:g.id,actorId:actor.id,mapId:r.map.id,at:now()});wakeHost(r);return {ok:true};
  }
  function image(g,id){
   const r=roomFor(g.project),actor=assigned(g,r),allowed=imageAccess.get(g.id);
@@ -145,6 +152,6 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   }
   const projectOwner=r.owner;return projects.storage(projectOwner,g.project).getImage(id);
  }
- return {manage(profile,id,action,input,authToken){const result=manage(profile,id,action,input,authToken);const r=rooms.get(id);if(r)r.owner=profile;return result;},guest(token,action,input){const g=guestAuth(token);if(action==='state')return state(g,input);if(action==='action')return actionHandler(g,input);if(action.startsWith('image/'))return {data:image(g,decodeURIComponent(action.slice(6)))};fail(404,'Route joueur inconnue');},close(){rooms.clear();presence.clear();rates.clear();imageAccess.clear();db.close();}};
+ return {waitForSync,manage(profile,id,action,input,authToken){const result=manage(profile,id,action,input,authToken);const r=rooms.get(id);if(r)r.owner=profile;return result;},guest(token,action,input){const g=guestAuth(token);if(action==='state')return state(g,input);if(action==='action')return actionHandler(g,input);if(action.startsWith('image/'))return {data:image(g,decodeURIComponent(action.slice(6)))};fail(404,'Route joueur inconnue');},close(){rooms.clear();presence.clear();rates.clear();imageAccess.clear();db.close();}};
  function actionHandler(g,input){return action(g,input);}
 }

@@ -24,7 +24,10 @@ try{
  const guest=(action,input={})=>service.guest(invite.token,action,input);
  const stream=guest('state').walk.stream;
  const send=(start,n)=>guest('action',{kind:'walk',stream,frames:Array.from({length:n},(_,i)=>({seq:start+i,angle:0,forward:1,side:0}))});
+ let woke=false;const waiting=service.waitForSync('project',{host},'auth',1000).then(()=>{woke=true;});
+ await Promise.resolve();assert(!woke,'idle host waits for a new input');
  assert.equal(send(1,12).accepted,12);
+ await Promise.resolve();assert(woke,'new input wakes the host without a fixed polling delay');await waiting;
  assert.throws(()=>send(13,7),/Mouvement trop rapide/,'packet rate does not bypass the fixed tick budget');
  for(let i=2;i<PLAY_WALK_REQUESTS_PER_SECOND;i++)assert.equal(send(1,12).accepted,12,'duplicate packets remain idempotent and can exceed the old 12/s limit');
  assert.throws(()=>send(1,12),/Trop de paquets de mouvement/);

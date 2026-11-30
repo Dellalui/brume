@@ -19,3 +19,8 @@
 .guest-body #guestPlayerHud{pointer-events:none;z-index:4}
 .guest-body .guest-help{left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);text-align:center;bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:600px){.guest-body .guest-settings-panel{top:116px;max-height:calc(100dvh - 132px)}}
+
+/* First-person feedback, kept outside the 3D model and above the world. */
+.guest-self-fx,.guest-self-impact{position:absolute;inset:0;pointer-events:none;z-index:3;--self-fx-color:#ffb05b;box-shadow:inset 0 0 72px 10px color-mix(in srgb,var(--self-fx-color) 48%,transparent)}
+.guest-self-fx span{position:absolute;left:50%;top:20%;transform:translateX(-50%);max-width:80%;text-align:center;padding:6px 13px;border:1px solid var(--self-fx-color);border-radius:4px;background:#0b191aeb;color:#f1e5cd;font:600 13px system-ui;box-shadow:inset 0 0 0 2px #62533b}
+.guest-self-impact{box-shadow:inset 0 0 100px 24px var(--self-fx-color)}
