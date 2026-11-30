@@ -1,6 +1,6 @@
 // Presentation never mutates authoritative movement or persistence.
 import * as W from './world.mjs';
-import {PLAY_INTERPOLATION_MAX_MS,PLAY_FLIGHT_LINGER_MS,WALK_DT,validPoint} from './play-protocol.mjs';
+import {PLAY_INTERPOLATION_MAX_MS,PLAY_FLIGHT_LINGER_MS,PLAY_FLIGHT_TERMINAL_MS,WALK_DT,validPoint} from './play-protocol.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function actorRenderPose(o,map){const p=W.center(o);return {x:p.x,y:p.y,z:W.elevation(o,map),facing:o.facing||0};}
 const changed=(a,b)=>a.x!==b.x||a.y!==b.y||a.z!==b.z||a.facing!==b.facing;
@@ -59,7 +59,7 @@ export function packLiveEffects(input,sourceNow,receivedNow){
  });
 }
 export function ageLiveImpacts(input,elapsed){
- return input.flatMap(e=>{const age=e.age+Math.max(0,elapsed)/1000;return (e.phase==='impact'?age>=e.config.duration:age*1000>=PLAY_FLIGHT_LINGER_MS)?[]:[{...e,age}];});
+ return input.flatMap(e=>{const age=e.age+Math.max(0,elapsed)/1000;return (e.phase==='impact'?age>=e.config.duration:age*1000>=(e.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS))?[]:[{...e,age}];});
 }
 // Keep completed impacts, plus the final confirmed projectile segment,
 // across HTTP snapshots. Never extend the life of a repeated sample.
@@ -67,7 +67,7 @@ export function createLiveImpactFeed(){
  const entries=new Map();
  function snapshot(now){
   const out=[];for(const [id,e]of entries){const age=Math.max(0,(now-e.started)/1000);
-   if(e.event.phase==='impact'?age>=e.event.config.duration:age*1000>=PLAY_FLIGHT_LINGER_MS){entries.delete(id);continue;}
+   if(e.event.phase==='impact'?age>=e.event.config.duration:age*1000>=(e.event.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS)){entries.delete(id);continue;}
    out.push({...e.event,age});
   }return out;
  }

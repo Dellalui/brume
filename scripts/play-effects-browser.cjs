@@ -33,7 +33,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await sync(false,[...effects,...terminal].map(e=>({...e,level:0})));
   await sync(); // No later snapshot contains the impact; server keeps the animation alive.
   await page.waitForFunction(()=>Number(document.body.dataset.guestImpacts)>0&&Number(document.body.dataset.guestRenderedImpacts)>0,{}, {timeout:7000});
-  await page.waitForFunction(()=>Number(document.body.dataset.guestFlightFrames)>0,{}, {timeout:7000});
+  try{await page.waitForFunction(()=>Number(document.body.dataset.guestFlightFrames)>0,{}, {timeout:7000});}catch(e){console.error('Guest flight diagnostics',await page.evaluate(()=>({...document.body.dataset})),errors);throw e;}
   assert.equal(heartbeatError,null);
   assert.deepEqual(errors,[]);
   console.log('PASS: real SQLite server, invited Chromium WebGL client and retained projectile flight plus explosion rendered without construction privileges; first-person fire status visible.');
