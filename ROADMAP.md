@@ -1,0 +1,249 @@
+# Roadmap et avancement de Brume
+
+**Dernière révision du suivi : 2026-11-30.** Baseline fonctionnelle : [`7fc0b8b`](https://github.com/Dellalui/brume/commit/7fc0b8b0cec6bdcf37a315bc7da709fc45c64b38) ; [audit du 30/11/2026](docs/audits/2026-11-30.md) ; [CI de référence : 174/174 et WebGL/Pages OK](https://github.com/Dellalui/brume/actions/runs/46430291531).
+
+Ce document est le registre de référence des tâches. Le [README](README.md#avancement-du-projet) affiche son tableau de bord. Les cases cochées attestent une capacité existante, référencée dans le code ou la CI, et non une recette exhaustive sur toutes les machines. Les cases non cochées sont des livrables proposés, partiels ou non validés. Aucune date de sortie ni estimation de durée n'est engagée. Les IDs sont stables ; une tâche ne compte qu'une fois.
+
+## Comment utiliser le suivi
+
+- **P0** protection des campagnes ; **P1** expérience centrale et fiabilité ; **P2** extension planifiée.
+- Une case n'est cochée qu'après livraison et preuve (commit, test, capture ou mesure selon le besoin). Une idée ou un prototype non validé ne compte pas.
+- Pour distinguer un travail réellement commencé, ajouter `[EN COURS]` au texte de la tâche ouverte ; `[BLOQUÉ]` si nécessaire, avec une courte raison. Le calcul du pourcentage ne change pas tant que la case reste ouverte.
+- Modifier les cases ici, puis lancer `npm run roadmap` ou `node scripts/update-roadmap.mjs` pour recalculer le README. `node scripts/update-roadmap.mjs --check` vérifie la cohérence sans écrire.
+- Calcul : tâches cochées / tâches listées, poids identique. Ce n'est pas un pourcentage du temps de développement, de qualité, de complexité ni de préparation commerciale. Le total peut baisser lorsque de nouvelles tâches sont ajoutées.
+- Les risques techniques restent suivis par leurs IDs dans [AUDIT.md](AUDIT.md). Les audits datés restent immuables.
+
+## Ordre recommandé
+
+1. R03 : export/import et récupération, avant de multiplier les modifications de campagne.
+2. R04/R05 : identités de sorts et cibles, moteur d'événements, zone 3D, première recette jouable.
+3. R06/R07 : narration et mise en scène ; R02 : bibliothèque de structures ; R09 : prise en main.
+4. R08 : multijoueur lorsque l'autorité, la persistance et les événements sont stables. R10/R11 continuent en parallèle, sans changer silencieusement l'horizon.
+
+La première tranche d'événements doit permettre : « un personnage entre dans une zone » OU « un personnage lance un sort » → résoudre les targets → évaluer des conditions → exécuter des actions en séquence → journaliser, sauvegarder et annuler correctement. Les signaux d'une future fonctionnalité (inventaire, quête, dés, etc.) ne sont activés que lorsque leur système de jeu existe.
+
+## Registre des tâches
+
+<a name="r01"></a>
+
+### R01 | Monde et exploration
+
+Priorité : P1
+
+- [x] **R01-01** Cartes indépendantes, portails et changement de monde. [Preuve](dist/world.mjs)
+- [x] **R01-02** Terrain procédural V5, biomes et relief versionnés. [Preuve](dist/terrain-generator.mjs)
+- [x] **R01-03** Eau naturelle, météo, jour/nuit et lumière. [Preuve](dist/environment.mjs)
+- [x] **R01-04** Caméra libre et exploration à la première personne. [Preuve](dist/navigation.mjs)
+- [x] **R01-05** Chargement dans le plateau et streaming des secteurs. [Preuve](dist/world-loading.mjs)
+- [ ] **R01-06** Carte globale avec lieux, routes et découverte progressive.
+- [ ] **R01-07** Repères de voyage, points d'intérêt et navigation entre lieux.
+- [ ] **R01-08** Génération configurable de villages, chemins et donjons.
+- [ ] **R01-09** Reprise et message d'erreur lors d'un chargement bloqué (A-010).
+
+<a name="r02"></a>
+
+### R02 | Construction et création
+
+Priorité : P1
+
+- [x] **R02-01** Blocs, formes orientables, inventaire et outils de terrain. [Preuve](dist/construction.mjs)
+- [x] **R02-02** Sélection de zone, pinceaux et schémas de construction. [Preuve](dist/creative-tools.mjs)
+- [x] **R02-03** Annulation/rétablissement et historique d'édition. [Preuve](dist/history.mjs)
+- [x] **R02-04** Arbres procéduraux organiques et voxel. [Preuve](dist/voxel-tree.mjs)
+- [x] **R02-05** Destruction manuelle des arbres naturels, test de persistance. [Preuve](tests/creative-natural-tree.mjs)
+- [ ] **R02-06** Bibliothèque de structures complètes : auberges, villages, ruines, donjons.
+- [ ] **R02-07** Import/export de schémas et partage de créations entre campagnes.
+- [ ] **R02-08** Édition groupée de structures : duplication, déplacement, rotation, variantes.
+- [ ] **R02-09** Assistant de placement et prévisualisation des grandes structures.
+- [ ] **R02-10** Tests limites de construction, demi-blocs, secteurs et chevauchements (A-006).
+
+<a name="r03"></a>
+
+### R03 | Campagnes et protection des données
+
+Priorité : P0
+
+- [x] **R03-01** Sauvegarde IndexedDB partitionnée, codec compact et deltas. [Preuve](dist/world-storage.mjs)
+- [x] **R03-02** Historique de récupération de sauvegarde invalide. [Preuve](dist/world.mjs)
+- [x] **R03-03** Stockage distinct des images personnelles. [Preuve](dist/editor.mjs)
+- [ ] **R03-04** Export portable complet : cartes, objets, blocs, événements, images et manifeste (A-001).
+- [ ] **R03-05** Import avec validation, aperçu, restauration et rollback sans écrasement (A-001).
+- [ ] **R03-06** Export de secours directement depuis la mémoire en cas d'échec de sauvegarde.
+- [ ] **R03-07** Gestion de quota, persistance, types d'erreurs et récupération (A-002).
+- [ ] **R03-08** Verrou multi-onglets ou conflit de révision, timeout worker (A-002).
+- [ ] **R03-09** Sauvegardes versionnées, duplications de campagne et restauration sur profil neuf.
+- [ ] **R03-10** Tests de migration, fichiers invalides et pertes de stockage.
+
+<a name="r04"></a>
+
+### R04 | Personnages, combat et règles
+
+Priorité : P1
+
+- [x] **R04-01** Personnages, PNJ, ennemis et apparences directionnelles. [Preuve](dist/npc-presets.mjs)
+- [x] **R04-02** Déplacement tactique, collision et occupation multi-cases. [Preuve](dist/world.mjs)
+- [x] **R04-03** PV, initiative, combat et états corporels. [Preuve](dist/body-condition.mjs)
+- [x] **R04-04** Bourses et compteurs économiques personnalisables. [Preuve](dist/character-ledger.mjs)
+- [x] **R04-05** Vision individuelle et de groupe, brouillard de guerre. [Preuve](dist/party-vision.mjs)
+- [ ] **R04-06** Fiches personnalisables : caractéristiques, compétences, ressources et relations.
+- [ ] **R04-07** Inventaire de personnage : objets, quantités, équipement, poids optionnel.
+- [ ] **R04-08** Jets de dés et expressions paramétrables, historique et jets privés MJ.
+- [ ] **R04-09** États configurables, durée, bonus/malus et conditions de fin.
+- [ ] **R04-10** Actions de combat, réactions et règles optionnelles sans système de JDR imposé.
+- [ ] **R04-11** Sorts de jeu : identifiant, tags, coût, portée, cibles et résultat distinct du VFX.
+
+<a name="r05"></a>
+
+### R05 | Moteur d'événements et targets
+
+Priorité : P1
+
+- [x] **R05-01** Activation manuelle ou au passage sur un bloc, recettes d'effets. [Preuve](dist/block-activation.mjs)
+- [x] **R05-02** Projectiles, impacts, collisions et effets destructifs composables. [Preuve](dist/throw-effects.mjs)
+- [ ] **R05-03** Registre versionné des événements et variables de campagne, carte, personnage.
+- [ ] **R05-04** Bus de signaux métier avec contexte source, cible, position, carte, tags et identifiants.
+- [ ] **R05-05** Éditeur MJ no-code : déclencheur, cibles, conditions, actions et répétition.
+- [ ] **R05-06** Zones 3D fixes : boîte, cylindre, sphère, polygone, cône, anneau et couloir.
+- [ ] **R05-07** Zones mobiles attachées à une entité ou un projectile, altitude et franchissement.
+- [ ] **R05-08** Déclencheurs entrée/sortie/traversée/séjour/proximité/position et interaction.
+- [ ] **R05-09** Déclencheurs de sorts : préparation, lancement, interruption, réussite, échec et impact.
+- [ ] **R05-10** Déclencheurs combat : tour, attaque, dégâts, soin, seuil PV, mort, état.
+- [ ] **R05-11** Déclencheurs inventaire, économie, équipement, dés, dialogue et quête.
+- [ ] **R05-12** Déclencheurs bloc/structure, portail, découverte, vision, heure, météo, autre événement.
+- [ ] **R05-13** Targets dynamiques : source, touché, sélection MJ, entité précise, faction et groupe.
+- [ ] **R05-14** Targets spatiales : zone, rayon, cône, ligne, plus proche/éloigné, sélection aléatoire.
+- [ ] **R05-15** Targets monde : bloc, colonne, structure, arbre, objet, effet, carte, caméra, variable.
+- [ ] **R05-16** Filtres de cibles : tags, type, distance, altitude, visibilité, état, quantité, tri stable.
+- [ ] **R05-17** Conditions ET/OU/NON imbriquées : attributs, tags, zone, météo, temps, inventaire, quêtes, dés.
+- [ ] **R05-18** Actions sur entités : apparition, disparition, déplacement, téléportation, dégâts, soin, états.
+- [ ] **R05-19** Actions monde : placer/détruire/remplacer, porte/coffre, schéma, brouillard et portail.
+- [ ] **R05-20** Actions narration : dialogue, quête, caméra, son, météo, lumière, notification, message MJ.
+- [ ] **R05-21** Actions règles : dés, ressources, inventaire, variables, combat, appel d'événement.
+- [ ] **R05-22** Séquences/parallèle, délai, cooldown, répétitions, une fois, par acteur, réarmement.
+- [ ] **R05-23** Prévisualisation des zones et cibles, simulation MJ, approbation manuelle.
+- [ ] **R05-24** Journal des exécutions, limites anti-boucle, annulation et comportement sur changement de carte.
+- [ ] **R05-25** Tests de traversée rapide, ordre déterministe, cible disparue, récursion, sauvegarde/reprise.
+- [ ] **R05-26** Bibliothèque de recettes : piège, embuscade, énigme, boss, réaction magique et cinématique.
+
+<a name="r06"></a>
+
+### R06 | Narration et régie MJ
+
+Priorité : P1
+
+- [x] **R06-01** Journal et notes de carte, gestion de plusieurs scènes. [Preuve](dist/world.mjs)
+- [x] **R06-02** Repères de caméra et palette de commandes. [Preuve](docs/interface.md)
+- [ ] **R06-03** Dialogues de PNJ à embranchements, réponses et conditions.
+- [ ] **R06-04** Quêtes, objectifs, étapes, récompenses et journal joueur.
+- [ ] **R06-05** Documents et indices à révéler, secrets MJ et annotations privées.
+- [ ] **R06-06** Relations, factions et réputation avec variables personnalisables.
+- [ ] **R06-07** Chronologie de campagne, notes de session et rappels.
+- [ ] **R06-08** Rencontres et groupes de PNJ prêts à déclencher.
+- [ ] **R06-09** Marchands, échanges et butin configurables.
+
+<a name="r07"></a>
+
+### R07 | Effets, magie et cinématiques
+
+Priorité : P2
+
+- [x] **R07-01** Compositeur d'effets et presets combinables avec chronologie. [Preuve](dist/throw-composer.mjs)
+- [x] **R07-02** Trajectoires, impacts destructifs et sons d'impact. [Preuve](dist/throw-effects.mjs)
+- [x] **R07-03** Éclairage dynamique, météo et ambiances. [Preuve](dist/environment.mjs)
+- [x] **R07-04** Effets visuels et feedback caméra. [Preuve](dist/impact-feedback.mjs)
+- [ ] **R07-05** Régie sonore : musique, playlists, ambiance de zone et transitions.
+- [ ] **R07-06** Caméra cinématique : points clés, trajectoires, durée et transitions.
+- [ ] **R07-07** Chronologie globale : caméra, dialogue, météo, VFX, sons et actions.
+- [ ] **R07-08** Bibliothèque partageable de sorts, effets et cinématiques.
+- [ ] **R07-09** Séparation explicite du résultat de règle et du rendu visuel (R04/R05).
+
+<a name="r08"></a>
+
+### R08 | Multijoueur et partage
+
+Priorité : P2
+
+- [ ] **R08-01** Spécification des sessions, rôles, autorité MJ et modèle réseau.
+- [ ] **R08-02** Transport et synchronisation des modifications versionnées, pas des maillages.
+- [ ] **R08-03** Invitation par lien, connexion et attribution de personnage.
+- [ ] **R08-04** Caméra indépendante pour chaque participant et présence.
+- [ ] **R08-05** Permissions côté autorité et filtrage des données secrètes.
+- [ ] **R08-06** Synchronisation mouvement, combat, événements, chat et dés.
+- [ ] **R08-07** Reconnexion, resynchronisation, gestion des conflits et récupération.
+- [ ] **R08-08** Tests multi-clients, latence, abus et compatibilité de version.
+- [ ] **R08-09** Livraison d'une session privée jouable sur deux navigateurs distincts.
+
+<a name="r09"></a>
+
+### R09 | Interface et prise en main
+
+Priorité : P2
+
+- [x] **R09-01** Interface du plateau, panneaux, modes jouer/construire. [Preuve](dist/index.html)
+- [x] **R09-02** Inventaire canvas et raccourcis configurables. [Preuve](dist/canvas-hud.mjs)
+- [x] **R09-03** Réglages graphiques et commandes rapides. [Preuve](docs/interface.md)
+- [ ] **R09-04** Tutoriel interactif et campagne exemple prête à jouer.
+- [ ] **R09-05** Recherche globale : personnages, objets, quêtes, événements et structures.
+- [ ] **R09-06** Régie MJ : événements armés, raccourcis, exécution et historique.
+- [ ] **R09-07** Accessibilité clavier, focus, contraste, lecteurs d'écran et petit écran (A-010).
+- [ ] **R09-08** Documentation utilisateur et préparation d'une partie complète (A-014).
+
+<a name="r10"></a>
+
+### R10 | Performances et rendu
+
+Priorité : P1
+
+- [x] **R10-01** Géométrie fusionnée et faces packées, secteurs 32/128. [Preuve](dist/voxel-sector-meshing.mjs)
+- [x] **R10-02** Workers, caches, publication par secteur. [Preuve](dist/voxel-sector-renderer.mjs)
+- [x] **R10-03** Horizon jusqu'à 128 chunks et réglages d'ombres. [Preuve](dist/render-detail.mjs)
+- [x] **R10-04** Feuillage voxel en cutout, mipmaps et ombres compatibles. [Preuve](dist/voxel-foliage-texture.mjs)
+- [x] **R10-05** Profiler, mémoire et export de diagnostics. [Preuve](dist/performance-trace.mjs)
+- [ ] **R10-06** Baseline réelle et reproductible sur PC modeste (A-015).
+- [ ] **R10-07** LOD géométrique de forêt à longue distance, horizon préservé (A-004).
+- [ ] **R10-08** Pics de publication, effets, ombres et eau (A-005).
+- [ ] **R10-09** Mesure mémoire longue durée et budgets en octets (A-007).
+- [ ] **R10-10** Silhouettes de feuillage, esthétique et overdraw (A-008).
+- [ ] **R10-11** Inventaire textures, réseau et chargement à froid (A-011).
+
+<a name="r11"></a>
+
+### R11 | Qualité, sécurité et livraison
+
+Priorité : P1
+
+- [x] **R11-01** Tests Node, test WebGL packé et contrôle du SHA publié. [Preuve](https://github.com/Dellalui/brume/actions/runs/46430291531)
+- [x] **R11-02** Migrations versionnées et validation de sauvegarde. [Preuve](dist/world.mjs)
+- [x] **R11-03** Audit technique initial et registre des risques. [Preuve](AUDIT.md)
+- [ ] **R11-04** Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003).
+- [ ] **R11-05** Tests de cohérence des collisions et révisions entre sous-systèmes (A-006).
+- [ ] **R11-06** Modularisation progressive editor/scene, contrats et contrôles statiques (A-009).
+- [ ] **R11-07** Validation import, limites de ressources, revue sécurité et dépendances (A-012).
+- [ ] **R11-08** Versionnement des releases et décision du propriétaire sur la licence (A-013).
+- [ ] **R11-09** Automatisation des captures et seuils de non-régression (A-015).
+
+## Contrats de conception des événements (R05)
+
+La syntaxe de configuration reste à concevoir. Les points suivants sont des exigences proposées, pas des API déjà disponibles.
+
+| Élément | Rôle |
+| --- | --- |
+| Déclencheur | Fait métier discret et contextualisé, pas un test de chaque objet à chaque frame |
+| Source | Entité ou système à l'origine du fait |
+| Target | Sélecteur indépendant du déclencheur ; un objet, un groupe, une zone, une carte, une variable |
+| Conditions | Prédicats typés, groupes ET/OU/NON, pas d'évaluation de JavaScript arbitraire |
+| Actions | Opérations validées qui utilisent les API du monde, avec résultat explicite |
+| Exécution | ID stable, ordre, limite de récursion et budget, horloge adaptée, transaction/undo lorsque pertinent |
+| Persistance | Configuration, variables, compteurs, état d'activation, stratégie des actions différées après reprise |
+
+Exemples de recettes : un joueur traverse une zone de pression et ferme un passage ; un sort de feu touche de l'eau et déclenche une réaction visuelle ; un boss meurt et ouvre un coffre ; un jet de dés réussi dévoile un indice. Le MJ contrôle les conséquences de règles indépendamment des VFX. Les événements ne doivent pas déclencher des boucles récursives sans limite, ni contourner les permissions de la future couche multijoueur.
+
+## Historique du suivi
+
+| Date | Modification | Référence |
+| --- | --- | --- |
+| 2026-11-30 | Création du registre, 37/121 capacités/livrables de la liste cochés au départ | [Audit de référence](docs/audits/2026-11-30.md) |
+
+## Vue Kanban GitHub (optionnelle)
+
+[Onglet Projects du dépôt](https://github.com/Dellalui/brume/projects) : GitHub permet un tableau Board, une vue Table et une vue Roadmap, avec statuts, priorités et champs personnalisés. Le projet peut être nommé « Brume — Avancement » et lié au dépôt. Le fichier ROADMAP.md fonctionne sans compte supplémentaire ni projet externe. Si un tableau Projects est créé plus tard, relier les issues aux IDs ci-dessus et désigner une source de vérité pour éviter un double suivi incohérent.

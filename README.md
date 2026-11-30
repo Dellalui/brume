@@ -6,6 +6,36 @@ Les Brumes (Brume) rapproche la simplicité d'un VTT traditionnel de l'immersion
 
 [**Ouvrir Les Brumes**](https://dellalui.github.io/brume/) · [Historique des audits techniques](AUDIT.md) · [Dernier audit : 30 novembre 2026](docs/audits/2026-11-30.md)
 
+## Avancement du projet
+
+[**Roadmap détaillée et cases à cocher**](ROADMAP.md) · [Onglet Projects](https://github.com/Dellalui/brume/projects) · [Audit technique](AUDIT.md)
+
+<!-- ROADMAP:START -->
+
+**37 / 121 tâches cochées · 31 % du périmètre listé.** `■■■□□□□□□□`
+
+Les pourcentages comptent les livrables cochés, à poids égal : ni estimation du temps restant, ni taux de finition global du produit. Le périmètre évolue. « Partiel » indique un socle existant, pas un travail actuellement en cours.
+
+| Chantier | Priorité | Avancement | Tâches | État | Prochain livrable ouvert |
+| --- | --- | --- | ---: | --- | --- |
+| [Monde et exploration](ROADMAP.md#r01) | P1 | `■■■■■□□□□□` **56 %** | 5/9 | Partiel | Carte globale avec lieux, routes et découverte progressive. |
+| [Construction et création](ROADMAP.md#r02) | P1 | `■■■■■□□□□□` **50 %** | 5/10 | Partiel | Bibliothèque de structures complètes : auberges, villages, ruines, donjons. |
+| [Campagnes et protection des données](ROADMAP.md#r03) | P0 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Export portable complet : cartes, objets, blocs, événements, images et manifeste (A-001). |
+| [Personnages, combat et règles](ROADMAP.md#r04) | P1 | `■■■■□□□□□□` **45 %** | 5/11 | Partiel | Fiches personnalisables : caractéristiques, compétences, ressources et relations. |
+| [Moteur d'événements et targets](ROADMAP.md#r05) | P1 | `□□□□□□□□□□` **8 %** | 2/26 | Partiel | Registre versionné des événements et variables de campagne, carte, personnage. |
+| [Narration et régie MJ](ROADMAP.md#r06) | P1 | `■■□□□□□□□□` **22 %** | 2/9 | Partiel | Dialogues de PNJ à embranchements, réponses et conditions. |
+| [Effets, magie et cinématiques](ROADMAP.md#r07) | P2 | `■■■■□□□□□□` **44 %** | 4/9 | Partiel | Régie sonore : musique, playlists, ambiance de zone et transitions. |
+| [Multijoueur et partage](ROADMAP.md#r08) | P2 | `□□□□□□□□□□` **0 %** | 0/9 | À faire | Spécification des sessions, rôles, autorité MJ et modèle réseau. |
+| [Interface et prise en main](ROADMAP.md#r09) | P2 | `■■■□□□□□□□` **38 %** | 3/8 | Partiel | Tutoriel interactif et campagne exemple prête à jouer. |
+| [Performances et rendu](ROADMAP.md#r10) | P1 | `■■■■□□□□□□` **45 %** | 5/11 | Partiel | Baseline réelle et reproductible sur PC modeste (A-015). |
+| [Qualité, sécurité et livraison](ROADMAP.md#r11) | P1 | `■■■□□□□□□□` **33 %** | 3/9 | Partiel | Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003). |
+
+<!-- ROADMAP:END -->
+
+**Priorité immédiate :** sécuriser les campagnes (export/import, récupération), puis développer les événements no-code, les zones et les targets. Les prochaines fonctionnalités restent indépendantes du système de règles de JDR.
+
+La vue est recalculable depuis les tâches de `ROADMAP.md` avec `npm run roadmap`. Pour un vrai Kanban glisser-déposer, GitHub Projects peut être lié au dépôt ; ce document n'affirme pas qu'un tableau Projects a déjà été créé.
+
 ## Fonctionnalités
 
 - Campagnes à plusieurs cartes, passages et modes de vision MJ, personnage et groupe.
