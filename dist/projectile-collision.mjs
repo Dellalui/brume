@@ -4,6 +4,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // no dependency on visible chunks, rendered geometry, or the camera.
 import {hasBlockForm,shapeRayEntry} from './block-forms.mjs';
 import {damageableTree,treeRayEntry} from './tree-damage.mjs';
+import {visitResidentTreeColumn} from './resident-voxel-collision.mjs';
 const EPS=1e-8,BIN=4,indices=new WeakMap(),counters=new WeakMap();
 function stats(map){let s=counters.get(map);if(!s){s={projectileIndexBuilds:0,projectileIndexImpactReuses:0,projectileIndexBuildMs:0,projectileTraces:0,projectileCells:0,projectileObjectTests:0};counters.set(map,s);}return s;}
 export function projectileCollisionStats(map){return map?{...stats(map)}:{};}
@@ -85,8 +86,8 @@ export function traceProjectile(map,from,to,W){
  let x=Math.floor(Math.max(0,Math.min(map.width-EPS,px))),y=Math.floor(Math.max(0,Math.min(map.height-EPS,py))),t=start;
  const sx=Math.sign(d.x),sy=Math.sign(d.y),dx=d.x?1/Math.abs(d.x):Infinity,dy=d.y?1/Math.abs(d.y):Infinity;
  let nx=d.x?((d.x>0?x+1:x)-from.x)/d.x:Infinity,ny=d.y?((d.y>0?y+1:y)-from.y)/d.y:Infinity;
- const index=colliderIndex(map,W),seen=new Set();let best=Infinity,hitKind=null,hitId=null,hitCell=null;
- const record=(u,kind,id,cx,cy)=>{if(u<best&&u>=start-EPS&&u<=finish+EPS){best=u;hitKind=kind;hitId=id;hitCell=[cx,cy]}};
+ const index=colliderIndex(map,W),seen=new Set();let best=Infinity,hitKind=null,hitId=null,hitCell=null,hitSite=null;
+ const record=(u,kind,id,cx,cy,site=null)=>{if(u<best&&u>=start-EPS&&u<=finish+EPS){best=u;hitKind=kind;hitId=id;hitCell=[cx,cy];hitSite=site}};
  const limit=Math.ceil(Math.abs(d.x)*(finish-start))+Math.ceil(Math.abs(d.y)*(finish-start))+4;
  for(let n=0;n<limit;n++){
   const end=Math.min(finish,nx,ny);
@@ -99,6 +100,10 @@ export function traceProjectile(map,from,to,W){
     const z=Number(base),h=W.blockSize(map,x,y,z);
     record(verticalEntry(from.z,d.z,z,z+h,t,end),'voxel',x+','+y+','+z,x,y);
    }
+   const z0=from.z+d.z*t,z1=from.z+d.z*end;
+   visitResidentTreeColumn(map,x,y,Math.min(z0,z1),Math.max(z0,z1),(z,h,site)=>{
+    record(verticalEntry(from.z,d.z,z,z+h,t,end),'natural-tree',Math.floor(site.x)+','+Math.floor(site.y),x,y,site);
+   });
    for(const o of index.bins.get(Math.floor(x/BIN)+','+Math.floor(y/BIN))||[]){
     if(seen.has(o)||index.groups.get(o.group)?.visible===false)continue;seen.add(o);
     counts.projectileObjectTests++;const u=objectEntry(o,map,W,from,d,finish);
@@ -113,5 +118,5 @@ export function traceProjectile(map,from,to,W){
  const point={x:from.x+d.x*best,y:from.y+d.y*best,z:from.z+d.z*best};
  // At an outer map/chunk edge, keep the impact inside the actual hit cell.
  if(!W.activeCell(map,point.x,point.y)&&hitCell){point.x=Math.max(hitCell[0]+EPS,Math.min(hitCell[0]+1-EPS,point.x));point.y=Math.max(hitCell[1]+EPS,Math.min(hitCell[1]+1-EPS,point.y))}
- return {point,t:Math.max(0,Math.min(1,best)),kind:hitKind,id:hitId,cell:hitCell};
+ return {point,t:Math.max(0,Math.min(1,best)),kind:hitKind,id:hitId,cell:hitCell,...(hitSite?{site:hitSite}:{})};
 }

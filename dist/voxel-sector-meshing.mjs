@@ -36,6 +36,9 @@ function blueprint(site,recipe){
    else{prev=[x,y,z,h,m];data.push(prev);}
   }
  }
+ // Sort columns for binary lookup by projectile collision. The same compact
+ // immutable blueprint is shared by every tree of this variant and rotation.
+ data.sort((a,b)=>a[1]-b[1]||a[0]-b[0]||a[2]-b[2]);
  const runs=Int16Array.from(data.flat());value={id,runs,minX,minY,maxX,maxY,minZ,maxZ};
  while(blueprintCache.size&&blueprintBytes+runs.byteLength>BLUEPRINT_BUDGET){const k=blueprintCache.keys().next().value;blueprintBytes-=blueprintCache.get(k).runs.byteLength;blueprintCache.delete(k);}
  if(runs.byteLength<=BLUEPRINT_BUDGET){blueprintCache.set(id,value);blueprintBytes+=runs.byteLength;}
@@ -141,7 +144,7 @@ function buildSector(job,size){
  }
  let bytes=0,faces=0;const packed=[];
  for(const g of groups.values()){const p=finishGroup(g);bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
- return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
+ return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,projectileTrees:sites,...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
 }
 export function decodePackedFace(data,i,sector){
  const a=data[i],b=data[i+1];return {x:sector.x+(a&255),y:sector.y+(a>>>8),z:sector.z+(b&1023),dir:b>>>10,w:data[i+2],h:data[i+3]};
@@ -156,7 +159,7 @@ export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[]}=
  function bins(x0,y0,x1,y1,fn){for(let iy=Math.floor((y0-1)/size);iy<=Math.floor((y1+1)/size);iy++)for(let ix=Math.floor((x0-1)/size);ix<=Math.floor((x1+1)/size);ix++)fn(job(ix,iy));}
  const ordered=sites.slice().sort((a,b)=>a.x-b.x||a.y-b.y||a.z-b.z);
  for(const site of ordered){const recipe=recipeFor(site);if(!recipe)continue;const layout=blueprint(site,recipe);if(!layout.runs.length)continue;
-  const x=Math.floor(site.x),y=Math.floor(site.y),z=Math.floor(site.z*2+1e-7),s={x,y,z,layout};
+  const x=Math.floor(site.x),y=Math.floor(site.y),z=Math.floor(site.z*2+1e-7),s={x,y,z,site,layout};
   bins(x+layout.minX,y+layout.minY,x+layout.maxX,y+layout.maxY,j=>j.sites.push(s));
  }
  for(const b of explicit){if(!packedOpaqueKind(b.material)||!Number.isInteger(b.x)||!Number.isInteger(b.y)||!Number.isInteger(b.z*2)||![.5,1].includes(b.height))continue;const v=[b.x,b.y,b.z*2,b.height*2,materialIds.get(b.material)];bins(b.x,b.y,b.x,b.y,j=>j.blocks.push(v));}

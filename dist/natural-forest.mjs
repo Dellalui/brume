@@ -3,7 +3,7 @@
 // No full-world generation, no regeneration of claimed/deleted sites.
 import * as W from './world.mjs';
 import {usesBlockTrees,naturalBlockTreeTransform} from './voxel-tree.mjs';
-import {placeTreeBlocks} from './tree-block-placement.mjs';
+import {placeTreeBlocks,treeBlockPlan} from './tree-block-placement.mjs';
 import {rememberNaturalBlockTree,releaseNaturalBlockTrees} from './natural-block-residency.mjs';
 import {BIOMES,naturalTerrainAt} from './terrain-generator.mjs';
 import {FOREST_GRID,forestGridSite,forestCellKey,forestChunkKey,forestSiteClaimed,isNaturalTreeKind,biomeTreeRecipe,vegetationSiteProbability} from './biome-vegetation.mjs';
@@ -66,6 +66,21 @@ export function createNaturalTree(map,s){
  if(validTreeGraph(fitted)){const e=treeExtent(fitted);tree={...tree,...e,x:s.x-e.w/2,y:s.y-e.d/2,treeGraph:fitted};}
  if(!W.validObject(map,tree)||W.placementError(map,tree))return null;
  return tree;
+}
+// A destructive projectile may hit a published tree before the approach
+// promoter reaches it. Materialize only that site in the same undo transaction.
+export function materializeNaturalImpactSite(map,site,cell,point,beforeChange,changes){
+ if(!usesBlockTrees(map)||!site||!isNaturalTreeKind(site.kind)||!Array.isArray(cell)||forestSiteClaimed(map,site.x,site.y)||occupied(map,site))return null;
+ const recipe=biomeTreeRecipe(site);if(!recipe)return null;
+ const transform=naturalBlockTreeTransform(site,recipe),variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:site.x-.5,y:site.y-.5,w:1,d:1,baseZ:W.groundAt(map,site.x,site.y),facing:transform.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};
+ const blocks=treeBlockPlan(map,tree,{partial:true,gridAligned:true,scale:transform.scale});
+ const contact=blocks.filter(b=>b.x===cell[0]&&b.y===cell[1]&&point.z>=b.z-1e-7&&point.z<=b.z+b.height+1e-7).sort((a,b)=>b.z-a.z)[0];
+ if(!contact)return null;
+ beforeChange();let placed=0;
+ for(const b of blocks)if(W.setBlock(map,b.x,b.y,b.z,b.material,b.height)){changes.addedVoxels.push([b.x,b.y,b.z].join(','));placed++;}
+ if(!placed)return null;
+ claim(map,site);map.forestRevision=(map.forestRevision||0)+1;changes.naturalTreePromotions=(changes.naturalTreePromotions||0)+1;
+ return {kind:'voxel',id:[contact.x,contact.y,contact.z].join(','),cell};
 }
 // Generate at most one real tree per frame. Chunk claims are saved in
 // separate sparse records; empty explored chunks also get a completion bit.

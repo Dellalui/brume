@@ -6,6 +6,7 @@ import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {damageableTree,treeImpactHits,cutTreeGraph,resizeDamagedTree} from './tree-damage.mjs';
 import {removeUnsupportedTrees} from './tree-support.mjs';
+import {materializeNaturalImpactSite} from './natural-forest.mjs';
 export const PRESETS=RECIPE_PRESETS;
 export const FLIGHT_STYLES=Object.freeze([['orb','Orbe et traînée'],['ribbon','Traînée lumineuse continue'],['beads','Chapelet de boules'],['bare','Boule seule']]);
 export const MAX_RADIUS=6,MAX_REMOVALS=512,IMPACT_MS=3000;
@@ -314,9 +315,15 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
 // letting the editor commit one transaction for simultaneous hits.
 export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null){
  let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[],treesCut:[],treesRemoved:[]};let index=null;
- for(const {point,item} of impacts){
+ for(const impact of impacts){
+  const {point}=impact;let item=impact.item;
   if(item.destroy===false)continue;
-  destructive++;const t=metrics?performance.now():0;index??=impactIndex(map,W);const plan=planImpact(map,point,item,W,index);if(metrics)metrics['calcul dégâts']=(metrics['calcul dégâts']||0)+performance.now()-t;
+  destructive++;const t=metrics?performance.now():0;
+  if(item.contact?.kind==='natural-tree'){
+   const contact=materializeNaturalImpactSite(map,item.contact.site,item.contact.cell,point,()=>{if(!changed){beforeChange();changed=true;}},changes);
+   if(contact)item={...item,contact};
+  }
+  index??=impactIndex(map,W);const plan=planImpact(map,point,item,W,index);if(metrics)metrics['calcul dégâts']=(metrics['calcul dégâts']||0)+performance.now()-t;
   if(plan.voxels.length||plan.objects.length||plan.ground.length||plan.trees.length){
    if(!changed){beforeChange();changed=true}
    const t=metrics?performance.now():0;count+=applyImpact(map,plan,W,changes,index);if(metrics)metrics['coupe blocs']=(metrics['coupe blocs']||0)+performance.now()-t;
@@ -377,7 +384,7 @@ export function createThrowQueue(namespace='throw'){
      const next=Math.min(p.maximum,Math.max(p.travel,(now-p.started)*p.config.speed/1000));
      if(next>p.travel){
       const hit=traceProjectile(map,pointAt(p,p.travel),pointAt(p,next),p.W);
-      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell};p.impactAt=now;notify(p,onImpact)}
+      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;notify(p,onImpact)}
       else p.travel=next;
      }
      if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;continue}

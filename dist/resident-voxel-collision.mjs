@@ -36,3 +36,37 @@ export function visitResidentVoxelCollision(map,x0,x1,y0,y1,emit){
   }
  }
 }
+
+// Projectiles also query the published far tree layouts. Do not duplicate the
+// far forest into dense collision columns or introduce distant camera walls.
+// Each source references a shared, sorted template, not individual objects.
+const treeSources=new WeakMap(),naturalKinds=new Set(['conifer','deciduous','tropical','savanna']);
+export function setResidentTreeCollision(map,owner,sectors){
+ if(!map)return;
+ let owners=treeSources.get(map);
+ if(sectors){if(!owners){owners=new Map();treeSources.set(map,owners);}owners.set(owner,sectors);}
+ else if(owners){owners.delete(owner);if(!owners.size)treeSources.delete(map);}
+}
+function liveTree(map,t){
+ const {x,y,site}=t,key=x+','+y;
+ if(map.terrainGenerator?.debug?.trees===false&&naturalKinds.has(site.kind))return false;
+ if(map.ground?.[key]!==undefined||map.floor?.[key]||map.blocks?.[key])return false;
+ const claim=map.naturalForest?.[Math.floor(x/16)+','+Math.floor(y/16)];
+ return !naturalKinds.has(site.kind)||!(claim===true||Array.isArray(claim)&&claim.includes(key));
+}
+export function visitResidentTreeColumn(map,x,y,z0,z1,emit){
+ const owners=treeSources.get(map);if(!owners)return;
+ for(const sectors of owners.values())for(const size of [32,64,128]){
+  const sector=sectors.get(size+':'+Math.floor(x/size)+','+Math.floor(y/size));if(!sector)continue;
+  for(const t of sector.projectileTrees||[]){
+   const {layout,z,site}=t,a=x-t.x,b=y-t.y;
+   if(a<layout.minX||a>layout.maxX||b<layout.minY||b>layout.maxY||(z+layout.minZ)/2>z1||(z+layout.maxZ)/2<z0||!liveTree(map,t))continue;
+   const runs=layout.runs;let lo=0,hi=runs.length/5;
+   while(lo<hi){const mid=(lo+hi)>>>1,i=mid*5;if(runs[i+1]<b||runs[i+1]===b&&runs[i]<a)lo=mid+1;else hi=mid;}
+   for(let i=lo*5;i<runs.length&&runs[i]===a&&runs[i+1]===b;i+=5){
+    const base=(z+runs[i+2])/2,height=runs[i+3]/2;
+    if(base<=z1&&base+height>=z0)emit(base,height,site);
+   }
+  }
+ }
+}

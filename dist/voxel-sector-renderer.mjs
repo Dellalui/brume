@@ -3,7 +3,7 @@ import {BLOCKS} from './blocks.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
 import {packVoxelSectors} from './voxel-sector-meshing.mjs';
 import {forestDrawTriangles} from './forest-clusters.mjs';
-import {setResidentVoxelCollision} from './resident-voxel-collision.mjs';
+import {setResidentVoxelCollision,setResidentTreeCollision} from './resident-voxel-collision.mjs';
 // One permanent quad, expanded in the vertex shader from eight bytes of
 // face data. No matrix, object, UV array or separate vertex buffer per face.
 const declarations=`
@@ -69,7 +69,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   return materials.get(k);
  }
  function drop(entry){for(const m of entry.meshes){parent.remove(m);m.geometry.dispose();}}
- function clear(){setResidentVoxelCollision(liveMap,sectors,null);restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
+ function clear(){setResidentTreeCollision(liveMap,sectors,null);setResidentVoxelCollision(liveMap,sectors,null);restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();liveKey=liveMap=null;siteCount=0;pending=null;ready.clear();worker?.terminate();worker=null;}
  function fail(){worker?.terminate();worker=null;pending=null;disabled=true;workerFallbacks++;onReady();}
  function ensure(){
   if(disabled||worker)return worker;
@@ -111,6 +111,10 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   // buffers are still resident. A competing publication invalidates them.
   if(r.plans.some(p=>p.reuse&&sectors.get(p.key)?.signature!==p.signature)){ready.delete(key);onReady();return false;}
   ready.delete(key);const wanted=new Set(r.plans.map(p=>p.key));
+  // Structured cloning shares templates within a worker result. Intern them
+  // across retained and incoming sectors too, so repeated rebuilds cannot
+  // leave one copy per sector or per generation of the worker cache.
+  const layouts=new Map();for(const s of sectors.values())for(const t of s.projectileTrees||[])layouts.set(t.layout.id,t.layout);
   for(const [k,s]of sectors)if(!wanted.has(k)){drop(s);sectors.delete(k);}
   for(const p of r.plans){
    let old=sectors.get(p.key);if(old?.signature===p.signature){reuses++;for(const m of old.meshes)m.castShadow=r.casts;continue;}
@@ -131,12 +135,13 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
     m.onAfterRender=function(renderer,scene,camera,geometry){if(shortened.delete(geometry))geometry.instanceCount=geometry.attributes.voxelFace.count;};
     parent.add(m);meshes.push(m);
    }
-   sectors.set(p.key,{signature:p.signature,meshes,faces:p.faces,bytes:p.bytes,voxels:p.voxels,collision:p.collision});builds++;
+   const projectileTrees=(p.projectileTrees||[]).map(t=>{const old=layouts.get(t.layout.id);if(old&&old!==t.layout)return {...t,layout:old};layouts.set(t.layout.id,t.layout);return t;});
+   sectors.set(p.key,{signature:p.signature,meshes,faces:p.faces,bytes:p.bytes,voxels:p.voxels,collision:p.collision,projectileTrees});builds++;
   }
   liveKey=key;liveMap=map;siteCount=r.count;commits++;
   // Only the detailed 32-cell sectors carry physical occupancy. Far
   // geometry must never add an invisible collision wall in the near view.
-  setResidentVoxelCollision(map,sectors,[...sectors.values()].some(s=>s.collision)?sectors:null);return true;
+  setResidentVoxelCollision(map,sectors,[...sectors.values()].some(s=>s.collision)?sectors:null);setResidentTreeCollision(map,sectors,[...sectors.values()].some(s=>s.projectileTrees?.length)?sectors:null);return true;
  }
  function stats(){
   let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;collisionBytes+=(s.collision?.offsets.byteLength||0)+(s.collision?.runs.byteLength||0);}
