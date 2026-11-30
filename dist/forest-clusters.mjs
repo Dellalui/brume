@@ -62,3 +62,34 @@ export function retainInstanceSlots(previous,desired,keyOf){
  for(let i=0;i<n;i++)if(next[i]===undefined)next[i]=iter.next().value;
  return next;
 }
+
+// A fixed-geometry forest cannot use a triangle LOD. Budget complete tree
+// templates instead: reserve nearby sites, distribute the remaining cost
+// across world patches without changing tree shape or the world seed.
+export function blockForestTriangleBudget(quality,near=false){
+ const far={extreme:240000,low:420000,normal:720000,high:1200000,max:Infinity}[quality]??720000;
+ return near?Math.min(600000,far):far;
+}
+export function selectBlockForestEntries(entries,origin,budget,nearRadius=96){
+ if(!Number.isFinite(budget))return entries;
+ let remaining=Math.max(0,budget);const selected=[],patches=new Map();
+ const choose=e=>{const cost=e.template.triangles;if(cost>remaining)return false;remaining-=cost;selected.push(e);return true;};
+ const ordered=entries.slice().sort((a,b)=>a.dist-b.dist||a.s.x-b.s.x||a.s.y-b.s.y);
+ for(const e of ordered){
+  if(e.dist<=nearRadius){choose(e);continue;}
+  const x=Math.floor(e.s.x/96),y=Math.floor(e.s.y/96),key=x+','+y;
+  let p=patches.get(key);if(!p){p={entries:[],cursor:0,dist:Math.hypot((x+.5)*96-origin.x,(y+.5)*96-origin.y)};patches.set(key,p);}p.entries.push(e);
+ }
+ const bins=[...patches.values()].sort((a,b)=>a.dist-b.dist);
+ for(const p of bins)p.entries.sort((a,b)=>{
+  const rank=s=>((Math.imul(Math.floor(s.x),73856093)^Math.imul(Math.floor(s.y),19349663))>>>0);
+  return rank(a.s)-rank(b.s)||a.dist-b.dist;
+ });
+ let live=bins;
+ while(live.length&&remaining>0){
+  const next=[];
+  for(const p of live){if(p.cursor<p.entries.length)choose(p.entries[p.cursor++]);if(p.cursor<p.entries.length)next.push(p);}
+  live=next;
+ }
+ return selected;
+}

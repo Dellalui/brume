@@ -27,11 +27,11 @@ const MATERIAL_ASSET={
  stone:'stone',cobble:'cobble',granite:'stone',marble:'marble',slate:'stone',coal:'stone',iron:'stone',copper:'stone',gold:'stone',crystal:'stone',
  oak:'bark',pinewood:'bark',birchwood:'bark',planks:'wood',darkplanks:'wood',paleplanks:'wood',
  brick:'brick',stonebrick:'sandstone',sandstone:'sandstone',tile:'brick',white:'stone',red:'stone',blue:'stone',purple:'stone',mossbrick:'cobble',
- leaves:'leaves',darkleaves:'leaves',hay:'wood',cactus:'bark',ice:'ice',glass:'ice',water:'ice',lava:'lava',
+ leaves:'leaves',darkleaves:'leaves',treeleaves:'leaves',darktreeleaves:'leaves',hay:'wood',cactus:'bark',ice:'ice',glass:'ice',water:'ice',lava:'lava',
  basalt:'stone',infernal:'stone',ash:'dirt',magma:'lava',obsidian:'marble',soul:'sand',hellbrick:'brick',glowstone:'stone'
 };
 
-const COLORED=new Set(['clay','mud','granite','slate','coal','iron','copper','gold','crystal','birchwood','darkplanks','paleplanks','stonebrick','tile','white','red','blue','purple','mossbrick','darkleaves','hay','cactus','glass','water','basalt','infernal','ash','obsidian','soul','hellbrick','glowstone']);
+const COLORED=new Set(['clay','mud','granite','slate','coal','iron','copper','gold','crystal','birchwood','darkplanks','paleplanks','stonebrick','tile','white','red','blue','purple','mossbrick','darkleaves','darktreeleaves','hay','cactus','glass','water','basalt','infernal','ash','obsidian','soul','hellbrick','glowstone']);
 const ORES=new Set(['coal','iron','copper','gold','crystal','glowstone']);
 
 /** A palette entry is also used by inventory thumbnails and material audits. */

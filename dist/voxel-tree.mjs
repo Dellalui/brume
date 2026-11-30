@@ -104,7 +104,7 @@ export function treeWorldBlocks(graph,clusters,config={},seed=0,{x=0,y=0,z=0,ang
  for(const p of [...slots.values()].sort((a,b)=>a.z-b.z||a.x-b.x||a.y-b.y)){
   const id=key(p.x,p.y,p.z);if(used.has(id))continue;
   const next=key(p.x,p.y,p.z+.5),height=slots.get(next)?.m===p.m?1:.5;if(height===1)used.add(next);
-  out.push({...p,height,material:p.m===0?(config.material||'oak'):config.foliageColor&&config.foliageColor.toLowerCase()<'#52763a'?'darkleaves':'leaves'});
+  out.push({...p,height,material:p.m===0?(config.material||'oak'):config.foliageColor&&config.foliageColor.toLowerCase()<'#52763a'?'darktreeleaves':'treeleaves'});
  }
  return out;
 }

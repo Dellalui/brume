@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
-import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
+import {blockForestTriangleBudget,selectBlockForestEntries,forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
 import {hashSeed} from './terrain-generator.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
@@ -296,7 +296,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  }
  function clear(){cancelPreparation();for(const mesh of meshes){parent.remove(mesh);mesh.dispose()}meshes=[];treeBatches.clear();key=null;previousMap=null;count=0;triangleCount=0;claimRevision=-1;adaptiveTriangles=null;activeCamera=null;for(const k in frameStats)frameStats[k]=0}
  function planSettings(quality,clusters,horizon,signature,map){
-  if(usesBlockTrees(map))return {quality:'blocks',clusterMode:'64',adaptive:false,signature:signature+'|block-trees:64'};
+  if(usesBlockTrees(map)){const blockQuality=normalizeForestLOD(quality);return {quality:'blocks',blockQuality,clusterMode:horizon?'128':'64',adaptive:false,signature:signature+'|block-trees:'+blockQuality+'|'+(horizon?'128':'64')};}
   quality=normalizeForestLOD(quality===true?'extreme':quality);
   if(!horizon&&quality!=='max')quality='normal';
   const clusterMode=horizon?normalizeForestClusters(clusters):'off';
@@ -310,7 +310,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   const source=candidates??(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon));
   const filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon);
   yield;const sites=sortSites(filtered,origin);
-  const budget=full||blocks?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
+  const budget=blocks?blockForestTriangleBudget(settings.blockQuality,casts):full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
   yield;
   function shape(s,kind,x,y,z,w,h,d,color){
    if(!simpleBins.has(kind))simpleBins.set(kind,[]);
@@ -330,8 +330,8 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     const order=horizon&&!fixed?coverageOrder(s)/4294967296:0,tier=horizon&&!fixed?LEVELS.indexOf(horizonForestTier(s,origin,quality,dist,order)):-1,template=yield* plannedModel(recipe,adaptive?'distant':full?'max':extreme?'extreme':horizon?'horizon':'distant');
     // A maximum 32-triangle grounded tree reserves coverage first.
     // Every site retains its real crown shape even under budget pressure.
-    if(triangleCount+template.triangles>coverageBudget)continue;
-    triangleCount+=template.triangles;count++;
+    if(!blocks&&triangleCount+template.triangles>coverageBudget)continue;
+    if(!blocks){triangleCount+=template.triangles;count++;}
     planned.push({s,recipe,dist,template,tier,score:dist+(order-.5)*100});
    }else if(s.kind==='cactus'){
     const cost=triangles(simpleGeometries.cactus)*3;if(triangleCount+cost>coverageBudget)continue;triangleCount+=cost;
@@ -341,6 +341,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
     count++;for(let i=-1;i<=1;i++)shape(s,'stem',i*.23*k,0,.48*k,.08,.95,.08,'#809454');
    }
   }
+  if(blocks){const selected=selectBlockForestEntries(planned,origin,Math.max(0,budget-triangleCount));planned.length=0;for(const p of selected){planned.push(p);triangleCount+=p.template.triangles;count++;}yield;}
   if(fixed){
    // Diagnostic: all distant trees keep exactly the same cheap geometry,
    // independent of range. No template upgrades or LOD transitions.
@@ -373,7 +374,7 @@ export function createBiomeVegetation(parent,setupMaterial=null){
   for(const p of planned){
    if(++step%128===0)yield;
    const {template,s,recipe}=p;
-   const sectorSize=forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+cell.key+'|'+template.key;
+   const sectorSize=blocks&&horizon&&p.dist>256?256:forestClusterSize(clusterMode,template.level),cell=forestClusterAddress(s.x,s.y,sectorSize),batchKey=clusterMode+'|'+sectorSize+'|'+cell.key+'|'+template.key;
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
    bins.get(batchKey).sites.push({...s,scale:recipe.scale,widen:horizon&&!full&&!blocks?s.coverageScale||1:1});
   }
@@ -504,6 +505,18 @@ export function createBiomeVegetation(parent,setupMaterial=null){
  function syncClaims(map){
   const revision=map.forestRevision||0;if(revision===claimRevision)return false;claimRevision=revision;let changed=false;
   const zero=new T.Matrix4().makeScale(0,0,0);
+  if(usesBlockTrees(map)){
+   const matrix=new T.Matrix4();
+   for(const batch of treeBatches.values()){
+    const mesh=batch.wood||batch.foliage,pair=batch.wood?batch.foliage:null,list=batch.sites;if(!mesh||!list.length)continue;
+    let write=0;
+    for(let read=0;read<list.length;read++){const s=list[read];if(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,s.x,s.y)){count--;triangleCount=Math.max(0,triangleCount-batch.template.triangles);changed=true;continue;}
+     if(write!==read){mesh.getMatrixAt(read,matrix);mesh.setMatrixAt(write,matrix);if(pair){pair.getMatrixAt(read,matrix);pair.setMatrixAt(write,matrix);}list[write]=s;}write++;
+    }
+    if(write!==list.length){list.length=write;for(const m of [mesh,pair])if(m){m.count=write;m.instanceMatrix.needsUpdate=true;}mesh.userData.forestHidden=new Set();}
+   }
+   return changed;
+  }
   for(const mesh of meshes){const list=mesh.userData.forestSites;if(!list)continue;const hidden=mesh.userData.forestHidden,pair=mesh.userData.forestPair;
    for(let i=0;i<list.length;i++){const site=list[i];if(hidden.has(i)||!isNaturalTreeKind(site.kind)||!forestSiteClaimed(map,site.x,site.y))continue;hidden.add(i);mesh.setMatrixAt(i,zero);pair?.setMatrixAt(i,zero);count--;changed=true;mesh.instanceMatrix.addUpdateRange?.(i*16,16);mesh.instanceMatrix.needsUpdate=true;if(pair){pair.instanceMatrix.addUpdateRange?.(i*16,16);pair.instanceMatrix.needsUpdate=true;}}
   }

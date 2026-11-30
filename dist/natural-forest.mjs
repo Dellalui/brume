@@ -91,8 +91,10 @@ export function advanceNaturalForest(map,centers,{radius=26,maxTrees=1,maxChunks
    if(!canPromote(s))continue;
    const id='natural-tree:'+forestCellKey(s.x,s.y);
    const existing=map.objects.find(o=>o.id===id);
-   const tree=existing?null:createNaturalTree(map,s);attempted++;
-   if(tree){if(usesBlockTrees(map)){if(placeTreeBlocks(map,tree,{partial:true})>0)added++;}else{map.objects.push(tree);added++}}
+   attempted++;
+   if(usesBlockTrees(map)){
+    if(!existing&&!occupied(map,s)){const recipe=biomeTreeRecipe(s);if(recipe){const variant=treeVariant(recipe.config,recipe.variant),tree={type:'tree',x:s.x-.5,y:s.y-.5,w:1,d:1,baseZ:W.groundAt(map,s.x,s.y),facing:s.angle,treeGraph:variant.graph,treeConfig:recipe.config,treeVariantSeed:variant.seed,material:recipe.config.material};if(placeTreeBlocks(map,tree,{partial:true,scale:recipe.scale})>0)added++;}}
+   }else{const tree=existing?null:createNaturalTree(map,s);if(tree){map.objects.push(tree);added++;}}
    claim(map,s);changed=chunkChanged=true;
   }
   if(sites.every(s=>forestSiteClaimed(map,s.x,s.y))){map.naturalForest??={};map.naturalForest[j.key]=true;changed=chunkChanged=true}
