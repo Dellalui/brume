@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import {BIOMES,normalizeGeneration,createTerrainGenerator,sampleGeneratedTerrain,naturalTerrainAt,generatedGroundValue,terrainSurfaceValue} from '../dist/terrain-generator.mjs';
 import {classifyBiome,INLAND_WATER_LEVEL} from '../dist/terrain-biomes.mjs';
-import {biomeVegetationSites} from '../dist/biome-vegetation.mjs';
+import {biomeVegetationSites,forestGridSite,FOREST_GRID} from '../dist/biome-vegetation.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {horizonPlan} from '../dist/horizon-lod.mjs';
 import {createRenderRegion} from '../dist/render-region.mjs';
@@ -58,7 +58,12 @@ assert.deepEqual(naturalTerrainAt(restored,x+17,y-11),naturalTerrainAt(map,x+17,
 const forest={...map,terrainGenerator:{...g,vegetation:100},objects:[],blocks:{},ground:{},floor:{}};
 const rects=[{x:x-30,y:y-30,w:60,d:60,height:16,water:null,biome:'tropical_rainforest'}],origin={x,y};
 const sites=biomeVegetationSites(forest,rects,origin,60);
-assert(sites.length>40);assert(sites.every(p=>p.kind==='tropical'&&p.z===16));
+const expected=new Set();
+for(let j=Math.floor(rects[0].y/FOREST_GRID);j<Math.ceil((rects[0].y+60)/FOREST_GRID);j++)for(let i=Math.floor(rects[0].x/FOREST_GRID);i<Math.ceil((rects[0].x+60)/FOREST_GRID);i++){
+ const s=forestGridSite(forest.terrainGenerator,i,j);
+ if(s.x>=x-30&&s.x<x+30&&s.y>=y-30&&s.y<y+30&&s.roll<BIOMES.tropical_rainforest.density*.425)expected.add(s.x+','+s.y);
+}
+assert(expected.size>0);assert.deepEqual(new Set(sites.map(s=>s.x+','+s.y)),expected);assert(sites.every(p=>p.kind==='tropical'&&p.z===16));
 assert.deepEqual(biomeVegetationSites(forest,rects,origin,60),sites);
 const first=sites[0],key=Math.floor(first.x)+','+Math.floor(first.y);
 forest.blocks[key]={16:'stone'};
