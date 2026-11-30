@@ -8,7 +8,7 @@ export function meshBufferBytes(mesh,seen=new Set()){
 }
 export function measureSceneBuffers(scene){
  const seen=new Set(),geometries=new Set();let bytes=0,instances=0,capacity=0;
- scene.traverse(m=>{if(!m.geometry)return;geometries.add(m.geometry);bytes+=meshBufferBytes(m,seen);if(m.isInstancedMesh){instances+=m.count;capacity+=m.instanceMatrix.count;}});
+ scene.traverse(m=>{if(!m.geometry)return;geometries.add(m.geometry);bytes+=meshBufferBytes(m,seen);if(m.isInstancedMesh){instances+=m.count;capacity+=m.instanceMatrix.count;}else if(m.geometry.isInstancedBufferGeometry&&Number.isFinite(m.geometry.instanceCount)){instances+=m.geometry.instanceCount;capacity+=m.geometry.attributes.voxelFace?.count??m.geometry.instanceCount;}});
  return {profileResidentBufferBytes:bytes,profileResidentGeometryCount:geometries.size,profileResidentInstances:instances,profileResidentInstanceCapacity:capacity};
 }
 export function countWorldVoxels(map){

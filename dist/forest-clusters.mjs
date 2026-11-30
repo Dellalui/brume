@@ -36,7 +36,7 @@ export function forestDrawTriangles(mesh,geometry,group=null){
  const n=geometry.index?.count??geometry.attributes.position.count;
  const start=Math.max(0,geometry.drawRange.start,group?.start??0);
  const end=Math.min(n,geometry.drawRange.start+geometry.drawRange.count,group?group.start+group.count:Infinity);
- return Math.max(0,Math.floor((end-start)/3))*(mesh.isInstancedMesh?mesh.count:1);
+ return Math.max(0,Math.floor((end-start)/3))*(mesh.isInstancedMesh?mesh.count:geometry.isInstancedBufferGeometry?geometry.instanceCount:1);
 }
 
 // Keep the same buffer slot for every surviving world instance whenever its

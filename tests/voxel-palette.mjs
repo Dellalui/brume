@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {IDBFactory} from 'fake-indexeddb';
+import {packVoxelColumns,unpackVoxelColumns,packWorldVoxelChunks,voxelChunkBytes} from '../dist/voxel-palette.mjs';
+import {partition,assemble,createWorldStorage} from '../dist/world-storage.mjs';
+const blocks=[{z:-1,height:1,material:'oak'},{z:0,height:.5,material:'treeleaves'},{z:.5,height:.5,material:'treeleaves'},{z:1,height:1,material:'treeleaves'}];
+const input=Array.from({length:256},(_,i)=>({x:i%16,y:Math.floor(i/16),blocks}));
+const packed=packVoxelColumns(input);
+assert.equal(new Set(packed.refs).size,1);assert.equal(packed.offsets.length,3);assert.equal(packed.runs.length,12);
+assert.deepEqual(unpackVoxelColumns(packed),input);assert(voxelChunkBytes(packed)<JSON.stringify(input).length/10);
+const map={id:'m',objects:[],terrainGenerator:{treeMode:'blocks'},blocks:{'16,0':{'0':'oak','1':'treeleaves'},'17,0':{'0':'oak','1':'treeleaves'},'0,0':{'-0.5':'stone'}},blockHeights:{'16,0,1':.5,'17,0,1':.5,'0,0,-0.5':.5}},world={maps:[map],active:'m'};
+const records=[...partition(world).values()];assert.equal(records.filter(r=>r.field==='voxelChunks').length,2);assert(!records.some(r=>r.field==='blocks'));assert.deepEqual(assemble(records),world);
+const db=new IDBFactory(),store=createWorldStorage(db,{detached:true});await store.save(structuredClone(world));assert.equal((await store.save(structuredClone(world))).changed,0);
+const changed=structuredClone(world);delete changed.maps[0].blocks['16,0']['1'];delete changed.maps[0].blockHeights['16,0,1'];assert.equal((await store.save(changed)).changed,1);assert.deepEqual(await store.load(),changed);assert.equal((await store.load()).maps[0].blocks['17,0']['1'],'treeleaves');
+const legacy=structuredClone(world);delete legacy.maps[0].terrainGenerator;assert.deepEqual(assemble([...partition(legacy).values()]),legacy);await store.save(legacy);assert.deepEqual(await store.load(),legacy);
+map.blockHeights['orphan']=.5;assert.equal(packWorldVoxelChunks(map),null);assert.deepEqual(assemble([...partition(world).values()]),world);
+console.log('PASS: lossless indexed chunks, repeated-column dictionary, original half blocks and exact independent edits, legacy storage compatibility.');
