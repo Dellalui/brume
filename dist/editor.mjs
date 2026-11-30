@@ -1028,7 +1028,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
   const m=map(),assignments=new Map(invites.filter(g=>g.map_id===m.id&&g.actor_id).map(g=>[g.id,g.actor_id]));
   for(const [id,a]of walkAcks)if(assignments.get(id)!==a.actorId||a.mapId!==m.id||m.combat?.active){walkAcks.delete(id);remotePresentation.remove(a.actorId);}
   let mutated=false;
-  const deadline=performance.now()+4;
+  const deadline=performance.now()+4;let processed=0;
   const incoming=batches||[],offset=incoming.length?batchCursor++%incoming.length:0;
   for(let i=0;i<incoming.length;i++){
    const c=incoming[(i+offset)%incoming.length];
@@ -1036,7 +1036,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
    const o=permitted(c,m),before=o?actorRenderPose(o,m):null,poses=[];let a=walkAcks.get(c.guestId);
    if(!a||a.stream!==c.stream){a={guestId:c.guestId,actorId:c.actorId,mapId:c.mapId,stream:c.stream,ack:c.ack||0,motion:walkMotion(c.motion,c.actorId)};walkAcks.set(c.guestId,a);}
    for(const frame of c.frames){
-    if(frame.seq<=a.ack)continue;if(frame.seq!==a.ack+1||performance.now()>=deadline)break;
+    if(frame.seq<=a.ack)continue;if(frame.seq!==a.ack+1||processed&&performance.now()>=deadline)break;processed++;
     if(o&&!m.combat?.active&&document.body.dataset.worldLoading!=='true'&&moving?.actor!==o){
      if(applyWalkFrame(m,o,frame,a.motion,remoteCollision)){mutated=true;if(o.light||o.blocksSight)lightsPending=true;}poses.push(actorRenderPose(o,m));
     }else a.motion=walkMotion({},c.actorId);

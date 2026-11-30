@@ -19,6 +19,15 @@ poses.pushBatch(map,hero.id,after,[corner,end],200);
 const middle=poses.sample(map,200+1000/60).get(hero.id);
 assert(Math.abs(middle.x-corner.x)<1e-6&&Math.abs(middle.y-corner.y)<1e-6,'the MJ follows the actual intermediate fixed step, not a diagonal shortcut');
 assert.equal(poses.sample(map,261).size,0,'the presentation settles when walking stops');
+// A second packet arrives before the first step finishes. Its arrival must
+// not postpone the original fixed step or reset the visual progress.
+const timeline=createRemotePresentation(),first={...before,x:before.x+.1},second={...first,x:first.x+.1};
+timeline.pushBatch(map,hero.id,before,[first],1000);
+timeline.pushBatch(map,hero.id,first,[second],1008);
+assert(Math.abs(timeline.sample(map,1000+1000/60).get(hero.id).x-first.x)<1e-6,'early packets retain the original step deadline');
+assert(Math.abs(timeline.sample(map,1025).get(hero.id).x-(first.x+.05))<1e-6,'fixed-step rate stays continuous across packets');
+assert.equal(timeline.sample(map,1034).size,0);
+const burst=Array.from({length:10},(_,i)=>({...second,x:second.x+(i+1)*.08}));timeline.pushBatch(map,hero.id,second,burst,1100);assert(timeline.sample(map,1159).size);assert.equal(timeline.sample(map,1161).size,0,'catch-up remains bounded to 60 ms');
 const impact={id:'blast:1',position:{x:6,y:4,z:1},tail:{x:6,y:4,z:1},phase:'impact',level:0,age:0,config:{id:'blast',color:'#ff8800',radius:2,duration:1,damage:100,layers:[{secret:true}]}};
 const packed=packLiveImpacts([impact,{...impact,id:'secret',secret:true}]);
 assert.equal(packed.length,1);assert(!('damage' in packed[0].config));assert(!('layers' in packed[0].config));

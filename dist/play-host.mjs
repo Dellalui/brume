@@ -13,7 +13,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  function render(){
   if(!result||!dialog.open)return;
   for(const k of ['health','bars','names'])$('play-'+k).checked=result.settings?.[k]!==false;
-  const m=getState().map,heroes=(getState().actors||m.objects).filter(o=>o.type==='hero'&&o.visible!==false&&!o.secret),stamp=JSON.stringify([result.invites,heroes.map(o=>[o.id,o.name]),m.id]);
+  const {map:m,actors}=getState(),heroes=(actors||m.objects).filter(o=>o.type==='hero'&&o.visible!==false&&!o.secret),stamp=JSON.stringify([result.invites,heroes.map(o=>[o.id,o.name]),m.id]);
   if(stamp===lastListKey)return;lastListKey=stamp;const root=$('playInviteList');root.replaceChildren();
   for(const g of result.invites||[]){
    const row=document.createElement('div');row.className='play-invite-row';const info=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');name.textContent=g.name;meta.textContent=g.online?'Connecté':'Hors ligne';info.append(name,meta);

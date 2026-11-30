@@ -25,6 +25,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.goto(link.href);
   await page.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});
   await page.waitForFunction(()=>!document.querySelector('#guestSelfFx').hidden&&document.querySelector('#guestSelfFxLabel').textContent.includes('Flammes'));
+  // Render the attached ground mist and energy aura, then look almost straight up.
+  hero.effect={kind:'mist',color:'#b4c9c5',size:1.6,speed:1,density:1};hero.aura={enabled:true,kind:'azure',color:'#65dfff',radius:1.2,intensity:.8,speed:1};
+  await page.waitForFunction(()=>document.querySelector('#guestSelfFxLabel').textContent.includes('Brume au sol')&&document.querySelector('#guestSelfFxLabel').textContent.includes('Aura active')&&Number(document.body.dataset.guestSelfFxCount)>0);
+  async function edgePixels(){return page.evaluate(()=>{const c=document.querySelector('.scene-labels'),g=c.getContext('2d'),d=g.getImageData(0,0,c.width,c.height).data;let edge=0,center=0;for(let y=0;y<c.height;y+=4)for(let x=0;x<c.width;x+=4){if(d[(y*c.width+x)*4+3]<12)continue;if(x<c.width*.24||x>c.width*.76||y<c.height*.14||y>c.height*.86)edge++;else if(x>c.width*.35&&x<c.width*.65&&y>c.height*.35&&y<c.height*.65)center++;}return {edge,center};});}
+  const straight=await edgePixels();assert(straight.edge>100,'personal VFX draw real pixels, not just a status label');assert(straight.center<10,'aiming area stays clear');
+  await page.mouse.move(480,440);await page.mouse.down({button:'right'});await page.mouse.move(480,100,{steps:2});await page.mouse.up({button:'right'});
+  await page.waitForFunction(()=>Number(document.body.dataset.guestTilt)<-.8&&Number(document.body.dataset.guestSelfFxCount)>0);
+  const up=await edgePixels();assert(up.edge>100,'attached mist and aura stay visibly rendered when looking up');assert(up.center<10);
+  await page.mouse.move(480,100);await page.mouse.down({button:'right'});await page.mouse.move(480,290,{steps:2});await page.mouse.up({button:'right'});
+  await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.guestTilt))<.08);
+  console.log('PASS: actual first-person mist and aura pixels persist at steep upward pitch',straight,up);
   const q=createThrowQueue(),terminal=[];
   assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
   const effects=q.advance(map,true,100,()=>{},{onFlightEnd:e=>terminal.push(e)});
