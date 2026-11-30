@@ -42,7 +42,7 @@ export function createTerrainDepth(columns=64,rows=36){
    const i=y*columns+x;if(depth[i]<=farthest)continue;
    if(depth[i]===Infinity)covered++;depth[i]=farthest;changed=true;
   }
-  return changed;
+  if(changed)pyramid=null;return changed;
  }
  const projected={x:0,y:0};
  // Conservative hierarchical Z buffer. A parent stores the farthest

@@ -5,14 +5,19 @@ import {forestDrawTriangles} from './forest-clusters.mjs';
 // never an invented solid canopy box. Boxes are used only as outer bounds
 // of candidates. No hidden result survives a camera change or a world edit.
 export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,depthBudgetMs=2,maxFaces=512,maxOccluderTrees=48}={}){
- const raster=createTerrainDepth(128,64),frustum=new T.Frustum(),pv=new T.Matrix4(),eye=new T.Vector3(),center=new T.Vector3(),sphere=new T.Sphere(),local=new T.Matrix4(),world=new T.Matrix4(),box=new T.Box3(),p=new T.Vector3(),normal=new T.Vector3();
- const cache=new Map(),active=[],groups=[],plates=[],trees=[];
+ const raster=createTerrainDepth(256,128),frustum=new T.Frustum(),pv=new T.Matrix4(),eye=new T.Vector3(),center=new T.Vector3(),sphere=new T.Sphere(),local=new T.Matrix4(),world=new T.Matrix4(),box=new T.Box3(),p=new T.Vector3(),normal=new T.Vector3();
+ const cache=new Map(),boundsCache=new WeakMap(),active=[],groups=[],plates=[],trees=[];
  const stats={voxelVisibilityMs:0,voxelVisibilityCovered:0,voxelVisibilityOccluderFaces:0,voxelVisibilityTested:0,voxelVisibilityFrustum:0,voxelVisibilityOccluded:0,voxelVisibilityTriangles:0,voxelVisibilityBatches:0,voxelVisibilityBudgetStops:0,voxelVisibilityUploads:0};
  function restore(){for(const e of active){e.source.visible=true;if(e.mesh?.parent)e.mesh.parent.remove(e.mesh);}active.length=0;}
  function disposeEntry(e){e.mesh?.parent?.remove(e.mesh);e.mesh?.dispose();}
  function dispose(){restore();for(const e of cache.values())disposeEntry(e);cache.clear();}
  const cost=m=>m.geometry.index?.count/3||m.geometry.attributes.position.count/3;
- function bounds(m,i,out){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);return out.copy(m.geometry.boundingBox).applyMatrix4(world);}
+ function bounds(m,i,out){
+  const version=m.instanceMatrix.version,transform=m.matrixWorld.elements;let c=boundsCache.get(m);
+  if(!c||c.version!==version||c.count!==m.count||c.geometry!==m.geometry||transform.some((x,j)=>x!==c.transform[j])){c={version,count:m.count,geometry:m.geometry,transform:transform.slice(),valid:new Uint8Array(m.count),data:new Float64Array(m.count*6)};boundsCache.set(m,c);}
+  const n=i*6;if(!c.valid[i]){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);out.copy(m.geometry.boundingBox).applyMatrix4(world);out.min.toArray(c.data,n);out.max.toArray(c.data,n+3);c.valid[i]=1;return out;}
+  out.min.fromArray(c.data,n);out.max.fromArray(c.data,n+3);return out;
+ }
  function publish(m,indices){
   const old=cache.get(m),count=m.count;
   let e=old;
@@ -37,16 +42,17 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
      if(!m.userData.voxelForest&&!m.userData.terrainOccluders)continue;
      const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;if(!bound)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
-     groups.push({m,d:Math.max(0,sphere.center.distanceTo(eye)-sphere.radius)});
+     const terrainWorldAligned=root.matrixWorld.elements.every((x,i)=>x===(i%5===0?1:0));
+     groups.push({m,d:Math.max(0,sphere.center.distanceTo(eye)-sphere.radius),terrainWorldAligned});
     }
    }
    groups.sort((a,b)=>a.d-b.d);
    // Prioritize foreground terrain and crown plates. Each recorded face is
    // an actual quad in the mesh; screen cells are written only if fully
    // covered, making the proof conservative even through canopy holes.
-   for(const {m}of groups){
-    if(depthExpired()||plates.length>=maxFaces)break;
-    if(m.userData.terrainOccluders){for(const face of m.userData.terrainOccluders){if(plates.length>=maxFaces)break;plates.push(face);}}
+   for(const {m,terrainWorldAligned}of groups){
+    if(depthExpired())break;
+    if(terrainWorldAligned&&m.userData.terrainOccluders){for(const face of m.userData.terrainOccluders){if(plates.length>=Math.floor(maxFaces*.35))break;if(face.top!==undefined&&eye.y<=face.top+.02)continue;plates.push(face);}}
     if(!m.userData.voxelForest||!m.geometry.userData.voxelOccluders?.length||m.userData.biomeVegetationPart!=='foliage')continue;
     for(let i=0;i<m.count&&trees.length<maxOccluderTrees*4;i++){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);center.setFromMatrixPosition(world);trees.push({m,i,d:center.distanceToSquared(eye)});}
    }
