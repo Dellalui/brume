@@ -36,7 +36,7 @@ Lorsque le MJ pourra **créer et faire jouer une aventure interactive complète*
 
 <!-- ROADMAP:START -->
 
-**37 / 150 tâches cochées · 25 % du périmètre listé.** `■■□□□□□□□□`
+**37 / 151 tâches cochées · 25 % du périmètre listé.** `■■□□□□□□□□`
 
 Les pourcentages comptent les livrables cochés, à poids égal : ni estimation du temps restant, ni taux de finition global du produit. Le périmètre évolue. « Partiel » indique un socle existant, pas un travail actuellement en cours.
 
@@ -49,7 +49,7 @@ Les pourcentages comptent les livrables cochés, à poids égal : ni estimation 
 | [Moteur d'événements et targets](ROADMAP.md#r05) | P1 | `□□□□□□□□□□` **7 %** | 2/29 | Partiel | Registre versionné des événements et variables de campagne, carte, personnage. |
 | [Narration et régie MJ](ROADMAP.md#r06) | P1 | `■■□□□□□□□□` **22 %** | 2/9 | Partiel | Dialogues de PNJ à embranchements, réponses et conditions. |
 | [Effets, magie et cinématiques](ROADMAP.md#r07) | P2 | `■■■■□□□□□□` **44 %** | 4/9 | Partiel | Régie sonore : musique, playlists, ambiance de zone et transitions. |
-| [Multijoueur et partage](ROADMAP.md#r08) | P2 | `□□□□□□□□□□` **0 %** | 0/13 | En cours | [EN COURS] Accès de démonstration, catalogue de projets par profil, stockage indépendant et partage nominatif révocable sans lien public ; validation des parcours et ACL. [Conception](docs/projects.md) |
+| [Multijoueur et partage](ROADMAP.md#r08) | P2 | `□□□□□□□□□□` **0 %** | 0/14 | En cours | [EN COURS] Spécification des sessions, rôles, autorité MJ et modèle réseau. |
 | [Interface et prise en main](ROADMAP.md#r09) | P2 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Tutoriel interactif et campagne exemple prête à jouer. |
 | [Performances et rendu](ROADMAP.md#r10) | P1 | `■■■□□□□□□□` **36 %** | 5/14 | Partiel | Baseline réelle et reproductible sur PC modeste (A-015). |
 | [Qualité, sécurité et livraison](ROADMAP.md#r11) | P1 | `■■□□□□□□□□` **27 %** | 3/11 | Partiel | Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003). |
@@ -73,9 +73,13 @@ La vue est recalculable depuis les tâches de `ROADMAP.md` avec `npm run roadmap
 
 Ces fonctionnalités ne constituent pas une promesse de multijoueur synchronisé. La vision du joueur est une fonction de présentation locale, pas une frontière de sécurité entre comptes.
 
+## Session privée avec joueurs invités (prototype SQLite)
+
+Depuis un projet dont vous êtes propriétaire, ouvrir **Joueurs** dans l’éditeur MJ. Créer un lien personnel par invité, puis attribuer un héros de la carte active. Les invités attendent sans recevoir le monde jusqu’à l’attribution. Déplacements, présence, ping, mesure 3D, ressources et transition exploration/combat sont synchronisés par le MJ. Aucun droit de construction ou de sauvegarde n’est donné aux invités. Révoquer ou régénérer les liens à tout moment. [Guide réseau, limites et permissions](docs/play-session.md).
+
 ## Connexion de démonstration et projets
 
-L'accueil ouvre **Mes projets** : profils fictifs Alice et Bob, mot de passe `demo`. Chaque projet a son stockage indépendant. Créer un monde vierge, une campagne de démonstration ou importer un JSON. Le propriétaire peut accorder ou retirer l'accès d'édition à l'autre profil, sans lien public. Sur Pages, il s'agit d'une simulation locale dans le même navigateur ; sur le serveur, la clé de l'hôte reste obligatoire et les droits des projets sont contrôlés par l'API. Pas de véritables comptes ni de jeu simultané. L'ancienne campagne reste accessible depuis l'accueil. [Documentation des projets](docs/projects.md).
+L'accueil ouvre **Mes projets** : profils fictifs Alice et Bob, mot de passe `demo`. Chaque projet a son stockage indépendant. Créer un monde vierge, une campagne de démonstration ou importer un JSON. Le propriétaire peut accorder ou retirer l'accès d'édition à l'autre profil, sans lien public d’édition. Les invitations joueur sont distinctes et disponibles uniquement sur le serveur SQLite. Sur Pages, il s'agit d'une simulation locale dans le même navigateur ; sur le serveur, la clé de l'hôte reste obligatoire et les droits des projets sont contrôlés par l'API. Pas de véritables comptes ni de jeu simultané. L'ancienne campagne reste accessible depuis l'accueil. [Documentation des projets](docs/projects.md).
 
 ## Lancement local (serveur SQLite ou mode autonome)
 

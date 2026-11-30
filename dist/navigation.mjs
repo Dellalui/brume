@@ -177,5 +177,11 @@ export function perspectiveCamera(map,actor,width,height,{liquids=null}={}){
   if(chosen.allowed<.48){camera.near=.015;camera.position.copy(eye);camera.lookAt(eye.clone().add(axes.forward));camera.userData.closeView=true}
   else {camera.position.copy(chosen.at).addScaledVector(chosen.direction,-chosen.allowed);camera.lookAt(chosen.at)}
  }
+ // Transition is local presentation only; game mode and permissions switch
+ // immediately. Both endpoints use the normal collision-aware camera.
+ const blend=c.transition;if(actor&&blend?.from&&['first','third'].includes(blend.from.mode)&&Number.isFinite(blend.progress)&&blend.progress<1){
+  const from=perspectiveCamera({...map,camera:{...c,...blend.from,transition:null}},actor,width,height,{liquids}),t=W.clamp(blend.progress,0,1),e=t*t*(3-2*t);
+  if(from){const desired=from.position.clone().lerp(camera.position,e),boxes=boxesNear(map,from.position,from.position.distanceTo(desired)+3,actor.id,liquids,true);camera.position.copy(from.position).lerp(desired,clipFraction(from.position,desired,boxes,.065));const targetRotation=camera.quaternion.clone();camera.quaternion.copy(from.quaternion).slerp(targetRotation,e);camera.fov=from.fov+(camera.fov-from.fov)*e;camera.near=Math.min(from.near,camera.near);}
+ }
  camera.updateProjectionMatrix();camera.updateMatrixWorld(true);return camera;
 }

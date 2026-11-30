@@ -181,19 +181,20 @@ Priorité : P2
 
 Priorité : P2
 
-- [ ] **R08-01** Spécification des sessions, rôles, autorité MJ et modèle réseau.
-- [ ] **R08-02** Transport et synchronisation des modifications versionnées, pas des maillages.
-- [ ] **R08-03** Invitation par lien, connexion et attribution de personnage.
-- [ ] **R08-04** Caméra indépendante pour chaque participant et présence.
-- [ ] **R08-05** Permissions côté autorité et filtrage des données secrètes.
-- [ ] **R08-06** Synchronisation mouvement, combat, événements, chat et dés.
-- [ ] **R08-07** Reconnexion, resynchronisation, gestion des conflits et récupération.
-- [ ] **R08-08** Tests multi-clients, latence, abus et compatibilité de version.
-- [ ] **R08-09** Livraison d'une session privée jouable sur deux navigateurs distincts.
-- [ ] **R08-10** Choix de vue individuel, autorisation et imposition temporaire par le MJ, restauration de la préférence après libération/reconnexion.
-- [ ] **R08-11** Auto-hébergement de la session complète documenté, sans service ni abonnement obligatoire pour les fonctions centrales.
+- [ ] **R08-01** [EN COURS] Spécification des sessions, rôles, autorité MJ et modèle réseau.
+- [ ] **R08-02** [EN COURS] Transport et synchronisation des modifications versionnées, pas des maillages.
+- [ ] **R08-03** [EN COURS] Invitation par lien, connexion et attribution de personnage.
+- [ ] **R08-04** [EN COURS] Caméra indépendante pour chaque participant et présence.
+- [ ] **R08-05** [EN COURS] Permissions côté autorité et filtrage des données secrètes.
+- [ ] **R08-06** [EN COURS] Synchronisation mouvement, combat, événements, chat et dés.
+- [ ] **R08-07** [EN COURS] Reconnexion, resynchronisation, gestion des conflits et récupération.
+- [ ] **R08-08** [EN COURS] Tests multi-clients, latence, abus et compatibilité de version.
+- [ ] **R08-09** [EN COURS] Livraison d'une session privée jouable sur deux navigateurs distincts.
+- [ ] **R08-10** [EN COURS] Choix de vue individuel, autorisation et imposition temporaire par le MJ, restauration de la préférence après libération/reconnexion.
+- [ ] **R08-11** [EN COURS] Auto-hébergement de la session complète documenté, sans service ni abonnement obligatoire pour les fonctions centrales.
 - [ ] **R08-12** [EN COURS] Accès de démonstration, catalogue de projets par profil, stockage indépendant et partage nominatif révocable sans lien public ; validation des parcours et ACL. [Conception](docs/projects.md)
 - [ ] **R08-13** Authentification réelle et gestion des identités, mots de passe/sessions, récupération de compte et rôles de campagne. Ne pas exposer les profils fictifs comme comptes réels.
+- [ ] **R08-14** [EN COURS] HUD joueur canvas, paramètres PV/barres, ping partagé et mesure 3D, transitions caméra exploration/combat. [Session privée](docs/play-session.md)
 
 <a name="r09"></a>
 

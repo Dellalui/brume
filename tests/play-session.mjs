@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import * as W from '../dist/world.mjs';
+import {createProjectAPI} from '../dist/project-api.mjs';
+import {createServerAPI} from '../dist/server-storage-client.mjs';
+import {buildCampaignBundle} from '../dist/campaign-transfer.mjs';
+import {createBrumeServer} from '../server/index.mjs';
+import {createPlayAPI} from '../dist/play-api.mjs';
+import {inviteURL,measureDistance,normalizeIntent,publicGeometry,publicActor,canControlHero} from '../dist/play-protocol.mjs';
+import {perspectiveCamera} from '../dist/navigation.mjs';
+const dir=mkdtempSync(join(tmpdir(),'brume-play-')),key='brume-test-private-host-key-123456',world={version:4,active:'test',maps:[W.newMap('test','Session',32,24)],round:1,turn:0,log:[]},map=world.maps[0];
+W.prepareBlocks(map);const a=W.newObject('hero',4,4,'a'),b=W.newObject('hero',6,4,'b'),secret=W.newObject('enemy',8,4,'secret'),hidden=W.newObject('npc',9,4,'hidden');a.name='Alice';b.name='Bob';a.showHealth=true;a.hp=16;a.max=20;a.bars=[{name:'Mana',value:3,max:9,color:'#446688'},{name:'Secret',value:10,max:10,visible:false}];a.notes='private';a.sheetId='private-sheet';secret.secret=true;hidden.visible=false;map.objects=[a,b,secret,hidden];map.notes='secret map';map.groups.push({id:'secret-group',name:'Private',visible:false});W.setBlock(map,11,11,0,'oak');map.blockGroups={'11,11,0':'secret-group'};
+let server;const host='1'.repeat(32);
+async function start(){server=createBrumeServer({directory:dir,token:key});await new Promise(r=>server.listen(0,'127.0.0.1',r));return 'http://127.0.0.1:'+server.address().port;}
+async function stop(){if(server){await new Promise(r=>server.close(r));server=null;}}
+try{
+ let baseURL=await start(),login=createProjectAPI({baseURL}),owner=await login.login('alice','demo',key),bob=await login.login('bob','demo',key);
+ const bundle=await buildCampaignBundle(world,id=>id==='private-sheet'?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRaoAAAAASUVORK5CYII=':null);
+ const project=await createProjectAPI({baseURL,token:owner.token}).create('Test réseau',bundle);
+ const mj=createPlayAPI({baseURL,token:owner.token,projectId:project.id}),manage=(action,body={})=>mj(action,{...body,host});
+ const sync=(full=false)=>manage('sync',{version:1,mapId:map.id,...(full?{map}:{}),actors:map.objects.filter(W.character),combat:map.combat||null,current:map.combat?.active?'a':null,round:1});
+ assert((await sync(true)).needMap===false);
+ await assert.rejects(createPlayAPI({baseURL,token:bob.token,projectId:project.id})('invite',{host,name:'Wrong'}),/inaccessible|propriétaire/);
+ const invite=await manage('invite',{name:'Invité A'}),second=await manage('invite',{name:'Invité B'});
+ const guest=createPlayAPI({baseURL,token:invite.token}),guest2=createPlayAPI({baseURL,token:second.token});
+ assert.equal(inviteURL(baseURL,invite.token),baseURL+'/dist/jouer.html#invite='+invite.token);
+ assert.equal((await guest('state')).status,'waiting');await assert.rejects(guest('action',{kind:'walk',angle:0,forward:1,side:0}),/attribution/);
+ await assert.rejects(createServerAPI({baseURL,token:invite.token,projectId:project.id}).load(),/expirée|incorrecte/);
+ await manage('assign',{id:invite.id,actorId:'a'});await assert.rejects(manage('assign',{id:second.id,actorId:'a'}),/déjà attribué/);await manage('assign',{id:second.id,actorId:'b'});
+ let s=await guest('state');assert.equal(s.status,'ready');assert.equal(s.actorId,'a');assert(s.actors.some(o=>o.id==='b'));assert(!s.actors.some(o=>['secret','hidden'].includes(o.id)));assert(!s.map.blocks['11,11']);assert.equal(s.map.notes,'');assert(!JSON.stringify(s).includes('private-sheet'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars.map(b=>b.name),['Mana']);
+ assert.equal((await guest('state',{knownMap:s.mapVersion})).map,undefined);
+ await assert.rejects(guest('image/private-sheet',{},'GET'),/inaccessible/);
+ await manage('settings',{settings:{health:false,bars:false,names:true}});s=await guest('state');assert(!Object.hasOwn(s.actors.find(o=>o.id==='a'),'hp'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars,[]);
+ await guest('action',{kind:'walk',angle:0,forward:1,side:0});let update=await sync();assert.equal(update.commands[0].actorId,'a');assert.equal(update.commands[0].guestId,invite.id);
+ await guest('action',{kind:'ping',point:{x:5.5,y:4.5,z:0}});assert((await guest2('state')).pings.some(p=>p.name==='Invité A'));
+ map.combat={active:true,ids:['a','b']};await sync();
+ assert((await guest('state')).canMove);assert(!(await guest2('state')).canMove);
+ await assert.rejects(guest2('action',{kind:'move',point:{x:7,y:4,z:0}}),/ne peut pas/);await assert.rejects(guest('action',{kind:'walk',angle:0,forward:1,side:0}),/ne peut pas/);
+ await manage('assign',{id:invite.id,actorId:null});assert.equal((await guest('state')).status,'waiting');await manage('assign',{id:invite.id,actorId:'a'});
+ const renewed=await manage('rotate',{id:invite.id});await assert.rejects(guest('state'),/révoquée/);const fresh=createPlayAPI({baseURL,token:renewed.token});assert.equal((await fresh('state')).actorId,'a');
+ await manage('revoke',{id:second.id});await assert.rejects(guest2('state'),/révoquée/);
+ await manage('close');assert.equal((await fresh('state')).status,'offline');
+ await stop();baseURL=await start();const reopened=createPlayAPI({baseURL,token:renewed.token});assert.equal((await reopened('state')).status,'offline');
+ owner=await createProjectAPI({baseURL}).login('alice','demo',key);await createPlayAPI({baseURL,token:owner.token,projectId:project.id})('sync',{host,version:1,mapId:map.id,map,actors:map.objects.filter(W.character),combat:map.combat,current:'a',round:1});
+ assert.equal((await reopened('state')).actorId,'a');assert.equal((await reopened('state')).settings.health,false);
+ assert.equal(measureDistance({x:0,y:0,z:0},{x:3,y:4,z:0}),5);assert.equal(normalizeIntent({kind:'save',world}),null);assert(canControlHero(map,a,'a'));assert(!canControlHero(map,b,'a'));
+ map.camera={mode:'first',angle:0,tilt:0,distance:5};const first=perspectiveCamera(map,a,800,600);
+ map.camera={mode:'third',angle:0,tilt:.65,distance:5};const third=perspectiveCamera(map,a,800,600);
+ map.camera.transition={from:{mode:'first',angle:0,tilt:0,distance:5},progress:0};const startCamera=perspectiveCamera(map,a,800,600);assert(startCamera.position.distanceTo(first.position)<1e-5);assert.equal(startCamera.fov,first.fov);
+ map.camera.transition.progress=.5;const middle=perspectiveCamera(map,a,800,600);assert(middle.position.distanceTo(first.position)>0);assert(middle.position.distanceTo(third.position)>0);assert(middle.fov<third.fov+30&&middle.fov>third.fov);
+ console.log('PASS: guest links, no access before assignment, separate owner authority, unique heroes, filtered payload and resources, movement turns, pings, revocation, restart, smooth camera.');
+}finally{await stop();rmSync(dir,{recursive:true,force:true});}

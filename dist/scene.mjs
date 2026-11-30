@@ -23,6 +23,7 @@ import {createCameraShake,listenerPose,withCameraShake} from './impact-feedback.
 import {doorSlabs} from './door-interaction.mjs';
 import {createSurfaceLibrary,surfaceDefinition} from './surface-textures.mjs';
 import {isVoxelFoliage,createVoxelFoliageShadows} from './voxel-foliage-texture.mjs';
+import {paintPlayOverlay} from './play-overlay.mjs';
 import {createChunkOcclusionCache} from './block-occlusion.mjs';
 import {createEnvironment,environmentSettings,environmentLight,seasonColor} from './environment.mjs';
 import {ASSETS} from './asset-catalog.mjs';
@@ -831,6 +832,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  }
  if(positions.length){const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));const mesh=new T.LineSegments(geo,new T.LineBasicMaterial({color:'#7ba78b',transparent:true,opacity:.7,depthTest:true,depthWrite:false}));mesh.userData.chunkGrid=true;overlays.add(mesh)}
 }}
+ function projectPoint(p){if(!camera||!p)return null;const q=new T.Vector3(p.x,p.z+.06,p.y).project(camera);if(q.z< -1||q.z>1||Math.abs(q.x)>1.05||Math.abs(q.y)>1.05)return null;return {x:(q.x+1)*width/2,y:(1-q.y)*height/2};}
  function screen(x,y,z=(last.map?.editLevel||0)*(last.map?.levelHeight||W.LEVEL_HEIGHT)+(!(last.map?.editLevel)?W.terrainHeight(last.map,x,y):0)){let p=new T.Vector3(x,z,y).project(camera);return{x:(p.x+1)*width/2,y:(1-p.y)*height/2}}
  function cutAlphaAt(point){return cutUniforms.blockCutEnabled.value?blockCutAlpha(point,cutUniforms.blockCutOrigin.value,cutUniforms.blockCutDirection.value,cutUniforms.blockCutDistance.value,cutUniforms.blockCutRadius.value,cutUniforms.blockCutOpacity.value):1}
  const cutMatrix=new T.Matrix4(),cutCenter=new T.Vector3();
@@ -851,8 +853,9 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   if(voxelAim&&(!hit||voxelAim.distance<hit.distance-1e-6)&&(!surfaceHit||voxelAim.distance<=surfaceHit.distance+1e-6)){if(query)query.front=voxelAim;return voxelAim.point;}
   if(query){const front=reliefHits.find(h=>h.object.parent===reliefGroup&&!h.object.userData.liquidSource&&!h.object.userData.liquidSurface&&solidHit(h));query.front=front&&(!surfaceHit||front.distance<=surfaceHit.distance)?front:surfaceHit}if(hit&&(!surfaceHit||hit.distance<=surfaceHit.distance+.001)){let n=hit.face.normal,b=reliefHitCell(hit);if(!b&&hit.object.userData.type==='block'){const o=cache.get(hit.object.userData.objectId)?.root.userData.object;if(o)b={id:o.id,object:o,angle:o.facing||0}}if(b?.object){let a=hit.object.userData.transparentShell?0:b.angle||0,nx=n.x*Math.cos(a)-n.z*Math.sin(a),ny=n.x*Math.sin(a)+n.z*Math.cos(a);return{x:hit.point.x,y:hit.point.z,z:hit.point.y,normal:{x:nx,y:ny,z:n.y},placedBlock:b.object,objectId:b.id}}return{ground:!!hit.object.userData.earth,x:hit.object.userData.earth&&Math.abs(n.x)>.5?Math.round(hit.point.x):hit.point.x,y:hit.object.userData.earth&&Math.abs(n.z)>.5?Math.round(hit.point.z):hit.point.z,z:hit.point.y,normal:{x:Math.round(n.x),y:Math.round(n.z),z:Math.round(n.y)},block:b?{x:b.x,y:b.y,z:b.z}:null,adjacent:b?{x:b.x+Math.round(n.x),y:b.y+Math.round(n.z),z:n.y>0?b.z+(b.h||1):n.y<0?b.z-(last.blockHeight||1):b.z}:null}}if(ground)return ground.point;let groundHit=!last.map?.editLevel&&surfaceHit;if(hasGeneratedTerrain(last.map)&&!last.map.editLevel&&!groundHit)return{x:-1,y:-1};let p=groundHit?.point||ray.ray.intersectPlane(floorPlane,new T.Vector3());if(p&&!groundHit&&Number.isFinite(ray.far)&&!last.map.editLevel&&W.groundAt(last.map,Math.floor(p.x),Math.floor(p.z))<0)return{x:-1,y:-1};return p&&(!camera.isPerspectiveCamera||p.distanceTo(camera.position)<180)&&W.activeCell(last.map,p.x,p.z)?{x:p.x,y:p.z,z:p.y,ground:true,adjacent:{x:Math.floor(p.x),y:Math.floor(p.z),z:p.y}}:{x:-1,y:-1}}
  function paintLabels(opts,dpr){
-  const hidden=!['fly','third','first'].includes(opts.map.camera.mode)||opts.building;if(overlayCanvas.hidden!==hidden)overlayCanvas.hidden=hidden;if(hidden)return;
+  const labels=['fly','third','first'].includes(opts.map.camera.mode)&&!opts.building,hidden=!labels&&!opts.sessionPings?.length;if(overlayCanvas.hidden!==hidden)overlayCanvas.hidden=hidden;if(hidden)return;
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);const placed=[];
+  if(opts.sessionPings?.length)paintPlayOverlay(ctx,width,height,projectPoint,{pings:opts.sessionPings});if(!labels)return;
   // Preserve the selected-first, original map order without sorting the world.
   for(let i=-1;i<frameObjects.resident.length;i++){
    const o=i===-1?objectById.get(opts.selection):frameObjects.resident[i];if(!o||i>=0&&o.id===opts.selection)continue;
@@ -973,7 +976,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // Preview reuses the exact same surface intersections for both questions.
  function aimAt(x,y,reach){const query={};query.point=world(x,y,reach,query);return{point:query.point,id:pick(x,y,null,true,reach,query)}}
  const sampleHudBuffers=createMemoryHudSampler(()=>measureSceneBuffers(scene).profileResidentBufferBytes);
- return{render,pick,world,aimAt,screen,interactionRay,hudBufferBytes:()=>sampleHudBuffers(profileMemory.profileResidentBufferBytes,profileHeapAt),worldReady:map=>initialReadyMap===map,forestStreamingReady:map=>initialReadyMap===map&&!naturalVegetation.pending()&&!horizon.pending()&&naturalVegetation.readyFor(map)&&(!renderRegion||!horizonRadius(map,last,camera)||horizon.readyFor(map))&&!horizonScheduler.stats().horizonWorkerBusy&&!horizonScheduler.stats().horizonWorkerReady,canPromoteNaturalSite:(map,x,y)=>last.map!==map||!renderRegion||renderRegion.cell(x,y),resetFeedback:()=>cameraShake.clear(),beginImpactEdit:(map,epoch)=>({journal:beginImpactJournal(map,epoch),occlusion:chunkOcclusion.beginRemoval(map,epoch)}),beginPlacementEdit:chunkOcclusion.beginRemoval,finishPlacementEdit:(map,epoch,token,added)=>{
+ return{render,pick,world,aimAt,screen,projectPoint,interactionRay,hudBufferBytes:()=>sampleHudBuffers(profileMemory.profileResidentBufferBytes,profileHeapAt),worldReady:map=>initialReadyMap===map,forestStreamingReady:map=>initialReadyMap===map&&!naturalVegetation.pending()&&!horizon.pending()&&naturalVegetation.readyFor(map)&&(!renderRegion||!horizonRadius(map,last,camera)||horizon.readyFor(map))&&!horizonScheduler.stats().horizonWorkerBusy&&!horizonScheduler.stats().horizonWorkerReady,canPromoteNaturalSite:(map,x,y)=>last.map!==map||!renderRegion||renderRegion.cell(x,y),resetFeedback:()=>cameraShake.clear(),beginImpactEdit:(map,epoch)=>({journal:beginImpactJournal(map,epoch),occlusion:chunkOcclusion.beginRemoval(map,epoch)}),beginPlacementEdit:chunkOcclusion.beginRemoval,finishPlacementEdit:(map,epoch,token,added)=>{
   // Do not merge a placement into an unfinished impact publication.
   // The conservative full rebuild remains valid in that uncommon case.
   if(localReliefEdit||asyncRelief||pendingReliefUploads.length){localReliefEdit=null;return false}

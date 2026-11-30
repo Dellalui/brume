@@ -38,13 +38,22 @@ def version_site(dist: Path, revision: str):
     mapping = json.dumps({"imports": imports}, separators=(",", ":")).replace("<", "\\u003c")
     html = html.replace(entry, '<script type="importmap">' + mapping + '</script>\n'
                         + '<script type="module" src="bootstrap.mjs?v=' + revision + '"></script>')
-    for css in ("editor.css", "workspace.css"):
+    for css in ("editor.css", "workspace.css", "play-session.css"):
         old = 'href="' + css + '"'
         if old not in html:
             raise ValueError("Missing stylesheet: " + css)
         html = html.replace(old, 'href="' + css + '?v=' + revision + '"')
     html = html.replace("</head>", '<meta name="brume-revision" content="' + revision + '"></head>', 1)
     index.write_text(html, encoding="utf-8")
+    guest = dist / "jouer.html"
+    if guest.exists():
+        page = guest.read_text(encoding="utf-8")
+        guest_entry = '<script type="module" src="play-guest.mjs"></script>'
+        if page.count(guest_entry) != 1:
+            raise ValueError("Expected one guest entry")
+        page = page.replace(guest_entry, '<script type="importmap">' + mapping + '</script>\n' + '<script type="module" src="play-guest.mjs?v=' + revision + '"></script>')
+        page = page.replace('href="play-session.css"', 'href="play-session.css?v=' + revision + '"')
+        guest.write_text(page, encoding="utf-8")
     dashboard = dist / "projects.html"
     if dashboard.exists():
         page = dashboard.read_text(encoding="utf-8")

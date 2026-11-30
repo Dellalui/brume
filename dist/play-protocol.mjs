@@ -1,0 +1,63 @@
+// Private live play is separate from project editing and campaign storage.
+import * as W from './world.mjs';
+export const PLAY_VERSION=1,PLAY_POLL_MS=250,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=650,PLAY_PING_MS=3500;
+export const playDefaults=Object.freeze({health:true,bars:true,names:true});
+export const playSettings=s=>({health:s?.health!==false,bars:s?.bars!==false,names:s?.names!==false});
+export const validPoint=p=>p&&[p.x,p.y,p.z].every(Number.isFinite)&&Math.abs(p.x)<=1e7&&Math.abs(p.y)<=1e7&&Math.abs(p.z)<=1000;
+export const measureDistance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y,(b.z??0)-(a.z??0));
+export const canControlHero=(map,o,current)=>!!o&&o.type==='hero'&&o.visible!==false&&!o.secret&&!o.locked&&!map.groups?.some(g=>g.id===o.group&&(g.locked||g.visible===false))&&(o.hp??1)>0&&(!map.combat?.active||o.id===current&&map.combat.ids?.includes(o.id));
+const copyKeys=(o,keys)=>Object.fromEntries(keys.split(' ').filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
+export const publicObjectKeys='id type name x y x2 y2 z w d height scale facing frameCount frames frameSets imageId group color opacity visible blocking blocksSight shadow level baseZ offsetZ voxelZ travelZ bodyHeight occupancy flat flip tokenFixed labelMode variant canopy trunkRadius rise open material textureScale blockForm formConnect formConnectionSizes formConnections formDiagonalLinks formFlip formMirror formOffset formOrganicLinks formRadius formRoot formTip mountNormal surface naturalTreeSite treeGraph treeConfig treeVariantSeed foliageMask light effect aura liquidStyle vision';
+export function publicActor(o,settings,own=false){
+ const out=copyKeys(o,publicObjectKeys);
+ // Health visibility affects payload as well as drawing. Do not send sheets,
+ // inventory, notes, hidden bars, owner fields or unpublished resources.
+ const health=settings.health&&(own?o.showHealth!==false:o.showHealth===true);
+ out.showHealth=health;
+ if(health){out.hp=Number.isFinite(o.hp)?o.hp:20;out.max=Math.max(1,Number(o.max)||20);}
+ out.bars=settings.bars&&Array.isArray(o.bars)?o.bars.filter(b=>b&&b.visible!==false).slice(0,32).map(b=>copyKeys(b,'name value max color visible')):[];
+ if(!settings.names&&!own)out.name=W.TYPES[o.type]||'Personnage';
+ return out;
+}
+export function publicGeometry(map){
+ const out=copyKeys(map,'id name width height worldType chunks terrainGenerator floor terrain ground fog lighting environment renderSettings blockLighting blockRevision buildRevision forestRevision forestBuildRevision naturalForest levelHeight hideRoofs');
+ const groups=(map.groups||[]).filter(g=>g.visible!==false),allowed=new Set(groups.map(g=>g.id)),hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
+ out.groups=groups.map(g=>copyKeys(g,'id name color visible'));
+ out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)).map(o=>copyKeys(o,publicObjectKeys));
+ out.blocks={};out.blockGroups={};out.blockHeights={};
+ for(const [column,values]of Object.entries(map.blocks||{}))for(const [z,kind]of Object.entries(values)){
+  const id=column+','+z,g=map.blockGroups?.[id];if(hidden.has(g))continue;
+  (out.blocks[column]??={})[z]=kind;if(map.blockHeights?.[id]!==undefined)out.blockHeights[id]=map.blockHeights[id];if(allowed.has(g))out.blockGroups[id]=g;
+ }
+ out.camera={mode:'first',angle:0,tilt:0,zoom:1,panX:0,panY:0,distance:5};out.notes='';out.extensions=[];out.effects=[];out.fog??=[];out.floor??={};out.editLevel=0;
+ return out;
+}
+export function actorVisible(map,observer,target,walls){
+ if(!observer||!target||target.secret||target.visible===false||map.groups?.some(g=>g.id===target.group&&g.visible===false)||W.levelOf(observer)!==W.levelOf(target))return false;
+ if(observer.id===target.id)return true;
+ const a=W.center(observer),b=W.center(target),d=Math.hypot(b.x-a.x,b.y-a.y),range=Math.max(1,Math.min(96,observer.vision?.far??64));
+ if(d>range||map.fog?.includes(W.cellKey(b.x,b.y)))return false;
+ const z0=W.elevation(observer,map)+W.eyeHeight(observer),z1=W.elevation(target,map)+Math.min(W.eyeHeight(target),1.4);
+ return W.terrainLineClear(map,a,b,z0,z1)&&!W.sightHit(map,a,b,walls,observer.id,z0,z1);
+}
+export function allowedPoint(map,actor,p,range=64){
+ if(!validPoint(p)||!W.activeCell(map,p.x,p.y)||map.fog?.includes(W.cellKey(p.x,p.y)))return false;
+ const c=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor);
+ return Math.hypot(p.x-c.x,p.y-c.y,p.z-z)<=range&&W.terrainLineClear(map,c,p,z,p.z+.05)&&!W.sightHit(map,c,p,W.obstacles(map,'blocksSight',W.levelOf(actor)),actor.id,z,p.z+.05);
+}
+export function normalizeIntent(input){
+ if(!input||typeof input!=='object')return null;
+ if(input.kind==='walk'){
+  if(![input.angle,input.forward,input.side].every(Number.isFinite)||Math.abs(input.forward)>1||Math.abs(input.side)>1||Math.abs(input.angle)>10000)return null;
+  return {kind:'walk',angle:W.mod(input.angle,W.TAU),forward:input.forward,side:input.side,jump:input.jump===true};
+ }
+ if(input.kind==='move'||input.kind==='ping'){
+  if(!validPoint(input.point))return null;
+  return {kind:input.kind,point:copyKeys(input.point,'x y z')};
+ }
+ return null;
+}
+export function inviteURL(origin,token){
+ const url=new URL(origin);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/^[a-f0-9]{64}$/.test(token))throw Error('Adresse ou lien invalide');
+ url.pathname='/dist/jouer.html';url.hash='invite='+token;return url.href;
+}

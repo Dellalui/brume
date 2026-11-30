@@ -1,0 +1,94 @@
+import * as W from './world.mjs';
+import {renderer} from './scene.mjs';
+import {createPartyVisionCache} from './party-vision.mjs';
+import {cameraFromHeading} from './player-control.mjs';
+import {normalizeSettings} from './settings-store.mjs';
+import {npcImageURL} from './npc-presets.mjs';
+import {campaignImageIds} from './campaign-transfer.mjs';
+import {createPlayAPI} from './play-api.mjs';
+import {PLAY_POLL_MS,PLAY_PING_MS,validPoint,playSettings} from './play-protocol.mjs';
+import {paintPlayOverlay,mergePings} from './play-overlay.mjs';
+const $=id=>document.getElementById(id),canvas=$('guestGame'),hud=$('guestHud'),ctx=hud.getContext('2d'),cover=$('guestCover');
+const fragment=new URLSearchParams(location.hash.slice(1));let token=fragment.get('invite');if(!token)try{token=sessionStorage.getItem('brume-guest-token');}catch{}
+const server=!!document.querySelector('meta[name="brume-storage"][content="server"]');
+let api,scene=null,map=null,staticObjects=[],actor=null,state=null,knownMap=null,epoch=0,visionEpoch=0,cache=createPartyVisionCache(),lights=null,explored=new Set(),images=new Map(),loadingImages=new Map(),pings=[],measurement=null,tool='move',keys=new Set(),pendingFrame=false,transition=null,drag=null,stopped=false,polling=false,walkBusy=false,lastIntent='',noticeUntil=0,ready=false,visualActors=new Map();
+const localVideo=()=>({...normalizeSettings({}).video,horizon:$('guestHorizon').value});
+function message(text){$('guestNotice').textContent=text;$('guestNotice').hidden=false;noticeUntil=performance.now()+2400;schedule();}
+function clearKeys(){keys.clear();lastIntent='';}
+function waiting(title,detail){ready=false;state=null;actor=null;knownMap=null;map=null;visualActors.clear();staticObjects=[];pings=[];measurement=null;transition=null;cache.clear();explored.clear();images.clear();loadingImages.clear();clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();scene?.dispose();scene=null;$('guestCoverTitle').textContent=title;$('guestCoverText').textContent=detail;cover.hidden=false;$('guestTools').hidden=$('guestHelp').hidden=$('guestCrosshair').hidden=$('guestOptions').hidden=true;ctx.clearRect(0,0,hud.width,hud.height);}
+function selectTool(t){tool=t;measurement=null;for(const k of ['move','ping','measure'])$('guest'+k[0].toUpperCase()+k.slice(1)).classList.toggle('active',k===t);if(t!=='move')clearKeys();schedule();}
+function chooseMode(combat,initial=false){
+ const c=map.camera,next=combat?'third':'first';if(c.mode===next)return;
+ const from={mode:c.mode,angle:c.angle,tilt:c.tilt,distance:c.distance,scout:c.scout};
+ c.mode=next;c.tilt=next==='third'?.65:0;c.distance=5;c.scout={x:0,y:0,z:0};
+ if(!initial){transition={from,start:performance.now()};c.transition={from,progress:0};clearKeys();}else{transition=null;delete c.transition;}
+}
+async function loadImages(objects,generation){
+ for(const id of campaignImageIds(objects)){
+  if(images.has(id)||loadingImages.has(id))continue;
+  const job=(async()=>{try{const data=npcImageURL(id)||(await api('image/'+encodeURIComponent(id),{},'GET')).data;if(!data||knownMap!==generation)return;const im=await new Promise((ok,fail)=>{const a=new Image();a.onload=()=>ok(a);a.onerror=fail;a.src=data;});if(knownMap!==generation)return;const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);im.pixels=g.getImageData(0,0,c.width,c.height).data;images.set(id,im);schedule();}catch{}finally{if(loadingImages.get(id)===job)loadingImages.delete(id);}})();loadingImages.set(id,job);
+ }
+ // Built-in sprites do not occur in campaignImageIds, but the same renderer
+ // needs them alongside personal images.
+ for(const o of objects)for(const id of [o.imageId,...Object.values(o.frames||{}),...Object.values(o.frameSets||{}).flatMap(Object.values)]){
+  const url=npcImageURL(id);if(!url||images.has(id)||loadingImages.has(id))continue;
+  const im=new Image();loadingImages.set(id,im);im.onload=()=>{if(knownMap===generation){const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d');g.drawImage(im,0,0);im.pixels=g.getImageData(0,0,c.width,c.height).data;images.set(id,im);schedule();}if(loadingImages.get(id)===im)loadingImages.delete(id);};im.onerror=()=>loadingImages.delete(id);im.src=url;
+ }
+}
+function accept(next){
+ if(next.status!=='ready'){if(map||!cover.hidden||ready)waiting(next.status==='offline'?'MJ hors ligne':'En attente de personnage',next.status==='offline'?'Le MJ doit ouvrir la session de la campagne.':'Bonjour '+next.name+'. Le maître du jeu doit vous attribuer un personnage avant de jouer.');return;}
+ const self=next.actors.find(o=>o.id===next.actorId);if(!self){waiting('Personnage indisponible','Attendez une attribution valide.');return;}
+ const newMap=!map||next.mapVersion!==knownMap,oldMap=map,oldCamera=map?.camera,oldActorId=state?.actorId;
+ if(newMap){
+  if(!next.map){knownMap=null;return;}
+  const same=oldMap?.id===next.map.id&&oldActorId===next.actorId;
+  map=next.map;staticObjects=map.objects;knownMap=next.mapVersion;epoch++;cache.clear();explored.clear();visualActors.clear();measurement=null;pings=[];ready=false;
+  if(same){map.camera=oldCamera;ready=true;}else{map.camera={...map.camera,mode:next.combat.active?'third':'first',angle:cameraFromHeading(self.facing||0),tilt:next.combat.active?.65:0,distance:5};transition=null;}
+  if(!scene)scene=renderer(canvas);
+ }
+ state=next;const timestamp=performance.now(),seen=new Set();
+ for(const o of next.actors){seen.add(o.id);let v=visualActors.get(o.id);if(!v){v={object:{...o},from:{x:o.x,y:o.y,voxelZ:o.voxelZ},to:o,at:timestamp};visualActors.set(o.id,v);}else{const old=v.object;v.from={x:old.x,y:old.y,voxelZ:old.voxelZ,facing:old.facing};v.to=o;v.at=timestamp;Object.assign(old,o);if(!o.showHealth){delete old.hp;delete old.max;}old.x=v.from.x;old.y=v.from.y;if(v.from.voxelZ!==undefined)old.voxelZ=v.from.voxelZ;}}
+ for(const id of visualActors.keys())if(!seen.has(id))visualActors.delete(id);
+ actor=visualActors.get(self.id).object;map.objects=staticObjects.concat([...visualActors.values()].map(v=>v.object));map.editLevel=W.levelOf(actor);map.camera.followId=actor.id;
+ map.combat={active:next.combat.active,ids:next.combat.ids};map.environment=next.environment||map.environment;map.lighting=next.lighting||map.lighting;
+ chooseMode(next.combat.active,newMap&&oldMap?.id!==map.id);if(!next.canMove)clearKeys();
+ lights=W.buildLights(map);visionEpoch++;pings=mergePings(pings,next.pings);$('guestTools').hidden=$('guestHelp').hidden=false;
+ $('guestStatus').textContent=self.name+' · '+(next.combat.active?'Tour '+next.combat.round+(next.canMove?' · À vous':' · Attendez votre tour'):'Exploration')+' · '+next.online+' connecté(s)';
+ $('guestMove').disabled=!next.canMove;$('guestCrosshair').hidden=map.camera.mode!=='first';loadImages(map.objects,knownMap);schedule();
+}
+async function poll(){if(stopped||polling)return;polling=true;try{accept(await api('state',{knownMap}));}catch(e){waiting(e.status===401?'Invitation invalide':'Connexion interrompue',e.status===401?'Ce lien a été révoqué ou n’existe plus.':'Reconnexion automatique lorsque le serveur répondra.');if(e.status===401)stopped=true;}finally{polling=false;if(!stopped)setTimeout(poll,PLAY_POLL_MS);}}
+function draw(){
+ pendingFrame=false;const now=performance.now();if(noticeUntil&&now>=noticeUntil){$('guestNotice').hidden=true;noticeUntil=0;}
+ if(!map||!scene||!actor||!state)return;
+ let animating=false;for(const v of visualActors.values()){const t=Math.min(1,(now-v.at)/PLAY_POLL_MS),a=v.from,b=v.to,o=v.object;for(const k of ['x','y','voxelZ'])if(Number.isFinite(a[k])&&Number.isFinite(b[k]))o[k]=a[k]+(b[k]-a[k])*t;else if(b[k]!==undefined)o[k]=b[k];if(Number.isFinite(a.facing)&&Number.isFinite(b.facing))o.facing=a.facing+W.mod(b.facing-a.facing+Math.PI,W.TAU)*t-Math.PI*t;animating||=t<1&&(a.x!==b.x||a.y!==b.y||a.voxelZ!==b.voxelZ||a.facing!==b.facing);}
+ if(transition){const t=Math.min(1,(now-transition.start)/650);map.camera.transition={from:transition.from,progress:t};if(t>=1){transition=null;delete map.camera.transition;}else animating=true;}
+ let sight=new Map(),display=new Map(),allowed=new Set(),vision=new Set(),pending=false;
+ if(map.combat.active){const v=cache.collect(map,[actor],lights,epoch,{budgetMs:2,maxRays:96});sight=v.sight;display=v.display;allowed=v.allowed;vision=v.vision;pending=v.pending;for(const tiles of v.newlyExplored.values())for(const k of tiles)explored.add(k);visionEpoch++;}
+ scene.render({map,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
+ if(scene.worldReady(map)){ready=true;cover.hidden=true;}else{cover.hidden=false;$('guestCoverTitle').textContent=map.name||'Chargement du monde';$('guestCoverText').textContent='Préparation de votre vue du monde…';}
+ const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
+ const bars=W.displayBars(actor).filter(b=>b.name==='PV'?$('guestHealth').checked:$('guestBars').checked);
+ paintPlayOverlay(ctx,r.width,r.height,p=>scene.projectPoint(p),{pings,measurement,hud:{name:actor.name,bars},now});
+ if(animating||pending||!ready||pings.some(p=>now-p.localAt<PLAY_PING_MS)||noticeUntil)schedule();
+}
+function schedule(){if(!pendingFrame){pendingFrame=true;requestAnimationFrame(draw);}}
+async function send(intent){try{await api('action',intent);}catch(e){message(e.message);}}
+function point(e){const r=canvas.getBoundingClientRect();return scene?.world(e.clientX-r.left,e.clientY-r.top);}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+ if(!ready||!map||!actor)return;canvas.focus();if(e.button===2||e.button===1){drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;}
+ if(e.button!==0)return;const p=point(e);if(!validPoint(p))return;
+ if(tool==='ping'){send({kind:'ping',point:{x:p.x,y:p.y,z:p.z}});return;}
+ if(tool==='measure'){if(!measurement||measurement.complete){measurement={a:p,b:p,complete:false};}else{measurement.b=p;measurement.complete=true;}schedule();return;}
+ if(state.canMove&&!transition)send({kind:'move',point:{x:p.x,y:p.y,z:p.z}});
+};
+canvas.onpointermove=e=>{if(!map)return;if(drag){map.camera.angle=W.mod(map.camera.angle-(e.clientX-drag.x)*.006,W.TAU);map.camera.tilt=W.clamp(map.camera.tilt+(e.clientY-drag.y)*.005,-.95,.96);drag={x:e.clientX,y:e.clientY};schedule();}else if(tool==='measure'&&measurement&&!measurement.complete){const p=point(e);if(validPoint(p)){measurement.b=p;schedule();}}};
+canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;};canvas.addEventListener('wheel',e=>{if(!map||map.camera.mode!=='third')return;e.preventDefault();map.camera.distance=W.clamp(map.camera.distance*Math.exp(e.deltaY*.001),1.5,14);schedule();},{passive:false});
+const movementKeys=new Set(['KeyW','KeyZ','ArrowUp','KeyS','ArrowDown','KeyA','KeyQ','ArrowLeft','KeyD','ArrowRight','Space']);
+window.addEventListener('keydown',e=>{if(!ready||e.target.matches('input,select,button'))return;if(e.code==='Escape'){clearKeys();selectTool('move');return;}if(e.code==='KeyP'){selectTool('ping');return;}if(e.code==='KeyM'){selectTool('measure');return;}if(movementKeys.has(e.code)){e.preventDefault();keys.add(e.code);}});
+window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',clearKeys);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearKeys();});
+setInterval(async()=>{if(!ready||!state?.canMove||map?.combat.active||transition||tool!=='move'||walkBusy)return;const has=(...codes)=>codes.some(k=>keys.has(k)),forward=Number(has('KeyW','KeyZ','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','KeyQ','ArrowLeft')),jump=has('Space'),intent={kind:'walk',angle:map.camera.angle,forward,side,jump};const key=JSON.stringify(intent);if(!forward&&!side&&!jump&&key===lastIntent)return;lastIntent=key;walkBusy=true;try{await send(intent);}finally{walkBusy=false;}},125);
+for(const k of ['Move','Ping','Measure'])$('guest'+k).onclick=()=>selectTool(k.toLowerCase());$('guestSettings').onclick=()=>{$('guestOptions').hidden=!$('guestOptions').hidden;clearKeys();};for(const id of ['guestHealth','guestBars','guestHorizon'])$(id).onchange=schedule;window.addEventListener('resize',schedule);window.addEventListener('pagehide',()=>{stopped=true;clearKeys();scene?.dispose();});
+if(!server){waiting('Serveur de partie nécessaire','Les invitations fonctionnent sur le serveur Brume SQLite, pas sur GitHub Pages.');}
+else if(!/^[a-f0-9]{64}$/.test(token||'')){waiting('Lien manquant','Utilisez le lien personnel transmis par le maître du jeu.');}
+else{try{sessionStorage.setItem('brume-guest-token',token);history.replaceState(null,'',location.pathname);}catch{}api=createPlayAPI({token});poll();}
