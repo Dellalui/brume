@@ -416,6 +416,8 @@ export function createThrowQueue(namespace='throw'){
 export function renderableImpacts(opts){
  const construction=opts.building&&opts.mode==='mj'?(opts.thrownEffects||[]):[];
  const blocks=(opts.blockEffects||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&(opts.mode==='mj'||!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y))));
- return construction.length&&blocks.length?[...construction,...blocks]:construction.length?construction:blocks;
+ // Session impacts are authorized by the server, not construction previews.
+ const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));
+ return [...construction,...blocks,...live];
 }
 export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true}));

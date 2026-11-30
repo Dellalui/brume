@@ -6,7 +6,7 @@ import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
 import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
-import {packLiveEffects,packLiveImpacts,visibleLiveEffects} from '../dist/play-presentation.mjs';
+import {packLiveEffects,createLiveImpactFeed,visibleLiveEffects} from '../dist/play-presentation.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
 const hash=token=>createHash('sha256').update(token).digest('hex');
 const validToken=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -29,7 +29,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
-   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impacts=[];}
+   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();}
    room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
@@ -41,7 +41,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.lighting&&typeof input.lighting==='object')map.lighting=input.lighting;
   room.effectsVisible=input.effectsVisible!==false;
   room.effects=packLiveEffects(input.effects,input.effectClock,now());
-  room.impacts=packLiveImpacts(input.impacts);room.impactAt=now();
+  room.impactFeed??=createLiveImpactFeed();room.impactFeed.update(input.impacts,now());
   const assigned=list(id),valid=new Map(assigned.filter(a=>a.map_id===map.id&&a.actor_id).map(a=>[a.id,a.actor_id]));
   // Acknowledgements describe the exact actor snapshot submitted by the MJ.
   // Retain unacknowledged ticks until confirmed, including a lost HTTP reply.
@@ -95,7 +95,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  }
  function state(g,input){
   presence.set(g.id,now());const r=roomFor(g.project),actor=assigned(g,r);
-  if(!actor){imageAccess.delete(g.id);return {status:r?'waiting':'offline',name:g.name};}
+  if(!actor){imageAccess.delete(g.id);return {version:PLAY_VERSION,status:r?'waiting':'offline',name:g.name};}
   const map=r.map,config=settings(g.project),walls=W.obstacles(map,'blocksSight',W.levelOf(actor)),actors=[];
   for(const o of map.objects)if(W.character(o)&&actorVisible(map,actor,o,walls))actors.push(publicActor(o,config,o.id===actor.id));
   const images=new Set([...r.geometryImages,...campaignImageIds(actors)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
@@ -103,7 +103,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
   const canMove=canControlHero(map,actor,r.current),w=canMove&&!combat?walkStream(g,r,actor):null;
   const effectClock=now(),live=visibleLiveEffects(map,actor,r,effectClock,walls);
-  return {status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,effectsVisible:r.effectsVisible!==false,effectClock,...live,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
+  return {version:PLAY_VERSION,status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,effectsVisible:r.effectsVisible!==false,effectClock,...live,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
  }
  function action(g,input){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');

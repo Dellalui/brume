@@ -7,7 +7,7 @@ import {normalizeSettings} from './settings-store.mjs';
 import {npcImageURL} from './npc-presets.mjs';
 import {campaignImageIds} from './campaign-transfer.mjs';
 import {createPlayAPI} from './play-api.mjs';
-import {PLAY_POLL_MS,PLAY_WALK_SEND_MS,PLAY_IDLE_POLL_MS,PLAY_INTERPOLATION_MAX_MS,PLAY_PING_MS,validPoint,playSettings} from './play-protocol.mjs';
+import {PLAY_VERSION,PLAY_POLL_MS,PLAY_WALK_SEND_MS,PLAY_IDLE_POLL_MS,PLAY_INTERPOLATION_MAX_MS,PLAY_PING_MS,validPoint,playSettings} from './play-protocol.mjs';
 import {paintPlayOverlay,mergePings} from './play-overlay.mjs';
 import {mountCanvasHUD} from './canvas-hud.mjs';
 import {ageLiveImpacts} from './play-presentation.mjs';
@@ -46,6 +46,7 @@ async function loadImages(objects,generation){
  }
 }
 function accept(next){
+ if(next.version!==PLAY_VERSION){waiting('Serveur Brume à mettre à jour','Fermez puis redémarrez le serveur sur la dernière version de main, rechargez le MJ et la page joueur. Les effets réseau exigent la même version des deux côtés.');return;}
  if(next.status!=='ready'){if(map||!cover.hidden||ready)waiting(next.status==='offline'?'MJ hors ligne':'En attente de personnage',next.status==='offline'?'Le MJ doit ouvrir la session de la campagne.':'Bonjour '+next.name+'. Le maître du jeu doit vous attribuer un personnage avant de jouer.');return;}
  const self=next.actors.find(o=>o.id===next.actorId);if(!self){waiting('Personnage indisponible','Attendez une attribution valide.');return;}
  const newMap=!map||next.mapVersion!==knownMap||state?.actorId!==next.actorId,oldMap=map,oldCamera=map?.camera,oldActorId=state?.actorId;
@@ -82,8 +83,8 @@ function draw(){
  if(prediction.enabled&&ready&&!map.combat.active){const controls=walkControls();animating=prediction.advance(map,controls,now)||animating;if(prediction.pose)putWalkPose(actor,prediction.pose);const eye=prediction.motion?.crouched?W.eyeHeight(actor)*.68:undefined;if(eye!==undefined)map.camera.firstEye=eye;else delete map.camera.firstEye;}
  let sight=new Map(),display=new Map(),allowed=new Set(),vision=new Set(),pending=false;
  if(map.combat.active){const v=cache.collect(map,[actor],lights,epoch,{budgetMs:2,maxRays:96});sight=v.sight;display=v.display;allowed=v.allowed;vision=v.vision;pending=v.pending;for(const tiles of v.newlyExplored.values())for(const k of tiles)explored.add(k);visionEpoch++;}
- const liveImpacts=ageLiveImpacts(remoteImpacts,now-remoteImpactAt);scene.render({map,blockEffects:liveImpacts,staticForestIndex:true,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
- document.body.dataset.guestMode=map.camera.mode;if(walkDiagnostics){document.body.dataset.guestPending=String(prediction.pending);canvas.dataset.pose=JSON.stringify({x:actor.x,y:actor.y,z:actor.voxelZ});}document.body.dataset.guestTransition=String(!!transition);
+ const liveImpacts=ageLiveImpacts(remoteImpacts,now-remoteImpactAt);scene.render({map,liveImpacts,staticForestIndex:true,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
+ document.body.dataset.guestMode=map.camera.mode;if(walkDiagnostics){document.body.dataset.guestImpacts=String(liveImpacts.length);document.body.dataset.guestRenderedImpacts=String(scene.debug?.().thrownVisuals.stats().active||0);document.body.dataset.guestEffects=String(map.effects?.length||0);document.body.dataset.guestPending=String(prediction.pending);canvas.dataset.pose=JSON.stringify({x:actor.x,y:actor.y,z:actor.voxelZ});}document.body.dataset.guestTransition=String(!!transition);
  if(scene.worldReady(map)){ready=true;document.body.dataset.guestReady='true';cover.hidden=true;}else{ready=false;document.body.dataset.guestReady='false';cover.hidden=false;$('guestCoverTitle').textContent=map.name||'Chargement du monde';$('guestCoverText').textContent='Préparation de votre vue du monde…';}
  const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
  syncGuestHud();const bars=guestBars();hud.setAttribute('aria-label',actor.name+(bars.length?' · '+bars.map(b=>b.name+' '+b.value+' / '+b.max).join(' · '):''));

@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import * as W from '../dist/world.mjs';
+import {createBrumeServer} from '../server/index.mjs';
+import {createProjectAPI} from '../dist/project-api.mjs';
+import {createPlayAPI} from '../dist/play-api.mjs';
+import {buildCampaignBundle} from '../dist/campaign-transfer.mjs';
+import {PLAY_VERSION} from '../dist/play-protocol.mjs';
+import {createThrowQueue,renderableImpacts} from '../dist/throw-effects.mjs';
+import {createLiveImpactFeed,visibleLiveEffects} from '../dist/play-presentation.mjs';
+import {cameraFromHeading} from '../dist/player-control.mjs';
+import {fixture} from '../test-support/three-fixture.mjs';
+
+const map=W.newMap('fx','Effects',32,24),hero=W.newObject('hero',4,8,'hero');hero.facing=Math.PI/2;W.prepareBlocks(map);map.objects=[hero];
+W.setBlock(map,8,8,0,'stone');W.setBlock(map,8,8,1,'stone');
+const q=createThrowQueue(),hits=[],feed=createLiveImpactFeed();
+assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:3}]},W,0));
+const frames=q.advance(map,true,100,(point,item)=>hits.push({point,item}));
+assert.equal(hits.length,1);assert.equal(frames[0].phase,'impact');
+const impact={...frames[0],level:0};
+feed.update([impact],100);feed.update([],150);
+assert.equal(feed.snapshot(250).length,1,'impact survives a missing snapshot');
+assert.equal(feed.snapshot(3200).length,0,'impact expires instead of replaying forever');
+const inset={...impact,position:{x:8.1,y:8.5,z:.7}};
+const wallVisibility=visibleLiveEffects(map,hero,{impacts:[inset],impactAt:100},100,W.obstacles(map,'blocksSight',0));
+assert.equal(wallVisibility.impacts.length,1,'visible wall face must not suppress the explosion');
+assert(wallVisibility.impacts[0].position.x<8,'only the exposed surface is sent');
+const behind={...impact,position:{x:9.5,y:8.5,z:.7}};
+assert.equal(visibleLiveEffects(map,hero,{impacts:[behind],impactAt:100},100,W.obstacles(map,'blocksSight',0)).impacts.length,0,'opaque wall still hides an impact');
+
+const dir=mkdtempSync(join(tmpdir(),'brume-fx-roundtrip-')),key='brume-fx-test-private-key-123456';
+let server,r;
+try{
+ server=createBrumeServer({directory:dir,token:key});await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const baseURL='http://127.0.0.1:'+server.address().port,owner=await createProjectAPI({baseURL}).login('alice','demo',key);
+ const world={version:4,active:map.id,maps:[map],log:[],round:1,turn:0};
+ const project=await createProjectAPI({baseURL,token:owner.token}).create('Effects',await buildCampaignBundle(world,()=>null));
+ const mj=createPlayAPI({baseURL,token:owner.token,projectId:project.id}),host='2'.repeat(32);
+ const sync=(full,impacts=[])=>mj('sync',{host,version:PLAY_VERSION,mapId:map.id,...(full?{map}:{}),actors:map.objects,impacts,effectClock:Date.now(),effects:[{id:'smoke',kind:'smoke',x:6,y:8,level:0,createdAt:Date.now(),endsAt:null}],round:1});
+ await sync(true);
+ const inv=await mj('invite',{host,name:'Player'});await mj('assign',{host,id:inv.id,actorId:hero.id});
+ const guest=createPlayAPI({baseURL,token:inv.token});
+ await sync(false,[inset]);await sync(false,[]);
+ let s=await guest('state');
+ assert.equal(s.version,PLAY_VERSION);assert.equal(s.impacts.length,1);assert.equal(s.effects.length,1);
+ const playerMap={...s.map,objects:[...s.map.objects,...s.actors],effects:s.effects,editLevel:0};
+ const self=playerMap.objects.find(o=>o.id===hero.id);
+ Object.assign(playerMap.camera,{mode:'first',angle:cameraFromHeading(hero.facing),tilt:0,followId:self.id});
+ const opts={map:playerMap,mode:'selected',selection:self.id,observers:[self],images:new Map(),lights:W.buildLights(playerMap),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],building:false,liveImpacts:s.impacts};
+ assert.equal(renderableImpacts(opts).length,1,'guest impacts do not depend on MJ construction mode');
+ ({r}=fixture());r.render(opts);
+ assert(r.debug().thrownVisuals.stats().active>0,'the guest renderer constructs an actual visible impact');
+ playerMap.fog.push(W.cellKey(8,8),W.cellKey(7,8));map.fog.push(W.cellKey(8,8),W.cellKey(7,8));
+ await sync(true,[inset]);s=await guest('state');assert.equal(s.impacts.length,0,'no effects through fog');
+ console.log('PASS: real projectile collision, exposed contact, retained network event, HTTP MJ/guest state, guest 3D rendering and fog privacy.');
+}finally{r?.dispose();if(server)await new Promise(ok=>server.close(ok));rmSync(dir,{recursive:true,force:true});}
