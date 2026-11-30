@@ -1,0 +1,20 @@
+name: SQLite feasibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/sqlite-feasibility.mjs'
+      - '.github/workflows/sqlite-feasibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Test SQLite with Brume records
+        run: node scripts/sqlite-feasibility.mjs
