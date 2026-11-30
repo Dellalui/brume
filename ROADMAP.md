@@ -26,6 +26,8 @@ La direction de référence est [VISION.md](VISION.md), issue des réponses du c
 
 Le parcours de référence ajoute au moteur d'événements le choix de spawn, la transition exploration/tours et la régie de patterns de boss. Le scripting reste facultatif et ne remplace jamais le parcours no-code.
 
+5. R12 : extension mobile et parties physiques sur LAN, dans un second temps après la validation de la session sur ordinateur. Aucun rendu 3D mobile complet n'est promis avant mesure.
+
 La première tranche d'événements doit permettre : « un personnage entre dans une zone » OU « un personnage lance un sort » → résoudre les targets → évaluer des conditions → exécuter des actions en séquence → journaliser, sauvegarder et annuler correctement. Les signaux d'une future fonctionnalité (inventaire, quête, dés, etc.) ne sont activés que lorsque leur système de jeu existe.
 
 ## Registre des tâches
@@ -244,6 +246,23 @@ Priorité : P1
 - [ ] **R11-10** Recette de bout en bout de l'aventure interactive complète sur session auto-hébergée, selon docs/acceptance.md.
 - [ ] **R11-11** Publication gratuite et open source : licence choisie par le propriétaire, obligations des ressources tierces vérifiées et documentation de contribution/auto-hébergement.
 
+<a name="r12"></a>
+
+### R12 | Mobile et parties sur table (seconde étape)
+
+Priorité : P2
+
+Extension conditionnelle : après le socle ordinateur et la session locale, sous réserve de mesures de performance. Les modalités précises restent à valider. [Dossier de conception](docs/mobile-local.md).
+
+- [ ] **R12-01** Définir l'expérience mobile et les critères de choix : compagnon léger, vue 3D tactile, navigateur/PWA ou application native ; après le socle ordinateur.
+- [ ] **R12-02** Connexion à une session auto-hébergée sur Wi-Fi/LAN : adresse locale, invitation simple, QR code proposé, fonctionnement sans Internet pour les fonctions centrales.
+- [ ] **R12-03** Interface responsive et commandes tactiles adaptées aux téléphones et tablettes ; informations MJ/joueur et gestion des vues autorisées.
+- [ ] **R12-04** Vue compagnon légère : fiche, ressources, dés, actions, initiative, cibles et informations visibles ; synchronisation avec le plateau partagé.
+- [ ] **R12-05** Étudier une vue 3D mobile : budgets graphiques, résolution, LOD, mémoire et lisibilité ; conserver les règles et collisions indépendamment du rendu.
+- [ ] **R12-06** Gestion des interruptions mobiles (veille, rotation, changement réseau, reprise) et reconnexion à la session sans perte d'état.
+- [ ] **R12-07** Mesurer sur appareils Android/iOS de référence : fluidité, mémoire, chauffe, autonomie et temps de chargement en session prolongée ; décider si la 3D est viable.
+- [ ] **R12-08** Recette physique : MJ sur ordinateur, plusieurs mobiles autour de la table, déclencheurs, tours, actions, sauvegarde et reprise sur LAN sans Internet.
+
 ## Contrats de conception des événements (R05)
 
 La syntaxe de configuration reste à concevoir. Les points suivants sont des exigences proposées, pas des API déjà disponibles.
@@ -267,6 +286,8 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 | 2026-11-30 | Création du registre, 37/121 capacités/livrables de la liste cochés au départ | [Audit de référence](docs/audits/2026-11-30.md) |
 
 | 2026-11-30 | Alignement sur la vision du créateur : spawn, exploration/tours, patterns, scripting, caméras, auto-hébergement, affichage et recette. 37/137 tâches cochées ; les nouvelles tâches restent ouvertes | [Vision](VISION.md) · [Critères](docs/acceptance.md) |
+
+| 2026-11-30 | Ajout du chantier R12, mobile et parties physiques sur réseau local, conditionné à la stabilité et aux performances. 37/145 tâches cochées | [Mobile et LAN](docs/mobile-local.md) |
 
 ## Vue Kanban GitHub (optionnelle)
 

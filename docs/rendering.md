@@ -65,7 +65,11 @@ Le plateau est le centre de l'expérience. Les outils courants sont visibles en 
 
 La progression de développement, elle, est affichée dans le [README](../README.md#avancement-du-projet), par fonctionnalité et cases cochées ; elle n'est pas un réglage du moteur graphique.
 
-## 7. Validation
+## 7. Affichage mobile (seconde étape, conditionnelle)
+
+L'extension mobile devra adapter résolution, densité des interfaces, commandes tactiles et budgets de géométrie, textures, ombres et effets au matériel réellement disponible. Un compagnon léger sans rendu 3D permanent peut compléter une vue partagée sur l'écran du MJ. Une vue 3D individuelle n'est envisagée qu'après validation de la fluidité, de la chauffe, de l'autonomie et de la lisibilité sur appareils réels. Les deux modes conservent les mêmes règles et permissions. Voir [plan mobile et réseau local](mobile-local.md).
+
+## 8. Validation
 
 Comparer des scènes fixes et des parcours d'exploration reproductibles sur une machine de référence modeste et un second matériel. Mesurer les intervalles de frame (p95/p99), temps CPU et GPU si disponible, RAM JS, buffers, temps de chargement, stabilité des ombres et de la silhouette. Ne pas additionner des mesures mémoire qui peuvent se chevaucher.
 

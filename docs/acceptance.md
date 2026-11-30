@@ -63,4 +63,6 @@ Pour chaque étape, enregistrer le SHA, le scénario, la configuration, les rés
 - **Aventure partagée auto-hébergée** : sessions, permissions et synchronisation, caméras par joueur et imposées, retour/reprise, scénario complet réussi.
 - **Extensions** : bibliothèque d'univers, scripting avancé, contenu et fonctionnalités supplémentaires. Une extension décidée comme indispensable au scénario de référence doit être intégrée aux critères avant clôture, pas cochée par anticipation.
 
+- **Extension conditionnelle mobile/table locale** : après le socle ordinateur et la session auto-hébergée, tester un MJ sur ordinateur et des joueurs sur téléphones/tablettes connectés au réseau local, y compris sans accès Internet. Vérifier la lisibilité, les commandes tactiles, les tours, les permissions, la reconnexion, les sauvegardes et la tenue des performances sur une partie prolongée. La 3D mobile est conditionnée aux mesures ; un compagnon léger est une option proposée. Ce jalon n'est pas requis pour déclarer la première aventure ordinateur complète. [Recette mobile](mobile-local.md).
+
 Aucun jalon n'est daté ni déclaré atteint ici. Les décisions du créateur sont consignées dans [VISION.md](../VISION.md) ; les audits datés enregistrent les preuves et les problèmes techniques.

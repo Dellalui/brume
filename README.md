@@ -22,6 +22,10 @@ Brume est né de la volonté de rendre les univers de JDR plus immersifs et les 
 
 [Vision produit complète](VISION.md) · [Gestion de l'affichage](docs/rendering.md) · [Critères de finition](docs/acceptance.md)
 
+### Extension prévue : mobile et parties physiques
+
+Dans un second temps, si les performances sur appareils mobiles sont satisfaisantes, Brume proposera une expérience adaptée aux téléphones et tablettes. Le MJ pourra héberger une partie chez lui et les joueurs présents autour de la table pourront rejoindre la session depuis le réseau local, sans service distant obligatoire. La vue compagnon légère et le rendu 3D tactile sont deux pistes à évaluer, sans conditionner la première version complète sur ordinateur. [Plan mobile et réseau local](docs/mobile-local.md).
+
 ## Quand Brume sera-t-il complet ?
 
 Lorsque le MJ pourra **créer et faire jouer une aventure interactive complète**, depuis l'arrivée au spawn jusqu'à la résolution d'une rencontre et la reprise d'une campagne sauvegardée. La cible comprend des joueurs distincts et un hébergement personnel ; le socle local actuel n'est pas encore cette expérience multijoueur. La [recette de référence](docs/acceptance.md#4-scénario-de-référence--une-aventure-complète) décrit les étapes à valider. Les pourcentages ci-dessous suivent les tâches, pas la recette de bout en bout : 100 % de cases cochées ne garantit pas à lui seul un produit terminé.
@@ -32,7 +36,7 @@ Lorsque le MJ pourra **créer et faire jouer une aventure interactive complète*
 
 <!-- ROADMAP:START -->
 
-**37 / 137 tâches cochées · 27 % du périmètre listé.** `■■□□□□□□□□`
+**37 / 145 tâches cochées · 26 % du périmètre listé.** `■■□□□□□□□□`
 
 Les pourcentages comptent les livrables cochés, à poids égal : ni estimation du temps restant, ni taux de finition global du produit. Le périmètre évolue. « Partiel » indique un socle existant, pas un travail actuellement en cours.
 
@@ -49,6 +53,7 @@ Les pourcentages comptent les livrables cochés, à poids égal : ni estimation 
 | [Interface et prise en main](ROADMAP.md#r09) | P2 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Tutoriel interactif et campagne exemple prête à jouer. |
 | [Performances et rendu](ROADMAP.md#r10) | P1 | `■■■□□□□□□□` **36 %** | 5/14 | Partiel | Baseline réelle et reproductible sur PC modeste (A-015). |
 | [Qualité, sécurité et livraison](ROADMAP.md#r11) | P1 | `■■□□□□□□□□` **27 %** | 3/11 | Partiel | Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003). |
+| [Mobile et parties sur table (seconde étape)](ROADMAP.md#r12) | P2 | `□□□□□□□□□□` **0 %** | 0/8 | À faire | Définir l'expérience mobile et les critères de choix : compagnon léger, vue 3D tactile, navigateur/PWA ou application native ; après le socle ordinateur. |
 
 <!-- ROADMAP:END -->
 
@@ -131,6 +136,7 @@ Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnell
 
 - [Vision, identité et philosophie](VISION.md)
 - [Affichage, caméras et direction graphique](docs/rendering.md)
+- [Extension mobile et parties physiques sur réseau local](docs/mobile-local.md)
 - [Critères de finition et recette d'aventure](docs/acceptance.md)
 - [Feuille de route et tâches](ROADMAP.md)
 - [Audits, priorités et règles de suivi](AUDIT.md)

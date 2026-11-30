@@ -94,4 +94,12 @@ L'intention est **gratuit et open source**. Le dépôt est déjà public, et un 
 
 L'auto-hébergement du futur mode multijoueur doit rester possible sans dépendance exclusive à une plateforme propriétaire. Les éventuels services facultatifs, le modèle de contribution et la gouvernance ne sont pas définis dans ce document.
 
+## 9. Extension mobile et parties autour d'une table
+
+**Décision complémentaire du créateur, 30 novembre 2026 :** proposer dans un second temps une version mobile, si les performances le permettent. Cette extension doit aussi permettre d'utiliser Brume pendant une vraie partie de JDR autour d'une table, avec un hébergement local chez le MJ, sans accès Internet obligatoire pour les fonctions centrales.
+
+La priorité reste l'aventure interactive complète sur ordinateur. Le mobile n'est pas un prérequis à sa première recette et ne doit pas retarder la stabilité du socle. Le projet peut ensuite étudier deux niveaux complémentaires : une vue compagnon légère (fiche, dés, initiative, actions, informations autorisées) et une vue de jeu 3D tactile, sous réserve de tests sur téléphones et tablettes réels. Ces modes sont des pistes proposées, pas une décision sur le format final (site adaptatif, PWA ou application native).
+
+Le MJ héberge la session sur sa machine ou un serveur local. Les joueurs présents se connectent sur le même réseau Wi-Fi/LAN avec l'adresse locale de l'hôte ; `localhost` désigne uniquement l'appareil qui exécute le service. Une invitation locale, éventuellement sous forme de QR code, facilite l'accès sans compte externe obligatoire. L'autorité, les tours, les permissions et la sauvegarde restent communs à tous les clients. Voir [mobile et table locale](docs/mobile-local.md).
+
 Les évolutions sont suivies dans Git, le README est recalculé depuis le registre des tâches, et les audits datés restent consultables. Aucun calendrier de livraison ni promesse de performance chiffrée non testée n'est déduit de cette vision.
