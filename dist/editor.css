@@ -75,9 +75,9 @@ canvas:focus{outline:none}.toolgrid{grid-template-columns:repeat(4,minmax(0,1fr)
 
 /* The scene continues rendering beneath an opaque startup gate. No fake
    percentages: release is driven by the actual published forest plan. */
-#worldLoading{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:#101b18;color:#e9dec0;text-align:center;cursor:progress}
+#worldLoading{position:absolute;inset:0;z-index:9000;display:grid;place-items:center;background:radial-gradient(ellipse at center,#24382d 0%,#101b18 72%);color:#e9dec0;text-align:center;cursor:progress;overflow:auto}
 #worldLoading[hidden]{display:none!important}
-.world-loading-content{max-width:min(440px,90vw);padding:32px;display:grid;justify-items:center;gap:15px}
+.world-loading-content{max-width:min(440px,100%);padding:clamp(16px,4vw,32px);display:grid;justify-items:center;gap:15px;min-width:0}.world-loading-name{max-width:100%;overflow-wrap:anywhere;font-size:16px;color:#e0c58d;font-weight:500}.world-loading-name:empty{display:none}
 .world-loading-brand{letter-spacing:.27em;font-size:14px;color:#baa572}
 .world-loading-content strong{font-size:24px;font-weight:600}
 .world-loading-content p{font-size:15px;margin:0;line-height:1.5;color:#d4d7c7}

@@ -1,0 +1,28 @@
+// Present the canvas loading cover before starting expensive scene preparation.
+export function createWorldLoading({requestFrame,schedule,setLoading}){
+ let target=null,canRender=false,visible=false,serial=0;
+ function begin(map){
+  if(target===map)return false;
+  target=map;canRender=false;visible=true;
+  const ticket=++serial;
+  setLoading(true,map);
+  // A direct render from an input handler may run before the browser paints.
+  // Two native refresh callbacks leave a presentation opportunity in between.
+  requestFrame(()=>{
+   if(ticket!==serial)return;
+   requestFrame(()=>{
+    if(ticket!==serial)return;
+    canRender=true;schedule();
+   });
+  });
+  return true;
+ }
+ return {
+  begin,
+  beforeRender(map){begin(map);return canRender},
+  afterRender(map,ready){
+   if(map!==target||!canRender||!visible||!ready)return false;
+   visible=false;setLoading(false,map);return true;
+  }
+ };
+}
