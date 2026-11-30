@@ -18,6 +18,8 @@ jobs:
       - run: npm test
       - name: WebGL2 surface precision regression
         run: node scripts/surface-precision-browser.cjs
+      - name: Live guest explosion WebGL regression
+        run: node scripts/play-effects-browser.cjs
       - run: npm run release
       - uses: actions/upload-artifact@v7
         with:

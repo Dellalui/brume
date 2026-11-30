@@ -42,7 +42,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
    flight=call('sync',{version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,effectsVisible:m.effectsVisible!==false,effects:m.effects||[],effectClock:Date.now(),impacts:s.impacts||[],pings});
    try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;queuedPings.unshift(...pings);}
     else{initialized=true;lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
-   }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.message);if(e.status===401||e.status===403){running=false;}}
+   }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.status===400&&/Version/.test(e.message)?'Version de partie incompatible : mettez Brume à jour, redémarrez le serveur puis rechargez le MJ.':e.message);if(e.status===401||e.status===403||e.status===400&&/Version/.test(e.message)){running=false;}}
    finally{flight=null;}
   }
   // The server paces successful sync requests. A hidden MJ tab no longer

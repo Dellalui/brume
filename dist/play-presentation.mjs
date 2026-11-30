@@ -49,10 +49,43 @@ export function packLiveEffects(input,sourceNow,receivedNow){
 export function ageLiveImpacts(input,elapsed){
  return input.flatMap(e=>{const age=e.age+(e.phase==='impact'?Math.max(0,elapsed)/1000:0);return e.phase==='impact'&&age>=e.config.duration?[]:[{...e,age}];});
 }
+// Keep completed impacts until their visual lifetime expires, even when a
+// later HTTP snapshot omits them. Flight samples are never replayed.
+export function createLiveImpactFeed(){
+ const entries=new Map();
+ function snapshot(now){
+  const out=[];for(const [id,e]of entries){const age=e.event.phase==='impact'?Math.max(0,(now-e.started)/1000):0;
+   if(e.event.phase==='impact'?age>=e.event.config.duration:now-e.at>250){entries.delete(id);continue;}
+   out.push({...e.event,age});
+  }return out;
+ }
+ return {clear(){entries.clear();},update(input,now){
+  snapshot(now);const seen=new Set();
+  for(const raw of packLiveImpacts(input)){seen.add(raw.id);const old=entries.get(raw.id);const event=raw.phase==='impact'?{...raw,config:{...raw.config,duration:Math.max(.25,raw.config.duration)}}:raw;
+   const started=old?.event.phase==='impact'&&event.phase==='impact'?Math.min(old.started,now-event.age*1000):now-event.age*1000;
+   entries.set(event.id,{event,at:now,started});
+  }
+  for(const [id,e]of entries)if(e.event.phase==='flight'&&!seen.has(id))entries.delete(id);
+  while(entries.size>64)entries.delete(entries.keys().next().value);
+  return snapshot(now);
+ },snapshot};
+}
 export function visibleLiveEffects(map,actor,room,now,walls){
  const eye=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor),range=Math.max(1,Math.min(96,actor.vision?.far??64)),actorLevel=W.levelOf(actor);
- const visible=(p,l)=>l===actorLevel&&W.activeCell(map,p.x,p.y)&&!map.fog?.includes(W.cellKey(p.x,p.y))&&Math.hypot(p.x-eye.x,p.y-eye.y,p.z-z)<=range&&W.terrainLineClear(map,eye,p,z,p.z+.05)&&!W.sightHit(map,eye,p,walls,actor.id,z,p.z+.05);
+ const inView=(p,l)=>l===actorLevel&&W.activeCell(map,p.x,p.y)&&!map.fog?.includes(W.cellKey(p.x,p.y))&&Math.hypot(p.x-eye.x,p.y-eye.y,p.z-z)<=range;
+ const visible=(p,l)=>inView(p,l)&&W.terrainLineClear(map,eye,p,z,p.z)&&!W.sightHit(map,eye,p,walls,actor.id,z,p.z);
+ // A projectile collision often sits exactly on or fractionally inside an
+ // opaque voxel. Test the exposed surface on the observer side instead of
+ // discarding the whole explosion. Never disclose a hidden impact origin.
+ function exposed(p,l){
+  if(!inView(p,l))return null;if(visible(p,l))return p;
+  const dx=eye.x-p.x,dy=eye.y-p.y,dz=z-p.z,d=Math.hypot(dx,dy,dz)||1;
+  for(const n of [.04,.15,.35]){const q={x:p.x+dx/d*n,y:p.y+dy/d*n,z:p.z+dz/d*n};if(visible(q,l))return q;}
+  for(const n of [.1,.35]){const q={...p,z:p.z+n};if(visible(q,l))return q;}
+  return null;
+ }
  const effects=(room.effectsVisible===false?[]:room.effects||[]).filter(e=>(e.endsAt===null||e.endsAt>now)&&visible({x:e.x,y:e.y,z:W.elevation({x:e.x-.5,y:e.y-.5,w:1,d:1,level:e.level},map)+.1},e.level));
- const impacts=ageLiveImpacts(room.impacts||[],now-(room.impactAt??now)).filter(e=>visible(e.position,e.level)).map(e=>({...e,tail:visible(e.tail,e.level)?e.tail:e.position}));
+ const active=room.impactFeed?room.impactFeed.snapshot(now):ageLiveImpacts(room.impacts||[],now-(room.impactAt??now));
+ const impacts=active.flatMap(e=>{const p=e.phase==='impact'?exposed(e.position,e.level):visible(e.position,e.level)?e.position:null;if(!p)return [];return [{...e,position:p,tail:e.phase==='flight'&&visible(e.tail,e.level)?e.tail:p}];});
  return {effects,impacts};
 }
