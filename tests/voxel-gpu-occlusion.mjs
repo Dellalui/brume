@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {createVoxelGpuOcclusion,voxelOpaqueSort} from '../dist/voxel-gpu-occlusion.mjs';
+import {naturalBlockTreeGeometry} from '../dist/voxel-tree.mjs';
+const g=new T.BoxGeometry(2,2,2,8,8,8);g.clearGroups();g.computeBoundingSphere();
+const mat=new T.MeshStandardMaterial(),root=new T.Group(),cam=new T.PerspectiveCamera(60,1,.1,100);cam.lookAt(0,0,-1);cam.updateMatrixWorld();
+function mesh(z){const m=new T.InstancedMesh(g,mat,1);m.setMatrixAt(0,new T.Matrix4().makeTranslation(0,0,z));m.computeBoundingSphere();m.userData.voxelForest=true;root.add(m);return m;}
+const a=mesh(-20),b=mesh(-40),map={};let query=null,ready=false,results=0,deleted=0,draws=0;
+const gl={ANY_SAMPLES_PASSED_CONSERVATIVE:1,QUERY_RESULT_AVAILABLE:2,QUERY_RESULT:3,createQuery:()=>({visible:false}),beginQuery(t,q){assert(!query);query=q;},endQuery(){assert(query);query=null;},getQueryParameter(q,p){if(p===2)return ready;assert(ready,'never wait for a query');results++;return q.visible;},deleteQuery(){deleted++;}};
+const renderer={getContext:()=>gl},cull=createVoxelGpuOcclusion({settleFrames:0,maxQueries:2});
+const opts={key:'world:1',map,width:800,height:600};
+a.onBeforeRender=()=>draws++;const original=a.onBeforeRender;
+function draw(m,visible){m.onBeforeRender(renderer,null,cam);assert(query);query.visible=visible;m.onAfterRender(renderer,null,cam);assert(!query);}
+cull.begin(renderer,cam,[root],opts);draw(a,true);draw(b,false);cull.restore();assert.equal(a.onBeforeRender,original);assert.equal(draws,1);
+cull.begin(renderer,cam,[root],opts);assert(a.visible&&b.visible);assert.equal(results,0);cull.restore();
+ready=true;cull.begin(renderer,cam,[root],opts);assert(a.visible&&!b.visible);assert(cull.stats().voxelGpuOcclusionTriangles>=512);assert.equal(results,2);cull.restore();assert(b.visible);
+cam.position.x=1;cam.updateMatrixWorld();cull.begin(renderer,cam,[root],opts);assert(b.visible,'camera motion invalidates old results');cull.restore();
+cull.begin(renderer,cam,[root],{...opts,key:null});assert(b.visible);cull.dispose();assert.equal(deleted,2);assert(!query);
+const item=(id,z,material=0,order=0)=>({id,z,material:{id:material},groupOrder:0,renderOrder:order});
+assert.deepEqual([item(1,.99,0),item(2,.1,4),item(3,.5,1,-1)].sort(voxelOpaqueSort).map(x=>x.id),[3,2,1]);
+const graph=[[0,0,.5,.2,-1,'round'],[0,0,3,.2,0,'round'],[1,0,4,.1,1,'round']],clusters=[{x:0,y:0,z:4,rx:2,ry:2,rz:2}];
+const {wood,leaves}=naturalBlockTreeGeometry(T,graph,clusters,{foliageDensity:.8},42,1);
+for(const geo of [wood,leaves]){const p=geo.attributes.position,n=geo.attributes.normal,u=geo.attributes.uv,keys=new Set();for(let i=0;i<p.count;i++){const k=[p.getX(i),p.getY(i),p.getZ(i),n.getX(i),n.getY(i),n.getZ(i),u.getX(i),u.getY(i)].join(',');assert(!keys.has(k),'exact duplicate vertex');keys.add(k);}assert(geo.index.count>0);geo.dispose();}
+g.dispose();mat.dispose();
+console.log('PASS: non-blocking GPU query reuse, strict view invalidation, opaque depth ordering and exact shared voxel corners.');

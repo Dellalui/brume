@@ -1,0 +1,90 @@
+import * as T from './vendor/three.module.min.js';
+import {forestDrawTriangles} from './forest-clusters.mjs';
+// Depth bands preserve explicit render order and favor front-to-back
+// opaque drawing while retaining material locality inside each band.
+function depthBand(item){
+ if(item._brumeDepthZ!==item.z){item._brumeDepthZ=item.z;item._brumeDepthBand=Number.isFinite(item.z)?Math.floor(-Math.log2(Math.max(1e-7,1-item.z))):0;}
+ return item._brumeDepthBand??0;
+}
+export function voxelOpaqueSort(a,b){
+ return (a.groupOrder-b.groupOrder)||(a.renderOrder-b.renderOrder)||(depthBand(a)-depthBand(b))||(a.material.id-b.material.id)||(a.z-b.z)||(a.id-b.id);
+}
+const same=(a,b)=>!!a&&a.length===b.length&&b.every((x,i)=>x===a[i]);
+// Hardware queries enclose existing opaque draws, not extra proxy passes.
+// A zero sample count is valid only for the identical camera and scene.
+// No synchronous QUERY_RESULT reads; a missing result always renders.
+export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrames=2}={}){
+ const entries=new Map(),hidden=[],hooks=[],frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere();
+ let gl=null,target=null,active=null,view=null,stable=0,issued=0;
+ const stats={voxelGpuOcclusionSupported:0,voxelGpuOcclusionQueries:0,voxelGpuOcclusionPending:0,voxelGpuOcclusionResults:0,voxelGpuOcclusionHidden:0,voxelGpuOcclusionTriangles:0,voxelGpuOcclusionStableFrames:0,voxelGpuOcclusionMs:0};
+ function drop(e){if(e?.query&&gl){try{gl.deleteQuery(e.query);}catch{}e.query=null;}}
+ function restore(){
+  if(active){try{gl.endQuery(target);}catch{}drop(active);active.result=undefined;active=null;}
+  for(const h of hooks){h.m.onBeforeRender=h.before;h.m.onAfterRender=h.after;}hooks.length=0;
+  for(const m of hidden)m.visible=true;hidden.length=0;
+ }
+ function reset(){restore();for(const e of entries.values())drop(e);entries.clear();view=null;stable=0;}
+ function begin(renderer,camera,roots,{key=null,map=null,width=0,height=0,enabled=true}={}){
+  restore();for(const k in stats)stats[k]=0;issued=0;
+  const start=performance.now();
+  try{
+   const context=renderer?.getContext?.();
+   if(context!==gl){reset();gl=context||null;target=gl?.ANY_SAMPLES_PASSED_CONSERVATIVE;}
+   if(!gl||target===undefined||target===null||!gl.createQuery||!gl.getQueryParameter||!gl.beginQuery||!gl.endQuery||gl.isContextLost?.()){reset();return;}
+   stats.voxelGpuOcclusionSupported=1;
+   if(!enabled||key===null||!camera?.isPerspectiveCamera){reset();return;}
+   camera.updateMatrixWorld(true);
+   const pose=camera.matrixWorld.elements,projection=camera.projectionMatrix.elements,layers=camera.layers.mask;
+   if(!view||view.key!==key||view.map!==map||view.width!==width||view.height!==height||view.layers!==layers||!same(view.pose,pose)||!same(view.projection,projection)){
+    reset();view={key,map,width,height,layers,pose:pose.slice(),projection:projection.slice()};
+   }else stable++;
+   stats.voxelGpuOcclusionStableFrames=stable;
+   if(stable<settleFrames)return;
+   let pending=0;
+   for(const [m,e]of entries){
+    if(!m.parent||e.geometry!==m.geometry||e.version!==m.instanceMatrix.version||e.count!==m.count){drop(e);entries.delete(m);continue;}
+    if(!e.query)continue;
+    if(!gl.getQueryParameter(e.query,gl.QUERY_RESULT_AVAILABLE)){pending++;continue;}
+    e.result=!!gl.getQueryParameter(e.query,gl.QUERY_RESULT);drop(e);stats.voxelGpuOcclusionResults++;
+   }
+   frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const candidates=[];
+   for(const root of roots){if(!root?.visible)continue;root.updateWorldMatrix(true,false);
+    for(const m of root.children){
+     const mat=m.material;
+     if(!m.visible||!m.userData.voxelForest||!m.isInstancedMesh||!m.count||m.castShadow||!m.layers.test(camera.layers)||!m.boundingSphere||Array.isArray(mat)||!mat||mat.transparent||!mat.depthWrite||!mat.depthTest||!mat.colorWrite||mat.wireframe||mat.side!==T.FrontSide||m.geometry.groups.length)continue;
+     m.updateWorldMatrix(false,false);sphere.copy(m.boundingSphere).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
+     const cost=forestDrawTriangles(m,m.geometry),e=entries.get(m);
+     if(e?.result===false){m.visible=false;hidden.push(m);stats.voxelGpuOcclusionHidden++;stats.voxelGpuOcclusionTriangles+=cost;continue;}
+     if(e?.result===true||e?.query||cost<512)continue;
+     candidates.push({m,cost});
+    }
+   }
+   candidates.sort((a,b)=>b.cost-a.cost);
+   const limit=Math.max(0,Math.min(maxQueries,maxPending-pending));
+   for(const {m}of candidates.slice(0,limit)){
+    const before=m.onBeforeRender,after=m.onAfterRender;
+    hooks.push({m,before,after});
+    m.onBeforeRender=function(...args){
+     before?.apply(this,args);
+     if(args[0]!==renderer||args[2]!==camera||active||issued>=limit||entries.has(m))return;
+     let q=null;try{
+      q=gl.createQuery();if(!q)return;
+      gl.beginQuery(target,q);
+      const e={query:q,geometry:m.geometry,version:m.instanceMatrix.version,count:m.count,result:undefined};
+      entries.set(m,e);active=e;issued++;stats.voxelGpuOcclusionQueries++;
+     }catch{if(q)try{gl.deleteQuery(q);}catch{}}
+    };
+    m.onAfterRender=function(...args){
+     if(args[0]===renderer&&args[2]===camera&&active&&entries.get(m)===active){
+      const e=active;active=null;try{gl.endQuery(target);}catch{drop(e);entries.delete(m);}
+     }
+     after?.apply(this,args);
+    };
+   }
+   stats.voxelGpuOcclusionPending=pending;
+  }catch{reset();}
+  finally{stats.voxelGpuOcclusionMs=performance.now()-start;}
+ }
+ return {begin,restore,dispose(){reset();gl=null;target=null;},stats:()=>({...stats,voxelGpuOcclusionPending:stats.voxelGpuOcclusionPending+issued})};
+}

@@ -85,15 +85,17 @@ export function blockTreeGeometry(T,graph,clusters,config={},seed=0){
 }
 function blockFacesGeometry(T,faces,offsetX=0,offsetY=0){
  function geometry(material){
-  const pos=[],normal=[],uv=[],index=[],occluders=[],g=new T.BufferGeometry();
+  const pos=[],normal=[],uv=[],index=[],occluders=[],vertices=new Map(),g=new T.BufferGeometry();
   for(const f of faces){
    if(f.m!==material)continue;
-   const start=pos.length/3,n=[0,0,0];n[f.axis]=f.sign;
-   const a=(f.axis+1)%3,b=(f.axis+2)%3;
-   for(const p of f.points){pos.push(p[0]-offsetX,p[2],p[1]-offsetY);normal.push(n[0],n[2],n[1]);uv.push(p[a],p[b]);}
+   const n=[0,0,0];n[f.axis]=f.sign;
+   const a=(f.axis+1)%3,b=(f.axis+2)%3,ids=[];
+   // Reuse exact corner/normal/UV tuples across adjoining quads. This
+   // reduces vertex transforms and vertex memory without moving a face.
+   for(const p of f.points){const id=f.axis+','+f.sign+','+p.join(',');let i=vertices.get(id);if(i===undefined){i=pos.length/3;vertices.set(id,i);pos.push(p[0]-offsetX,p[2],p[1]-offsetY);normal.push(n[0],n[2],n[1]);uv.push(p[a],p[b]);}ids.push(i);}
    const area=Math.abs((f.points[2][a]-f.points[0][a])*(f.points[2][b]-f.points[0][b]));
    if(area>=.5)occluders.push({points:f.points.flatMap(p=>[p[0]-offsetX,p[2],p[1]-offsetY]),normal:[n[0],n[2],n[1]],area});
-   index.push(start,start+2,start+1,start,start+3,start+2);
+   index.push(ids[0],ids[2],ids[1],ids[0],ids[3],ids[2]);
   }
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(normal,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);
   if(index.length){g.computeBoundingBox();g.computeBoundingSphere();}
