@@ -9,6 +9,7 @@ function depthBand(item){
 export function voxelOpaqueSort(a,b){
  return (a.groupOrder-b.groupOrder)||(a.renderOrder-b.renderOrder)||(depthBand(a)-depthBand(b))||(a.material.id-b.material.id)||(a.z-b.z)||(a.id-b.id);
 }
+const terrain=m=>m.isInstancedMesh&&(m.userData.horizonGround||m.userData.horizonWall||m.userData.groundChunk&&!m.userData.aerialPick);
 const packed=m=>m.userData.packedVoxelSector&&m.geometry?.isInstancedBufferGeometry&&m.geometry.attributes.voxelFace;
 const versionOf=m=>m.isInstancedMesh?m.instanceMatrix.version:packed(m)?.version;
 const countOf=m=>m.isInstancedMesh?m.count:packed(m)?.count;
@@ -19,7 +20,7 @@ const same=(a,b)=>!!a&&a.length===b.length&&b.every((x,i)=>x===a[i]);
 export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrames=2}={}){
  const entries=new Map(),hidden=[],hooks=[],frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere();
  let gl=null,target=null,active=null,view=null,stable=0,issued=0;
- const stats={voxelGpuOcclusionSupported:0,voxelGpuOcclusionQueries:0,voxelGpuOcclusionPending:0,voxelGpuOcclusionResults:0,voxelGpuOcclusionHidden:0,voxelGpuOcclusionTriangles:0,voxelGpuOcclusionStableFrames:0,voxelGpuOcclusionMs:0};
+ const stats={voxelGpuOcclusionSupported:0,voxelGpuOcclusionQueries:0,voxelGpuOcclusionPending:0,voxelGpuOcclusionResults:0,voxelGpuOcclusionHidden:0,voxelGpuOcclusionTriangles:0,voxelGpuOcclusionTerrainHidden:0,voxelGpuOcclusionTerrainTriangles:0,voxelGpuOcclusionTerrainQueries:0,voxelGpuOcclusionStableFrames:0,voxelGpuOcclusionMs:0};
  function drop(e){if(e?.query&&gl){try{gl.deleteQuery(e.query);}catch{}e.query=null;}}
  function restore(){
   if(active){try{gl.endQuery(target);}catch{}drop(active);active.result=undefined;active=null;}
@@ -27,7 +28,7 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
   for(const m of hidden)m.visible=true;hidden.length=0;
  }
  function reset(){restore();for(const e of entries.values())drop(e);entries.clear();view=null;stable=0;}
- function begin(renderer,camera,roots,{key=null,map=null,width=0,height=0,enabled=true}={}){
+ function begin(renderer,camera,roots,{key=null,map=null,width=0,height=0,enabled=true,terrainShadowSafe=false}={}){
   restore();for(const k in stats)stats[k]=0;issued=0;
   const start=performance.now();
   try{
@@ -56,17 +57,21 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
     for(const m of root.children){
      const mat=m.material;
      const bound=m.isInstancedMesh?m.boundingSphere:m.geometry?.boundingSphere;
-     if(!m.visible||!(m.userData.voxelForest&&m.isInstancedMesh||packed(m))||!countOf(m)||m.castShadow||!m.layers.test(camera.layers)||!bound||Array.isArray(mat)||!mat||mat.transparent||!mat.depthWrite||!mat.depthTest||!mat.colorWrite||mat.wireframe||mat.side!==T.FrontSide||m.geometry.groups.length)continue;
+     const ground=!!terrain(m);
+     if(!m.visible||!(m.userData.voxelForest&&m.isInstancedMesh||packed(m)||ground&&terrainShadowSafe)||!countOf(m)||m.castShadow&&!(ground&&terrainShadowSafe)||!m.layers.test(camera.layers)||!bound||Array.isArray(mat)||!mat||mat.transparent||!mat.depthWrite||!mat.depthTest||!mat.colorWrite||mat.wireframe||mat.side!==T.FrontSide||m.geometry.groups.length)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
      const cost=forestDrawTriangles(m,m.geometry),e=entries.get(m);
-     if(e?.result===false){m.visible=false;hidden.push(m);stats.voxelGpuOcclusionHidden++;stats.voxelGpuOcclusionTriangles+=cost;continue;}
+     if(e?.result===false){m.visible=false;hidden.push(m);stats.voxelGpuOcclusionHidden++;stats.voxelGpuOcclusionTriangles+=cost;if(ground){stats.voxelGpuOcclusionTerrainHidden++;stats.voxelGpuOcclusionTerrainTriangles+=cost;}continue;}
      if(e?.result===true||e?.query||cost<512)continue;
-     candidates.push({m,cost});
+     candidates.push({m,cost,ground});
     }
    }
    candidates.sort((a,b)=>b.cost-a.cost);
    const limit=Math.max(0,Math.min(maxQueries,maxPending-pending));
-   for(const {m}of candidates.slice(0,limit)){
+   // Reserve a small share for ground, which often loses the cost sort
+   // to very large forest groups. No extra draws or blocking queries.
+   const selected=candidates.filter(c=>c.ground).slice(0,Math.ceil(limit/4));const used=new Set(selected);for(const c of candidates){if(selected.length>=limit)break;if(!used.has(c))selected.push(c);}
+   for(const {m,ground}of selected){
     const before=m.onBeforeRender,after=m.onAfterRender;
     hooks.push({m,before,after});
     m.onBeforeRender=function(...args){
@@ -76,7 +81,7 @@ export function createVoxelGpuOcclusion({maxQueries=48,maxPending=96,settleFrame
       q=gl.createQuery();if(!q)return;
       gl.beginQuery(target,q);
       const e={query:q,geometry:m.geometry,version:versionOf(m),count:countOf(m),result:undefined};
-      entries.set(m,e);active=e;issued++;stats.voxelGpuOcclusionQueries++;
+      entries.set(m,e);active=e;issued++;stats.voxelGpuOcclusionQueries++;if(ground)stats.voxelGpuOcclusionTerrainQueries++;
      }catch{if(q)try{gl.deleteQuery(q);}catch{}}
     };
     m.onAfterRender=function(...args){

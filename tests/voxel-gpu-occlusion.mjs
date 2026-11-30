@@ -21,6 +21,14 @@ cull.begin(renderer,cam,[root],{...opts,key:null});assert(b.visible);cull.dispos
 const pg=new T.InstancedBufferGeometry();pg.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));pg.setAttribute('voxelFace',new T.InstancedBufferAttribute(new Uint16Array(4*1024),4));pg.instanceCount=1024;pg.boundingSphere=new T.Sphere(new T.Vector3(0,0,-15),3);
 const pm=new T.Mesh(pg,mat),pr=new T.Group();pm.userData.packedVoxelSector=true;pr.add(pm);
 const pc=createVoxelGpuOcclusion({settleFrames:0,maxQueries:1});pc.begin(renderer,cam,[pr],opts);draw(pm,false);pc.restore();pc.begin(renderer,cam,[pr],opts);assert(!pm.visible);pc.restore();assert(pm.visible);pg.attributes.voxelFace.needsUpdate=true;pc.begin(renderer,cam,[pr],opts);assert(pm.visible,'changed packed buffer invalidates hidden query');pc.dispose();pg.dispose();
+// Terrain shadow casters may be hidden in the main camera only when
+// the caller guarantees that the current frame has no shadow update.
+const ground=mesh(-18);ground.userData.voxelForest=false;ground.userData.horizonGround=true;ground.castShadow=true;
+const tc=createVoxelGpuOcclusion({settleFrames:0,maxQueries:1});
+tc.begin(renderer,cam,[root],{...opts,terrainShadowSafe:true});draw(ground,false);tc.restore();
+tc.begin(renderer,cam,[root],{...opts,terrainShadowSafe:true});assert(!ground.visible);assert(tc.stats().voxelGpuOcclusionTerrainTriangles>0);tc.restore();
+tc.begin(renderer,cam,[root],opts);assert(ground.visible,'shadow pass retains the ground');tc.restore();
+cam.position.x+=.1;cam.updateMatrixWorld();tc.begin(renderer,cam,[root],{...opts,terrainShadowSafe:true});assert(ground.visible,'moving camera invalidates the ground query');tc.dispose();ground.dispose();root.remove(ground);
 const item=(id,z,material=0,order=0)=>({id,z,material:{id:material},groupOrder:0,renderOrder:order});
 assert.deepEqual([item(1,.99,0),item(2,.1,4),item(3,.5,1,-1)].sort(voxelOpaqueSort).map(x=>x.id),[3,2,1]);
 const graph=[[0,0,.5,.2,-1,'round'],[0,0,3,.2,0,'round'],[1,0,4,.1,1,'round']],clusters=[{x:0,y:0,z:4,rx:2,ry:2,rz:2}];
