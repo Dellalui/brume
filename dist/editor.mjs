@@ -1000,7 +1000,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
  const walkAcks=new Map();let saveAt=0,changed=false;
  const current=()=>map().combat?.active?combatants()[world.turn]?.id:null;
  const permitted=(c,m=map())=>c.mapId===m.id?m.objects.find(o=>o.id===c.actorId&&canControlHero(m,o,current())):null;
- function finishWalks(){walkAcks.clear();if(changed){changed=false;save();}}
+ function finishWalks(){if(changed){changed=false;save();}}
  function commands(list,invites,batches){
   const m=map(),assignments=new Map(invites.filter(g=>g.map_id===m.id&&g.actor_id).map(g=>[g.id,g.actor_id]));
   for(const [id,a]of walkAcks)if(assignments.get(id)!==a.actorId||a.mapId!==m.id||m.combat?.active)walkAcks.delete(id);
@@ -1009,7 +1009,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
   for(const c of batches||[]){
    if(assignments.get(c.guestId)!==c.actorId)continue;
    const o=permitted(c,m);let a=walkAcks.get(c.guestId);
-   if(!a||a.stream!==c.stream){a={guestId:c.guestId,actorId:c.actorId,mapId:c.mapId,stream:c.stream,ack:0,motion:walkMotion({},c.actorId)};walkAcks.set(c.guestId,a);}
+   if(!a||a.stream!==c.stream){a={guestId:c.guestId,actorId:c.actorId,mapId:c.mapId,stream:c.stream,ack:c.ack||0,motion:walkMotion(c.motion,c.actorId)};walkAcks.set(c.guestId,a);}
    for(const frame of c.frames){
     if(frame.seq<=a.ack)continue;if(frame.seq!==a.ack+1||performance.now()>=deadline)break;
     if(o&&!m.combat?.active&&document.body.dataset.worldLoading!=='true'&&moving?.actor!==o){

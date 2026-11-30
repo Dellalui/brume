@@ -7,7 +7,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  const button=$('playSessionButton');if(!button||!project||project.role!=='owner'||!readProjectSession(true)?.token)return null;
  const session=readProjectSession(true),api=createPlayAPI({token:session.token,projectId:project.id}),key='brume-play-host:'+project.id;
  let host=sessionStorage.getItem(key);if(!/^[a-f0-9]{32}$/.test(host||'')){host=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(key,host);}
- let running=false,timer=null,flight=null,lastMap=null,lastStamp=null,result=null,queuedPings=[],lastListKey='',busy=false;
+ let running=false,timer=null,flight=null,lastMap=null,lastStamp=null,result=null,queuedPings=[],lastListKey='',busy=false,initialized=false;
  const links=new Map(),dialog=$('playSessionDialog'),status=t=>{$('playSessionStatus').textContent=t;};
  const call=(action,body={})=>api(action,{...body,host});
  function render(){
@@ -39,9 +39,9 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
   let failed=false;
   {
    const s=getState(),m=s.map,stamp=s.stamp,full=lastMap!==m||lastStamp!==stamp,pings=queuedPings.splice(0,8);
-   flight=call('sync',{version:PLAY_VERSION,paced:true,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,pings});
+   flight=call('sync',{version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,pings});
    try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;queuedPings.unshift(...pings);}
-    else{lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
+    else{initialized=true;lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
    }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.message);if(e.status===401||e.status===403){running=false;}}
    finally{flight=null;}
   }
@@ -49,7 +49,7 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
   // needs requestAnimationFrame or a throttled interval to simulate walking.
   if(running){if(failed)timer=setTimeout(tick,500);else void tick();}
  }
- function start(){if(running)return;running=true;lastMap=null;lastStamp=null;tick();}
+ function start(){if(running)return;running=true;initialized=false;lastMap=null;lastStamp=null;tick();}
  async function stop(){running=false;clearTimeout(timer);onStop();try{await flight;await call('close');}catch{}result=null;lastMap=null;lastStamp=null;status('Session arrêtée. Les invitations sont conservées.');}
  button.hidden=false;$('playAddress').value=location.origin;
  button.onclick=()=>{if(document.pointerLockElement)document.exitPointerLock?.();dialog.showModal();start();lastListKey='';render();};

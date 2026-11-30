@@ -2,7 +2,7 @@
 // position or elapsed time. The MJ replays the same fixed steps and publishes
 // a pose together with its acknowledgement; visual correction is local only.
 import * as W from './world.mjs';
-import {walkPlayer,createPlayerMotion,headingFromCamera} from './player-control.mjs';
+import {walkPlayer,headingFromCamera} from './player-control.mjs';
 import {WALK_DT,WALK_PACKET,WALK_WINDOW,validWalkStream} from './play-protocol.mjs';
 export const walkPose=o=>({x:o.x,y:o.y,voxelZ:o.voxelZ,facing:o.facing||0});
 export function putWalkPose(o,p){o.x=p.x;o.y=p.y;o.facing=p.facing;if(p.voxelZ===undefined)delete o.voxelZ;else o.voxelZ=p.voxelZ;return o;}
@@ -31,7 +31,7 @@ export function createWalkPrediction(){
   sim={...actor};motion=stateMotion;
   for(const frame of pending)applyWalkFrame(map,sim,frame,motion);
   const after=walkPose(sim);baseKey=key;
-  if(fresh||geometryChanged||!samePose(before,after)){
+  if(fresh||!samePose(before,after)){
    previous=after;
    if(!fresh&&!geometryChanged&&oldVisual){
     const dx=oldVisual.x-after.x,dy=oldVisual.y-after.y,dz=z(oldVisual,map,sim)-z(after,map,sim);
@@ -40,7 +40,7 @@ export function createWalkPrediction(){
     correction=Math.hypot(dx,dy,dz)<=.45?{x:dx,y:dy,z:dz}:{x:0,y:0,z:0};
    }else correction={x:0,y:0,z:0};
   }
-  if(fresh||geometryChanged)visual=after;
+  if(fresh)visual=after;
  }
  function advance(map,controls,time){
   if(!sim||!stream)return false;
@@ -51,7 +51,7 @@ export function createWalkPrediction(){
    acc-=WALK_DT;previous=walkPose(sim);
    if(blocked||pending.length>=WALK_WINDOW){acc=0;break;}
    if(!needs()){acc=0;break;}
-   const frame={seq:++seq,angle:controls.angle,forward:controls.forward,side:controls.side,jump:!!controls.jump,crouch:!!controls.crouch,sprint:!!controls.sprint};
+   const frame={seq:++seq,angle:W.mod(controls.angle,W.TAU),forward:controls.forward,side:controls.side,jump:!!controls.jump,crouch:!!controls.crouch,sprint:!!controls.sprint};
    pending.push(frame);changed=applyWalkFrame(map,sim,frame,motion)||changed;
   }
   const p=previous||walkPose(sim),q=walkPose(sim),t=W.clamp(acc/WALK_DT,0,1),blend=Math.exp(-dt*20);
@@ -59,6 +59,7 @@ export function createWalkPrediction(){
   visual={x:p.x+(q.x-p.x)*t+correction.x,y:p.y+(q.y-p.y)*t+correction.y,voxelZ:z(p,map,sim)+(z(q,map,sim)-z(p,map,sim))*t+correction.z,facing:headingFromCamera(controls.angle)};
   const active=!blocked&&pending.length<WALK_WINDOW&&needs();
   const settling=!samePose(p,q)&&t<1||Math.hypot(correction.x,correction.y,correction.z)>.002;
+  if(!active&&!settling&&!changed)lastTime=null;
   return active||settling||changed;
  }
  return {reset,reconcile,advance,pause(){lastTime=null;acc=0;},get pose(){return visual;},get motion(){return motion;},get stream(){return stream;},get pending(){return pending.length;},get ack(){return ack;},packet(){if(!stream||blocked)return null;const frames=pending.filter(f=>f.seq>accepted).slice(0,WALK_PACKET);return frames.length?{kind:'walk',stream,frames}:null;},confirm(response){if(response?.stream===stream&&Number.isSafeInteger(response.accepted))accepted=Math.max(accepted,response.accepted);},block(){blocked=true;},get enabled(){return !!stream&&!!sim;}};

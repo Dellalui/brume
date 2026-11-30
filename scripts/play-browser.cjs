@@ -23,7 +23,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   async function invite(name){
    const old=await mj.locator('#playInviteLink').inputValue();await mj.locator('#playGuestName').fill(name);await mj.getByRole('button',{name:'Créer une invitation',exact:true}).click();
    await mj.waitForFunction(old=>{const el=document.querySelector('#playInviteLink');return el.value!==old&&el.value.includes('#invite=');},old);
-   const p=await pageFor();await p.goto(await mj.locator('#playInviteLink').inputValue());await p.getByRole('heading',{name:'En attente de personnage',exact:true}).waitFor();assert(await p.locator('#guestTools').isHidden());return p;
+   const p=await pageFor(),link=new URL(await mj.locator('#playInviteLink').inputValue());link.searchParams.set('walkDiagnostics','1');await p.goto(link.href);await p.getByRole('heading',{name:'En attente de personnage',exact:true}).waitFor();assert(await p.locator('#guestTools').isHidden());return p;
   }
   const guestA=await invite('Invité A');await mj.getByLabel('Personnage de Invité A',{exact:true}).selectOption('a');
   await guestA.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});
@@ -31,7 +31,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const guestB=await invite('Invité B');await mj.getByLabel('Personnage de Invité B',{exact:true}).selectOption('b');
   await guestB.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});await mj.locator('#playClose').click();
   // Drive the real guest input and confirm the authoritative editor wrote it.
-  await guestA.bringToFront();await guestA.locator('#guestGame').focus();await guestA.keyboard.down('w');await guestA.waitForTimeout(1400);await guestA.keyboard.up('w');
+  await guestA.bringToFront();await guestA.locator('#guestGame').focus();
+  await guestA.waitForFunction(()=>!!document.querySelector('#guestGame').dataset.pose);
+  const initial=JSON.parse(await guestA.locator('#guestGame').getAttribute('data-pose'));
+  // Artificially hold outbound input: the local view must already move
+  // before the authoritative MJ has received or saved any new input.
+  let release,held=false,hold=new Promise(r=>release=r);
+  await guestA.route('**/api/guest/action',async route=>{
+   const body=route.request().postDataJSON();if(body?.kind==='walk'&&body.frames.some(f=>f.forward!==0||f.side!==0)&&!held){held=true;await hold;}await route.continue();
+  });
+  await guestA.keyboard.down('w');
+  try{await guestA.waitForFunction(p=>{const q=JSON.parse(document.querySelector('#guestGame').dataset.pose);return Math.hypot(q.x-p.x,q.y-p.y)>.12;},initial,{timeout:10000});
+   assert(held||await guestA.locator('body').getAttribute('data-guest-pending')!=='0','movement is locally predicted');
+  }finally{release();}
+  await guestA.waitForTimeout(1400);await guestA.keyboard.up('w');await guestA.unroute('**/api/guest/action');
   let moved=false;for(let i=0;i<30;i++){const saved=(await storage.load()).world.maps[0],actor=saved.objects.find(o=>o.id==='a');if(Math.hypot(actor.x-a.x,actor.y-a.y)>.25){moved=true;assert.equal(saved.objects.find(o=>o.id==='b').x,b.x);break;}await new Promise(r=>setTimeout(r,250));}
   assert(moved,'guest movement must be persisted by the MJ, without moving the other hero');
   await mj.bringToFront();await mj.locator('#combatMode').click();await mj.locator('#combatChoices input[type=checkbox][value=a]').check();await mj.locator('#combatChoices input[type=checkbox][value=b]').check();await mj.locator('#startCombat').click();

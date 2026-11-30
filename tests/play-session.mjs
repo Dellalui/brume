@@ -34,6 +34,8 @@ try{
  await assert.rejects(guest('image/private-sheet',{},'GET'),/inaccessible/);
  await manage('settings',{settings:{health:false,bars:false,names:true}});s=await guest('state');assert(!Object.hasOwn(s.actors.find(o=>o.id==='a'),'hp'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars,[]);
  const stream=s.walk.stream,frames=[{seq:1,angle:0,forward:1,side:0},{seq:2,angle:0,forward:1,side:0}];
+ assert.equal(normalizeIntent({kind:'walk',stream,frames:Array.from({length:13},(_,i)=>({seq:i+1,angle:0,forward:1,side:0}))}),null);
+ assert.equal(normalizeIntent({kind:'walk',stream,frames:[{seq:1,angle:0,forward:9,side:0}]}),null);
  const packet={kind:'walk',stream,frames};assert.equal((await guest('action',packet)).accepted,2);assert.equal((await guest('action',packet)).accepted,2);
  let update=await sync();assert.equal(update.walkBatches[0].actorId,'a');assert.equal(update.walkBatches[0].guestId,invite.id);assert.equal(update.walkBatches[0].frames.length,2);
  assert.equal((await sync()).walkBatches[0].frames.length,2,'no loss before host ack');await sync(false,[{guestId:invite.id,stream,ack:2,motion:{grounded:true}}]);

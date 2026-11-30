@@ -41,6 +41,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const assigned=list(id),valid=new Map(assigned.filter(a=>a.map_id===map.id&&a.actor_id).map(a=>[a.id,a.actor_id]));
   // Acknowledgements describe the exact actor snapshot submitted by the MJ.
   // Retain unacknowledged ticks until confirmed, including a lost HTTP reply.
+  if(input.resetWalks===true)room.walks.clear();
   const acknowledgements=new Map((Array.isArray(input.walkAcks)?input.walkAcks.slice(0,32):[]).filter(a=>a&&typeof a.guestId==='string').map(a=>[a.guestId,a]));
   const walkBatches=[];
   for(const [guestId,w]of room.walks){
@@ -48,7 +49,8 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    if(valid.get(guestId)!==w.actorId||map.combat?.active||!canControlHero(map,actor,room.current)){room.walks.delete(guestId);continue;}
    const a=acknowledgements.get(guestId);
    if(a?.stream===w.stream&&Number.isSafeInteger(a.ack)&&a.ack>=w.ack&&a.ack<=w.accepted){w.ack=a.ack;w.motion=walkMotion(a.motion);w.frames=w.frames.filter(f=>f.seq>w.ack);}
-   if(w.frames.length)walkBatches.push({guestId,actorId:w.actorId,mapId:map.id,stream:w.stream,frames:w.frames.slice(0,30)});
+   if(w.frames.length&&now()-w.lastAt>PLAY_WALK_TTL){room.walks.delete(guestId);continue;}
+   if(w.frames.length)walkBatches.push({guestId,actorId:w.actorId,mapId:map.id,stream:w.stream,ack:w.ack,motion:w.motion,frames:w.frames.slice(0,30)});
   }
   const commands=[];for(const [key,c]of room.commands){room.commands.delete(key);if(c.mapId===map.id&&valid.get(c.guestId)===c.actorId&&now()-c.at<(c.kind==='walk'?PLAY_WALK_TTL:PLAY_WALK_TTL+1000))commands.push(c);}
   room.pings=room.pings.filter(p=>now()-p.at<PLAY_PING_MS);
@@ -84,7 +86,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  function assigned(g,r){if(!r?.map||g.map_id!==r.map.id||!g.actor_id)return null;return r.map.objects.find(o=>o.id===g.actor_id&&o.type==='hero'&&o.visible!==false&&!o.secret&&!r.map.groups.some(x=>x.id===o.group&&x.visible===false))||null;}
  function walkStream(g,r,actor){
   let w=r.walks.get(g.id);
-  if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),budget:18,budgetAt:now()};r.walks.set(g.id,w);}
+  if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),budget:18,budgetAt:now(),lastAt:now()};r.walks.set(g.id,w);}
   return w;
  }
  function state(g,input){
@@ -118,7 +120,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    // a small burst for packet jitter. No client-supplied duration or pose.
    const at=now();w.budget=Math.min(24,w.budget+Math.max(0,at-w.budgetAt)*WALK_HZ/1000);w.budgetAt=at;
    if(fresh.length>w.budget)fail(429,'Mouvement trop rapide');w.budget-=fresh.length;
-   w.frames.push(...fresh);w.accepted=fresh.at(-1).seq;return {ok:true,stream:w.stream,accepted:w.accepted};
+   w.frames.push(...fresh);w.lastAt=at;w.accepted=fresh.at(-1).seq;return {ok:true,stream:w.stream,accepted:w.accepted};
   }
   if(cmd.kind==='move'&&!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
   if(cmd.kind==='move'&&!allowedPoint(r.map,actor,cmd.point,16))fail(403,'Destination hors de portée ou masquée');
