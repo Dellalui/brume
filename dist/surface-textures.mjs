@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {BLOCKS} from './blocks.mjs';
+import {isVoxelFoliage,applyVoxelFoliage} from './voxel-foliage-texture.mjs';
 
 // The photographs live alongside the app. Their CC0 provenance is recorded in
 // assets/materials/SOURCES.md; no third-party request is made by the renderer.
@@ -328,6 +329,14 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
  function apply(material,options={}){
   if(disposed)throw Error('Surface library has been disposed');
   const kind=options.kind||'stone',face=options.face||((options.projection==='ground'||options.terrain)?'ground':'side'),def=surfaceDefinition(kind,face);
+  // Voxel leaves use one alpha atlas instead of four blended photo samples.
+  // Keep the palette and the caller's fog/light hooks, including cutaway.
+  if(isVoxelFoliage(kind)){
+   material.roughness=def.roughness;material.metalness=def.metalness;
+   if(options.detailOnly!==true)material.color.set(def.color);
+   material.userData.surface={kind:def.kind,face,asset:def.asset,projection:'box',detailOnly:def.detailOnly,rotationMode:'aligned'};
+   return applyVoxelFoliage(T,material);
+  }
   const spec={...def,projection:options.projection||'box',terrain:!!options.terrain,smoothTerrain:!!options.smoothTerrain,farTexture:!!options.farTexture,
    detailOnly:options.detailOnly??def.detailOnly,grassCap:options.grassCap??def.grassCap,wallCover:!!options.wallCover,treeTextureLOD:['oak','pinewood','birchwood','leaves','darkleaves','treeleaves','darktreeleaves'].includes(kind)};
   const previous=records.get(material);

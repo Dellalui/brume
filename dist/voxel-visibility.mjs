@@ -66,7 +66,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
    for(const {m,terrainWorldAligned}of groups){
     if(depthExpired())break;
     if(terrainWorldAligned&&m.userData.terrainOccluders){for(const face of m.userData.terrainOccluders){if(plates.length>=Math.floor(maxFaces*.35))break;if(face.top!==undefined&&eye.y<=face.top+.02)continue;plates.push(face);}}
-    if(!m.userData.voxelForest||!m.geometry.userData.voxelOccluders?.length||m.userData.biomeVegetationPart!=='foliage')continue;
+    if(!m.userData.voxelForest||!m.geometry.userData.voxelOccluders?.length||m.userData.biomeVegetationPart!=='foliage'||m.material?.userData?.voxelFoliageCutout)continue;
     for(let i=0;i<m.count&&trees.length<maxOccluderTrees*4;i++){m.getMatrixAt(i,local);world.multiplyMatrices(m.matrixWorld,local);center.setFromMatrixPosition(world);trees.push({m,i,d:center.distanceToSquared(eye)});}
    }
    for(const face of plates){if(depthExpired())break;if(raster.add(face))stats.voxelVisibilityOccluderFaces++;}

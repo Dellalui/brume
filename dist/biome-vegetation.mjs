@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import {geometryBufferBytes} from './voxel-memory.mjs';
 import {installVoxelDirectionalDraw} from './voxel-face-culling.mjs';
 import {createPackedVoxelLayer} from './voxel-sector-renderer.mjs';
+import {applyVoxelFoliage,createVoxelFoliageShadows} from './voxel-foliage-texture.mjs';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
 import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
 import {BIOMES} from './terrain-biomes.mjs';
@@ -279,7 +280,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   const {tree,clusters}=entry,config=tree.treeConfig,impostor=level==='silhouette'||level==='horizon'||level==='extreme',far=level==='far'||level==='distant';
   if(recipe.blocks){
    const {wood,leaves}=naturalBlockTreeGeometry(T,tree.treeGraph,clusters,config,tree.treeVariantSeed,recipe.blockScale),kind=treeLeafMaterialKind(config),key='block:'+kind;
-   if(!leafMaterials.has(key)){const color=new T.MeshStandardMaterial({color:config.foliageColor,roughness:1});setupMaterial?.(color,{kind,face:'side',projection:'box'});leafMaterials.set(key,{color,depth:new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),distance:new T.MeshDistanceMaterial()});}
+   if(!leafMaterials.has(key)){const color=new T.MeshStandardMaterial({color:config.foliageColor,roughness:1});setupMaterial?.(color,{kind,face:'side',projection:'box'});applyVoxelFoliage(T,color);const {depth,distance}=createVoxelFoliageShadows(T);leafMaterials.set(key,{color,depth,distance});}
    const result={key:recipe.key+':blocks',level,recipe,wood,leaves,woodMaterials:woodMaterialsFor(config.material)[0],leaf:leafMaterials.get(key),triangles:triangles(wood)+triangles(leaves)};entry.levels.set(level,result);return result;
   }
   let wood=null;

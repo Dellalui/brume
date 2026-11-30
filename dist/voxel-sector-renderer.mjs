@@ -4,6 +4,7 @@ import {moduleWorkerURL} from './module-worker-url.mjs';
 import {packVoxelSectors} from './voxel-sector-meshing.mjs';
 import {forestDrawTriangles} from './forest-clusters.mjs';
 import {setResidentVoxelCollision,setResidentTreeCollision} from './resident-voxel-collision.mjs';
+import {isVoxelFoliage,applyVoxelFoliage,createVoxelFoliageShadows} from './voxel-foliage-texture.mjs';
 // One permanent quad, expanded in the vertex shader from eight bytes of
 // face data. No matrix, object, UV array or separate vertex buffer per face.
 const declarations=`
@@ -64,8 +65,9 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
  const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();
  function restoreRanges(){for(const g of shortened)g.instanceCount=g.attributes.voxelFace.count;shortened.clear();}
  const depth=patchMaterial(new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})),distance=patchMaterial(new T.MeshDistanceMaterial());
+ const leafShadows=createVoxelFoliageShadows(T);patchMaterial(leafShadows.depth);patchMaterial(leafShadows.distance);
  function material(kind,face){
-  const k=kind+':'+face;if(!materials.has(k)){const def=BLOCKS[kind],m=new T.MeshStandardMaterial({color:def.side,roughness:1,shadowSide:T.DoubleSide});setupMaterial?.(m,{kind,face,projection:'box'});materials.set(k,patchMaterial(m));}
+  const k=kind+':'+face;if(!materials.has(k)){const def=BLOCKS[kind],m=new T.MeshStandardMaterial({color:def.side,roughness:1,shadowSide:T.DoubleSide});setupMaterial?.(m,{kind,face,projection:'box'});if(isVoxelFoliage(kind))applyVoxelFoliage(T,m);materials.set(k,patchMaterial(m));}
   return materials.get(k);
  }
  function drop(entry){for(const m of entry.meshes){parent.remove(m);m.geometry.dispose();}}
@@ -121,7 +123,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
    if(old)drop(old);
    const meshes=[];
    for(const f of p.groups){const g=packedSectorGeometry(p,f.data,f),m=new T.Mesh(g,material(f.kind,f.face));
-    m.position.set(p.x,p.z/2,p.y);m.receiveShadow=true;m.castShadow=r.casts;m.customDepthMaterial=depth;m.customDistanceMaterial=distance;
+    m.position.set(p.x,p.z/2,p.y);m.receiveShadow=true;m.castShadow=r.casts;m.customDepthMaterial=depth;m.customDistanceMaterial=distance;if(isVoxelFoliage(f.kind))leafShadows.attach(m);
     m.userData.biomeVegetation=true;m.userData.packedVoxelSector=true;m.userData.biomeVegetationPart='packed';m.raycast=()=>{};
     m.onBeforeRender=function(renderer,scene,camera,geometry,material,group){
      const full=geometry.attributes.voxelFace.count;geometry.instanceCount=full;
@@ -147,5 +149,5 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;collisionBytes+=(s.collision?.offsets.byteLength||0)+(s.collision?.runs.byteLength||0);}
   return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
- return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){restoreRanges();activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();}};
+ return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){restoreRanges();activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
 }

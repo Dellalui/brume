@@ -11,13 +11,14 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await page.goto('http://127.0.0.1:'+server.address().port);
   const result=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createPackedVoxelLayer}=await import('/dist/voxel-sector-renderer.mjs'),{biomeTreeRecipe}=await import('/dist/biome-vegetation.mjs'),{BLOCKS}=await import('/dist/blocks.mjs'),{createSurfaceLibrary}=await import('/dist/surface-textures.mjs');
+   const {applyVoxelFoliage,isVoxelFoliage,createVoxelFoliageShadows}=await import('/dist/voxel-foliage-texture.mjs');
    const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(128,128);const target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.OrthographicCamera(-3,3,3,-3,.1,50);
    camera.position.set(5,5,6);camera.lookAt(1,.5,.5);const sun=new T.DirectionalLight(0xffffff,2);sun.position.set(4,8,3);scene.add(sun,new T.AmbientLight(0xffffff,.7));
    const root=new T.Group(),reference=new T.Group();scene.add(root,reference);
    const blocks=[{x:0,y:0,z:0,height:1,material:'stone'},{x:1,y:0,z:0,height:1,material:'stone'},{x:1,y:1,z:0,height:.5,material:'treeleaves'}],map={};
    const layer=createPackedVoxelLayer(root,null,biomeTreeRecipe,{workerFactory:()=>null});
    if(!layer.prepare(map,'direct',[],blocks,true,false)||!layer.commit(map,'direct'))throw Error('Packed publication failed');
-   for(const b of blocks){const mat=new T.MeshStandardMaterial({color:BLOCKS[b.material].side,roughness:1,shadowSide:T.DoubleSide}),m=new T.Mesh(new T.BoxGeometry(1,b.height,1),mat);m.position.set(b.x+.5,b.z+b.height/2,b.y+.5);m.castShadow=true;m.receiveShadow=true;reference.add(m);}
+   for(const b of blocks){const mat=new T.MeshStandardMaterial({color:BLOCKS[b.material].side,roughness:1,shadowSide:T.DoubleSide}),m=new T.Mesh(new T.BoxGeometry(1,b.height,1),mat);m.position.set(b.x+.5,b.z+b.height/2,b.y+.5);m.castShadow=true;m.receiveShadow=true;if(isVoxelFoliage(b.material))applyVoxelFoliage(T,mat);reference.add(m);}
    const read=()=>{const data=new Uint8Array(128*128*4);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,data);return data;};
    reference.visible=false;const packed=read(),triangles=gpu.info.render.triangles;reference.visible=true;root.visible=false;const normal=read();let changed=0,visible=0;
    for(let i=0;i<packed.length;i+=4){if(packed[i]+packed[i+1]+packed[i+2]>10)visible++;if(Math.max(...[0,1,2].map(c=>Math.abs(packed[i+c]-normal[i+c])))>6)changed++;}
@@ -31,8 +32,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const start=performance.now();while(!textured.prepare(map,'worker',sites,blocks,false,true)){if(performance.now()-start>15000)throw Error('Packed voxel worker did not finish');await new Promise(r=>setTimeout(r,25));}
    if(!textured.commit(map,'worker'))throw Error('Packed worker publication failed');
    camera.position.set(12,12,14);camera.lookAt(4,4,4);camera.left=camera.bottom=-12;camera.right=camera.top=12;camera.updateProjectionMatrix();read();
-   const stats=textured.stats(),glError=gpu.getContext().getError();textured.dispose();surfaces.dispose();target.dispose();gpu.dispose();
-   return {changed,visible,triangles,stats,glError};
+   const stats=textured.stats();textured.dispose();
+   // Inspect a real cutout at full texel scale; the back plate must be visible
+   // through holes, not blended with green. Exercise the packed shadow path.
+   scene.remove(root);const cutoutRoot=new T.Group();scene.add(cutoutRoot);
+   const cutout=createPackedVoxelLayer(cutoutRoot,(m,spec)=>surfaces.apply(m,spec),biomeTreeRecipe,{workerFactory:()=>null});
+   cutout.prepare(map,'alpha',[],[{x:0,y:0,z:0,height:1,material:'treeleaves'}],true,false);cutout.commit(map,'alpha');
+   camera.position.set(.5,.5,4);camera.lookAt(.5,.5,.5);camera.left=camera.bottom=-.5;camera.right=camera.top=.5;camera.updateProjectionMatrix();
+   const plate=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0xff0000}));plate.position.set(.5,.5,-.1);scene.add(plate);
+   const image=read();let holes=0,leaves=0;for(let y=3;y<125;y++)for(let x=3;x<125;x++){const i=(y*128+x)*4;if(image[i]>180&&image[i+1]<25&&image[i+2]<25)holes++;else if(image[i+1]>image[i])leaves++;}
+   if(holes<500||leaves<4000)throw Error('Missing real foliage cutout: '+holes+'/'+leaves);
+   const glError=gpu.getContext().getError();cutout.dispose();plate.geometry.dispose();plate.material.dispose();surfaces.dispose();target.dispose();gpu.dispose();
+   return {changed,visible,triangles,stats,holes,leaves,glError};
   });
   assert.equal(result.glError,0);assert.equal(result.stats.planFallbacks,0);assert(result.stats.packedVoxelFaces>0);assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 packed voxel geometry, reference pixel parity, shadow pass, textured shader and dedicated worker',JSON.stringify(result));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
