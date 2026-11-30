@@ -1,10 +1,30 @@
 # Les Brumes
 
-**Table virtuelle 3D et atelier de construction pour jeux de rôle sur table.**
+**Un hybride entre VTT et jeu vidéo RPG, gratuit, open source et auto-hébergeable à terme.**
 
-Les Brumes (Brume) rapproche la simplicité d'un VTT traditionnel de l'immersion d'un monde de jeu vidéo : préparation de scènes par le maître du jeu (MJ), exploration, mise en scène, construction et destruction en temps réel. Le projet privilégie une exécution dans le navigateur et l'accessibilité sur des machines ordinaires plutôt que la simulation exhaustive d'un jeu de survie.
+Les Brumes (Brume) rapproche la liberté d'exploration d'un RPG de la maîtrise narrative et tactique d'un VTT. Le maître du jeu (MJ) crée ou importe son univers, le fait vivre avec des règles et des événements personnalisables, et garde le contrôle de la partie. Le projet s'adresse à tous les rôlistes, avec un mélange voxel et rendu naturel et une priorité à la fluidité sur PC modestes. La gratuité, l'open source et l'auto-hébergement constituent la direction de distribution ; la licence propre au projet et le mode multijoueur restent à finaliser.
 
 [**Ouvrir Les Brumes**](https://dellalui.github.io/brume/) · [Historique des audits techniques](AUDIT.md) · [Dernier audit : 30 novembre 2026](docs/audits/2026-11-30.md)
+
+## Identité et raison d'être
+
+Brume est né de la volonté de rendre les univers de JDR plus immersifs et les outils de création accessibles sans coût logiciel imposé ni hébergement obligatoire. L'IA accompagne le développement du projet ; jouer et créer ne doivent pas dépendre d'un service d'IA payant.
+
+**La partie idéale :** les joueurs apparaissent au spawn et explorent librement, notamment en première personne. Un événement important ou le MJ fait passer le groupe au tour par tour. Le MJ peut lancer une attaque, un pattern de boss ou une séquence d'événements, imposer temporairement une vue, puis rendre la liberté de mouvement aux joueurs. L'univers et les règles restent personnalisables. Les automatismes assistent le MJ, sans lui retirer son autorité.
+
+| Pilier | Direction voulue |
+| --- | --- |
+| Jouabilité | Exploration libre et transition collective vers le combat tactique |
+| Création | Événements et targets sans code, scripting facultatif pour aller plus loin |
+| Règles | Entièrement personnalisables, sans système de JDR obligatoire |
+| Affichage | Voxel et rendu naturel ; fluidité sur PC modestes ; vue individuelle choisie ou imposée par le MJ |
+| Accessibilité | Simple à utiliser, gratuit et open source, hébergeable chez soi |
+
+[Vision produit complète](VISION.md) · [Gestion de l'affichage](docs/rendering.md) · [Critères de finition](docs/acceptance.md)
+
+## Quand Brume sera-t-il complet ?
+
+Lorsque le MJ pourra **créer et faire jouer une aventure interactive complète**, depuis l'arrivée au spawn jusqu'à la résolution d'une rencontre et la reprise d'une campagne sauvegardée. La cible comprend des joueurs distincts et un hébergement personnel ; le socle local actuel n'est pas encore cette expérience multijoueur. La [recette de référence](docs/acceptance.md#4-scénario-de-référence--une-aventure-complète) décrit les étapes à valider. Les pourcentages ci-dessous suivent les tâches, pas la recette de bout en bout : 100 % de cases cochées ne garantit pas à lui seul un produit terminé.
 
 ## Avancement du projet
 
@@ -12,23 +32,23 @@ Les Brumes (Brume) rapproche la simplicité d'un VTT traditionnel de l'immersion
 
 <!-- ROADMAP:START -->
 
-**37 / 121 tâches cochées · 31 % du périmètre listé.** `■■■□□□□□□□`
+**37 / 137 tâches cochées · 27 % du périmètre listé.** `■■□□□□□□□□`
 
 Les pourcentages comptent les livrables cochés, à poids égal : ni estimation du temps restant, ni taux de finition global du produit. Le périmètre évolue. « Partiel » indique un socle existant, pas un travail actuellement en cours.
 
 | Chantier | Priorité | Avancement | Tâches | État | Prochain livrable ouvert |
 | --- | --- | --- | ---: | --- | --- |
-| [Monde et exploration](ROADMAP.md#r01) | P1 | `■■■■■□□□□□` **56 %** | 5/9 | Partiel | Carte globale avec lieux, routes et découverte progressive. |
+| [Monde et exploration](ROADMAP.md#r01) | P1 | `■■■■■□□□□□` **50 %** | 5/10 | Partiel | Carte globale avec lieux, routes et découverte progressive. |
 | [Construction et création](ROADMAP.md#r02) | P1 | `■■■■■□□□□□` **50 %** | 5/10 | Partiel | Bibliothèque de structures complètes : auberges, villages, ruines, donjons. |
 | [Campagnes et protection des données](ROADMAP.md#r03) | P0 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Export portable complet : cartes, objets, blocs, événements, images et manifeste (A-001). |
-| [Personnages, combat et règles](ROADMAP.md#r04) | P1 | `■■■■□□□□□□` **45 %** | 5/11 | Partiel | Fiches personnalisables : caractéristiques, compétences, ressources et relations. |
-| [Moteur d'événements et targets](ROADMAP.md#r05) | P1 | `□□□□□□□□□□` **8 %** | 2/26 | Partiel | Registre versionné des événements et variables de campagne, carte, personnage. |
+| [Personnages, combat et règles](ROADMAP.md#r04) | P1 | `■■■□□□□□□□` **36 %** | 5/14 | Partiel | Fiches personnalisables : caractéristiques, compétences, ressources et relations. |
+| [Moteur d'événements et targets](ROADMAP.md#r05) | P1 | `□□□□□□□□□□` **7 %** | 2/29 | Partiel | Registre versionné des événements et variables de campagne, carte, personnage. |
 | [Narration et régie MJ](ROADMAP.md#r06) | P1 | `■■□□□□□□□□` **22 %** | 2/9 | Partiel | Dialogues de PNJ à embranchements, réponses et conditions. |
 | [Effets, magie et cinématiques](ROADMAP.md#r07) | P2 | `■■■■□□□□□□` **44 %** | 4/9 | Partiel | Régie sonore : musique, playlists, ambiance de zone et transitions. |
-| [Multijoueur et partage](ROADMAP.md#r08) | P2 | `□□□□□□□□□□` **0 %** | 0/9 | À faire | Spécification des sessions, rôles, autorité MJ et modèle réseau. |
-| [Interface et prise en main](ROADMAP.md#r09) | P2 | `■■■□□□□□□□` **38 %** | 3/8 | Partiel | Tutoriel interactif et campagne exemple prête à jouer. |
-| [Performances et rendu](ROADMAP.md#r10) | P1 | `■■■■□□□□□□` **45 %** | 5/11 | Partiel | Baseline réelle et reproductible sur PC modeste (A-015). |
-| [Qualité, sécurité et livraison](ROADMAP.md#r11) | P1 | `■■■□□□□□□□` **33 %** | 3/9 | Partiel | Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003). |
+| [Multijoueur et partage](ROADMAP.md#r08) | P2 | `□□□□□□□□□□` **0 %** | 0/11 | À faire | Spécification des sessions, rôles, autorité MJ et modèle réseau. |
+| [Interface et prise en main](ROADMAP.md#r09) | P2 | `■■■□□□□□□□` **30 %** | 3/10 | Partiel | Tutoriel interactif et campagne exemple prête à jouer. |
+| [Performances et rendu](ROADMAP.md#r10) | P1 | `■■■□□□□□□□` **36 %** | 5/14 | Partiel | Baseline réelle et reproductible sur PC modeste (A-015). |
+| [Qualité, sécurité et livraison](ROADMAP.md#r11) | P1 | `■■□□□□□□□□` **27 %** | 3/11 | Partiel | Contrôles candidat, smoke interface complet et chemin de livraison unique (A-003). |
 
 <!-- ROADMAP:END -->
 
@@ -105,10 +125,14 @@ Le numéro dans [package.json](package.json) est celui de la dernière version d
 
 Les campagnes sont conservées dans le navigateur (IndexedDB ; secours historique localStorage), avec un stockage distinct pour les images. Les données ne suivent pas automatiquement un changement de navigateur, de profil ou de domaine. Ne pas effacer les données du site sans sauvegarde vérifiée. Le développement d'un export/import complet et testé de campagne est prioritaire dans l'audit actuel.
 
-Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnelles, d'images privées ni de diagnostics contenant des données de campagne. Les licences des dépendances et ressources embarquées sont conservées dans leurs dossiers ; la licence propre au projet reste à préciser.
+Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnelles, d'images privées ni de diagnostics contenant des données de campagne. Les licences des dépendances et ressources embarquées sont conservées dans leurs dossiers ; la volonté de distribuer Brume gratuitement et en open source est actée, mais la licence juridique propre au projet reste à choisir par le propriétaire.
 
 ## Documentation et suivi
 
+- [Vision, identité et philosophie](VISION.md)
+- [Affichage, caméras et direction graphique](docs/rendering.md)
+- [Critères de finition et recette d'aventure](docs/acceptance.md)
+- [Feuille de route et tâches](ROADMAP.md)
 - [Audits, priorités et règles de suivi](AUDIT.md)
 - [30/11/2026 : audit technique initial](docs/audits/2026-11-30.md)
 - [Modes de monde](docs/world-modes.md)

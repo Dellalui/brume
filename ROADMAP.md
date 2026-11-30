@@ -4,6 +4,10 @@
 
 Ce document est le registre de référence des tâches. Le [README](README.md#avancement-du-projet) affiche son tableau de bord. Les cases cochées attestent une capacité existante, référencée dans le code ou la CI, et non une recette exhaustive sur toutes les machines. Les cases non cochées sont des livrables proposés, partiels ou non validés. Aucune date de sortie ni estimation de durée n'est engagée. Les IDs sont stables ; une tâche ne compte qu'une fois.
 
+## Vision et définition de l'achèvement
+
+La direction de référence est [VISION.md](VISION.md), issue des réponses du créateur le 30/11/2026. La [gestion de l'affichage](docs/rendering.md) et les [critères de finition](docs/acceptance.md) précisent les exigences de produit. Le but n'est pas de cocher tous les contenus imaginables, mais de permettre au MJ de créer et faire jouer une aventure interactive complète, de l'arrivée au spawn jusqu'à la reprise de la campagne, avec exploration libre et transition collective en tour par tour.
+
 ## Comment utiliser le suivi
 
 - **P0** protection des campagnes ; **P1** expérience centrale et fiabilité ; **P2** extension planifiée.
@@ -18,7 +22,9 @@ Ce document est le registre de référence des tâches. Le [README](README.md#av
 1. R03 : export/import et récupération, avant de multiplier les modifications de campagne.
 2. R04/R05 : identités de sorts et cibles, moteur d'événements, zone 3D, première recette jouable.
 3. R06/R07 : narration et mise en scène ; R02 : bibliothèque de structures ; R09 : prise en main.
-4. R08 : multijoueur lorsque l'autorité, la persistance et les événements sont stables. R10/R11 continuent en parallèle, sans changer silencieusement l'horizon.
+4. R08 : multijoueur et auto-hébergement, avec choix de vue individuel, autorité MJ et synchronisation du passage collectif au tour par tour. R10/R11 continuent en parallèle, sans changer silencieusement l'horizon.
+
+Le parcours de référence ajoute au moteur d'événements le choix de spawn, la transition exploration/tours et la régie de patterns de boss. Le scripting reste facultatif et ne remplace jamais le parcours no-code.
 
 La première tranche d'événements doit permettre : « un personnage entre dans une zone » OU « un personnage lance un sort » → résoudre les targets → évaluer des conditions → exécuter des actions en séquence → journaliser, sauvegarder et annuler correctement. Les signaux d'une future fonctionnalité (inventaire, quête, dés, etc.) ne sont activés que lorsque leur système de jeu existe.
 
@@ -39,6 +45,7 @@ Priorité : P1
 - [ ] **R01-07** Repères de voyage, points d'intérêt et navigation entre lieux.
 - [ ] **R01-08** Génération configurable de villages, chemins et donjons.
 - [ ] **R01-09** Reprise et message d'erreur lors d'un chargement bloqué (A-010).
+- [ ] **R01-10** Points de spawn configurables par campagne, carte ou personnage, arrivée sûre et contrôle MJ.
 
 <a name="r02"></a>
 
@@ -91,6 +98,9 @@ Priorité : P1
 - [ ] **R04-09** États configurables, durée, bonus/malus et conditions de fin.
 - [ ] **R04-10** Actions de combat, réactions et règles optionnelles sans système de JDR imposé.
 - [ ] **R04-11** Sorts de jeu : identifiant, tags, coût, portée, cibles et résultat distinct du VFX.
+- [ ] **R04-12** Transition collective exploration libre → tour par tour, à la demande du MJ ou d'un événement, sans perte de position ni contournement des tours.
+- [ ] **R04-13** Fin de rencontre et retour à l'exploration libre, conservation des conséquences et restauration des contrôles.
+- [ ] **R04-14** Éditeur de règles de campagne : formules, ressources, initiative, actions autorisées et résolution des résultats entièrement personnalisables.
 
 <a name="r05"></a>
 
@@ -124,6 +134,9 @@ Priorité : P1
 - [ ] **R05-24** Journal des exécutions, limites anti-boucle, annulation et comportement sur changement de carte.
 - [ ] **R05-25** Tests de traversée rapide, ordre déterministe, cible disparue, récursion, sauvegarde/reprise.
 - [ ] **R05-26** Bibliothèque de recettes : piège, embuscade, énigme, boss, réaction magique et cinématique.
+- [ ] **R05-27** Patterns de boss et attaques simples : phases, conditions, séquences, zones annoncées, timing de tour, targets et conséquences configurables.
+- [ ] **R05-28** Intervention MJ à tout moment : suspendre, déclencher, interrompre ou modifier les patterns et automatismes sans casser l'état de la rencontre.
+- [ ] **R05-29** Scripting facultatif sur une API métier commune, validation des opérations, isolation, budgets d'exécution, permissions et confiance explicite pour les scripts importés.
 
 <a name="r06"></a>
 
@@ -172,6 +185,8 @@ Priorité : P2
 - [ ] **R08-07** Reconnexion, resynchronisation, gestion des conflits et récupération.
 - [ ] **R08-08** Tests multi-clients, latence, abus et compatibilité de version.
 - [ ] **R08-09** Livraison d'une session privée jouable sur deux navigateurs distincts.
+- [ ] **R08-10** Choix de vue individuel, autorisation et imposition temporaire par le MJ, restauration de la préférence après libération/reconnexion.
+- [ ] **R08-11** Auto-hébergement de la session complète documenté, sans service ni abonnement obligatoire pour les fonctions centrales.
 
 <a name="r09"></a>
 
@@ -187,6 +202,8 @@ Priorité : P2
 - [ ] **R09-06** Régie MJ : événements armés, raccourcis, exécution et historique.
 - [ ] **R09-07** Accessibilité clavier, focus, contraste, lecteurs d'écran et petit écran (A-010).
 - [ ] **R09-08** Documentation utilisateur et préparation d'une partie complète (A-014).
+- [ ] **R09-09** Affichage contextuel des modes exploration/tours, tours actifs, contraintes de caméra, zones et targets ; overlays MJ distincts des informations joueur.
+- [ ] **R09-10** Parcours débutant sans code et outils avancés/scripting facultatifs, accessibles progressivement sans alourdir les commandes de base.
 
 <a name="r10"></a>
 
@@ -205,6 +222,9 @@ Priorité : P1
 - [ ] **R10-09** Mesure mémoire longue durée et budgets en octets (A-007).
 - [ ] **R10-10** Silhouettes de feuillage, esthétique et overdraw (A-008).
 - [ ] **R10-11** Inventaire textures, réseau et chargement à froid (A-011).
+- [ ] **R10-12** Profils graphiques accessibles et contrôle manuel avancé : priorité PC modestes, adaptation explicite si disponible, sans baisse silencieuse de l'horizon.
+- [ ] **R10-13** Validation de l'indépendance entre affichage, perception, permissions et règles ; indicateurs de danger lisibles même en qualité minimale.
+- [ ] **R10-14** Critères visuels du mélange voxel/naturel et accessibilité des flashes, secousses et mouvements de caméra.
 
 <a name="r11"></a>
 
@@ -221,6 +241,8 @@ Priorité : P1
 - [ ] **R11-07** Validation import, limites de ressources, revue sécurité et dépendances (A-012).
 - [ ] **R11-08** Versionnement des releases et décision du propriétaire sur la licence (A-013).
 - [ ] **R11-09** Automatisation des captures et seuils de non-régression (A-015).
+- [ ] **R11-10** Recette de bout en bout de l'aventure interactive complète sur session auto-hébergée, selon docs/acceptance.md.
+- [ ] **R11-11** Publication gratuite et open source : licence choisie par le propriétaire, obligations des ressources tierces vérifiées et documentation de contribution/auto-hébergement.
 
 ## Contrats de conception des événements (R05)
 
@@ -243,6 +265,8 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 | Date | Modification | Référence |
 | --- | --- | --- |
 | 2026-11-30 | Création du registre, 37/121 capacités/livrables de la liste cochés au départ | [Audit de référence](docs/audits/2026-11-30.md) |
+
+| 2026-11-30 | Alignement sur la vision du créateur : spawn, exploration/tours, patterns, scripting, caméras, auto-hébergement, affichage et recette. 37/137 tâches cochées ; les nouvelles tâches restent ouvertes | [Vision](VISION.md) · [Critères](docs/acceptance.md) |
 
 ## Vue Kanban GitHub (optionnelle)
 
