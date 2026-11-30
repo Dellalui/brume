@@ -13,6 +13,7 @@ on:
       - 'scripts/version-pages.py'
       - 'scripts/voxel-packed-browser.cjs'
       - 'scripts/sqlite-browser.cjs'
+      - 'scripts/projects-browser.cjs'
       - 'server/**'
       - 'tests/npc-presets.mjs'
       - 'tests/shadow-stability.mjs'
@@ -87,6 +88,7 @@ jobs:
           npm test
           node scripts/voxel-packed-browser.cjs
           node scripts/sqlite-browser.cjs
+          node scripts/projects-browser.cjs
           git add -- dist/assets/npc
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
@@ -151,8 +153,10 @@ jobs:
           for attempt in $(seq 1 12); do
             query="?version=$GITHUB_SHA-$GITHUB_RUN_ATTEMPT-$attempt"
             echo "Public verification attempt $attempt/12"
-            if ! fetch "$base/$query" root.html || ! grep -Fq 'dist/index.html' root.html; then
+            if ! fetch "$base/$query" root.html || ! grep -Fq 'dist/projects.html' root.html; then
               echo "Root entrypoint missing or unexpected."
+            elif ! fetch "$base/dist/projects.html$query" projects.html || ! grep -Fq "src=\"projects.mjs?v=$GITHUB_SHA\"" projects.html; then
+              echo "Project dashboard missing or stale."
             elif ! fetch "$base/dist/index.html$query" game.html || ! grep -Fq 'id="app"' game.html; then
               echo "Game HTML missing or unexpected."
             elif ! grep -Fq "name=\"brume-revision\" content=\"$GITHUB_SHA\"" game.html ||

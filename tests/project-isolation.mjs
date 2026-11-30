@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import {indexedDB} from 'fake-indexeddb';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {defaultWorld} from '../dist/world.mjs';
+import {buildCampaignBundle,createLocalImageStorage} from '../dist/campaign-transfer.mjs';
+import {createLocalProjectCatalog} from '../dist/project-catalog.mjs';
+import {localProjectNames} from '../dist/project-profiles.mjs';
+import {createWorldStorage} from '../dist/world-storage.mjs';
+import {createProjectAPI} from '../dist/project-api.mjs';
+import {createServerAPI,createRemoteWorldStorage} from '../dist/server-storage-client.mjs';
+import {createBrumeServer} from '../server/index.mjs';
+const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRaoAAAAASUVORK5CYII=';
+const w=defaultWorld();w.maps[0].objects[0].imageId='private-image';const bundle=await buildCampaignBundle(w,()=>png),otherBundle=await buildCampaignBundle(defaultWorld(),()=>null);
+const local=createLocalProjectCatalog(indexedDB);
+const a=await local.create('alice','Alice campaign',bundle),b=await local.create('bob','Bob campaign',otherBundle);
+assert.deepEqual((await local.list('alice')).map(p=>p.id),[a.id]);assert.deepEqual((await local.list('bob')).map(p=>p.id),[b.id]);
+await assert.rejects(local.get('bob',a.id),/inaccessible/);
+const names=localProjectNames(a.id),bn=localProjectNames(b.id);
+assert.deepEqual(await createWorldStorage(indexedDB,{databaseName:names.world}).load(),bundle.world);
+assert.equal(await createLocalImageStorage(indexedDB,{databaseName:names.images}).get('private-image'),png);
+assert.equal(await createLocalImageStorage(indexedDB,{databaseName:bn.images}).get('private-image'),undefined);
+await local.share('alice',a.id,'bob',true);assert.equal((await local.get('bob',a.id)).role,'editor');await assert.rejects(local.share('bob',a.id,'alice',false),/propriétaire/);
+await local.share('alice',a.id,'bob',false);await assert.rejects(local.get('bob',a.id),/inaccessible/);
+console.log('PASS: local demo catalog, independent databases and images, private sharing and revocation.');
+const dir=mkdtempSync(join(tmpdir(),'brume-projects-')),key='private-server-key-0123456789012345';let server;
+async function start(){server=createBrumeServer({directory:dir,token:key});await new Promise(r=>server.listen(0,'127.0.0.1',r));const baseURL='http://127.0.0.1:'+server.address().port;return baseURL;}
+async function stop(){if(server){await new Promise(r=>server.close(r));server=null;}}
+try{
+ let baseURL=await start(),login=createProjectAPI({baseURL});
+ await assert.rejects(login.login('alice','demo','bad-key'),/incorrecte/);
+ await assert.rejects(login.login('alice','wrong',key),/incorrect/);
+ const sa=await login.login('alice','demo',key),sb=await login.login('bob','demo',key);
+ const aa=createProjectAPI({baseURL,token:sa.token}),bb=createProjectAPI({baseURL,token:sb.token});
+ const pa=await aa.create('Alice serveur',bundle),pb=await bb.create('Bob serveur',otherBundle);
+ assert.deepEqual((await aa.list()).map(p=>p.id),[pa.id]);assert.deepEqual((await bb.list()).map(p=>p.id),[pb.id]);
+ const storage=(session,id)=>createServerAPI({baseURL,token:session.token,projectId:id});
+ const as=storage(sa,pa.id),bs=storage(sb,pb.id),denied=storage(sb,pa.id);
+ await assert.rejects(denied.load(),/inaccessible/);await assert.rejects(denied.images.get('private-image'),/inaccessible/);
+ assert.equal(await as.images.get('private-image'),png);assert.equal(await bs.images.get('private-image'),null);
+ await aa.share(pa.id,'bob',true);assert.equal((await bb.get(pa.id)).role,'editor');
+ assert.equal(await denied.images.get('private-image'),png);await assert.rejects(bb.share(pa.id,'alice',false),/propriétaire/);
+ const editor=createRemoteWorldStorage(denied),state=await editor.load();state.maps[0].notes='Shared editing';await editor.save(state);assert.equal((await as.load()).world.maps[0].notes,'Shared editing');assert.equal((await bs.load()).world.maps[0].notes,'');
+ await aa.share(pa.id,'bob',false);await assert.rejects(denied.load(),/inaccessible/);await assert.rejects(denied.save({expected:2,world:bundle.world}),/inaccessible/);
+ await bb.logout();await assert.rejects(bb.list(),/expirée/);
+ await aa.share(pa.id,'bob',true);
+ await stop();baseURL=await start();login=createProjectAPI({baseURL});const again=await login.login('bob','demo',key),fresh=createProjectAPI({baseURL,token:again.token});
+ assert.equal((await fresh.get(pa.id)).role,'editor');assert.equal((await storage(again,pa.id).load()).world.maps[0].notes,'Shared editing');
+ assert.equal((await createServerAPI({baseURL,token:key}).load()).world,null,'legacy campaign remains independent');
+ console.log('PASS: server demo sessions behind host key, owner ACLs on worlds and images, shared edits, revocation, restart and untouched legacy storage.');
+}finally{await stop();rmSync(dir,{recursive:true,force:true});}

@@ -1,4 +1,6 @@
 :{$PORT:8080} {
+    @home path /
+    redir @home /projects.html 302
     root * /srv
     encode zstd gzip
     file_server

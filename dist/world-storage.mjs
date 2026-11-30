@@ -25,8 +25,8 @@ export function equalStorageValue(a,b){
  for(const k of ak)if(!Object.hasOwn(b,k)||!equalStorageValue(a[k],b[k]))return false;
  return true;
 }
-export function createWorldStorage(indexedDB,{detached=false}={}){
- let previous=new Map(),initialized=false,chain=Promise.resolve();const db=new Promise((resolve,reject)=>{const r=indexedDB.open('brumes-world-records',1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+export function createWorldStorage(indexedDB,{detached=false,databaseName='brumes-world-records'}={}){
+ let previous=new Map(),initialized=false,chain=Promise.resolve();const db=new Promise((resolve,reject)=>{const r=indexedDB.open(databaseName,1);r.onupgradeneeded=()=>r.result.createObjectStore('records');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
  const readRecords=async()=>{const d=await db;return new Promise((resolve,reject)=>{const r=d.transaction('records').objectStore('records').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})};
  const seed=records=>{if(!initialized){previous=new Map(records.map(r=>[JSON.stringify([r.mapId,r.field,r.key]),r]));initialized=true}};
  return {async load(){const records=await readRecords(),world=assemble(records);seed(records);return world},save(world){

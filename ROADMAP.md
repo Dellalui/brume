@@ -84,6 +84,7 @@ Priorité : P0
 - [ ] **R03-10** Tests de migration, fichiers invalides et pertes de stockage.
 - [ ] **R03-11** [EN COURS] Mode serveur SQLite et fichiers, worker de sauvegarde, révisions et persistance après redémarrage ; valider CI et déploiement local réel. [Tests](tests/sqlite-server.mjs)
 - [ ] **R03-12** [EN COURS] Transfert de campagne complète navigateur → serveur et serveur → serveur, sans effacer l'origine ; valider parcours navigateur et volume persistant. [Guide](docs/server-storage.md)
+- [ ] **R03-13** [EN COURS] Stockage séparé de plusieurs projets et import autonome vers un nouveau projet, avec reprise et non-régression de la campagne historique. [Tests](tests/project-isolation.mjs)
 
 <a name="r04"></a>
 
@@ -191,6 +192,8 @@ Priorité : P2
 - [ ] **R08-09** Livraison d'une session privée jouable sur deux navigateurs distincts.
 - [ ] **R08-10** Choix de vue individuel, autorisation et imposition temporaire par le MJ, restauration de la préférence après libération/reconnexion.
 - [ ] **R08-11** Auto-hébergement de la session complète documenté, sans service ni abonnement obligatoire pour les fonctions centrales.
+- [ ] **R08-12** [EN COURS] Accès de démonstration, catalogue de projets par profil, stockage indépendant et partage nominatif révocable sans lien public ; validation des parcours et ACL. [Conception](docs/projects.md)
+- [ ] **R08-13** Authentification réelle et gestion des identités, mots de passe/sessions, récupération de compte et rôles de campagne. Ne pas exposer les profils fictifs comme comptes réels.
 
 <a name="r09"></a>
 
@@ -292,6 +295,8 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 | 2026-11-30 | Ajout du chantier R12, mobile et parties physiques sur réseau local, conditionné à la stabilité et aux performances. 37/145 tâches cochées | [Mobile et LAN](docs/mobile-local.md) |
 
 | 2026-11-30 | Ajout du mode serveur SQLite et du transfert portable ; chantiers de migration en cours de validation, aucune case cochée par anticipation | [Guide](docs/server-storage.md) |
+
+| 2026-11-30 | Ajout des profils fictifs, catalogue multi-projets et partage nominatif sans URL ; validation en cours | [Projets](docs/projects.md) |
 
 ## Vue Kanban GitHub (optionnelle)
 

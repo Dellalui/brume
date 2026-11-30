@@ -63,9 +63,9 @@ export async function downloadCampaign(world,getImage,{document:doc=globalThis.d
  if(blob.size>MAX_CAMPAIGN_BYTES)throw Error('Export supérieur à 128 Mio : limite du format actuel');
  const url=URL.createObjectURL(blob),a=doc.createElement('a');a.href=url;a.download='campagne-brume-'+new Date().toISOString().slice(0,10)+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export function createLocalImageStorage(indexedDB){
+export function createLocalImageStorage(indexedDB,{databaseName='brumes-images'}={}){
  let ready;
- const open=()=>ready??=new Promise((resolve,reject)=>{const r=indexedDB.open('brumes-images',1);r.onupgradeneeded=()=>r.result.createObjectStore('images');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Stockage images bloqué'));});
+ const open=()=>ready??=new Promise((resolve,reject)=>{const r=indexedDB.open(databaseName,1);r.onupgradeneeded=()=>r.result.createObjectStore('images');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Stockage images bloqué'));});
  return {async get(id){const db=await open();return new Promise((resolve,reject)=>{const r=db.transaction('images').objectStore('images').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});},
  async put(id,data){const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(data,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}};
 }

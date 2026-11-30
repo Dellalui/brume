@@ -2,12 +2,12 @@ import {snapshotDelta} from './snapshot-delta.mjs';
 import {captureWorld,capture} from './history.mjs';
 import {cameraCheckpoint,forestCheckpoint} from './server-checkpoints.mjs';
 const jsonCopy=value=>JSON.parse(JSON.stringify(value));
-export function createServerAPI({token,baseURL=globalThis.location?.origin,fetchImpl=globalThis.fetch,timeout=120000}){
+export function createServerAPI({token,baseURL=globalThis.location?.origin,fetchImpl=globalThis.fetch,timeout=120000,projectId=null}){
  if(!token||!baseURL)throw Error('Clé serveur nécessaire');
  async function request(path,method='GET',body){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
   try{
-   const response=await fetchImpl(new URL('/api/storage/'+path,baseURL),{method,headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,cache:'no-store',credentials:'omit'});
+   const response=await fetchImpl(new URL((projectId?'/api/projects/'+encodeURIComponent(projectId)+'/storage/':'/api/storage/')+path,baseURL),{method,headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,cache:'no-store',credentials:'omit'});
    const result=await response.json();
    if(!response.ok){const error=Error(result.error||'Erreur serveur '+response.status);error.status=response.status;throw error;}
    return result;

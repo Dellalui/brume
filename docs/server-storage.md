@@ -10,7 +10,7 @@ Node.js 24, depuis le dépôt :
 npm start
 ```
 
-Ouvrir http://127.0.0.1:8080/. Le serveur génère une clé aléatoire dans `data/access-token` (fichier privé), sauf si `BRUME_TOKEN` est fourni. Saisir la clé dans l'écran de connexion. Le port se configure avec `PORT`, le répertoire avec `BRUME_DATA_DIR`. Par défaut, écoute uniquement sur 127.0.0.1.
+Ouvrir http://127.0.0.1:8080/ pour le [catalogue multi-projets](projects.md). Le lien « Ancienne campagne » donne accès au parcours historique décrit ci-dessous. Le serveur génère une clé aléatoire dans `data/access-token` (fichier privé), sauf si `BRUME_TOKEN` est fourni. Saisir la clé dans l'écran de connexion. Le port se configure avec `PORT`, le répertoire avec `BRUME_DATA_DIR`. Par défaut, écoute uniquement sur 127.0.0.1.
 
 Docker : `docker compose up -d --build` puis, dans un terminal privé, `docker compose exec brume cat /app/data/access-token`. Le volume nommé persiste lors d'un redémarrage ou d'une reconstruction du conteneur. Ne pas le supprimer. Pour Railway ou un autre hébergeur, sélectionner explicitement Dockerfile.server, monter un volume persistant sur /app/data, configurer la clé et HTTPS. Le Dockerfile statique historique reste disponible et n'est pas remplacé automatiquement. N'exposez pas ce premier serveur sur Internet sans revue de sécurité ; la clé donne les droits complets du MJ et il n'y a pas de rôles individuels.
 

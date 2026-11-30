@@ -2,6 +2,7 @@ import * as W from './world.mjs';
 import {createWorldStorage} from './world-storage.mjs';
 import {createWorkerWorldStorage} from './world-save-client.mjs';
 import {startServerStorage} from './server-startup.mjs';
+import {startProjectStorage} from './project-startup.mjs';
 async function readLocal(){
  let loaded=W.readSavedWorld(localStorage),exists=!!(localStorage.getItem('brumes-v4')||localStorage.getItem('brumes-v1')),storage=null,migrationError=false;
  try{
@@ -16,7 +17,10 @@ async function readLocal(){
 const app=document.getElementById('app');
 app.inert=true;
 try{
- if(document.querySelector('meta[name="brume-storage"][content="server"]')){
+ const server=!!document.querySelector('meta[name="brume-storage"][content="server"]');
+ if(new URL(location.href).searchParams.has('workspace')){
+  const result=await startProjectStorage(server);globalThis.brumesProject=result.project;globalThis.brumesWorldStorage=result.storage;globalThis.brumesImageStorage=result.images;globalThis.brumesLoadedWorld=result.loaded;
+ }else if(server){
   const result=await startServerStorage(readLocal);
   globalThis.brumesWorldStorage=result.storage;globalThis.brumesImageStorage=result.images;globalThis.brumesLoadedWorld=result.loaded;
  }else{
@@ -33,5 +37,5 @@ try{
  const title=document.createElement('strong');title.textContent='Impossible de démarrer Brume';
  const detail=document.createElement('p');detail.textContent='Rechargez la page. Aucune sauvegarde de remplacement n’a été créée. '+(error.message||'');
  const reload=document.createElement('button');reload.textContent='Recharger Brume';reload.onclick=()=>{const url=new URL(location.href);url.searchParams.set('reload',Date.now());location.replace(url)};
- notice.append(title,detail,reload);document.body.append(notice);
+ const projects=document.createElement('button');projects.textContent='Retour à Mes projets';projects.onclick=()=>location.assign('./projects.html');notice.append(title,detail,reload,projects);document.body.append(notice);
 }

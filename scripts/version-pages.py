@@ -45,6 +45,16 @@ def version_site(dist: Path, revision: str):
         html = html.replace(old, 'href="' + css + '?v=' + revision + '"')
     html = html.replace("</head>", '<meta name="brume-revision" content="' + revision + '"></head>', 1)
     index.write_text(html, encoding="utf-8")
+    dashboard = dist / "projects.html"
+    if dashboard.exists():
+        page = dashboard.read_text(encoding="utf-8")
+        dashboard_entry = '<script type="module" src="projects.mjs"></script>'
+        if page.count(dashboard_entry) != 1:
+            raise ValueError("Expected one projects entry")
+        page = page.replace(dashboard_entry, '<script type="importmap">' + mapping + '</script>\n' + '<script type="module" src="projects.mjs?v=' + revision + '"></script>')
+        page = page.replace('href="projects.css"', 'href="projects.css?v=' + revision + '"')
+        page = page.replace('</head>', '<meta name="brume-revision" content="' + revision + '"></head>', 1)
+        dashboard.write_text(page, encoding="utf-8")
 
 if __name__ == "__main__":
     version_site(Path(sys.argv[1]), sys.argv[2])
