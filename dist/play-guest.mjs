@@ -15,7 +15,7 @@ let api,scene=null,map=null,staticObjects=[],actor=null,state=null,knownMap=null
 const localVideo=()=>({...normalizeSettings({}).video,horizon:$('guestHorizon').value});
 function message(text){$('guestNotice').textContent=text;$('guestNotice').hidden=false;noticeUntil=performance.now()+2400;schedule();}
 function clearKeys(){keys.clear();lastIntent='';}
-function waiting(title,detail){ready=false;state=null;actor=null;knownMap=null;map=null;visualActors.clear();staticObjects=[];pings=[];measurement=null;transition=null;cache.clear();explored.clear();images.clear();loadingImages.clear();clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();scene?.dispose();scene=null;$('guestCoverTitle').textContent=title;$('guestCoverText').textContent=detail;cover.hidden=false;$('guestTools').hidden=$('guestHelp').hidden=$('guestCrosshair').hidden=$('guestOptions').hidden=true;ctx.clearRect(0,0,hud.width,hud.height);}
+function waiting(title,detail){document.body.dataset.guestReady='false';delete document.body.dataset.guestMode;delete document.body.dataset.guestTransition;ready=false;state=null;actor=null;knownMap=null;map=null;visualActors.clear();staticObjects=[];pings=[];measurement=null;transition=null;cache.clear();explored.clear();images.clear();loadingImages.clear();clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();scene?.dispose();scene=null;$('guestCoverTitle').textContent=title;$('guestCoverText').textContent=detail;cover.hidden=false;$('guestTools').hidden=$('guestHelp').hidden=$('guestCrosshair').hidden=$('guestOptions').hidden=true;ctx.clearRect(0,0,hud.width,hud.height);}
 function selectTool(t){tool=t;measurement=null;for(const k of ['move','ping','measure'])$('guest'+k[0].toUpperCase()+k.slice(1)).classList.toggle('active',k===t);if(t!=='move')clearKeys();schedule();}
 function chooseMode(combat,initial=false){
  const c=map.camera,next=combat?'third':'first';if(c.mode===next)return;
@@ -42,8 +42,9 @@ function accept(next){
  if(newMap){
   if(!next.map){knownMap=null;return;}
   const same=oldMap?.id===next.map.id&&oldActorId===next.actorId;
-  map=next.map;staticObjects=map.objects;knownMap=next.mapVersion;epoch++;cache.clear();explored.clear();visualActors.clear();measurement=null;pings=[];ready=false;
-  if(same){map.camera=oldCamera;ready=true;}else{map.camera={...map.camera,mode:next.combat.active?'third':'first',angle:cameraFromHeading(self.facing||0),tilt:next.combat.active?.65:0,distance:5};transition=null;}
+  knownMap=next.mapVersion;epoch++;cache.clear();
+  if(same){Object.assign(oldMap,next.map);map=oldMap;map.camera=oldCamera;}else{map=next.map;explored.clear();visualActors.clear();measurement=null;pings=[];ready=false;map.camera={...map.camera,mode:next.combat.active?'third':'first',angle:cameraFromHeading(self.facing||0),tilt:next.combat.active?.65:0,distance:5};transition=null;}
+  staticObjects=next.map.objects;
   if(!scene)scene=renderer(canvas);
  }
  state=next;const timestamp=performance.now(),seen=new Set();
@@ -65,9 +66,10 @@ function draw(){
  let sight=new Map(),display=new Map(),allowed=new Set(),vision=new Set(),pending=false;
  if(map.combat.active){const v=cache.collect(map,[actor],lights,epoch,{budgetMs:2,maxRays:96});sight=v.sight;display=v.display;allowed=v.allowed;vision=v.vision;pending=v.pending;for(const tiles of v.newlyExplored.values())for(const k of tiles)explored.add(k);visionEpoch++;}
  scene.render({map,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
- if(scene.worldReady(map)){ready=true;cover.hidden=true;}else{cover.hidden=false;$('guestCoverTitle').textContent=map.name||'Chargement du monde';$('guestCoverText').textContent='Préparation de votre vue du monde…';}
+ document.body.dataset.guestMode=map.camera.mode;document.body.dataset.guestTransition=String(!!transition);
+ if(scene.worldReady(map)){ready=true;document.body.dataset.guestReady='true';cover.hidden=true;}else{ready=false;document.body.dataset.guestReady='false';cover.hidden=false;$('guestCoverTitle').textContent=map.name||'Chargement du monde';$('guestCoverText').textContent='Préparation de votre vue du monde…';}
  const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
- const bars=W.displayBars(actor).filter(b=>b.name==='PV'?$('guestHealth').checked:$('guestBars').checked);
+ const bars=W.displayBars({...actor,showHealth:actor.showHealth&&$('guestHealth').checked,bars:$('guestBars').checked?actor.bars:[]});hud.setAttribute('aria-label',actor.name+(bars.length?' · '+bars.map(b=>b.name+' '+b.value+' / '+b.max).join(' · '):''));
  paintPlayOverlay(ctx,r.width,r.height,p=>scene.projectPoint(p),{pings,measurement,hud:{name:actor.name,bars},now});
  if(animating||pending||!ready||pings.some(p=>now-p.localAt<PLAY_PING_MS)||noticeUntil)schedule();
 }
@@ -85,9 +87,9 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{if(!map)return;if(drag){map.camera.angle=W.mod(map.camera.angle-(e.clientX-drag.x)*.006,W.TAU);map.camera.tilt=W.clamp(map.camera.tilt+(e.clientY-drag.y)*.005,-.95,.96);drag={x:e.clientX,y:e.clientY};schedule();}else if(tool==='measure'&&measurement&&!measurement.complete){const p=point(e);if(validPoint(p)){measurement.b=p;schedule();}}};
 canvas.onpointerup=canvas.onpointercancel=()=>{drag=null;};canvas.addEventListener('wheel',e=>{if(!map||map.camera.mode!=='third')return;e.preventDefault();map.camera.distance=W.clamp(map.camera.distance*Math.exp(e.deltaY*.001),1.5,14);schedule();},{passive:false});
 const movementKeys=new Set(['KeyW','KeyZ','ArrowUp','KeyS','ArrowDown','KeyA','KeyQ','ArrowLeft','KeyD','ArrowRight','Space']);
-window.addEventListener('keydown',e=>{if(!ready||e.target.matches('input,select,button'))return;if(e.code==='Escape'){clearKeys();selectTool('move');return;}if(e.code==='KeyP'){selectTool('ping');return;}if(e.code==='KeyM'){selectTool('measure');return;}if(movementKeys.has(e.code)){e.preventDefault();keys.add(e.code);}});
+window.addEventListener('keydown',e=>{if(!ready||e.target?.matches?.('input,select,button'))return;if(e.code==='Escape'){clearKeys();selectTool('move');return;}if(e.code==='KeyP'){selectTool('ping');return;}if(e.code==='KeyM'){selectTool('measure');return;}if(movementKeys.has(e.code)){e.preventDefault();keys.add(e.code);}});
 window.addEventListener('keyup',e=>keys.delete(e.code));window.addEventListener('blur',clearKeys);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearKeys();});
-setInterval(async()=>{if(!ready||!state?.canMove||map?.combat.active||transition||tool!=='move'||walkBusy)return;const has=(...codes)=>codes.some(k=>keys.has(k)),forward=Number(has('KeyW','KeyZ','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','KeyQ','ArrowLeft')),jump=has('Space'),intent={kind:'walk',angle:map.camera.angle,forward,side,jump};const key=JSON.stringify(intent);if(!forward&&!side&&!jump&&key===lastIntent)return;lastIntent=key;walkBusy=true;try{await send(intent);}finally{walkBusy=false;}},125);
+setInterval(async()=>{if(!ready||!state?.canMove||map?.combat.active||transition||walkBusy)return;const has=(...codes)=>codes.some(k=>keys.has(k)),forward=Number(has('KeyW','KeyZ','ArrowUp'))-Number(has('KeyS','ArrowDown')),side=Number(has('KeyD','ArrowRight'))-Number(has('KeyA','KeyQ','ArrowLeft')),jump=has('Space'),intent={kind:'walk',angle:map.camera.angle,forward,side,jump};if(tool!=='move'||!$('guestOptions').hidden){intent.forward=0;intent.side=0;intent.jump=false;}const key=JSON.stringify(intent);if(!intent.forward&&!intent.side&&!intent.jump&&key===lastIntent)return;lastIntent=key;walkBusy=true;try{await send(intent);}finally{walkBusy=false;}},125);
 for(const k of ['Move','Ping','Measure'])$('guest'+k).onclick=()=>selectTool(k.toLowerCase());$('guestSettings').onclick=()=>{$('guestOptions').hidden=!$('guestOptions').hidden;clearKeys();};for(const id of ['guestHealth','guestBars','guestHorizon'])$(id).onchange=schedule;window.addEventListener('resize',schedule);window.addEventListener('pagehide',()=>{stopped=true;clearKeys();scene?.dispose();});
 if(!server){waiting('Serveur de partie nécessaire','Les invitations fonctionnent sur le serveur Brume SQLite, pas sur GitHub Pages.');}
 else if(!/^[a-f0-9]{64}$/.test(token||'')){waiting('Lien manquant','Utilisez le lien personnel transmis par le maître du jeu.');}

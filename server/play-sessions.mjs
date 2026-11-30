@@ -38,12 +38,12 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.environment&&typeof input.environment==='object')map.environment=input.environment;
   if(input.lighting&&typeof input.lighting==='object')map.lighting=input.lighting;
   const assigned=list(id),valid=new Map(assigned.filter(a=>a.map_id===map.id&&a.actor_id).map(a=>[a.id,a.actor_id]));
-  const commands=[];for(const [key,c]of room.commands){room.commands.delete(key);if(c.mapId===map.id&&valid.get(c.guestId)===c.actorId&&now()-c.at<PLAY_WALK_TTL+1000)commands.push(c);}
+  const commands=[];for(const [key,c]of room.commands){room.commands.delete(key);if(c.mapId===map.id&&valid.get(c.guestId)===c.actorId&&now()-c.at<(c.kind==='walk'?PLAY_WALK_TTL:PLAY_WALK_TTL+1000))commands.push(c);}
   room.pings=room.pings.filter(p=>now()-p.at<PLAY_PING_MS);
   for(const p of (Array.isArray(input.pings)?input.pings.slice(0,8):[]))if(validPoint(p)&&W.activeCell(map,p.x,p.y))addPing(room,p,'MJ');
   return {needMap:false,invites:assigned,settings:settings(id),commands,pings:room.pings.map(p=>({...p,age:now()-p.at})),mapId:map.id};
  }
- function addPing(room,point,name){room.pings.push({id:++room.serial,x:point.x,y:point.y,z:point.z,name,at:now()});if(room.pings.length>32)room.pings.shift();}
+ function addPing(room,point,name){room.pings.push({id:room.host+':'+(++room.serial),x:point.x,y:point.y,z:point.z,name,at:now()});if(room.pings.length>32)room.pings.shift();}
  function manage(profile,id,action,input,authToken){
   owner(profile,id);const r=roomFor(id);
   if(action==='sync')return host(profile,id,input,authToken);
@@ -91,7 +91,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   }
   if(!canControlHero(r.map,actor,r.current)||cmd.kind==='walk'&&r.map.combat?.active)fail(403,'Ce personnage ne peut pas se déplacer maintenant');
   if(cmd.kind==='move'&&!allowedPoint(r.map,actor,cmd.point,16))fail(403,'Destination hors de portée ou masquée');
-  r.commands.set(g.id,{...cmd,guestId:g.id,actorId:actor.id,mapId:r.map.id,at:now()});return {ok:true};
+  r.commands.set(g.id+':'+cmd.kind,{...cmd,guestId:g.id,actorId:actor.id,mapId:r.map.id,at:now()});return {ok:true};
  }
  function image(g,id){
   const r=roomFor(g.project),actor=assigned(g,r),allowed=imageAccess.get(g.id);

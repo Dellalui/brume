@@ -14,6 +14,7 @@ on:
       - 'scripts/voxel-packed-browser.cjs'
       - 'scripts/sqlite-browser.cjs'
       - 'scripts/projects-browser.cjs'
+      - 'scripts/play-browser.cjs'
       - 'server/**'
       - 'lancer.cmd'
       - 'lancer.sh'
@@ -106,6 +107,7 @@ jobs:
           node scripts/voxel-packed-browser.cjs
           node scripts/sqlite-browser.cjs
           node scripts/projects-browser.cjs
+          node scripts/play-browser.cjs
           git add -- dist/assets/npc
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
