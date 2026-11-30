@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {formatMemoryHud,createMemoryHudSampler} from '../dist/voxel-memory.mjs';
+assert.deepEqual(formatMemoryHud(512*1048576,80*1048576),{heap:'RAM JS 512 Mio',buffers:'Buffers 80 Mio'});
+assert.deepEqual(formatMemoryHud(undefined,0),{heap:'RAM JS —',buffers:'Buffers 0 Mio'});
+assert.equal(formatMemoryHud(NaN,undefined).buffers,'Buffers —');
+let now=0,reads=0;
+const sample=createMemoryHudSampler(()=>++reads*1048576,()=>now);
+assert.equal(sample(),1048576);
+now=400;assert.equal(sample(),1048576);assert.equal(reads,1);
+now=2000;assert.equal(sample(),2097152);assert.equal(reads,2);
+now=2200;assert.equal(sample(3*1048576,2100),3145728);assert.equal(reads,2);
+now=3900;assert.equal(sample(),3145728);assert.equal(reads,2);
+now=4100;assert.equal(sample(),3145728);assert.equal(reads,3);
+const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
+assert(/id="performanceHud"[^>]*>[\s\S]*?id="performanceRam"[\s\S]*?id="performanceBuffers"[\s\S]*?<strong>— FPS<\/strong>/.test(html));
+console.log('PASS: memory HUD distinguishes JavaScript heap and resident buffers, handles unavailable measurements, throttles scans and reuses profiler data.');
