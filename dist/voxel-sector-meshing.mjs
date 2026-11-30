@@ -7,10 +7,10 @@ import {treeVariant} from './tree-types.mjs';
 import {treeFoliage} from './tree-foliage.mjs';
 export const VOXEL_MATERIALS=Object.freeze(['',...Object.keys(BLOCKS)]);
 const materialIds=new Map(VOXEL_MATERIALS.map((k,i)=>[k,i]));
-const leaf=id=>['treeleaves','darktreeleaves','leaves','darkleaves'].includes(VOXEL_MATERIALS[id]);
+const leafIds=new Set(['treeleaves','darktreeleaves','leaves','darkleaves'].map(k=>materialIds.get(k)));const leaf=id=>leafIds.has(id);
 export const packedOpaqueKind=kind=>!!BLOCKS[kind]?.opaque&&!BLOCKS[kind].emissive&&!['grass','crystal'].includes(kind);
 const key=(x,y)=>x+','+y,MIN_Z=-320,MAX_Z=640,WIDTH_Z=MAX_Z-MIN_Z;
-const role=(id,dir)=>['oak','pinewood','birchwood'].includes(VOXEL_MATERIALS[id])&&dir>=4?(dir===5?'top':'bottom'):'side';
+const woodIds=new Set(['oak','pinewood','birchwood'].map(k=>materialIds.get(k)));const role=(id,dir)=>woodIds.has(id)&&dir>=4?(dir===5?'top':'bottom'):'side';
 const blueprintCache=new Map();
 const BLUEPRINT_BUDGET=4*1024*1024;let blueprintBytes=0;
 function blueprint(site,recipe){

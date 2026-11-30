@@ -69,7 +69,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   return worker;
  }
  function prepare(map,key,sites,blocks,casts,horizon){
-  if(liveMap&&liveMap!==map)clear();
+  if(liveMap&&liveMap!==map||pending&&pending.map!==map)clear();
   if(liveMap===map&&liveKey===key||ready.get(key)?.map===map)return true;
   const known=liveMap===map?[...sectors].map(([k,s])=>[k,s.signature]):[];
   if(horizon&&ensure()){
@@ -104,7 +104,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
  }
  function stats(){
   let faces=0,bytes=0,batches=0,voxels=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;}
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:bytes,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelWorkerMs:workerMs};
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:faces*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelWorkerMs:workerMs};
  }
  return {prepare,commit,clear,cancelPreparation(){ready.clear();},beginFrame(camera,height,profile){activeCamera=profile?camera:null;cameraCalls=cameraTriangles=0;},endFrame(){activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();}};
 }

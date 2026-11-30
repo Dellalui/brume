@@ -171,19 +171,20 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
  const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true,preflight});let stagedPlan=null;
  const vegetationSignature=createVegetationDependencyKey(),rawPlanSites=new WeakMap();
- let packedInput=null,packedInputSerial=0;
+ let packedInputMap=null,packedInputSerial=0;const packedInputs=new Map();
  function setPackedInput(opts,region,radius){
-  const map=opts.map;if(!usesBlockTrees(map)){packedInput=null;naturalVegetation.setPackedBlocks(null);return;}
-  const slice=opts.blockSlice??W.maxBlockHeight(map),stamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,map.blockRevision||0,map.buildRevision||0,slice,map.fog,map.groups.map(g=>[g.id,g.visible])]);
-  if(packedInput?.map===map&&packedInput.stamp===stamp&&packedInput.source===map.blocks){naturalVegetation.setPackedBlocks(packedInput);return;}
+  const map=opts.map;if(packedInputMap!==map){packedInputs.clear();packedInputMap=map;}
+  if(!usesBlockTrees(map)){packedInputs.clear();naturalVegetation.setPackedBlocks(null);return;}
+  const slice=opts.blockSlice??W.maxBlockHeight(map),regionKey=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,slice]),stamp=JSON.stringify([map.blockRevision||0,map.buildRevision||0,map.fog,map.groups.map(g=>[g.id,g.visible])]),cached=packedInputs.get(regionKey);
+  if(cached?.stamp===stamp&&cached.source===map.blocks){packedInputs.delete(regionKey);packedInputs.set(regionKey,cached);naturalVegetation.setPackedBlocks(cached);return;}
   const fog=new Set(map.fog||[]),hidden=new Set(map.groups.filter(g=>g.visible===false).map(g=>g.id)),blocks=[];
   for(const [k,c]of Object.entries(map.blocks||{})){
    const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||Math.abs(x+.5-region.origin.x)>radius||Math.abs(y+.5-region.origin.y)>radius||!W.activeCell(map,x,y)||fog.has(k))continue;
    for(const [h,material]of Object.entries(c)){const z=Number(h),height=W.blockSize(map,x,y,z);if(packedOpaqueKind(material)&&z+height<=slice&&!hidden.has(map.blockGroups?.[k+','+h]))blocks.push({x,y,z,height,material});}
   }
   blocks.sort((a,b)=>a.x-b.x||a.y-b.y||a.z-b.z);
-  const prev=packedInput?.map===map?packedInput:null,same=prev&&prev.blocks.length===blocks.length&&blocks.every((b,i)=>{const a=prev.blocks[i];return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.height===b.height&&a.material===b.material;});
-  packedInput={map,stamp,source:map.blocks,key:same?prev.key:++packedInputSerial,blocks:same?prev.blocks:blocks};naturalVegetation.setPackedBlocks(packedInput);
+  const prev=cached,same=prev&&prev.blocks.length===blocks.length&&blocks.every((b,i)=>{const a=prev.blocks[i];return a.x===b.x&&a.y===b.y&&a.z===b.z&&a.height===b.height&&a.material===b.material;});
+  const next={map,stamp,source:map.blocks,key:same?prev.key:++packedInputSerial,blocks:same?prev.blocks:blocks};packedInputs.delete(regionKey);packedInputs.set(regionKey,next);while(packedInputs.size>3)packedInputs.delete(packedInputs.keys().next().value);naturalVegetation.setPackedBlocks(next);
  }
  let vegetationCandidateBuilds=0,vegetationCandidateMs=0;
  // Initial load, teleport and unavailable workers return raw rectangles.
@@ -244,7 +245,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  function clearProxies(clearFoliage=true){
   if(clearFoliage){foliage.clear();fullProxies.clear();}for(const {mesh}of proxyBatches.values()){group.remove(mesh);mesh.dispose();}proxyBatches.clear();counts.horizonInstances=0;proxyState=null;
  }
- function clear(){packedInput=null;discardProxyPlan();clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
+ function clear(){packedInputs.clear();packedInputMap=null;discardProxyPlan();clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null,localEdit=null){
   const map=opts.map,profile=opts.profileCapture===true;vegetationMs=proxyMs=vegetationCandidateMs=0;
   if(!radius||!region){if(!state&&!stagedPlan)return false;clear();return true;}

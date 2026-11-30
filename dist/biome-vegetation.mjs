@@ -570,16 +570,23 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
 
 export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  const legacy=createLegacyBiomeVegetation(parent,setupMaterial),packed=createPackedVoxelLayer(parent,setupMaterial,biomeTreeRecipe,options);
- let mode=false,input=null,explicit={key:0,blocks:[]};
+ let mode=false,inputMap=null,inputSerial=0,explicit={key:0,blocks:[]};const inputsCache=new Map();
  function setPackedBlocks(next){explicit=next||{key:0,blocks:[]};}
  function inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon){
-  const key=JSON.stringify([signature,map.forestRevision||0,explicit.key,casts,horizon]);
-  if(input?.map===map&&input.key===key)return input;
+
+  if(inputMap!==map){inputsCache.clear();inputMap=map;}
+  // The current view and an incoming streaming region are prepared on
+  // alternating calls. Give each independent stable identities, and do
+  // not invalidate the far forest for an irrelevant nearby claim.
+  const stamp=JSON.stringify([signature,explicit.key,casts,horizon]),revision=map.forestRevision||0,old=inputsCache.get(stamp);
+  if(old?.revision===revision){inputsCache.delete(stamp);inputsCache.set(stamp,old);return old;}
   const source=candidates??biomeVegetationCandidates(map,rects,origin,radius,horizon),sites=filterBiomeVegetationSites(map,source,origin,radius,maxSites,horizon);
   const trees=[],simple=[];for(const s of sites)(biomeTreeRecipe(s)?trees:simple).push(s);
-  input={map,key,trees,simple,blocks:explicit.blocks};return input;
+  const equalSites=(a,b)=>!!a&&a.length===b.length&&b.every((s,i)=>{const p=a[i];return p.x===s.x&&p.y===s.y&&p.z===s.z&&p.kind===s.kind&&p.biome===s.biome&&p.angle===s.angle&&p.size===s.size&&p.coverageScale===s.coverageScale;});
+  const key=old&&equalSites(old.trees,trees)&&equalSites(old.simple,simple)?old.key:++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks};
+  inputsCache.delete(stamp);inputsCache.set(stamp,p);while(inputsCache.size>3)inputsCache.delete(inputsCache.keys().next().value);return p;
  }
- function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();input=null;mode=next;}return mode;}
+ function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;mode=next;}return mode;}
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   if(!switchMode(map))return legacy.prepare(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters,clock,budgetMs,maxSlices);
   const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
@@ -595,5 +602,5 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  function details(){
   const a=legacy.details();if(!mode)return a;const b=packed.stats(),out={...a};for(const [k,v]of Object.entries(b))out[k]=typeof v==='boolean'?!!(a[k]||v):typeof v==='number'?(a[k]||0)+v:v;return out;
  }
- return {prepare,rebuild,setPackedBlocks,clear(){legacy.clear();packed.clear();input=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();},beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();input=null;}};
+ return {prepare,rebuild,setPackedBlocks,clear(){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();},beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();inputsCache.clear();inputMap=null;}};
 }

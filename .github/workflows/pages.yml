@@ -11,6 +11,7 @@ on:
       - 'brume-pnj-16-vues.zip'
       - 'scripts/prepare-npcs.py'
       - 'scripts/version-pages.py'
+      - 'scripts/voxel-packed-browser.cjs'
       - 'tests/npc-presets.mjs'
       - 'tests/shadow-stability.mjs'
       - 'tests/block-visibility.mjs'
@@ -82,6 +83,7 @@ jobs:
           for f in dist/*.mjs; do node --check "$f"; done
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
+          node scripts/voxel-packed-browser.cjs
           git add -- dist/assets/npc
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'

@@ -1,0 +1,39 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+(async()=>{
+ const root=path.resolve(__dirname,'..'),errors=[];
+ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><link rel="icon" href="data:,"></head><body></body></html>');return;}const f=path.resolve(root,'.'+decodeURIComponent(req.url.split('?')[0]));if(!f.startsWith(root+path.sep)){res.statusCode=403;res.end();return;}try{res.setHeader('Content-Type',/\.m?js$/.test(f)?'text/javascript':f.endsWith('.jpg')?'image/jpeg':'application/octet-stream');res.end(fs.readFileSync(f));}catch{res.statusCode=404;res.end();}});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  const executablePath=process.env.BRUME_CHROMIUM||execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim();
+  browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+  const page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  const result=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createPackedVoxelLayer}=await import('/dist/voxel-sector-renderer.mjs'),{biomeTreeRecipe}=await import('/dist/biome-vegetation.mjs'),{BLOCKS}=await import('/dist/blocks.mjs'),{createSurfaceLibrary}=await import('/dist/surface-textures.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(128,128);const target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.OrthographicCamera(-3,3,3,-3,.1,50);
+   camera.position.set(5,5,6);camera.lookAt(1,.5,.5);const sun=new T.DirectionalLight(0xffffff,2);sun.position.set(4,8,3);scene.add(sun,new T.AmbientLight(0xffffff,.7));
+   const root=new T.Group(),reference=new T.Group();scene.add(root,reference);
+   const blocks=[{x:0,y:0,z:0,height:1,material:'stone'},{x:1,y:0,z:0,height:1,material:'stone'},{x:1,y:1,z:0,height:.5,material:'treeleaves'}],map={};
+   const layer=createPackedVoxelLayer(root,null,biomeTreeRecipe,{workerFactory:()=>null});
+   if(!layer.prepare(map,'direct',[],blocks,true,false)||!layer.commit(map,'direct'))throw Error('Packed publication failed');
+   for(const b of blocks){const mat=new T.MeshStandardMaterial({color:BLOCKS[b.material].side,roughness:1,shadowSide:T.DoubleSide}),m=new T.Mesh(new T.BoxGeometry(1,b.height,1),mat);m.position.set(b.x+.5,b.z+b.height/2,b.y+.5);m.castShadow=true;m.receiveShadow=true;reference.add(m);}
+   const read=()=>{const data=new Uint8Array(128*128*4);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,data);return data;};
+   reference.visible=false;const packed=read(),triangles=gpu.info.render.triangles;reference.visible=true;root.visible=false;const normal=read();let changed=0,visible=0;
+   for(let i=0;i<packed.length;i+=4){if(packed[i]+packed[i+1]+packed[i+2]>10)visible++;if(Math.max(...[0,1,2].map(c=>Math.abs(packed[i+c]-normal[i+c])))>6)changed++;}
+   if(visible<100||changed>80)throw Error('Packed face pixel mismatch: '+changed+'/'+visible);
+   if(triangles!==layer.stats().packedVoxelFaces*2)throw Error('Incorrect instanced triangle count '+triangles);
+   reference.visible=false;root.visible=true;gpu.shadowMap.enabled=true;sun.castShadow=true;read();
+   layer.dispose();for(const m of reference.children){m.geometry.dispose();m.material.dispose();}scene.remove(reference);
+   const surfaces=createSurfaceLibrary({createCanvas:()=>document.createElement('canvas')});
+   const textured=createPackedVoxelLayer(root,(m,spec)=>surfaces.apply(m,spec),biomeTreeRecipe);
+   const sites=[{x:4.5,y:4.5,z:0,kind:'deciduous',biome:'temperate_forest',size:1,angle:0}];
+   const start=performance.now();while(!textured.prepare(map,'worker',sites,blocks,false,true)){if(performance.now()-start>15000)throw Error('Packed voxel worker did not finish');await new Promise(r=>setTimeout(r,25));}
+   if(!textured.commit(map,'worker'))throw Error('Packed worker publication failed');
+   camera.position.set(12,12,14);camera.lookAt(4,4,4);camera.left=camera.bottom=-12;camera.right=camera.top=12;camera.updateProjectionMatrix();read();
+   const stats=textured.stats(),glError=gpu.getContext().getError();textured.dispose();surfaces.dispose();target.dispose();gpu.dispose();
+   return {changed,visible,triangles,stats,glError};
+  });
+  assert.equal(result.glError,0);assert.equal(result.stats.planFallbacks,0);assert(result.stats.packedVoxelFaces>0);assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 packed voxel geometry, reference pixel parity, shadow pass, textured shader and dedicated worker',JSON.stringify(result));
+ }finally{await browser?.close();await new Promise(r=>server.close(r));}
+})().catch(e=>{console.error(e);process.exitCode=1;});
