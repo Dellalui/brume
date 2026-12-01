@@ -443,7 +443,7 @@ export function createThrowQueue(namespace='throw'){
 // Construction previews and actual gameplay impacts have different lifetimes
 // and permissions. Never hide a real block activation in player mode.
 export function renderableImpacts(opts){
- const construction=opts.building&&opts.mode==='mj'?(opts.thrownEffects||[]):[];
+ const construction=opts.building&&opts.mode==='mj'?(opts.thrownEffects||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)):[];
  const blocks=(opts.blockEffects||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&(opts.mode==='mj'||!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y))));
  // Session impacts are authorized by the server, not construction previews.
  const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));

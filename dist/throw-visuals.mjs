@@ -43,7 +43,7 @@ const PROFILE={
  ice:{cloud:'#c5e8ff',smoke:.65,shards:'#9cddff',flash:'#c8f3ff'},
  storm:{cloud:'#a3bbd9',smoke:0,shards:'#c8e9ff',flash:'#e0f4ff'},
  arcane:{cloud:'#724398',smoke:0,shards:'#d88dff',flash:'#eed1ff'},
- toxic:{cloud:'#76913d',smoke:1.1,shards:null,flash:'#dfff8d'},
+ toxic:{cloud:'#76913d',smoke:.65,shards:null,flash:'#dfff8d'},
  holy:{cloud:'#d0b481',smoke:0,shards:'#ffe5a1',flash:'#fff5d4'},
  void:{cloud:'#342449',smoke:.6,shards:'#a88cdb',flash:'#c6a4ff'},
  dust:{cloud:'#ad9273',smoke:1.2,shards:'#947b60',flash:'#ddc9a9'},
@@ -150,7 +150,7 @@ export function createThrowVisuals(factory){
  function billboard(o,size){o.quaternion.copy(cameraQ);o.scale.set(size,size,1)}
  function billows(mesh,list,order,age,radius,style,kind){
   if(!mesh)return;const fire=style==='fire',life=fire?(kind==='fire'?1.4:.95):3,age01=clamp(age/life),opacity=fire?1-smooth(.48,1,age01):.8*smooth(0,.14,age01)*(1-smooth(.57,1,age01));
-  mesh.visible=age<life&&opacity>.005;if(!mesh.visible)return;mesh.material.opacity=fire?opacity*.82:opacity*(kind==='dust'?.95:.8);
+  mesh.visible=age<life&&opacity>.005;if(!mesh.visible)return;mesh.material.opacity=fire?opacity*.82:opacity*(kind==='dust'?.95:kind==='toxic'?.48:.8);
   const t=1-Math.exp(-age*(fire?4.8:1.8));
   for(let i=0;i<list.length;i++){
    const b=order[i],s=list[b.i],spread=radius*s.r*(kind==='void'?1.1-.85*t:t)*(fire?.46:kind==='dust'?1.25:kind==='toxic'?1.0:.68),up=radius*(fire?.12+s.up*.45:kind==='dust'?.04+s.up*.12:kind==='toxic'?.07+s.up*.17+age*.045:.12+s.up*.55+age*.20),size=radius*s.size*(fire?.22+.51*t:.40+.75*age01);
