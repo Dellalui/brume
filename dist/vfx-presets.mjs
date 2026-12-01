@@ -1,10 +1,11 @@
 import * as T from './vendor/three.module.min.js';
 import {BatchedRenderer,ParticleSystem,ConstantValue,IntervalValue,ConstantColor,ColorOverLife,Gradient,SizeOverLife,PiecewiseBezier,Bezier} from './vendor/three.quarks.mjs';
 import {createLightning} from './lightning.mjs';
+import {vfxProfile} from './vfx-quality.mjs';
 // All ambient and spell effects use Quarks for emission, lifetime, evolution and batching.
-export function createParticleEffect(e,texture){
- const group=new T.Group(),batch=new BatchedRenderer(),systems=[],materials=[],kind=e.kind,size=Math.max(.2,e.size||1),density=Math.min(3,Math.max(.2,e.density||1))*(e.quality==='low'?.45:e.quality==='high'?1:.7),speed=Math.min(e.kind?.startsWith('blast_')?30:3,Math.max(.001,e.speed||1)),tint=new T.Color(e.color||'#c5daef');
- group.name='Quarks · '+kind;batch.matrixAutoUpdate=false;batch.matrixWorldAutoUpdate=false;group.add(batch);let attenuation=1,clock=0;
+export function createParticleEffect(e,texture,shared=null){
+ const profile=vfxProfile(e.quality),group=new T.Group(),batch=shared?.batch||new BatchedRenderer(),systems=[],materials=[],kind=e.kind,size=Math.max(.2,e.size||1),density=Math.min(3,Math.max(.2,e.density||1))*profile.density,speed=Math.min(e.kind?.startsWith('blast_')?30:3,Math.max(.001,e.speed||1)),tint=new T.Color(e.color||'#c5daef');
+ group.name='Quarks · '+kind;batch.matrixAutoUpdate=false;batch.matrixWorldAutoUpdate=false;if(!shared)group.add(batch);let attenuation=1,clock=0;
  const vector=c=>new T.Vector3(c.r,c.g,c.b),white=new T.Vector3(1,1,1),colored=vector(tint);
  function emitter(style){return{type:'BrumesEmitter',update(){},initialize(p){let angle=Math.random()*Math.PI*2,r=Math.sqrt(Math.random()),r2=.1+Math.random()*.9;p.position.set(Math.cos(angle)*r*size,0,Math.sin(angle)*r*size);p.velocity.set(0,p.startSpeed,0);p.vfxPhase=angle;p.vfxRadius=r;p.vfxSeed=Math.random();
  if(style==='cloud'){p.position.y=Math.random()*.22*size;p.velocity.set((Math.random()-.5)*.15*size,p.startSpeed,(Math.random()-.5)*.15*size)}
@@ -18,6 +19,7 @@ export function createParticleEffect(e,texture){
  if(style==='pillar'){p.position.multiplyScalar(.28);p.velocity.y=p.startSpeed}
  },toJSON(){return{type:this.type}},clone(){return emitter(style)}}}
  function layer({style='rise',tex='soft',rate=20,life=[1,2],velocity=[.3,1],width=[.1,.3],alpha=.8,additive=true,grow=[.2,1,.7,0],colors=[[colored,0],[colored,1]],stretch=1,swirl=false,burst=0}){
+ if(systems.length>=profile.layers)return;
  const material=new T.MeshBasicMaterial({map:texture(tex),transparent:true,depthWrite:false,toneMapped:!additive,blending:additive?T.AdditiveBlending:T.NormalBlending});materials.push(material);
  const motion={type:'BrumesMotion',initialize(){},frameUpdate(){},reset(){},update(p,dt){p.color.w*=attenuation;p.size.y*=stretch;
  if(swirl){let a=p.vfxPhase+p.age*(kind==='vortex'?3.4:1.4),r=size*(kind==='vortex'?.25+p.age/p.life*.75:.35+p.vfxRadius*.6);p.position.x=Math.cos(a)*r;p.position.z=Math.sin(a)*r;p.position.y=kind==='fireflies'?(.25+p.vfxSeed*1.3)*size+Math.sin(p.age*2+p.vfxPhase)*.15:p.age/p.life*size*2.4;}
@@ -26,7 +28,7 @@ export function createParticleEffect(e,texture){
  if(style==='burst'){p.velocity.multiplyScalar(Math.max(0,1-dt*1.5));if(kind==='blast_ice'||kind==='blast_dust')p.velocity.y-=dt*size*.6}
  if(kind==='smoke')p.velocity.x=Math.sin(p.age+p.vfxPhase)*.12*size;
  },toJSON(){return{type:this.type}},clone(){return this}};
- const system=new ParticleSystem({duration:burst?.2:2,looping:!burst,worldSpace:false,shape:emitter(style),startLife:new IntervalValue(...life),startSpeed:new IntervalValue(velocity[0]*size,velocity[1]*size),startSize:new IntervalValue(width[0]*size,width[1]*size),startRotation:new ConstantValue(0),startColor:new ConstantColor(new T.Vector4(1,1,1,1)),emissionOverTime:new ConstantValue(burst?0:rate*density),emissionBursts:burst?[{time:0,count:new ConstantValue(Math.max(1,Math.round(burst*density))),probability:1}]:[],material,behaviors:[new SizeOverLife(new PiecewiseBezier([[new Bezier(...grow),0]])),new ColorOverLife(new Gradient(colors,[[0,0],[alpha,.13],[alpha*.8,.65],[0,1]])),motion]});systems.push(system);group.add(system.emitter);batch.addSystem(system);
+ const system=new ParticleSystem({duration:burst?.2:2,looping:!burst,worldSpace:false,shape:emitter(style),startLife:new IntervalValue(...life),startSpeed:new IntervalValue(velocity[0]*size,velocity[1]*size),startSize:new IntervalValue(width[0]*size,width[1]*size),startRotation:new ConstantValue(0),startColor:new ConstantColor(new T.Vector4(1,1,1,1)),emissionOverTime:new ConstantValue(burst?0:rate*density),emissionBursts:burst?[{time:0,count:new ConstantValue(Math.max(1,Math.round(burst*density))),probability:1}]:[],material,behaviors:[new SizeOverLife(new PiecewiseBezier([[new Bezier(...grow),0]])),new ColorOverLife(new Gradient(colors,[[0,0],[alpha,.13],[alpha*.8,.65],[0,1]])),motion]});systems.push(system);group.add(system.emitter);if(shared)shared.addSystem(system);else batch.addSystem(system);
  }
  switch(kind){
  case 'blast_blast':
@@ -69,6 +71,13 @@ export function createParticleEffect(e,texture){
  case 'beam':layer({style:'pillar',tex:'streak',rate:18,life:[.8,1.3],width:[.12,.25],velocity:[1.5,2.5],stretch:16,alpha:.18});layer({style:'pillar',tex:'spark',rate:12,life:[1,2],width:[.03,.06],velocity:[.7,1.3],alpha:.85});break;
  case 'lightning':layer({style:'spray',tex:'spark',rate:12,life:[.25,.6],width:[.025,.06],velocity:[.8,1.5],alpha:.75});break;
  }
- const lightning=kind==='lightning'?createLightning({color:e.color,size,height:size*3.5}):null;if(lightning)group.add(lightning.group);
- let previous=null,disposed=false;return{group,systems,batch,update(time,camera,opacity=1){if(disposed)return;let dt=previous===null?1/30:Math.min(.05,Math.max(0,time-previous));previous=time;clock+=dt*speed;attenuation=opacity;group.updateWorldMatrix(true,true);let root=group;while(root.parent)root=root.parent;if(root.isScene)batch.update(dt*speed);lightning?.update(clock,opacity);},dispose(){if(disposed)return;disposed=true;lightning?.dispose();for(const s of systems)s.dispose();for(const m of materials)m.dispose();batch.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});group.clear();}};
+ // Additional authored accent layers are reserved for high quality. The
+ // base layer always remains recognizable at minimum quality.
+ if(profile.layers>=4){
+  if(kind==='fire'||kind==='blast_fire'||kind==='blast_blast')layer({style:kind==='fire'?'rise':'burst',tex:'spark',rate:12,burst:kind==='fire'?0:20,life:[.25,.75],width:[.012,.045],velocity:[1.2,2.4],stretch:4,alpha:.75,colors:[[white,0],[colored,.35],[new T.Vector3(.6,.04,.01),1]]});
+  if(kind==='mist'||kind==='smoke'||kind==='poison')layer({style:'cloud',tex:'cloud',rate:8,life:[2.8,4.2],width:[.28,.6],velocity:[.04,.12],additive:false,alpha:.11,grow:[.3,.8,1.3,1.8]});
+  if(kind==='magic'||kind==='heal'||kind==='vortex')layer({style:'orbit',tex:'rune',rate:9,life:[.7,1.6],width:[.10,.22],velocity:[0,0],swirl:true,alpha:.4});
+ }
+ const lightning=kind==='lightning'?createLightning({color:e.color,size,height:size*3.5,quality:e.quality}):null;if(lightning)group.add(lightning.group);
+ let previous=null,disposed=false;return{group,systems,batch,update(time,camera,opacity=1){if(disposed)return;let dt=previous===null?1/30:Math.min(.05,Math.max(0,time-previous));previous=time;clock+=dt*speed;attenuation=opacity;group.updateWorldMatrix(true,true);let root=group;while(root.parent)root=root.parent;if(root.isScene){if(shared)shared.update(systems,dt*speed);else batch.update(dt*speed);}lightning?.update(clock,opacity);},dispose(){if(disposed)return;disposed=true;lightning?.dispose();for(const s of systems)s.dispose();for(const m of materials)m.dispose();if(!shared)batch.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});group.clear();}};
 }

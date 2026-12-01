@@ -52,15 +52,16 @@ export function uploadLiveAttribute(attribute,count){
  if(!attribute||count<=0)return;
  attribute.clearUpdateRanges();attribute.addUpdateRange(0,count*attribute.itemSize);attribute.needsUpdate=true;
 }
-export function impactQuality(config,quality,count=1,coverage=0){
- const wanted=config.visualQuality==='high'?'high':quality;
+export function impactQuality(config,quality,count=1,coverage=0,honorOverride=true){
+ if(quality==='minimal')return 'minimal';
+ const wanted=honorOverride&&config.visualQuality==='high'&&quality!=='ultra'?'high':quality;
  if(count>8)return 'minimal';
  if(count>=3||coverage>=.65)return 'low';
- if((count===2||coverage>=.45)&&wanted==='high')return 'balanced';
- return ['low','balanced','high'].includes(wanted)?wanted:'balanced';
+ if((count===2||coverage>=.45)&&['high','ultra'].includes(wanted))return 'balanced';
+ return ['low','balanced','high','ultra'].includes(wanted)?wanted:'balanced';
 }
 export const MAX_IMPACT_BURSTS=2;
-const BUDGET={minimal:[2,1,3],low:[8,4,10],balanced:[14,7,20],high:[20,10,30]};
+const BUDGET={minimal:[2,1,3],low:[8,4,10],balanced:[14,7,20],high:[20,10,30],ultra:[28,14,42]};
 function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296};return Array.from({length:n},()=>({a:random()*Math.PI*2,r:.35+random()*.65,up:random(),size:.55+random()*.65,spin:random()*6.28,phase:random()}))}
 function runeGeometry(){const a=[];for(let i=0;i<64;i++){const p=i*Math.PI/32,q=(i+1)*Math.PI/32;for(const r of [.72,.95])a.push(Math.cos(p)*r,0,Math.sin(p)*r,Math.cos(q)*r,0,Math.sin(q)*r)}for(let i=0;i<12;i++){const p=i*Math.PI/6,c=Math.cos(p),s=Math.sin(p),point=(r,o)=>[c*r-s*o,0,s*r+c*o];for(const [x,y]of [[point(.77,-.04),point(.89,0)],[point(.89,0),point(.77,.04)],[point(.77,.04),point(.77,-.04)]])a.push(...x,...y)}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3));return g}
 
@@ -124,8 +125,8 @@ export function createThrowVisuals(factory){
   e.pillar=['arcane','holy'].includes(p.config.id)?add(sprite(p.config.color,texture('halo'),true)):null;
   e.flash.name='Impact flash';e.wave.name='Shockwave';e.smoke.name='Residual smoke';e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';if(e.pillar)e.pillar.name='Arcane column';
   e.runes=['arcane','holy','void'].includes(p.config.id)?[0,1].map(()=>add(new T.LineSegments(runeGeo,new T.LineBasicMaterial({color:p.config.color,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})))):[];
-  e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:p.config.radius*(p.config.visualScale??1.25)*1.6,height:p.config.radius*(p.config.visualScale??1.25)*2.4}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
-  e.lens=['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
+  e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:p.config.radius*(p.config.visualScale??1.25)*1.6,height:p.config.radius*(p.config.visualScale??1.25)*2.4,quality}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
+  e.lens=quality!=='minimal'&&['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
   for(const o of [e.flash,e.wave,e.wave2,e.smoke,e.fire,e.shards,e.pillar,...e.runes])if(o)o.visible=false;
  }
@@ -155,21 +156,21 @@ export function createThrowVisuals(factory){
    dummy.position.set(Math.cos(a)*spread,y,Math.sin(a)*spread);dummy.rotation.set(s.spin+age*4,a+age*3,s.phase*6+age*2);dummy.scale.set(size,size*(kind==='ice'?5.5:kind==='storm'?3:1.35),size);dummy.updateMatrix();e.shards.setMatrixAt(i,dummy.matrix);
   }uploadLiveAttribute(e.shards.instanceMatrix,e.shards.count);
  }
- function update(list,time,camera,quality){
+ function update(list,time,camera,quality,adaptive=false){
   flightCount=0;if(!list.length&&!entries.size)return false;
   list=list.filter(p=>p.phase==='flight'||(p.config.strength??1)>0&&Number.isFinite(p.age)&&p.age<(p.config.duration??IMPACT_MS/1000));
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
   for(const p of list){bounds.center.set(p.position.x,p.position.z,p.position.y);bounds.radius=Math.max(p.config.radius*(p.config.visualScale??1.25)*4+2,p.phase==='flight'?(p.config.trailLength??5)+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
   flightCount=visible.filter(p=>p.phase==='flight').length;visible.sort((a,b)=>distances.get(a)-distances.get(b));
-  const detailLimit=quality==='low'?16:quality==='high'?32:24,fallback=visible.slice(detailLimit);
+  const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit);
   if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
    for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=p.config.radius*(p.config.visualScale??1.25),fade=Math.max(.01,Math.sin(progress*Math.PI));dummy.position.set(p.position.x,p.position.z+(p.phase==='flight'?0:r*.35),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.setScalar(p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
   }else if(proxy){group.remove(proxy);proxy.count=0;if(proxy.instanceMatrix.count>256){proxy.dispose();proxy=null}}
   let burstSlots=Math.max(0,MAX_IMPACT_BURSTS-[...entries.values()].filter(e=>e.fx).length);
   for(const p of visible.slice(0,detailLimit)){
    const coverage=p.config.radius*(p.config.visualScale??1.25)/Math.max(.01,distances.get(p)),close=coverage>=.65;
-   active.add(p.id);let e=entries.get(p.id);if(!e){e=build(p,impactQuality(p.config,quality,visible.length,coverage));entries.set(p.id,e)}e.root.visible=true;
+   active.add(p.id);let e=entries.get(p.id);if(!e){e=build(p,impactQuality(p.config,quality,visible.length,coverage,!adaptive));entries.set(p.id,e)}e.root.visible=true;
    const at=p.position,r=p.config.radius*(p.config.visualScale??1.25),kind=p.config.id,life=p.config.duration??3,a=p.age*3/life;e.root.position.set(at.x,at.z,at.y);cameraLocal.copy(cameraWorld).sub(e.root.position);
    const strength=p.config.strength??1;
    if(p.phase==='flight'){
@@ -189,7 +190,7 @@ export function createThrowVisuals(factory){
    }
    prepareImpact(e,p);if(e.lens)e.lens.update(at,r,p.age,life,strength,camera);
    e.body.update(a,r,close);if(e.lens||kind==='shockwave')e.body.group.visible=false;
-   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&kind!=='shockwave'&&e.quality!=='minimal'&&burstSlots>0&&!close){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:e.quality==='high'?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
+   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&kind!=='shockwave'&&e.quality!=='minimal'&&burstSlots>0&&!close){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    e.flash.visible=!e.lens&&kind!=='dust'&&kind!=='shockwave'&&a<.42;e.flash.material.opacity=(1-smooth(0,.25,a))*.42;billboard(e.flash,r*(.65+1.1*smooth(0,.15,a)));
    e.wave.visible=!e.lens&&a<.8;e.wave.material.opacity=(1-smooth(.06,.8,a))*.55;e.wave.scale.setScalar(r*(kind==='void'?3-2.7*smooth(0,.7,a):.3+2.7*smooth(0,.7,a)));e.wave.position.y=.055;
    e.wave2.visible=!close&&!e.lens&&kind!=='dust'&&a<.48;e.wave2.material.opacity=(1-smooth(0,.48,a))*.16;billboard(e.wave2,r*(.2+2.3*smooth(0,.44,a)));

@@ -20,7 +20,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const executablePath=process.env.BRUME_CHROMIUM||execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim();
   browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--disable-background-timer-throttling','--disable-renderer-backgrounding']});
   const page=await browser.newPage({viewport:{width:960,height:680}}),errors=[];
-  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'&&/Shader Error|VALIDATE_STATUS|shader compilation/i.test(m.text()))errors.push(m.text());});
   const link=new URL(inviteURL(baseURL,inv.token));link.searchParams.set('walkDiagnostics','1');
   await page.goto(link.href);
   await page.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});
@@ -36,6 +36,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.mouse.move(480,100);await page.mouse.down({button:'right'});await page.mouse.move(480,290,{steps:2});await page.mouse.up({button:'right'});
   await page.waitForFunction(()=>Math.abs(Number(document.body.dataset.guestTilt))<.08);
   console.log('PASS: actual first-person mist and aura pixels persist at steep upward pitch',straight,up);
+  // Exercise the new GLSL seal with an actual WebGL player and verify the
+  // personal quality choice reaches the renderer without changing the map.
+  hero.aura={enabled:true,kind:'runes',color:'#65dfff',radius:1.2,intensity:.8,speed:1};
+  const setQuality=quality=>page.evaluate(q=>{const el=document.querySelector('#guestEffects');el.value=q;el.dispatchEvent(new Event('change'));},quality);
+  await setQuality('ultra');await page.waitForFunction(()=>document.body.dataset.guestVfxQuality==='ultra'&&Number(document.body.dataset.guestVfxParticles)>0);
+  await setQuality('minimal');await page.waitForFunction(()=>document.body.dataset.guestVfxQuality==='minimal'&&Number(document.body.dataset.guestVfxParticles)>0&&Number(document.body.dataset.guestVfxParticles)<=165);
+  await setQuality('balanced');await page.waitForFunction(()=>document.body.dataset.guestVfxQuality==='balanced');
+  console.log('PASS: personal VFX quality switches, procedural textures and WebGL aura shader.');
   const q=createThrowQueue(),terminal=[];
   assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
   const effects=q.advance(map,true,100,()=>{},{onFlightEnd:e=>terminal.push(e)});
