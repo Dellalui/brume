@@ -449,4 +449,4 @@ export function renderableImpacts(opts){
  const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));
  return [...construction,...blocks,...live];
 }
-export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,impactDelay:2,...p.settings}));
+export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,impactDelay:0,...p.settings}));
