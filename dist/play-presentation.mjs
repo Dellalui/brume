@@ -42,8 +42,8 @@ const point=p=>({x:p.x,y:p.y,z:p.z});
 export function packLiveImpacts(input){
  if(!Array.isArray(input))return [];
  return input.slice(0,64).flatMap(e=>{
-  if(!e||typeof e.id!=='string'||e.id.length>120||!validPoint(e.position)||!['flight','impact'].includes(e.phase)||!e.config||e.secret||e.visible===false)return [];
-  const c=e.config,config={id:typeof c.id==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.id)?c.id:'blast',color:color(c.color),flightColor:color(c.flightColor,color(c.color)),radius:num(c.radius,1,.05,480),visualScale:num(c.visualScale,1,.05,8),widthScale:num(c.widthScale,1,.1,8),heightScale:num(c.heightScale,1,.1,8),lift:num(c.lift,0,0,32),flightSize:num(c.flightSize,1,.05,5),trailLength:num(c.trailLength,5,0,30),strength:num(c.strength,1,0,5),duration:num(c.duration,3,.016,3600),shape:typeof c.shape==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.shape)?c.shape:'sphere',flightStyle:['orb','ribbon','beads','bare'].includes(c.flightStyle)?c.flightStyle:'orb',visualQuality:c.visualQuality==='high'?'high':'auto'};
+  if(!e||typeof e.id!=='string'||e.id.length>120||!validPoint(e.position)||!['flight','impact','charge'].includes(e.phase)||!e.config||e.secret||e.visible===false)return [];
+  const c=e.config,config={id:typeof c.id==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.id)?c.id:'blast',color:color(c.color),flightColor:color(c.flightColor,color(c.color)),radius:num(c.radius,1,.05,480),visualScale:num(c.visualScale,1,.05,8),widthScale:num(c.widthScale,1,.1,8),heightScale:num(c.heightScale,1,.1,8),lift:num(c.lift,0,0,32),flightSize:num(c.flightSize,1,.05,5),trailLength:num(c.trailLength,5,0,30),strength:num(c.strength,1,0,5),duration:num(c.duration,3,.016,3600),...(c.id==='debris'?{debrisCount:Math.round(num(c.debrisCount,1,1,96))}:{}),shape:typeof c.shape==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.shape)?c.shape:'sphere',flightStyle:['orb','ribbon','beads','bare'].includes(c.flightStyle)?c.flightStyle:'orb',visualQuality:c.visualQuality==='high'?'high':'auto'};
   return [{id:e.id,position:point(e.position),tail:validPoint(e.tail)?point(e.tail):point(e.position),phase:e.phase,level:level(e.level),age:num(e.age,0,0,3600),...(e.phase==='flight'?{flightFinished:e.flightFinished===true,flightSample:Number.isSafeInteger(e.flightSample)?clamp(e.flightSample,0,1e9):0}:{}),config}];
  });
 }
@@ -57,7 +57,7 @@ export function packLiveEffects(input,sourceNow,receivedNow){
  });
 }
 export function ageLiveImpacts(input,elapsed){
- return input.flatMap(e=>{const age=e.age+Math.max(0,elapsed)/1000;return (e.phase==='impact'?age>=e.config.duration:age*1000>=(e.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS))?[]:[{...e,age}];});
+ return input.flatMap(e=>{const age=e.age+Math.max(0,elapsed)/1000;return (e.phase!=='flight'?age>=e.config.duration:age*1000>=(e.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS))?[]:[{...e,age}];});
 }
 // Keep completed impacts, plus the final confirmed projectile segment,
 // across HTTP snapshots. Never extend the life of a repeated sample.
@@ -65,18 +65,18 @@ export function createLiveImpactFeed(){
  const entries=new Map();
  function snapshot(now){
   const out=[];for(const [id,e]of entries){const age=Math.max(0,(now-e.started)/1000);
-   if(e.event.phase==='impact'?age>=e.event.config.duration:age*1000>=(e.event.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS)){entries.delete(id);continue;}
+   if(e.event.phase!=='flight'?age>=e.event.config.duration:age*1000>=(e.event.flightFinished?PLAY_FLIGHT_TERMINAL_MS:PLAY_FLIGHT_LINGER_MS)){entries.delete(id);continue;}
    out.push({...e.event,age});
   }return out;
  }
  return {clear(){entries.clear();},update(input,now){
   snapshot(now);const seen=new Set();
   for(const raw of packLiveImpacts(input)){seen.add(raw.id);const old=entries.get(raw.id);const event=raw.phase==='impact'?{...raw,config:{...raw.config,duration:Math.max(.25,raw.config.duration)}}:raw;
-   const same=old?.event.phase===event.phase&&(event.phase==='impact'||old.event.flightSample===event.flightSample&&old.event.flightFinished===event.flightFinished);
+   const same=old?.event.phase===event.phase&&(event.phase!=='flight'||old.event.flightSample===event.flightSample&&old.event.flightFinished===event.flightFinished);
    const started=same?Math.min(old.started,now-event.age*1000):now-event.age*1000;
    entries.set(event.id,{event,at:now,started});
   }
-  for(const [id,e]of entries)if(e.event.phase==='flight'&&!e.event.flightFinished&&!seen.has(id))entries.delete(id);
+  for(const [id,e]of entries)if((e.event.phase==='charge'||e.event.phase==='flight'&&!e.event.flightFinished)&&!seen.has(id))entries.delete(id);
   while(entries.size>64)entries.delete(entries.keys().next().value);
   return snapshot(now);
  },snapshot};
@@ -98,7 +98,7 @@ export function visibleLiveEffects(map,actor,room,now,walls){
  const effects=(room.effectsVisible===false?[]:room.effects||[]).filter(e=>(e.endsAt===null||e.endsAt>now)&&visible({x:e.x,y:e.y,z:W.elevation({x:e.x-.5,y:e.y-.5,w:1,d:1,level:e.level},map)+.1},e.level));
  const active=room.impactFeed?room.impactFeed.snapshot(now):ageLiveImpacts(room.impacts||[],now-(room.impactAt??now));
  const impacts=active.flatMap(e=>{
-  if(e.phase==='impact'){const p=exposed(e.position,e.level);return p?[{...e,position:p,tail:p}]:[];}
+  if(e.phase!=='flight'){const p=exposed(e.position,e.level);return p?[{...e,position:p,tail:p}]:[];}
   // Only release a contiguous visible portion of the already travelled path.
   // Never transmit the planned target or an unseen part of the trail.
   if(e.level!==actorLevel)return [];

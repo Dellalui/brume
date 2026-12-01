@@ -43,7 +43,7 @@ const PROFILE={
  ice:{cloud:'#c5e8ff',smoke:.65,shards:'#9cddff',flash:'#c8f3ff'},
  storm:{cloud:'#a3bbd9',smoke:0,shards:'#c8e9ff',flash:'#e0f4ff'},
  arcane:{cloud:'#724398',smoke:0,shards:'#d88dff',flash:'#eed1ff'},
- toxic:{cloud:'#76913d',smoke:1.1,shards:null,flash:'#dfff8d'},
+ toxic:{cloud:'#76913d',smoke:.65,shards:null,flash:'#dfff8d'},
  holy:{cloud:'#d0b481',smoke:0,shards:'#ffe5a1',flash:'#fff5d4'},
  void:{cloud:'#342449',smoke:.6,shards:'#a88cdb',flash:'#c6a4ff'},
  dust:{cloud:'#ad9273',smoke:1.2,shards:'#947b60',flash:'#ddc9a9'},
@@ -69,7 +69,7 @@ function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+
 // Analytic motion, fixed-size instance buffers and one-shot Quarks accents.
 // The impact effects never change world state or add dynamic shadow maps.
 export function createThrowVisuals(factory){
- const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),tex={};let bodies=null;const impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,flightCount=0;
+ const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,flightCount=0;
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // Generate shared assets outside the first impact's frame where idle time is available.
  let warmRequest=typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(()=>{warmRequest=null;for(const kind of ['halo','ring','fire','smoke'])texture(kind);factory.warmBurstTextures?.();bodies??=createSpellBodies();}):null;
@@ -103,6 +103,15 @@ export function createThrowVisuals(factory){
   const e={root,profile,quality,materials,fx:null,fxStarted:false,smokeSeeds:[],fireSeeds:[],shardSeeds:[]};group.add(root);return e;
  }
  function attach(e,o){e.root.add(o);e.materials.add(o.material);return o}
+ function prepareCharge(e,p,radius){
+  if(!e.chargeRing){e.chargeRing=attach(e,sprite('#ffc66c',texture('ring'),true));e.chargeRing.name='Zone de charge';e.chargeRing.rotation.x=-Math.PI/2;e.chargeRing.position.y=.12;e.chargeCore=attach(e,sprite('#ffe1a0',texture('halo'),true));e.chargeCore.name='Charge lumineuse';}
+  const t=clamp(p.age/p.config.duration),pulse=.5+.5*Math.sin(p.age*(5+8*t));e.chargeRing.scale.set(radius*2.35,radius*2.35,1);e.chargeRing.material.opacity=.35+.55*pulse;e.chargeCore.position.y=.25;billboard(e.chargeCore,Math.min(4,.65+radius*.12)*(.6+.4*pulse));e.chargeCore.material.opacity=.4+.45*t;
+ }
+ function debris(e,p,radius){
+  if(!e.shards){const n=Math.min(p.config.debrisCount||1,{minimal:10,low:20,balanced:36,high:52,ultra:64}[e.quality]||36);e.shards=attach(e,batch(n,debrisGeo,basic(p.config.color)));e.shards.name='Débris de blocs';e.shardSeeds=seeds(n,[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11));}
+  let count=0;for(const s of e.shardSeeds){const t=p.age-.32*s.r;if(t<0||t>1.45)continue;const spread=radius*(.12*s.r+(1-Math.exp(-t*3))*.82*s.r),h=Math.max(.02,Math.min(9,radius*.32+1.1)*(s.up*2*t-1.1*t*t)+.06),size=Math.min(.65,Math.max(.12,radius*.035))*s.size*(1-.45*t/1.45);dummy.position.set(Math.cos(s.a)*spread,h,Math.sin(s.a)*spread);dummy.rotation.set(s.spin+t*5,s.a+t*3,s.phase*6+t*4);dummy.scale.set(size,size*.85,size*1.1);dummy.updateMatrix();e.shards.setMatrixAt(count++,dummy.matrix);}
+  e.shards.count=count;e.shards.visible=count>0;e.shards.material.opacity=1-smooth(1.05,1.65,p.age);uploadLiveAttribute(e.shards.instanceMatrix,count);
+ }
  function prepareFlight(e,p){
   if(e.core)return;
   const color=p.config.flightColor||p.config.color,style=p.config.flightStyle||'orb';
@@ -141,7 +150,7 @@ export function createThrowVisuals(factory){
  function billboard(o,size){o.quaternion.copy(cameraQ);o.scale.set(size,size,1)}
  function billows(mesh,list,order,age,radius,style,kind){
   if(!mesh)return;const fire=style==='fire',life=fire?(kind==='fire'?1.4:.95):3,age01=clamp(age/life),opacity=fire?1-smooth(.48,1,age01):.8*smooth(0,.14,age01)*(1-smooth(.57,1,age01));
-  mesh.visible=age<life&&opacity>.005;if(!mesh.visible)return;mesh.material.opacity=fire?opacity*.82:opacity*(kind==='dust'?.95:.8);
+  mesh.visible=age<life&&opacity>.005;if(!mesh.visible)return;mesh.material.opacity=fire?opacity*.82:opacity*(kind==='dust'?.95:kind==='toxic'?.48:.8);
   const t=1-Math.exp(-age*(fire?4.8:1.8));
   for(let i=0;i<list.length;i++){
    const b=order[i],s=list[b.i],spread=radius*s.r*(kind==='void'?1.1-.85*t:t)*(fire?.46:kind==='dust'?1.25:kind==='toxic'?1.0:.68),up=radius*(fire?.12+s.up*.45:kind==='dust'?.04+s.up*.12:kind==='toxic'?.07+s.up*.17+age*.045:.12+s.up*.55+age*.20),size=radius*s.size*(fire?.22+.51*t:.40+.75*age01);
@@ -166,7 +175,7 @@ export function createThrowVisuals(factory){
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
   for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=p.phase==='flight'?Math.max(6,(p.config.trailLength??5)+3):vfxVisualRadius(p.config)*(p.config.id==='nuclear'?4.5:4)+2;if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
-  flightCount=visible.filter(p=>p.phase==='flight').length;visible.sort((a,b)=>Number(b.phase==='impact'&&b.config.id==='nuclear')-Number(a.phase==='impact'&&a.config.id==='nuclear')||distances.get(a)-distances.get(b));
+  flightCount=visible.filter(p=>p.phase==='flight').length;visible.sort((a,b)=>Number(b.phase==='charge'||b.config.id==='nuclear')-Number(a.phase==='charge'||a.config.id==='nuclear')||distances.get(a)-distances.get(b));
   const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit);
   if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
    for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=impactVisualRadius(p.config),fade=Math.max(.01,Math.sin(progress*Math.PI));const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config),s=p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65;dummy.position.set(p.position.x,p.position.z+d.lift+(p.phase==='flight'?0:r*.35*d.heightScale),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
@@ -177,6 +186,8 @@ export function createThrowVisuals(factory){
    active.add(p.id);let e=entries.get(p.id);if(!e){e=build(p,impactQuality(p.config,quality,visible.length,coverage,!adaptive));entries.set(p.id,e)}e.root.visible=true;
    const at=p.position,r=p.phase==='flight'?Math.min(12,impactVisualRadius(p.config)):impactVisualRadius(p.config),kind=p.config.id,life=p.config.duration??3,a=p.age*3/life;const dims=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);e.root.position.set(at.x,at.z+dims.lift,at.y);e.root.scale.set(dims.widthScale,dims.heightScale,dims.widthScale);cameraLocal.copy(cameraWorld).sub(e.root.position).divide(e.root.scale);
    const strength=p.config.strength??1;
+   if(p.phase==='charge'){prepareCharge(e,p,r);continue;}
+   if(kind==='debris'){debris(e,p,r);continue;}
    if(p.phase==='flight'){
     prepareFlight(e,p);const size=p.config.flightSize??1,style=p.config.flightStyle||'orb';e.core.visible=e.halo.visible=true;e.core.scale.setScalar((.085+r*.035)*size);billboard(e.halo,(.5+r*.19)*size);
     if(e.trail){
@@ -206,5 +217,5 @@ export function createThrowVisuals(factory){
   for(const [id,e]of entries)if(!active.has(id))remove(id,e);
   return list.length>0;
  }
- return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();bodies?.dispose()}};
+ return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();debrisGeo.dispose();bodies?.dispose()}};
 }

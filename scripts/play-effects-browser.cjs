@@ -52,12 +52,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    try{for(const kind of ['blast','fire','ice','storm','arcane','toxic','holy','void','dust','distortion','blackhole','shockwave','nuclear']){const spell=pack.create(kind,'balanced','sphere','#ffb46a');scene.add(spell.group);for(const age of kind==='nuclear'?[.38,1.1,2.35]:[.38]){spell.update(age,1.2);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,160,160,pixels);let visible=0,hash=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>24)visible++;hash=Math.imul(hash^pixels[i],16777619)^pixels[i+1];}results.push({kind,age,visible,hash});}scene.remove(spell.group);spell.dispose();}}finally{gpu.setRenderTarget(null);target.dispose();pack.dispose();gpu.dispose();}return results;
   });
   assert(signatures.every(s=>s.visible>20),JSON.stringify(signatures));assert.equal(new Set(signatures.filter(s=>s.age===.38).map(s=>s.hash)).size,13,'all thirteen families have distinct rendered silhouettes at identical tint');assert.equal(new Set(signatures.filter(s=>s.kind==='nuclear').map(s=>s.hash)).size,3,'mushroom cloud evolves over its visible lifetime');console.log('PASS: thirteen different spell signatures and nuclear animation stages rendered on real WebGL',signatures);
+  // Render the dense poison from outside and from inside a single volume.
+  const cloudPixels=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');const gpu=new T.WebGLRenderer({antialias:false,alpha:true}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.05,30),pack=createSpellBodies(),buf=new Uint8Array(128*128*4);
+   gpu.setSize(128,128);gpu.setClearColor(0,0);const cloud=pack.create('toxic','balanced','sphere','#a5e557');scene.add(cloud.group);cloud.update(.8,2);const core=cloud.group.getObjectByName('Noyau turbulent 3D'),m=new T.Matrix4();core.getMatrixAt(0,m);const center=new T.Vector3().setFromMatrixPosition(m);core.count=1;
+   const samples=[];try{for(const inside of [false,true]){camera.position.copy(center).add(new T.Vector3(0,0,inside?0:5));camera.lookAt(center.clone().add(new T.Vector3(0,0,-1)));gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,buf);let alpha=0,n=0;for(let y=52;y<76;y++)for(let x=52;x<76;x++){alpha+=buf[(y*128+x)*4+3];n++;}samples.push({inside,centerAlpha:alpha/n});}}finally{gpu.setRenderTarget(null);cloud.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
+  });
+  assert(cloudPixels.every(s=>s.centerAlpha>65),JSON.stringify(cloudPixels));console.log('PASS: poison interior has visible density outside and inside the volume',cloudPixels);
   const q=createThrowQueue(),terminal=[];
-  assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
-  const effects=q.advance(map,true,100,()=>{},{onFlightEnd:e=>terminal.push(e)});
-  assert.equal(effects[0].phase,'impact');assert.equal(terminal.length,1);
+  assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,impactDelay:5,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
+  let detonations=0;const warning=q.advance(map,true,100,()=>detonations++,{onFlightEnd:e=>terminal.push(e)});
+  assert.equal(warning[0].phase,'charge');assert.equal(detonations,0);assert.equal(terminal.length,1);
   clearInterval(timer);timer=null;await flight;
-  await sync(false,[...effects,...terminal].map(e=>({...e,level:0})));
+  await sync(false,[...warning,...terminal].map(e=>({...e,level:0})));await page.waitForFunction(()=>Number(document.body.dataset.guestCharges)>0&&Number(document.body.dataset.guestRenderedCharges)>0,{}, {timeout:5000});assert.equal(detonations,0);
+  const effects=q.advance(map,true,5100,()=>detonations++);assert.equal(detonations,1);assert.equal(effects[0].phase,'impact');await sync(false,effects.map(e=>({...e,level:0})));await page.waitForFunction(()=>Number(document.body.dataset.guestCharges)===0&&Number(document.body.dataset.guestRenderedCharges)===0,{}, {timeout:5000});
   await sync(); // No later snapshot contains the impact; server keeps the animation alive.
   await page.waitForFunction(()=>Number(document.body.dataset.guestImpacts)>0&&Number(document.body.dataset.guestRenderedImpacts)>0,{}, {timeout:7000});
   try{await page.waitForFunction(()=>Number(document.body.dataset.guestFlightFrames)>0,{}, {timeout:7000});}catch(e){console.error('Guest flight diagnostics',await page.evaluate(()=>({...document.body.dataset})),errors);throw e;}

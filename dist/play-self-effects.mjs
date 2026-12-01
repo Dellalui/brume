@@ -16,7 +16,7 @@ export function selfEffects(actor,map){
 export function nearbyImpactTint(actor,map,impacts){
  if(!actor||!map||map.camera?.mode!=='first')return null;
  const p=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor);let strongest=null;
- for(const e of impacts||[]){if(e.phase!=='impact'||(e.level??0)!==W.levelOf(actor)||e.age>.65)continue;
+ for(const e of impacts||[]){if(e.phase!=='impact'||e.config?.id==='debris'||(e.level??0)!==W.levelOf(actor)||e.age>.65)continue;
   const radius=Math.max(1,vfxVisualRadius(e.config)),d=Math.hypot(e.position.x-p.x,e.position.y-p.y,e.position.z-z);
   const alpha=.55*Math.max(0,1-d/(radius+1.5))*Math.max(0,1-e.age/.65)*Math.min(1,e.config?.strength??1);
   if(alpha>.025&&(!strongest||alpha>strongest.alpha))strongest={alpha,color:color(e.config?.color,'#ffb05b')};

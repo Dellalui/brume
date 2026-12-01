@@ -45,7 +45,7 @@ assert(count(bigPlan)>512&&count(bigPlan)<=impactRemovalLimit(18));assert(!bigPl
 applyImpact(guarded,bigPlan,W);assert.equal(W.blockAt(guarded,33,32,0),'stone');assert.equal(W.groundAt(guarded,33,32),0);
 
 const q=createThrowQueue();let hit=null;
-assert(q.launch(map,true,{x:10,y:10,z:2},{x:12,y:12,z:2},{preset:'nuclear',damageStrength:7,visualScale:8,destroy:false},W,0));
+assert(q.launch(map,true,{x:10,y:10,z:2},{x:12,y:12,z:2},{preset:'nuclear',damageStrength:7,visualScale:8,destroy:false,impactDelay:0},W,0));
 const events=q.advance(map,true,1000,(_p,item)=>hit=item);assert.equal(hit.damageStrength,7);assert.equal(hit.power,18);assert.equal(hit.destroy,false);
 assert.equal(events[0].config.id,'nuclear');
 const received=packLiveImpacts(events);assert.equal(received[0].config.visualScale,8);assert.equal(received[0].config.radius,18);assert(!('damageStrength' in received[0].config));
