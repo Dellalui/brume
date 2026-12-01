@@ -61,6 +61,9 @@ export function impactQuality(config,quality,count=1,coverage=0,honorOverride=tr
  if(quality==='minimal')return 'minimal';
  const wanted=honorOverride&&config.visualQuality==='high'&&quality!=='ultra'?'high':quality;
  if(count>8)return 'minimal';
+ // A single continuous nuclear volume uses its own bounded near-camera
+ // step budget. Do not remove its fine smoke octave just for filling the view.
+ if(config.id==='nuclear'&&count<3&&coverage>=.45&&['balanced','high','ultra'].includes(wanted))return 'balanced';
  if(count>=3||coverage>=.65)return 'low';
  if((count===2||coverage>=.45)&&['high','ultra'].includes(wanted))return 'balanced';
  return ['low','balanced','high','ultra'].includes(wanted)?wanted:'balanced';
@@ -72,7 +75,7 @@ function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+
 // Analytic motion, fixed-size instance buffers and one-shot Quarks accents.
 // The impact effects never change world state or add dynamic shadow maps.
 export function createThrowVisuals(factory){
- const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const nuclearFronts=createNuclearFrontFactory(),impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,fallbackBolts=null,flightCount=0;const fallbackBoltMat=new T.MeshBasicMaterial({color:'#d6edff',transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending});
+ const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const optical=createOpticalEffects(),nuclearFronts=createNuclearFrontFactory(optical),impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,fallbackBolts=null,flightCount=0;const fallbackBoltMat=new T.MeshBasicMaterial({color:'#d6edff',transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending});
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // Generate shared assets outside the first impact's frame where idle time is available.
  let warmRequest=typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(()=>{warmRequest=null;for(const kind of ['halo','ring','fire','smoke'])texture(kind);factory.warmBurstTextures?.();bodies??=createSpellBodies();}):null;
@@ -90,7 +93,7 @@ export function createThrowVisuals(factory){
  // own additional live state and retain their original disposal path.
  function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.nuclearFront?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
  function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale,p.config.widthScale??1,p.config.heightScale??1,p.config.lift??0]);}
- function remove(id,e,retain=true){group.remove(e.root);entries.delete(id);
+ function remove(id,e,retain=true){e.nuclearFront?.hide();group.remove(e.root);entries.delete(id);
   if(retain&&e.body&&!e.lens&&!e.bolt&&e.poolKey){
    if(e.fx){e.root.remove(e.fx.group);e.fx.dispose();e.fx=null;}
    e.fxStarted=false;e.root.visible=false;impactPool.push(e);
@@ -212,7 +215,7 @@ export function createThrowVisuals(factory){
    }
    prepareImpact(e,p);if(e.lens)e.lens.update({...at,z:at.z+dims.lift},r,p.age,life,strength,camera,dims);
    e.body.update(a,r,close);
-   if(kind==='nuclear'){e.nuclearFront.update(p.age,p.config,strength);e.body.group.getObjectByName('Front de pression 3D').visible=false;e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
+   if(kind==='nuclear'){e.nuclearFront.update(p.age,p.config,strength,at);e.body.group.getObjectByName('Front de pression 3D').visible=false;e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
    if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&['blast','fire','ice','storm','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    e.flash.visible=!e.lens&&!['dust','toxic','shockwave','distortion','blackhole'].includes(kind)&&a<.42;e.flash.material.opacity=(1-smooth(0,.25,a))*.42;billboard(e.flash,r*(.65+1.1*smooth(0,.15,a)));
    if(!e.lens&&kind!=='shockwave'){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind);fragments(e,a,r,kind)}else{if(e.smoke)e.smoke.visible=false;if(e.shards)e.shards.visible=false;if(e.fire)e.fire.visible=false}

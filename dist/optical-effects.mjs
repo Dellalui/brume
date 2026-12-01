@@ -37,11 +37,52 @@ void main(){
  #include <colorspace_fragment>
 }`;
 const vertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+// The hemisphere is only a depth-tested refraction proxy. It emits no color:
+// a flat background remains flat, unlike a translucent force-field mesh.
+const pressureVertex=`
+ varying vec3 vLocal;varying vec3 vEye;varying vec3 vNormal;
+ void main(){vLocal=position;vec4 p=modelViewMatrix*vec4(position,1.);
+ vEye=isOrthographic?vec3(0.,0.,1.):-p.xyz;vNormal=normalMatrix*normal;
+ gl_Position=projectionMatrix*p;}`;
+export const pressureFragment=`
+ uniform sampler2D sceneColor;uniform vec2 resolution;uniform float elapsed;
+ uniform float opacity;uniform float inside;
+ varying vec3 vLocal;varying vec3 vEye;varying vec3 vNormal;
+ vec3 linearize(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
+ void main(){
+  // One interface per ray, including when the expanding front surrounds the camera.
+  if((inside>.5&&gl_FrontFacing)||(inside<.5&&!gl_FrontFacing))discard;
+  vec3 n=normalize(vNormal);float incidence=abs(dot(n,normalize(vEye)));
+  float edge=smoothstep(.015,.20,incidence)*smoothstep(0.,.09,vLocal.y);
+  float grazing=1.-smoothstep(.26,.92,incidence);
+  float wave=sin(dot(vLocal,vec3(6.,9.,5.))-elapsed*6.+sin(vLocal.x*9.+elapsed*2.));
+  vec2 flow=vec2(sin(dot(vLocal,vec3(4.,8.,3.))-elapsed*5.),
+                 cos(dot(vLocal,vec3(7.,3.,5.))+elapsed*4.));
+  float envelope=edge*(.36+.64*max(grazing,inside*.55));
+  float pixels=clamp(resolution.y*.011,2.5,13.);
+  vec2 delta=(n.xy*(.72+.28*wave)+flow*.23)*pixels*envelope*opacity/resolution;
+  vec2 uv=gl_FragCoord.xy/resolution,halfPixel=.5/resolution;
+  vec3 col=texture2D(sceneColor,clamp(uv+delta,halfPixel,1.-halfPixel)).rgb;
+  gl_FragColor=vec4(linearize(col),envelope*opacity);
+  #include <colorspace_fragment>
+ }`;
 export function createOpticalEffects(){
- const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),size=new T.Vector2(),entries=new Set(),frustum=new T.Frustum(),projection=new T.Matrix4();let target=null;
+ const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),pressureGeometry=new T.SphereGeometry(1,48,24,0,Math.PI*2,0,Math.PI/2),size=new T.Vector2(),entries=new Set(),frustum=new T.Frustum(),projection=new T.Matrix4();let target=null;
  function create(kind,color){const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},resolution:{value:size},elapsed:{value:0},opacity:{value:0},strength:{value:1},blackHole:{value:kind==='blackhole'?1:0},tint:{value:new T.Color(color||'#ffb97a')}},vertexShader:vertex,fragmentShader:lensFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide});
   const mesh=new T.Mesh(geometry,material);mesh.name=kind==='blackhole'?'Lentille gravitationnelle':'Distorsion du décor';mesh.visible=false;scene.add(mesh);entries.add(mesh);
   return {mesh,update(position,radius,age,duration,strength,camera,dimensions={widthScale:1,heightScale:1}){mesh.position.set(position.x,position.z+radius*(kind==='blackhole'?.64:.6)*dimensions.heightScale,position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.set(radius*1.7*dimensions.widthScale,radius*1.7*dimensions.heightScale,1);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.min(1,t*12,(1-t)*8);mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
+ }
+ function createPressureFront(){
+  const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},resolution:{value:size},elapsed:{value:0},opacity:{value:0},inside:{value:0}},vertexShader:pressureVertex,fragmentShader:pressureFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
+  const mesh=new T.Mesh(pressureGeometry,material),eye=new T.Vector3();mesh.name='Réfraction de pression';mesh.visible=false;mesh.castShadow=false;mesh.receiveShadow=false;scene.add(mesh);entries.add(mesh);
+  mesh.onBeforeRender=(_gpu,_scene,camera)=>{
+   camera.getWorldPosition(eye);eye.sub(mesh.position);
+   material.uniforms.inside.value=camera.isPerspectiveCamera&&eye.y>=0&&eye.lengthSq()<mesh.scale.x*mesh.scale.x?1:0;
+  };
+  return {mesh,update(position,radius,age,alpha){
+   mesh.position.set(position.x,position.z,position.y);mesh.scale.setScalar(Math.max(.001,radius));
+   material.uniforms.elapsed.value=age;material.uniforms.opacity.value=Math.max(0,Math.min(1,alpha));mesh.visible=material.uniforms.opacity.value>.001;
+  },hide(){mesh.visible=false;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose();}};
  }
  function releaseTarget(){target?.dispose();target=null}
  function render(gpu,world,camera,drawWorld=()=>gpu.render(world,camera)){
@@ -64,5 +105,5 @@ export function createOpticalEffects(){
    gpu.autoClear=false;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=false;gpu.render(scene,camera);
   }finally{gpu.autoClear=auto;if(gpu.info)gpu.info.autoReset=infoAuto;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=shadowAuto}
  }
- return{create,render,scene,dispose(){for(const m of entries)m.material.dispose();entries.clear();scene.clear();releaseTarget();geometry.dispose()}};
+ return{create,createPressureFront,render,scene,dispose(){for(const m of entries)m.material.dispose();entries.clear();scene.clear();releaseTarget();geometry.dispose();pressureGeometry.dispose()}};
 }
