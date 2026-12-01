@@ -51,16 +51,21 @@ assert.equal(events[0].config.id,'nuclear');
 const received=packLiveImpacts(events);assert.equal(received[0].config.visualScale,8);assert.equal(received[0].config.radius,18);assert(!('damageStrength' in received[0].config));
 assert.equal(received[0].config.duration,16);
 
-const pack=createSpellBodies(),matrix=new T.Matrix4();let last=0;
+const pack=createSpellBodies();let last=0;
 for(const quality of ['minimal','low','balanced','high','ultra']){
- const spell=pack.create('nuclear',quality,'sphere','#ffb76a');const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D'),buf=core.instanceMatrix;
- spell.update(0,12);core.getMatrixAt(0,matrix);const firstY=matrix.elements[13];assert(core.visible);
- assert(core.count>last&&core.count<=40);last=core.count;
- spell.update(.38,12);assert(ring.visible);assert(core.instanceMatrix.array.every(Number.isFinite));
- spell.update(1.5,12);core.getMatrixAt(0,matrix);assert(matrix.elements[13]>firstY+24,'the fireball rises into a tall mushroom cap');
- assert(!ring.visible,'pressure wave has already faded');assert(core.visible);const dust=spell.group.getObjectByName('Amas de fumée périphériques');assert(dust.visible&&dust.count>=8&&dust.count<=24);assert.equal(dust.material.uniforms.cloudRole.value,1);for(let n=0;n<dust.count;n++){dust.getMatrixAt(n,matrix);const axes=[Math.hypot(...matrix.elements.slice(0,3)),Math.hypot(...matrix.elements.slice(4,7)),Math.hypot(...matrix.elements.slice(8,11))];assert(Math.min(...axes)/Math.max(...axes)>.5,'peripheral cloud lobes are not flattened discs');}assert(!dust.castShadow);
- spell.update(2.5,12);assert(core.visible,'residual cloud persists');
- assert.equal(core.instanceMatrix,buf);assert.equal(core.castShadow,false);assert.equal(ring.castShadow,false);
+ const spell=pack.create('nuclear',quality,'sphere','#ffb76a');const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D'),u=core.material.uniforms,geometry=core.geometry;
+ spell.update(0,12);assert(core.visible);assert(!core.isInstancedMesh,'one continuous density field, not isolated balls');assert.equal(spell.group.children.length,2);
+ assert(u.steps.value>last&&u.steps.value<=44);last=u.steps.value;const firstHeight=u.capHeight.value;
+ spell.update(.38,12);assert(ring.visible);assert(u.formation.value>0);
+ spell.update(1.5,12);assert(u.capHeight.value>firstHeight+1.5,'the mushroom rises');assert(!ring.visible);assert(core.visible);
+ assert(u.boundsCenter.value.y-u.boundsSize.value.y*.5<0,'volume spans the impact plane');
+ assert(u.dustAmount.value>0&&u.dustRadius.value>u.capRadius.value,'connected low dust blanket spreads beyond crown');
+ assert(u.dustHeight.value<u.capHeight.value*.25);assert(u.flash.value===0&&u.heat.value<.1,'incandescence cools into smoke');
+ const detail=u.detail.value;spell.update(1.5,12,true);assert(u.steps.value>=18&&u.detail.value===detail,'close views retain turbulence detail');
+ const before=[...core.position.toArray(),...core.scale.toArray()];assert(before.every(Number.isFinite));
+ spell.update(.2,12);spell.update(1.5,12);assert.deepEqual([...core.position.toArray(),...core.scale.toArray()],before,'late/replayed frames remain deterministic');
+ assert.equal(core.geometry,geometry);assert(!core.castShadow&&!core.material.depthWrite);
+ spell.update(2.5,12);assert(core.visible,'residual cloud persists');assert.equal(u.heat.value,0);
  spell.update(3,12);assert(!core.visible);spell.dispose();
 }
 pack.dispose();

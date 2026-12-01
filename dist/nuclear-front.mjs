@@ -13,8 +13,12 @@ void main(){float a=atan(vLocal.z,vLocal.x);float ripple=.5+.5*sin(a*29.+sin(a*1
 float rim=pow(clamp(1.-abs(dot(normalize(vEye),normalize(vN))),0.,1.),2.5);
 float band=pow(.5+.5*sin(vLocal.y*62.-time*12.+a*7.),5.);
 float vertical=smoothstep(0.,.12,vUv.y)*(1.-smoothstep(.38,1.,vUv.y));
-float opacity=mix(alpha*(.045+rim*.65+band*.18),alpha*vertical*(.23+.62*ripple),dust);
-vec3 color=mix(mix(vec3(.58,.65,.69),vec3(.91,.82,.62),band),mix(vec3(.19,.13,.08),vec3(.50,.37,.24),ripple),dust);
+// Broad irregular sheets roll across the low front, without periodic round lobes.
+float roll=.5+.5*sin(a*7.+sin(a*13.-time*2.)*1.7+vLocal.y*4.-time*4.);
+float streak=.5+.5*sin(a*19.+vLocal.y*11.+sin(a*5.)*2.-time*3.);
+float density=smoothstep(.15,.83,roll*.67+streak*.33);
+float opacity=mix(alpha*(.045+rim*.65+band*.18),alpha*vertical*(.18+.48*density),dust);
+vec3 color=mix(mix(vec3(.58,.65,.69),vec3(.91,.82,.62),band),mix(vec3(.19,.13,.08),vec3(.50,.37,.24),density),dust);
 gl_FragColor=vec4(color,clamp(opacity,0.,.82));
 #include <colorspace_fragment>
 }`;

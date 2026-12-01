@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {vfxProfile} from './vfx-quality.mjs';
+import {createNuclearCloud} from './nuclear-cloud.mjs';
 
 // Each family has a distinct silhouette and time curve. Geometry and GPU
 // programs are shared; a spell owns only its instance matrices/uniforms.
@@ -27,7 +28,7 @@ const vertex=`
   #endif
   vec4 mv=modelViewMatrix*q;vEye=normalize(-mv.xyz);vNormal=normalize(normalMatrix*n);
   vCloudRay=vec3(0.,0.,-1.);vCloudEye=vec3(1e5);vCloudSeed=vec3(0.);
-  if(ringPass<.5&&(mode==5.||mode==12.)){
+  if(ringPass<.5&&mode==5.){
    mat3 worldBasis=mat3(modelViewMatrix);
    #ifdef USE_INSTANCING
     worldBasis=worldBasis*mat3(instanceMatrix);vCloudSeed=instanceMatrix[3].xyz*.037;
@@ -41,7 +42,7 @@ const fragment=`
  varying vec2 vUv;varying vec3 vNormal;varying vec3 vLocal;varying vec3 vEye;
  varying vec3 vCloudRay;varying vec3 vCloudEye;varying vec3 vCloudSeed;
  uniform vec3 hotColor;uniform vec3 highlightColor;
- uniform float elapsed;uniform float mode;uniform float ringPass;uniform float fade;uniform float detail;uniform float cloudRole;
+ uniform float elapsed;uniform float mode;uniform float ringPass;uniform float fade;uniform float detail;
  float band(float r,float at,float w){return 1.-smoothstep(w,w*2.,abs(r-at));}
  float rnd(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -62,7 +63,7 @@ const fragment=`
   }else{
    float facing=abs(dot(normalize(vNormal),normalize(vEye))),rim=pow(1.-facing,2.);
    float h=clamp(vUv.y,0.,1.);vec3 p=vLocal*5.+vec3(elapsed*.6,-elapsed*3.,elapsed*.9);
-   if(mode==12.||mode==5.){
+   if(mode==5.){
     // Integrate density across the interior chord, rather than shade the
     // polygon shell. Two to four bounded samples; no screen-wide raymarch.
     bool inside=dot(vCloudEye,vCloudEye)<.998;
@@ -71,37 +72,21 @@ const fragment=`
     vec3 start=inside?vCloudEye:surface;
     float depth=inside?length(surface-start):max(0.,-2.*dot(surface,ray));
     float steps=detail>3.5?4.:detail>2.5?3.:2.;
-    float mass=0.,light=0.,flicker=0.,embers=0.;
+    float mass=0.,light=0.;
     for(int i=0;i<4;i++){
      if(float(i)>=steps)break;
      vec3 q=start+ray*depth*(float(i)+.5)/steps;
      vec3 drift=q*3.1+vCloudSeed+vec3(elapsed*.12,-elapsed*.36,elapsed*.09);
      float n=noise(drift);
-     if(detail>3.5||(mode==12.&&detail>1.5))n=.67*n+.33*noise(drift*2.35+5.);
-     float edge=mode==12.?clamp((1.-length(q)+(n-.5)*.24)*2.6,0.,1.):clamp((1.-length(q))*2.2,0.,1.);
+     if(detail>3.5)n=.67*n+.33*noise(drift*2.35+5.);
+     float edge=clamp((1.-length(q))*2.2,0.,1.);
      float d=edge*smoothstep(.04,.75,n+.24);
-     mass+=d;light+=d*(.26+.54*n+.20*q.y);flicker+=d*n;
-     // Embedded incandescent pockets, not a uniform orange tint.
-     if(mode==12.&&cloudRole<.5)embers+=d*smoothstep(.40,.81,n+.16*(1.-length(q))-.12*q.y);
+     mass+=d;light+=d*(.26+.54*n+.20*q.y);
     }
     float optical=mass/steps*depth;
-    float shade=light/max(.001,mass),n=flicker/max(.001,mass);
-    if(mode==12.){
-     float flash=1.-smoothstep(.025,.17,elapsed);
-     float cooling=1.-smoothstep(.28,2.25,elapsed);
-     float inner=embers/max(.001,mass),warmth=cooling*inner;
-     vec3 ash=mix(vec3(.019,.017,.016),vec3(.19,.16,.13),clamp(shade,0.,1.));
-     vec3 dust=mix(vec3(.047,.036,.027),vec3(.23,.18,.13),clamp(shade,0.,1.));
-     vec3 smoke=mix(ash,dust,cloudRole);
-     vec3 coal=mix(vec3(.44,.035,.004),vec3(1.,.34,.025),clamp(n*.8+warmth*.5,0.,1.));
-     coal=mix(coal,highlightColor,flash*.62);
-     float hot=(1.-cloudRole)*max(flash*.92,warmth*.93);
-     c=mix(smoke,coal,hot);
-     a=(1.-exp(-optical*(cloudRole>.5?3.7:4.9)))*fade;
-    }else{
+    float shade=light/max(.001,mass);
      c=mix(hotColor*.19,hotColor*.83,clamp(shade+.12,0.,1.));
      a=(1.-exp(-optical*3.8))*fade;
-    }
    }else if(mode==11.||mode==9.){
     float fringe=pow(1.-facing,3.),wave=pow(max(0.,sin(h*15.-elapsed*10.)),6.);
     c=mix(hotColor,highlightColor,fringe*.7);a=fade*(.04+fringe*.50+wave*.15)*smoothstep(0.,.12,h);
@@ -150,44 +135,33 @@ export function createSpellBodies(){
  function create(kind,quality,shape='sphere',color='#ffb05b',continuous=false){
   kind=Object.hasOwn(modes,kind)?kind:'blast';const mode=modes[kind],profile=vfxProfile(quality),group=new T.Group();
   group.name='Corps 3D procédural';group.userData.spellSignature=kind;
-  const count=kind==='nuclear'?[10,16,24,32,40][profile.layers-1]:kind==='toxic'?[6,10,14,18,24][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1],isGas=['blast','fire','dust','toxic','nuclear'].includes(kind),isRay=kind==='holy';
-  const type=['nuclear','toxic'].includes(kind)?'cloud':kind==='ice'?'crystal':['distortion','shockwave'].includes(kind)?'dome':isRay?'shaft':isGas?(shape==='cube'?'cube':shape==='dome'?'dome':'sphere'):'blade';
-  function material(ringPass,cloudRole=0){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},cloudRole:{value:cloudRole},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass?T.NormalBlending:T.AdditiveBlending});}
+  const count=kind==='toxic'?[6,10,14,18,24][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1],isGas=['blast','fire','dust','toxic'].includes(kind),isRay=kind==='holy';
+  const type=kind==='toxic'?'cloud':kind==='ice'?'crystal':['distortion','shockwave'].includes(kind)?'dome':isRay?'shaft':isGas?(shape==='cube'?'cube':shape==='dome'?'dome':'sphere'):'blade';
+  function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass?T.NormalBlending:T.AdditiveBlending});}
+  const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
+  if(kind==='nuclear'){
+   const cloud=createNuclearCloud(geo('cube','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
+   return {group,update(age,radius,close=false){cloud.update(age,radius,close);const ringFade=continuous?.43:smooth(0,.025,age)*(1-smooth(.38,.85,age)),width=radius*(.08+2.7*smooth(0,.85,age));ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*.4;ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;},dispose(){cloud.dispose();ground.material.dispose();}};
+  }
   const main=new T.InstancedMesh(geo(type,quality),material(0),count);
   main.name='Noyau turbulent 3D';main.userData.signature=names[kind];main.frustumCulled=false;main.instanceMatrix.setUsage(T.DynamicDrawUsage);main.castShadow=false;main.receiveShadow=false;
-  const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
+
   const second=profile.layers>=3&&['holy','arcane','void','blackhole','shockwave','distortion'].includes(kind)?new T.Mesh(geo('ring',quality),material(1)):null;
   if(second){second.name='Anneau secondaire animé';second.frustumCulled=false;group.add(second);}
   group.add(main,ground);
-  // Detached clusters of rounded lobes, never a flattened ring of dust.
-  const puffCount=kind==='nuclear'?[8,12,16,20,24][profile.layers-1]:0;
-  const dust=puffCount?new T.InstancedMesh(geo('cloud',quality),material(0,1),puffCount):null;
-  if(dust){dust.name='Amas de fumée périphériques';dust.frustumCulled=false;dust.castShadow=false;dust.receiveShadow=false;dust.instanceMatrix.setUsage(T.DynamicDrawUsage);group.add(dust);}
   // A black hole remains recognisable even without the costly optical pass.
   const hole=kind==='blackhole'||kind==='void'?new T.Mesh(geo('sphere',quality),new T.MeshBasicMaterial({color:'#0b0615',transparent:true,depthWrite:false})):null;
   if(hole){hole.name='Cœur du néant';group.add(hole);}
-  const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35,nuclear:3}[kind];
+  const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35}[kind];
   function update(age,radius,close=false){
-   const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(kind==='nuclear'?1:(.32+.68*intro))*(1-smooth(.62,1,t));
+   const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(.32+.68*intro)*(1-smooth(.62,1,t));
    group.visible=true;main.visible=fade>.004;main.material.uniforms.fade.value=fade;main.material.uniforms.elapsed.value=age;main.material.uniforms.detail.value=close?Math.min(2,profile.layers):profile.layers;
    // Position and shape are deterministic functions of the recipe age.
    // No loss of pillars/crystals/glyphs on late reception or a slow frame.
    for(let i=0;i<count;i++){
     const s=seeded(i,1),k=seeded(i,2),angle=TAU*(i/count)+s*.5,spread=.55+.45*k;
     let x=0,y=0,z=0,sx=1,sy=1,sz=1,rx=0,ry=angle,rz=0;
-    if(kind==='nuclear'){
-     // A short incandescent ball becomes a connected stem and spreading cap.
-     // All motion is a deterministic function of game-animation progress.
-     const growth=smooth(0,.16,age),form=smooth(.09,.65,age),rise=smooth(.20,2.7,age);
-     const ball=.09+.57*growth,capHeight=.44+2.30*form+.42*rise,capRadius=.27+1.12*smooth(.14,1.45,age);
-     const stemCount=Math.max(3,Math.floor(count*.38));
-     let bx=Math.cos(angle)*ball*.45*spread,by=ball*(.70+.50*k),bz=Math.sin(angle)*ball*.45*spread,bs=ball*(.37+.20*s);
-     let px=0,py=0,pz=0,ps=.35,ph=.46;
-     if(i===0){bx=bz=0;by=ball*.95;bs=ball*.88;py=capHeight+.12;ps=capRadius*.66;ph=.44+.16*rise;}
-     else if(i<=stemCount){const f=i/(stemCount+1),curl=angle+age*.9;px=Math.cos(curl)*(.06+.12*f);pz=Math.sin(curl)*(.06+.12*f);py=.16+f*capHeight;ps=.20+.17*f+.07*Math.sin(age*3+i);ph=.34+.14*f;}
-     else{const a=TAU*(i-stemCount-1)/Math.max(1,count-stemCount-1)+age*.32;px=Math.cos(a)*capRadius*(.65+.14*k);pz=Math.sin(a)*capRadius*(.65+.14*k);py=capHeight+.20*Math.sin(a*3+age*1.6)+.11*s;ps=.39+.23*s;ph=.38+.25*k;}
-     x=mix(bx,px,form);y=mix(by,py,form);z=mix(bz,pz,form);sx=sz=mix(bs,ps,form);sy=mix(bs,ph,form);rx=.10*Math.sin(age+i);rz=.10*Math.cos(age+i);
-    }else if(kind==='toxic'){
+    if(kind==='toxic'){
      // Fill the center as well as the outer lobes. Distribute volumes over
      // a low disc, not a hollow ring, while preserving the original color.
      const spreadRadius=.22+.94*expand,radial=i===0?0:Math.sqrt(i/(count-1))*spreadRadius,angle=i*2.399963+age*.16;
@@ -219,27 +193,13 @@ export function createSpellBodies(){
     dummy.position.set(x*radius,y*radius,z*radius);dummy.rotation.set(rx,ry,rz);dummy.scale.set(Math.max(.001,sx*radius),Math.max(.001,sy*radius),Math.max(.001,sz*radius));dummy.updateMatrix();main.setMatrixAt(i,dummy.matrix);
    }
    main.count=count;main.instanceMatrix.clearUpdateRanges();main.instanceMatrix.addUpdateRange(0,count*16);main.instanceMatrix.needsUpdate=true;
-   if(dust){
-    const dustFade=smooth(.08,.38,age)*(1-smooth(2.15,3,age))*.83;
-    dust.visible=dustFade>.004;dust.material.uniforms.fade.value=dustFade;dust.material.uniforms.elapsed.value=age;dust.material.uniforms.detail.value=close?1:Math.min(3,profile.layers);
-    if(dust.visible){
-     const clusters=Math.max(3,Math.floor(puffCount/3)),spread=smooth(.08,1.65,age);
-     for(let i=0;i<puffCount;i++){
-      const g=i%clusters,k=seeded(g,17),s=seeded(i,23),u=seeded(i,31),a=g*2.399963+k*.63,local=(Math.floor(i/clusters)+1)*2.399963+s*.5;
-      const radial=(.28+(1.15+.55*k)*spread)+.11*age,offset=(.08+.21*s)*spread,scale=(.15+.16*u)*(.4+.6*smooth(.08,1.2,age));
-      const x=Math.cos(a)*radial+Math.cos(local)*offset,z=Math.sin(a)*radial+Math.sin(local)*offset,y=scale*(.86+.44*s)+.12*spread*u;
-      dummy.position.set(x*radius,y*radius,z*radius);dummy.rotation.set(.16*Math.sin(local),a+age*.13,.14*Math.cos(local));dummy.scale.set(scale*radius*(.86+.25*s),scale*radius*(.85+.44*u),scale*radius*(.9+.20*k));dummy.updateMatrix();dust.setMatrixAt(i,dummy.matrix);
-     }
-     dust.count=puffCount;dust.instanceMatrix.clearUpdateRanges();dust.instanceMatrix.addUpdateRange(0,puffCount*16);dust.instanceMatrix.needsUpdate=true;
-    }
-   }
-   const sacred=['holy','arcane','void','blackhole'].includes(kind),ringFade=['dust','toxic'].includes(kind)?0:continuous?fade*.65:sacred?fade*(.6+.4*intro):kind==='nuclear'?smooth(0,.025,age)*(1-smooth(.38,.85,age)):smooth(0,.04,age)*(1-smooth(.38,kind==='shockwave'?1.35:.95,age));
-   const width=radius*(kind==='void'?1.4-1.1*expand:kind==='nuclear'?.08+2.7*smooth(0,.85,age):.2+(kind==='shockwave'?2.3:1.45)*expand);
+   const sacred=['holy','arcane','void','blackhole'].includes(kind),ringFade=['dust','toxic'].includes(kind)?0:continuous?fade*.65:sacred?fade*(.6+.4*intro):smooth(0,.04,age)*(1-smooth(.38,kind==='shockwave'?1.35:.95,age));
+   const width=radius*(kind==='void'?1.4-1.1*expand:.2+(kind==='shockwave'?2.3:1.45)*expand);
    ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;
    if(second){second.visible=fade>.01;second.scale.set(width*.72,1,width*.72);second.rotation.set(kind==='arcane'?Math.PI/2:0,-age*.8,kind==='blackhole'?.24:0);second.position.y=radius*(kind==='blackhole'?.65:kind==='arcane'?.65:.12);second.material.uniforms.fade.value=fade*.6;second.material.uniforms.elapsed.value=age;}
    if(hole){hole.visible=fade>.01;hole.material.opacity=fade;hole.position.y=radius*.64;hole.scale.setScalar(radius*(kind==='blackhole'?.35:.30*(1-.65*expand)));}
   }
-  return {group,update,dispose(){main.dispose();main.material.dispose();if(dust){dust.dispose();dust.material.dispose();}ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
+  return {group,update,dispose(){main.dispose();main.material.dispose();ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
  }
  return {create,dispose(){for(const g of assets.values())g.dispose();assets.clear();}};
 }
