@@ -957,6 +957,9 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  if(opts.throwFeedback?.length||opts.blockFeedback?.length){
   const events=renderableImpacts({...opts,liveImpacts:[],thrownEffects:opts.throwFeedback,blockEffects:opts.blockFeedback});audio?.playImpacts(events,audioListener);
   cameraShake.receive(events,audioListener,feedbackTime,allowShake&&camera.isPerspectiveCamera);
+  // The explicit feedback hook also accepts older local, one-shot events
+  // without a network id. Snapshot feedback always uses deduplicated IDs.
+  if(allowShake&&camera.isPerspectiveCamera)for(const e of events)if(typeof e.id!=='string')cameraShake.add(e,audioListener,feedbackTime);
  }
  const visibleFeedback=renderableImpacts(opts);cameraShake.receive(visibleFeedback,audioListener,feedbackTime,allowShake&&camera.isPerspectiveCamera);lastBlastFlash=allowShake&&camera.isPerspectiveCamera?nuclearFlash(visibleFeedback,audioListener)*(opts.feedbackPreferences?.shakeScale??1):0;
  const shakeOffset=cameraShake.sample(audioListener,feedbackTime);if(shakeOffset){const scale=opts.feedbackPreferences?.shakeScale??1;shakeOffset.x*=scale;shakeOffset.y*=scale;shakeOffset.z*=scale}lastShakeMagnitude=shakeOffset?Math.hypot(shakeOffset.x,shakeOffset.y,shakeOffset.z):0;if(cameraShake.size)animations=true;phase('audio / secousses');
