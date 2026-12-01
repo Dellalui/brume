@@ -125,18 +125,18 @@ export function impactEnvelope(kind,age,radius){
   waveAlpha:kind==='dust'?0:smooth(0,.045,age)*(1-smooth(.16,.72,age))};
 }
 export function createImpactBodies(){
- const geos={low:new T.SphereGeometry(1,20,12),balanced:new T.SphereGeometry(1,28,18),high:new T.SphereGeometry(1,40,26)};
+ const geos={low:new T.SphereGeometry(1,20,12),balanced:new T.SphereGeometry(1,28,18),high:new T.SphereGeometry(1,40,26),ultra:new T.SphereGeometry(1,56,36)};
  // The vertex shader can expand the sphere beyond its initial bounding box.
  for(const g of Object.values(geos)){g.computeBoundingSphere();g.boundingSphere.radius*=1.25}
  const shapes=new Map();
- function shaped(shape,quality){if(!shape||shape==='sphere')return geos[quality==='minimal'?'low':quality]||geos.balanced;const key=shape+quality;if(shapes.has(key))return shapes.get(key);const n=quality==='high'?32:quality==='low'||quality==='minimal'?12:20;
+ function shaped(shape,quality){if(!shape||shape==='sphere')return geos[quality==='minimal'?'low':quality]||geos.balanced;const key=shape+quality;if(shapes.has(key))return shapes.get(key);const n=quality==='ultra'?44:quality==='high'?32:quality==='low'||quality==='minimal'?12:20;
  let g=shape==='cube'?new T.BoxGeometry(1.65,1.65,1.65,3,3,3):shape==='cone'?new T.ConeGeometry(1,2,n,4):shape==='column'?new T.CylinderGeometry(.65,.65,2.2,n,3):shape==='ring'?new T.TorusGeometry(.8,.16,8,n):shape==='disc'?new T.CylinderGeometry(1,1,.16,n):new T.SphereGeometry(1,Math.max(32,n),Math.max(12,Math.floor(n/2)),0,Math.PI*2,0,Math.PI/2);if(shape==='ring')g.rotateX(Math.PI/2);g.computeBoundingSphere();g.boundingSphere.radius*=1.25;shapes.set(key,g);return g;
  }
  function create(kind,quality,shape='sphere',color){
   const p=STYLES[kind]||STYLES.blast,geometry=shaped(shape,quality),group=new T.Group();
   group.name='Corps 3D procédural';
   function material(shell){return new T.ShaderMaterial({uniforms:{
-   elapsed:{value:0},style:{value:p.index},shell:{value:shell},fade:{value:0},detailNoise:{value:quality==='high'&&!shell?1:0},openDome:{value:shape==='dome'?1:0},
+   elapsed:{value:0},style:{value:p.index},shell:{value:shell},fade:{value:0},detailNoise:{value:['high','ultra'].includes(quality)&&!shell?1:0},openDome:{value:shape==='dome'?1:0},
    hotColor:{value:new T.Color(color||p.hot)},coldColor:{value:new T.Color(p.cold)},highlightColor:{value:new T.Color(p.highlight)}
   },vertexShader:impactVertexShader,fragmentShader:impactFragmentShader,transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,toneMapped:false,blending:shell?T.AdditiveBlending:T.NormalBlending})}
   const core=new T.Mesh(geometry,material(0)),wave=new T.Mesh(geos.low,material(1));
@@ -144,7 +144,7 @@ export function createImpactBodies(){
   return {group,update(age,radius,close=false){
    group.visible=true;
    const v=impactEnvelope(kind,age,radius);
-   core.visible=v.alpha>.003;wave.visible=!close&&v.waveAlpha>.003;core.material.uniforms.detailNoise.value=quality==='high'&&!close?1:0;
+   core.visible=v.alpha>.003;wave.visible=!close&&v.waveAlpha>.003;core.material.uniforms.detailNoise.value=['high','ultra'].includes(quality)&&!close?1:0;
    core.scale.set(v.width,v.height,v.width);core.position.y=v.lift;
    wave.scale.set(v.waveRadius,v.waveRadius*.78,v.waveRadius);wave.position.y=radius*.18;
    for(const [mesh,fade]of [[core,v.alpha],[wave,v.waveAlpha]]){mesh.material.uniforms.elapsed.value=age;mesh.material.uniforms.fade.value=fade}

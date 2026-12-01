@@ -1,4 +1,5 @@
 import * as W from './world.mjs';
+import {vfxProfile} from './vfx-quality.mjs';
 const color=(value,fallback)=>typeof value==='string'&&/^#[a-f0-9]{6}$/i.test(value)?value:fallback;
 const clamp=(v,d,min,max)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):d;
 const fract=v=>v-Math.floor(v);
@@ -41,7 +42,7 @@ export function createSelfEffectPainter(createCanvas){
  }
  function paint(ctx,w,h,effects,time,quality='balanced'){
   if(!effects.length||w<=0||h<=0)return 0;
-  let drawn=0;const short=Math.min(w,h),budget=quality==='low'?10:quality==='high'?24:16;
+  let drawn=0;const short=Math.min(w,h),budget=vfxProfile(quality).self;
   ctx.save();
   for(const e of effects){
    if(e.intensity<=0)continue;
