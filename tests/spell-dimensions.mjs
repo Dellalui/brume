@@ -30,9 +30,19 @@ for(const kind of EFFECT_TYPES.map(t=>t.id)){
  for(const quality of ['minimal','low','balanced','high','ultra']){
   const spell=pack.create(kind,quality,'sphere','#ffbb77');
   spell.update(.38,2);const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
-  assert(core.visible&&core.material.uniforms.fade.value>0);assert(core.instanceMatrix.array.every(Number.isFinite));assert.equal(ring.visible,!['toxic','dust'].includes(kind));
-  if(quality==='balanced')matrices.add(Array.from(core.instanceMatrix.array).map(n=>n.toFixed(3)).join(','));
-  const storage=core.instanceMatrix;spell.update(.6,2);assert.equal(core.instanceMatrix,storage,'no per-frame GPU allocation');
+  assert(core.visible&&core.material.uniforms.fade.value>0);assert.equal(ring.visible,!['toxic','dust'].includes(kind));
+  if(kind==='nuclear'){
+   assert(!core.isInstancedMesh,'continuous nuclear volume replaces the spherical instances');
+   const u=core.material.uniforms,storage=core.geometry,center=u.boundsCenter.value,size=u.boundsSize.value;
+   const values=[...core.position.toArray(),...core.scale.toArray(),...center.toArray(),...size.toArray(),u.formation.value,u.capHeight.value,u.dustRadius.value];
+   assert(values.every(Number.isFinite));
+   if(quality==='balanced')matrices.add('volume:'+values.map(n=>n.toFixed(3)).join(','));
+   spell.update(.6,2);assert.equal(core.geometry,storage,'no per-frame GPU allocation');assert.equal(u.boundsCenter.value,center);assert.equal(u.boundsSize.value,size);
+  }else{
+   assert(core.instanceMatrix.array.every(Number.isFinite));
+   if(quality==='balanced')matrices.add(Array.from(core.instanceMatrix.array).map(n=>n.toFixed(3)).join(','));
+   const storage=core.instanceMatrix;spell.update(.6,2);assert.equal(core.instanceMatrix,storage,'no per-frame GPU allocation');
+  }
   spell.update(3,2);assert(!core.visible);spell.dispose();
  }
 }
