@@ -2,7 +2,8 @@ import * as T from './vendor/three.module.min.js';
 import {createLightning} from './lightning.mjs';
 import {IMPACT_MS,flightTrail} from './throw-effects.mjs';
 import {createOpticalEffects} from './optical-effects.mjs';
-import {createImpactBodies} from './impact-bodies.mjs';
+import {createSpellBodies} from './spell-bodies.mjs';
+import {vfxDimensions,vfxVisualRadius} from './vfx-dimensions.mjs';
 
 // Shared, procedural sprite textures: no downloads, no post-processing pass.
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -71,7 +72,7 @@ export function createThrowVisuals(factory){
  const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),runeGeo=runeGeometry(),tex={};let bodies=null;const impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,flightCount=0;
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // Generate shared assets outside the first impact's frame where idle time is available.
- let warmRequest=typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(()=>{warmRequest=null;for(const kind of ['halo','ring','fire','smoke'])texture(kind);factory.warmBurstTextures?.();bodies??=createImpactBodies();}):null;
+ let warmRequest=typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(()=>{warmRequest=null;for(const kind of ['halo','ring','fire','smoke'])texture(kind);factory.warmBurstTextures?.();bodies??=createSpellBodies();}):null;
  // Baked facet colors make crystal and stone fragments visibly three-dimensional
  // even at night, without adding lights or material programs for each effect.
  const normals=shardGeo.attributes.normal,facet=new Float32Array(normals.count*3);
@@ -85,7 +86,7 @@ export function createThrowVisuals(factory){
  // Only reuse ordinary detached impact meshes. Optical effects and lightning
  // own additional live state and retain their original disposal path.
  function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
- function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale]);}
+ function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale,p.config.widthScale??1,p.config.heightScale??1,p.config.lift??0]);}
  function remove(id,e,retain=true){group.remove(e.root);entries.delete(id);
   if(retain&&e.body&&!e.lens&&!e.bolt&&e.poolKey){
    if(e.fx){e.root.remove(e.fx.group);e.fx.dispose();e.fx=null;}
@@ -117,7 +118,7 @@ export function createThrowVisuals(factory){
   for(const o of [e.halo,e.core,e.trail])if(o){e.root.remove(o);e.materials.delete(o.material);o.material.dispose();if(o.isInstancedMesh)o.dispose()}
   e.halo=e.core=e.trail=null;e.trailPoints=null;
   const profile=e.profile,quality=e.quality,[smokeCount,fireCount,shardCount]=BUDGET[quality]||BUDGET.balanced,add=o=>attach(e,o);
-  bodies??=createImpactBodies();
+  bodies??=createSpellBodies();
   e.body=bodies.create(p.config.id,quality,p.config.shape,p.config.color);e.root.add(e.body.group);
   e.flash=add(sprite(profile.flash,texture('halo'),true));e.wave=add(sprite(p.config.color,texture('ring'),true));e.wave2=add(sprite(profile.flash,texture('ring'),true));e.wave.rotation.x=-Math.PI/2;e.wave.position.y=.045;
   e.smoke=add(batch(smokeCount,plane,basic(profile.cloud,texture('smoke'))));e.fire=profile.fire?add(batch(fireCount,plane,basic('#ffffff',texture('fire')))):null;
@@ -161,17 +162,17 @@ export function createThrowVisuals(factory){
   list=list.filter(p=>p.phase==='flight'||(p.config.strength??1)>0&&Number.isFinite(p.age)&&p.age<(p.config.duration??IMPACT_MS/1000));
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
-  for(const p of list){bounds.center.set(p.position.x,p.position.z,p.position.y);bounds.radius=Math.max(p.config.radius*(p.config.visualScale??1.25)*4+2,p.phase==='flight'?(p.config.trailLength??5)+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
+  for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=Math.max(vfxVisualRadius(p.config)*4+2,p.phase==='flight'?(p.config.trailLength??5)+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
   flightCount=visible.filter(p=>p.phase==='flight').length;visible.sort((a,b)=>distances.get(a)-distances.get(b));
   const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit);
   if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
-   for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=p.config.radius*(p.config.visualScale??1.25),fade=Math.max(.01,Math.sin(progress*Math.PI));dummy.position.set(p.position.x,p.position.z+(p.phase==='flight'?0:r*.35),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.setScalar(p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
+   for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=p.config.radius*(p.config.visualScale??1.25),fade=Math.max(.01,Math.sin(progress*Math.PI));const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config),s=p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65;dummy.position.set(p.position.x,p.position.z+d.lift+(p.phase==='flight'?0:r*.35*d.heightScale),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
   }else if(proxy){group.remove(proxy);proxy.count=0;if(proxy.instanceMatrix.count>256){proxy.dispose();proxy=null}}
   let burstSlots=Math.max(0,MAX_IMPACT_BURSTS-[...entries.values()].filter(e=>e.fx).length);
   for(const p of visible.slice(0,detailLimit)){
-   const coverage=p.config.radius*(p.config.visualScale??1.25)/Math.max(.01,distances.get(p)),close=coverage>=.65;
+   const coverage=vfxVisualRadius(p.config)/Math.max(.01,distances.get(p)),close=coverage>=.65;
    active.add(p.id);let e=entries.get(p.id);if(!e){e=build(p,impactQuality(p.config,quality,visible.length,coverage,!adaptive));entries.set(p.id,e)}e.root.visible=true;
-   const at=p.position,r=p.config.radius*(p.config.visualScale??1.25),kind=p.config.id,life=p.config.duration??3,a=p.age*3/life;e.root.position.set(at.x,at.z,at.y);cameraLocal.copy(cameraWorld).sub(e.root.position);
+   const at=p.position,r=p.config.radius*(p.config.visualScale??1.25),kind=p.config.id,life=p.config.duration??3,a=p.age*3/life;const dims=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);e.root.position.set(at.x,at.z+dims.lift,at.y);e.root.scale.set(dims.widthScale,dims.heightScale,dims.widthScale);cameraLocal.copy(cameraWorld).sub(e.root.position).divide(e.root.scale);
    const strength=p.config.strength??1;
    if(p.phase==='flight'){
     prepareFlight(e,p);const size=p.config.flightSize??1,style=p.config.flightStyle||'orb';e.core.visible=e.halo.visible=true;e.core.scale.setScalar((.085+r*.035)*size);billboard(e.halo,(.5+r*.19)*size);
@@ -188,15 +189,15 @@ export function createThrowVisuals(factory){
     }
     continue;
    }
-   prepareImpact(e,p);if(e.lens)e.lens.update(at,r,p.age,life,strength,camera);
-   e.body.update(a,r,close);if(e.lens||kind==='shockwave')e.body.group.visible=false;
+   prepareImpact(e,p);if(e.lens)e.lens.update({...at,z:at.z+dims.lift},r,p.age,life,strength,camera,dims);
+   e.body.update(a,r,close);
    if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&kind!=='shockwave'&&e.quality!=='minimal'&&burstSlots>0&&!close){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    e.flash.visible=!e.lens&&kind!=='dust'&&kind!=='shockwave'&&a<.42;e.flash.material.opacity=(1-smooth(0,.25,a))*.42;billboard(e.flash,r*(.65+1.1*smooth(0,.15,a)));
-   e.wave.visible=!e.lens&&a<.8;e.wave.material.opacity=(1-smooth(.06,.8,a))*.55;e.wave.scale.setScalar(r*(kind==='void'?3-2.7*smooth(0,.7,a):.3+2.7*smooth(0,.7,a)));e.wave.position.y=.055;
-   e.wave2.visible=!close&&!e.lens&&kind!=='dust'&&a<.48;e.wave2.material.opacity=(1-smooth(0,.48,a))*.16;billboard(e.wave2,r*(.2+2.3*smooth(0,.44,a)));
+   e.wave.visible=false;e.wave.material.opacity=(1-smooth(.06,.8,a))*.55;e.wave.scale.setScalar(r*(kind==='void'?3-2.7*smooth(0,.7,a):.3+2.7*smooth(0,.7,a)));e.wave.position.y=.055;
+   e.wave2.visible=false;e.wave2.material.opacity=(1-smooth(0,.48,a))*.16;billboard(e.wave2,r*(.2+2.3*smooth(0,.44,a)));
    if(!e.lens&&kind!=='shockwave'){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind);fragments(e,a,r,kind)}else{e.smoke.visible=e.shards.visible=false;if(e.fire)e.fire.visible=false}
-   for(let i=0;i<e.runes.length;i++){const rune=e.runes[i];rune.visible=a<1.55;rune.material.opacity=.9*(1-smooth(.65,1.55,a));rune.scale.setScalar(r*(.25+smooth(0,.5,a)*(i?.8:1.05)));rune.rotation.set(i?Math.PI/2:0,a*(i?-1.8:1.2),i?a*.7:0);rune.position.y=.06+i*r*.35}
-   if(e.pillar){e.pillar.visible=a<1.05;e.pillar.material.opacity=.85*(1-smooth(.18,1.05,a));billboard(e.pillar,r*.8);e.pillar.scale.y=r*(.8+2.8*smooth(0,.35,a));e.pillar.position.y=r*.95}
+   for(let i=0;i<e.runes.length;i++){const rune=e.runes[i];rune.visible=false;rune.material.opacity=.9*(1-smooth(.65,1.55,a));rune.scale.setScalar(r*(.25+smooth(0,.5,a)*(i?.8:1.05)));rune.rotation.set(i?Math.PI/2:0,a*(i?-1.8:1.2),i?a*.7:0);rune.position.y=.06+i*r*.35}
+   if(e.pillar){e.pillar.visible=false;e.pillar.material.opacity=.85*(1-smooth(.18,1.05,a));billboard(e.pillar,r*.8);e.pillar.scale.y=r*(.8+2.8*smooth(0,.35,a));e.pillar.position.y=r*.95}
    if(e.bolt){if(a<.38)e.bolt.update(a,1-smooth(.15,.38,a));else e.bolt.group.visible=false}
    for(const material of e.materials){material.opacity*=Math.min(1,strength);if(material.color){material.userData.baseColor??=material.color.clone();material.color.copy(material.userData.baseColor).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}
    e.body.group.traverse(o=>{if(o.material?.uniforms?.fade){o.material.uniforms.fade.value*=Math.min(1,strength);for(const key of ['hotColor','highlightColor']){const u=o.material.uniforms[key];if(u){o.material.userData[key]??=u.value.clone();u.value.copy(o.material.userData[key]).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}}});

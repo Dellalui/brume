@@ -1,5 +1,6 @@
 import * as W from './world.mjs';
 import {vfxProfile} from './vfx-quality.mjs';
+import {vfxDimensions,vfxVisualRadius} from './vfx-dimensions.mjs';
 const color=(value,fallback)=>typeof value==='string'&&/^#[a-f0-9]{6}$/i.test(value)?value:fallback;
 const clamp=(v,d,min,max)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):d;
 const fract=v=>v-Math.floor(v);
@@ -8,7 +9,7 @@ const fract=v=>v-Math.floor(v);
 export function selfEffects(actor,map){
  if(!actor||!map||map.effectsVisible===false||map.camera?.mode!=='first'||actor.visible===false||actor.secret||W.levelOf(actor)!==(map.editLevel||0)||map.groups?.some(g=>g.id===actor.group&&g.visible===false))return [];
  const out=[],fx=actor.effect,def=fx&&Object.hasOwn(W.FX,fx.kind)?W.FX[fx.kind]:null;
- if(def&&!fx.muted)out.push({label:def.name,kind:fx.kind,color:color(fx.color,def.color),size:clamp(fx.size,1,.2,12),speed:clamp(fx.speed,1,.1,3),density:clamp(fx.density,1,.2,3),intensity:1});
+ if(def&&!fx.muted)out.push({label:def.name,kind:fx.kind,color:color(fx.color,def.color),size:clamp(fx.size,1,.2,12),...vfxDimensions(fx),speed:clamp(fx.speed,1,.1,3),density:clamp(fx.density,1,.2,3),intensity:1});
  const a=actor.aura;if(a?.enabled)out.push({label:'Aura active',kind:'aura',style:a.kind||'ring',color:color(a.color,'#a4a0ff'),size:clamp(a.radius,1.2,.2,12),speed:clamp(a.speed,1,.1,3),density:1,intensity:clamp(a.intensity,.7,0,1)});
  return out;
 }
@@ -16,7 +17,7 @@ export function nearbyImpactTint(actor,map,impacts){
  if(!actor||!map||map.camera?.mode!=='first')return null;
  const p=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor);let strongest=null;
  for(const e of impacts||[]){if(e.phase!=='impact'||(e.level??0)!==W.levelOf(actor)||e.age>.65)continue;
-  const radius=Math.max(1,(e.config?.radius||1)*(e.config?.visualScale||1)),d=Math.hypot(e.position.x-p.x,e.position.y-p.y,e.position.z-z);
+  const radius=Math.max(1,vfxVisualRadius(e.config)),d=Math.hypot(e.position.x-p.x,e.position.y-p.y,e.position.z-z);
   const alpha=.55*Math.max(0,1-d/(radius+1.5))*Math.max(0,1-e.age/.65)*Math.min(1,e.config?.strength??1);
   if(alpha>.025&&(!strongest||alpha>strongest.alpha))strongest={alpha,color:color(e.config?.color,'#ffb05b')};
  }return strongest;
@@ -61,7 +62,7 @@ export function createSelfEffectPainter(createCanvas){
     }else{
      x=w*(side?.83+.17*seed:.17-.17*seed);y=h*(fall?phase:1-phase);sx=short*(e.kind==='snow'?.028:.035)*scale;sy=sx*(e.kind==='rain'||e.kind==='waterfall'?4:1);alpha=(.3+.55*Math.sin(phase*Math.PI))*e.intensity;
     }
-    ctx.globalAlpha=Math.max(0,Math.min(.92,alpha));ctx.drawImage(image,x-sx/2,y-sy/2,sx,sy);drawn++;
+    ctx.globalAlpha=Math.max(0,Math.min(.92,alpha));const d=vfxDimensions(e);sx*=Math.min(2,d.widthScale);sy*=Math.min(2,d.heightScale);ctx.drawImage(image,x-sx/2,y-sy/2,sx,sy);drawn++;
    }
    if(aura){
     // Animated luminous filaments, not a static tinted screen or text label.

@@ -43,8 +43,8 @@ export function packLiveImpacts(input){
  if(!Array.isArray(input))return [];
  return input.slice(0,64).flatMap(e=>{
   if(!e||typeof e.id!=='string'||e.id.length>120||!validPoint(e.position)||!['flight','impact'].includes(e.phase)||!e.config||e.secret||e.visible===false)return [];
-  const c=e.config,config={id:typeof c.id==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.id)?c.id:'blast',color:color(c.color),flightColor:color(c.flightColor,color(c.color)),radius:num(c.radius,1,.05,30),visualScale:num(c.visualScale,1,.05,5),flightSize:num(c.flightSize,1,.05,5),trailLength:num(c.trailLength,5,0,30),strength:num(c.strength,1,0,5),duration:num(c.duration,3,.016,60),shape:typeof c.shape==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.shape)?c.shape:'sphere',flightStyle:['orb','ribbon','beads','bare'].includes(c.flightStyle)?c.flightStyle:'orb',visualQuality:c.visualQuality==='high'?'high':'auto'};
-  return [{id:e.id,position:point(e.position),tail:validPoint(e.tail)?point(e.tail):point(e.position),phase:e.phase,level:level(e.level),age:num(e.age,0,0,60),...(e.phase==='flight'?{flightFinished:e.flightFinished===true,flightSample:Number.isSafeInteger(e.flightSample)?clamp(e.flightSample,0,1e9):0}:{}),config}];
+  const c=e.config,config={id:typeof c.id==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.id)?c.id:'blast',color:color(c.color),flightColor:color(c.flightColor,color(c.color)),radius:num(c.radius,1,.05,120),visualScale:num(c.visualScale,1,.05,5),widthScale:num(c.widthScale,1,.1,8),heightScale:num(c.heightScale,1,.1,8),lift:num(c.lift,0,0,32),flightSize:num(c.flightSize,1,.05,5),trailLength:num(c.trailLength,5,0,30),strength:num(c.strength,1,0,5),duration:num(c.duration,3,.016,3600),shape:typeof c.shape==='string'&&/^[a-z0-9_-]{1,32}$/i.test(c.shape)?c.shape:'sphere',flightStyle:['orb','ribbon','beads','bare'].includes(c.flightStyle)?c.flightStyle:'orb',visualQuality:c.visualQuality==='high'?'high':'auto'};
+  return [{id:e.id,position:point(e.position),tail:validPoint(e.tail)?point(e.tail):point(e.position),phase:e.phase,level:level(e.level),age:num(e.age,0,0,3600),...(e.phase==='flight'?{flightFinished:e.flightFinished===true,flightSample:Number.isSafeInteger(e.flightSample)?clamp(e.flightSample,0,1e9):0}:{}),config}];
  });
 }
 export function packLiveEffects(input,sourceNow,receivedNow){
@@ -53,7 +53,7 @@ export function packLiveEffects(input,sourceNow,receivedNow){
   if(!e||typeof e.id!=='string'||e.id.length>120||!Object.hasOwn(W.FX,e.kind)||!Number.isFinite(e.x)||!Number.isFinite(e.y)||Math.abs(e.x)>1e7||Math.abs(e.y)>1e7||e.visible===false||e.secret)return [];
   const remaining=e.endsAt==null?null:Number(e.endsAt)-sourceNow;
   if(remaining!==null&&(!Number.isFinite(remaining)||remaining<=0))return [];
-  return [{id:e.id,kind:e.kind,x:e.x,y:e.y,level:level(e.level),color:color(e.color,W.FX[e.kind].color),size:num(e.size,1,.2,12),speed:num(e.speed,1,.1,3),density:num(e.density,1,.2,3),visible:true,createdAt:receivedNow-Math.max(0,sourceNow-(Number(e.createdAt)||sourceNow)),endsAt:remaining===null?null:receivedNow+Math.min(300000,remaining)}];
+  return [{id:e.id,kind:e.kind,x:e.x,y:e.y,level:level(e.level),color:color(e.color,W.FX[e.kind].color),size:num(e.size,1,.2,12),widthScale:num(e.widthScale,1,.1,8),heightScale:num(e.heightScale,1,.1,8),lift:num(e.lift,0,0,32),speed:num(e.speed,1,.1,3),density:num(e.density,1,.2,3),visible:true,createdAt:receivedNow-Math.max(0,sourceNow-(Number(e.createdAt)||sourceNow)),endsAt:remaining===null?null:receivedNow+Math.min(300000,remaining)}];
  });
 }
 export function ageLiveImpacts(input,elapsed){
