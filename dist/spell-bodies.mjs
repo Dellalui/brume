@@ -127,7 +127,8 @@ export function createSpellBodies(){
    g=new T.SphereGeometry(1,Math.max(16,Math.floor(n/2)),Math.max(10,Math.floor(n/3)));
   }else if(type==='ring'){
    g=new T.PlaneGeometry(2,2);g.rotateX(-Math.PI/2);
-  }else if(type==='cube')g=new T.BoxGeometry(1,1,1);
+  }else if(type==='screen')g=new T.PlaneGeometry(2,2);
+  else if(type==='cube')g=new T.BoxGeometry(1,1,1);
   else if(type==='dome')g=new T.SphereGeometry(1,n,Math.max(6,n/4),0,TAU,0,Math.PI/2);
   else g=new T.SphereGeometry(1,Math.max(8,Math.floor(n/2)),Math.max(5,Math.floor(n/4)));
   assets.set(key,g);return g;
@@ -140,7 +141,7 @@ export function createSpellBodies(){
   function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass?T.NormalBlending:T.AdditiveBlending});}
   const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
   if(kind==='nuclear'){
-   const cloud=createNuclearCloud(geo('cube','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
+   const cloud=createNuclearCloud(geo('screen','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
    return {group,update(age,radius,close=false){cloud.update(age,radius,close);const ringFade=continuous?.43:smooth(0,.025,age)*(1-smooth(.38,.85,age)),width=radius*(.08+2.7*smooth(0,.85,age));ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*.4;ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;},dispose(){cloud.dispose();ground.material.dispose();}};
   }
   const main=new T.InstancedMesh(geo(type,quality),material(0),count);
