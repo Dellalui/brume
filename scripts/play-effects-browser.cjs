@@ -59,6 +59,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const samples=[];try{for(const inside of [false,true]){camera.position.copy(center).add(new T.Vector3(0,0,inside?0:5));camera.lookAt(center.clone().add(new T.Vector3(0,0,-1)));gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,buf);let alpha=0,n=0;for(let y=52;y<76;y++)for(let x=52;x<76;x++){alpha+=buf[(y*128+x)*4+3];n++;}samples.push({inside,centerAlpha:alpha/n});}}finally{gpu.setRenderTarget(null);cloud.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
   });
   assert(cloudPixels.every(s=>s.centerAlpha>65),JSON.stringify(cloudPixels));console.log('PASS: poison interior has visible density outside and inside the volume',cloudPixels);
+  // Compile and render the independent front, including a view from inside.
+  const frontFrames=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createNuclearFrontFactory}=await import('/dist/nuclear-front.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.05,60),pack=createNuclearFrontFactory(),front=pack.create('balanced'),pixels=new Uint8Array(128*128*4),results=[];
+   gpu.setSize(128,128);scene.background=new T.Color('#000000');scene.add(front.group);const cfg={radius:3,visualScale:1,shakeEnabled:true,shakeRange:12,shakeTravel:1.2};
+   try{for(const [age,inside]of [[.35,false],[.65,false],[.65,true],[2,false]]){camera.position.set(0,inside?1.5:8,inside?1:18);camera.lookAt(0,inside?1.5:1,inside?-8:0);front.update(age,cfg);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,pixels);let visible=0,hash=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>12)visible++;hash=Math.imul(hash^pixels[i],16777619)^pixels[i+1];}results.push({age,inside,visible,hash});}}finally{gpu.setRenderTarget(null);front.dispose();pack.dispose();target.dispose();gpu.dispose();}return results;
+  });
+  assert(frontFrames.slice(0,3).every(f=>f.visible>20),JSON.stringify(frontFrames));assert.notEqual(frontFrames[0].hash,frontFrames[1].hash);assert.equal(frontFrames[3].visible,0);console.log('PASS: independent expanding nuclear front in real WebGL, outside and inside',frontFrames);
   const q=createThrowQueue(),terminal=[];
   assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,impactDelay:5,shakeEnabled:true,shakeIntensity:4,shakeDuration:4,shakeRange:100,shakeTravel:.3,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
   let detonations=0;const warning=q.advance(map,true,100,()=>detonations++,{onFlightEnd:e=>terminal.push(e)});

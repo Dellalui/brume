@@ -958,7 +958,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const events=renderableImpacts({...opts,liveImpacts:[],thrownEffects:opts.throwFeedback,blockEffects:opts.blockFeedback});audio?.playImpacts(events,audioListener);
   cameraShake.receive(events,audioListener,feedbackTime,allowShake&&camera.isPerspectiveCamera);
  }
- const visibleFeedback=renderableImpacts(opts);cameraShake.receive(visibleFeedback,audioListener,feedbackTime,allowShake&&camera.isPerspectiveCamera);lastBlastFlash=allowShake&&camera.isPerspectiveCamera?nuclearFlash(visibleFeedback,audioListener):0;
+ const visibleFeedback=renderableImpacts(opts);cameraShake.receive(visibleFeedback,audioListener,feedbackTime,allowShake&&camera.isPerspectiveCamera);lastBlastFlash=allowShake&&camera.isPerspectiveCamera?nuclearFlash(visibleFeedback,audioListener)*(opts.feedbackPreferences?.shakeScale??1):0;
  const shakeOffset=cameraShake.sample(audioListener,feedbackTime);if(shakeOffset){const scale=opts.feedbackPreferences?.shakeScale??1;shakeOffset.x*=scale;shakeOffset.y*=scale;shakeOffset.z*=scale}lastShakeMagnitude=shakeOffset?Math.hypot(shakeOffset.x,shakeOffset.y,shakeOffset.z):0;if(cameraShake.size)animations=true;phase('audio / secousses');
  if(shadowsEnabled){
  const shadowNow=shadowClock();localShadows.mark(changedShadowBounds,sun,pointLights,shadowNow);if(farSun.castShadow)localShadows.mark(changedShadowBounds,farSun,[],shadowNow);changedShadowBounds.length=0;

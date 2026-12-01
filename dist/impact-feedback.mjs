@@ -20,7 +20,7 @@ export function spatialSound(point,listener,range){
 }
 export const MAX_SHAKES=12,MAX_SHAKE_RADIANS=5*Math.PI/180;
 // A shared, stylized animation envelope, not an actual blast model.
-export function nuclearWaveSpec(config){const c=feedbackSettings(config);return {radius:Math.max(c.shakeRange,Math.min(256,vfxVisualRadius(config)*2.7)),duration:c.shakeTravel||1.1};}
+export function nuclearWaveSpec(config){const c=feedbackSettings(config);return {radius:c.shakeEnabled?c.shakeRange:Math.max(1,Math.min(256,vfxVisualRadius(config)*2.7)),duration:c.shakeEnabled&&c.shakeTravel>0?c.shakeTravel:1.1};}
 function shakeGain(point,listener,range,nuclear){if(!nuclear)return spatialSound(point,listener,range).gain;if(!listener||!point)return 0;const d=Math.hypot(point.x-listener.x,point.y-listener.y,point.z-listener.z)/range;return Math.max(0,1-d)**.65;}
 export function nuclearFlash(events,listener){let alpha=0;if(!listener)return alpha;for(const e of events||[]){if(e.phase!=='impact'||e.config?.id!=='nuclear'||e.age<0||e.age>.32)continue;const gain=shakeGain(e.position,listener,nuclearWaveSpec(e.config).radius,true);alpha=Math.max(alpha,.24*gain*Math.max(0,1-e.age/.32)**2*Math.min(1,e.config.strength??1));}return alpha;}
 export function createCameraShake(){

@@ -10,10 +10,10 @@ void main(){vLocal=position;vUv=uv;vec4 p=modelViewMatrix*vec4(position,1.);vEye
 const fragment=`varying vec3 vLocal;varying vec3 vEye;varying vec3 vN;varying vec2 vUv;
 uniform float time;uniform float alpha;uniform float dust;
 void main(){float a=atan(vLocal.z,vLocal.x);float ripple=.5+.5*sin(a*29.+sin(a*11.-time*8.)*2.+time*5.);
-float rim=pow(1.-abs(dot(normalize(vEye),normalize(vN))),2.5);
+float rim=pow(clamp(1.-abs(dot(normalize(vEye),normalize(vN))),0.,1.),2.5);
 float band=pow(.5+.5*sin(vLocal.y*62.-time*12.+a*7.),5.);
 float vertical=smoothstep(0.,.12,vUv.y)*(1.-smoothstep(.38,1.,vUv.y));
-float opacity=mix(alpha*(.025+rim*.58+band*.10),alpha*vertical*(.23+.62*ripple),dust);
+float opacity=mix(alpha*(.045+rim*.65+band*.18),alpha*vertical*(.23+.62*ripple),dust);
 vec3 color=mix(mix(vec3(.58,.65,.69),vec3(.91,.82,.62),band),mix(vec3(.19,.13,.08),vec3(.50,.37,.24),ripple),dust);
 gl_FragColor=vec4(color,clamp(opacity,0.,.82));
 #include <colorspace_fragment>
