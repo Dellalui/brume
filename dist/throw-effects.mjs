@@ -108,7 +108,7 @@ function impactIndex(map,W){
 // a solid object contributes once, not once per crossed cell. These are
 // arbitrary gameplay attenuation units, not physical blast simulation.
 function createImpactSampler(map,point,W,index,placed,contact){
- const columns=new Map(),placedColumns=new Map();
+ const columns=new Map(),placedColumns=new Map(),placedById=placed.length>64?new Map(placed.map(v=>[v.id,v])):null;
  const sourceContains=b=>b.qx<=EPS&&b.qy<=EPS&&b.qz<=EPS;
  const records=(x,y)=>{
   const k=x+','+y;if(columns.has(k))return columns.get(k);
@@ -121,7 +121,7 @@ function createImpactSampler(map,point,W,index,placed,contact){
   columns.set(k,list);return list;
  };
  function objectsAt(x,y){
-  const k=x+','+y;if(!placedColumns.has(k))placedColumns.set(k,placed.filter(v=>v.bounds.x<x+1+EPS&&v.bounds.x+v.bounds.w>x-EPS&&v.bounds.y<y+1+EPS&&v.bounds.y+v.bounds.h>y-EPS));return placedColumns.get(k);
+  const k=x+','+y;if(!placedColumns.has(k)){const local=placedById?index.query(x-EPS,y-EPS,x+1+EPS,y+1+EPS).map(e=>placedById.get(e.o.id)).filter(Boolean):placed;placedColumns.set(k,local.filter(v=>v.bounds.x<x+1+EPS&&v.bounds.x+v.bounds.w>x-EPS&&v.bounds.y<y+1+EPS&&v.bounds.y+v.bounds.h>y-EPS));}return placedColumns.get(k);
  }
  function crossesPlaced(v,dx,dy,dz){
   const b=v.b,velX=dx*b.c+dy*b.s,velY=-dx*b.s+dy*b.c;
@@ -182,6 +182,11 @@ export function planImpact(map,point,item,W,shared=null){
  let emptyVolume=r>6&&!placed.some(v=>v.solid);
  if(emptyVolume)outer:for(let y=ymin;y<=ymax;y++)for(let x=xmin;x<=xmax;x++)if(Object.keys(map.blocks?.[x+','+y]||{}).length){emptyVolume=false;break outer;}
  const shielded=emptyVolume?()=>false:sampler.shielded;
+ // Large craters may have many more candidates than the edit budget. Defer
+ // ground shielding to the nearest-first selection, retaining each column's
+ // top-down dependency. Small explosions keep the established planner.
+ const groundAbove=r>6&&!emptyVolume?new WeakMap():null,groundChecked=groundAbove?new WeakMap():null;
+ function groundReachable(target){const pending=[];let b=target;while(b&&!groundChecked.has(b)){pending.push(b);b=groundAbove.get(b)}let ok=b?groundChecked.get(b):true;while(pending.length){const v=pending.pop();if(ok&&!v.direct&&shielded(v,v.remaining)){ok=false;plan.resistedCount++;}groundChecked.set(v,ok)}return groundChecked.get(target);}
  function candidate(entry,material,distance,locked,tx,ty,tz,direct=false,resistance=materialHardness(material)){
   if(direct)distance=0; // direct contact is eligible even for a hollow shape
   if(distance>r)return;
@@ -206,12 +211,13 @@ export function planImpact(map,point,item,W,shared=null){
     if(index.groundLocked(x,y)){if(first<=r||directColumn||canCutSide&&point.z-r<ground)plan.protectedCount++}
     else{
      const top=canCutSide?Math.min(ground,Math.floor((point.z+r+.5)*2)/2):ground;
-     for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
+     let above=null;for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
       const direct=directColumn&&z===directTop;
       const distance=direct?0:impactVolumeDistance(point,shape,r,x,y,z-.5,1,1,.5),remaining=(cfg.power-distance)*cfg.damageStrength-materialHardness('dirt');
       if(remaining<0){if(canCutSide)continue;break}
       const target={kind:'ground',x,y,z,distance,remaining,tx:x+.5,ty:y+.5,tz:z-.25,direct,...(canCutSide?{lateral:true}:{})};
-      if(!direct&&shielded(target,remaining)){plan.resistedCount++;if(canCutSide)continue;break}
+      if(groundAbove){if(above&&!canCutSide)groundAbove.set(target,above);above=target;}
+      else if(!direct&&shielded(target,remaining)){plan.resistedCount++;if(canCutSide)continue;break}
       candidates.push(target);
      }
     }
@@ -241,6 +247,7 @@ export function planImpact(map,point,item,W,shared=null){
  let accepted=0;
  for(const b of candidates){
   if(accepted===removalLimit){plan.limited=true;break}
+  if(b.kind==='ground'&&groundAbove&&!groundReachable(b))continue;
   if(!b.direct&&b.kind!=='ground'&&shielded(b,b.remaining)){plan.resistedCount++;continue}
   accepted++;const {remaining,tx,ty,tz,voxelId,objectId,direct,...hit}=b;
   (b.kind==='voxel'?plan.voxels:b.kind==='ground'?plan.ground:b.kind==='tree'?plan.trees:plan.objects).push(hit);

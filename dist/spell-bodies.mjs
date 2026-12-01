@@ -55,7 +55,7 @@ const fragment=`
     vec3 coal=mix(vec3(.085,.062,.047),vec3(.47,.37,.28),n);
     vec3 flame=mix(hotColor*.40,hotColor,glow);flame=mix(flame,highlightColor,hot*pow(glow,2.)*.9);
     float light=.48+.52*abs(dot(normalize(vNormal),normalize(vec3(.55,.85,.25))));
-    c=mix(coal*light,flame,hot);a=smoothstep(.04,.44,facing+(n-.5)*.24)*(.72+.26*n)*fade;
+    c=mix(coal*light,flame,hot);float pulse=1.-smoothstep(.015,.13,elapsed);c=mix(c,highlightColor,pulse*.92);a=smoothstep(.04,.44,facing+(n-.5)*.24)*(.72+.26*n)*fade;
    }else if(mode==11.||mode==9.){
     float fringe=pow(1.-facing,3.),wave=pow(max(0.,sin(h*15.-elapsed*10.)),6.);
     c=mix(hotColor,highlightColor,fringe*.7);a=fade*(.04+fringe*.50+wave*.15)*smoothstep(0.,.12,h);
@@ -116,7 +116,7 @@ export function createSpellBodies(){
   if(hole){hole.name='Cœur du néant';group.add(hole);}
   const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35,nuclear:3}[kind];
   function update(age,radius,close=false){
-   const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(.32+.68*intro)*(1-smooth(.62,1,t));
+   const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(kind==='nuclear'?1:(.32+.68*intro))*(1-smooth(.62,1,t));
    group.visible=true;main.visible=fade>.004;main.material.uniforms.fade.value=fade;main.material.uniforms.elapsed.value=age;main.material.uniforms.detail.value=close?Math.min(2,profile.layers):profile.layers;
    // Position and shape are deterministic functions of the recipe age.
    // No loss of pillars/crystals/glyphs on late reception or a slow frame.

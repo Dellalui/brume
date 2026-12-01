@@ -360,6 +360,7 @@ function renderBlockActivation(ref,form){
   const options=activationLibrary(world).map(p=>[p.id,p.name]);if(!options.some(([id])=>id===cfg.recipeId))options.push([cfg.recipeId,(cfg.recipe?.name||'Preset')+' · copie conservée']);
   select('Effet préenregistré',options,cfg.recipeId,id=>{const recipe=chooseActivationRecipe(id,world);if(recipe)update(recipe)});
   const recipe=activationRecipe(cfg,world),row=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=recipe.destroy!==false;row.textContent='Affecter les blocs (selon leur dureté)';check.onchange=()=>update({recipe:{...recipe,destroy:check.checked}});row.append(check);section.append(row);
+  const blast=throwConfig(recipe);for(const [label,key,min,max,step]of [['Rayon destructeur (cases)','power',1,24,1],['Force destructrice ×','damageStrength',.25,8,.25],['Amplitude visuelle ×','visualScale',.75,8,.05]]){const wrap=document.createElement('label'),n=document.createElement('input');wrap.textContent=label;n.type='number';n.min=min;n.max=max;n.step=step;n.value=blast[key];n.onchange=()=>{const v=Number(n.value);if(!Number.isFinite(v)||v<min||v>max){n.value=blast[key];return;}update({recipe:{...recipe,[key]:throwConfig({...recipe,[key]:v})[key]}})};wrap.append(n);section.append(wrap);}
  }
  if(cfg.kind!=='explosion'){input('Rayon du recul (cases)','radius','number',1,12,.5);input('Recul maximal (cases)','push','number',0,8,.5)}
  input('Activation unique','once','checkbox');
