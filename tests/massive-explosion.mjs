@@ -58,7 +58,7 @@ for(const quality of ['minimal','low','balanced','high','ultra']){
  assert(core.count>last&&core.count<=40);last=core.count;
  spell.update(.38,12);assert(ring.visible);assert(core.instanceMatrix.array.every(Number.isFinite));
  spell.update(1.5,12);core.getMatrixAt(0,matrix);assert(matrix.elements[13]>firstY+24,'the fireball rises into a tall mushroom cap');
- assert(!ring.visible,'pressure wave has already faded');assert(core.visible);
+ assert(!ring.visible,'pressure wave has already faded');assert(core.visible);const dust=spell.group.getObjectByName('Amas de fumée périphériques');assert(dust.visible&&dust.count>=8&&dust.count<=24);assert.equal(dust.material.uniforms.cloudRole.value,1);for(let n=0;n<dust.count;n++){dust.getMatrixAt(n,matrix);const axes=[Math.hypot(...matrix.elements.slice(0,3)),Math.hypot(...matrix.elements.slice(4,7)),Math.hypot(...matrix.elements.slice(8,11))];assert(Math.min(...axes)/Math.max(...axes)>.5,'peripheral cloud lobes are not flattened discs');}assert(!dust.castShadow);
  spell.update(2.5,12);assert(core.visible,'residual cloud persists');
  assert.equal(core.instanceMatrix,buf);assert.equal(core.castShadow,false);assert.equal(ring.castShadow,false);
  spell.update(3,12);assert(!core.visible);spell.dispose();

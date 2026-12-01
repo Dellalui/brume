@@ -10,7 +10,7 @@ import {paintPlayOverlay} from '../dist/play-overlay.mjs';
 const map=W.newMap('fuse','Fuse',24,24);W.prepareBlocks(map);W.setBlock(map,12,12,0,'glass');
 const from={x:10,y:12.5,z:.5},at={x:12.5,y:12.5,z:.5},q=createThrowQueue();
 assert.equal(throwConfig({}).impactDelay,0,'old recipes retain instant contact');
-assert.equal(throwConfig(THROW_ITEMS[0]).impactDelay,2);
+assert(THROW_ITEMS.filter(i=>i.preset!=='nuclear').every(i=>throwConfig(i).impactDelay===0),'ordinary spells have no automatic timer');
 assert.equal(throwConfig({preset:'nuclear'}).impactDelay,2);
 assert.equal(throwConfig({impactDelay:999}).impactDelay,30);
 assert(q.launch(map,true,from,at,{power:2,speed:25,impactDelay:2},W,0));

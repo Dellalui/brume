@@ -1,7 +1,7 @@
 // Transient presentation only. No world mutation, physics or camera saves.
 const num=(v,d,lo,hi)=>v!==null&&v!==''&&Number.isFinite(Number(v))?Math.max(lo,Math.min(hi,Number(v))):d;
 export function feedbackSettings(v={}){
- return {shakeEnabled:v?.shakeEnabled===true,shakeIntensity:num(v?.shakeIntensity,1.2,0,5),shakeDuration:num(v?.shakeDuration,.7,.05,4),shakeRange:num(v?.shakeRange,32,1,160),shakeFrequency:num(v?.shakeFrequency,14,1,30),soundEnabled:v?.soundEnabled!==false,soundVolume:num(v?.soundVolume,.85,0,1),soundRange:v?.soundRangeVersion!==2&&Number(v?.soundRange)===48?0:num(v?.soundRange,0,0,600),soundRangeVersion:2,flightSound:v?.flightSound!==false};
+ return {shakeEnabled:v?.shakeEnabled===true,shakeIntensity:num(v?.shakeIntensity,1.2,0,5),shakeDuration:num(v?.shakeDuration,.7,.05,4),shakeRange:num(v?.shakeRange,32,1,160),shakeFrequency:num(v?.shakeFrequency,14,1,30),shakeTravel:num(v?.shakeTravel,0,0,3),soundEnabled:v?.soundEnabled!==false,soundVolume:num(v?.soundVolume,.85,0,1),soundRange:v?.soundRangeVersion!==2&&Number(v?.soundRange)===48?0:num(v?.soundRange,0,0,600),soundRangeVersion:2,flightSound:v?.flightSound!==false};
 }
 export function audioPreferences(v={}){
  return {sound:v?.sound!==false,volume:num(v?.volume,.55,0,1),ambience:v?.ambience!==false,shake:v?.shake!==false,effectsVolume:num(v?.effectsVolume,1,0,1),ambienceVolume:num(v?.ambienceVolume,1,0,1),hearingScale:num(v?.hearingScale,1,.5,2),soundTravel:v?.soundTravel===true,shakeScale:num(v?.shakeScale,1,0,1)};
@@ -19,14 +19,18 @@ export function spatialSound(point,listener,range){
 }
 export const MAX_SHAKES=12,MAX_SHAKE_RADIANS=5*Math.PI/180;
 export function createCameraShake(){
- let impulses=[],serial=0;
+ let impulses=[],serial=0;const received=new Map();
  function add(event,listener,now){
   const cfg=feedbackSettings(event.config),age=Math.max(0,event.age||0),strength=Math.max(0,Math.min(2,event.config?.strength??1));
-  if(!cfg.shakeEnabled||!cfg.shakeIntensity||!strength||age>=cfg.shakeDuration||!spatialSound(event.position,listener,cfg.shakeRange).gain)return false;
+  if(!cfg.shakeEnabled||!cfg.shakeIntensity||!strength||!spatialSound(event.position,listener,cfg.shakeRange).gain)return false;
+  // Artistic propagation: shakeTravel is a configurable game-animation
+  // delay at the edge of the range, not a physical blast simulation.
+  const distance=Math.hypot(event.position.x-listener.x,event.position.y-listener.y,event.position.z-listener.z),arrival=cfg.shakeTravel*Math.min(1,distance/cfg.shakeRange);
+  if(age>=arrival+cfg.shakeDuration)return false;
   impulses=impulses.filter(i=>now<i.end);
-  const start=now-age*1000,i={point:{...event.position},start,end:start+cfg.shakeDuration*1000,duration:cfg.shakeDuration,range:cfg.shakeRange,frequency:cfg.shakeFrequency,amplitude:cfg.shakeIntensity*Math.PI/180*Math.min(1.5,strength),seed:++serial*2.399963};
+  const start=now-age*1000+arrival*1000,i={point:{...event.position},start,end:start+cfg.shakeDuration*1000,duration:cfg.shakeDuration,range:cfg.shakeRange,frequency:cfg.shakeFrequency,amplitude:cfg.shakeIntensity*Math.PI/180*Math.min(1.5,strength),seed:++serial*2.399963};
   if(impulses.length>=MAX_SHAKES){
-   const weight=p=>p.amplitude*spatialSound(p.point,listener,p.range).gain*Math.max(0,1-(now-p.start)/(p.duration*1000));
+   const weight=p=>p.amplitude*spatialSound(p.point,listener,p.range).gain*Math.max(0,1-Math.max(0,now-p.start)/(p.duration*1000));
    let weakest=0;for(let n=1;n<impulses.length;n++)if(weight(impulses[n])<weight(impulses[weakest]))weakest=n;
    if(weight(i)<weight(impulses[weakest]))return false;impulses.splice(weakest,1);
   }
@@ -37,7 +41,8 @@ export function createCameraShake(){
   impulses=impulses.filter(i=>now<i.end);if(!impulses.length)return null;
   let x=0,y=0,z=0;
   for(const i of impulses){
-   const t=Math.max(0,(now-i.start)/1000),envelope=(1-t/i.duration)**2,a=i.amplitude*envelope*spatialSound(i.point,listener,i.range).gain,w=t*i.frequency*Math.PI*2;
+   if(now<i.start)continue;
+   const t=(now-i.start)/1000,envelope=(1-t/i.duration)**2,a=i.amplitude*envelope*spatialSound(i.point,listener,i.range).gain,w=t*i.frequency*Math.PI*2;
    x+=a*(.65*Math.sin(w+i.seed)+.35*Math.sin(w*.57+i.seed*2));
    y+=a*(.6*Math.sin(w*.83+i.seed+1.3)+.4*Math.sin(w*1.31+i.seed));
    z+=a*.38*Math.sin(w*.73+i.seed+2.1);
@@ -45,7 +50,18 @@ export function createCameraShake(){
   const length=Math.hypot(x,y,z),k=length>MAX_SHAKE_RADIANS?MAX_SHAKE_RADIANS/length:1;
   return {x:x*k,y:y*k,z:z*k};
  }
- return {add,sample,clear(){impulses=[]},get size(){return impulses.length}};
+ function receive(events,listener,now,enabled=true){
+  for(const [id,until] of received)if(now>until)received.delete(id);
+  for(const e of events||[]){
+   if(e.phase!=='impact'||!e.config?.shakeEnabled||typeof e.id!=='string'||received.has(e.id))continue;
+   // Repeated snapshots never restart the same impulse, including when
+   // a user toggles camera feedback during an existing visual effect.
+   received.set(e.id,now+Math.max(8000,Math.min(3600000,((e.config.duration||0)-(e.age||0))*1000+1000)));
+   if(enabled)add(e,listener,now);
+  }
+  while(received.size>512)received.delete(received.keys().next().value);
+ }
+ return {add,sample,receive,clear(){impulses=[]},reset(){impulses=[];received.clear()},get size(){return impulses.length}};
 }
 // Only the final presentation pass sees the angular shake. The base
 // quaternion/matrices are restored even when WebGL rendering throws.
