@@ -73,14 +73,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    }}finally{gpu.setRenderTarget(null);blocker.geometry.dispose();blocker.material.dispose();spell.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
   });
   assert(nuclearVolume.slice(0,3).every(s=>s.alpha>35&&s.rgb>12),JSON.stringify(nuclearVolume));assert(nuclearVolume[3].rgb<2,JSON.stringify(nuclearVolume));console.log('PASS: continuous nuclear density outside, inside, orthographic and behind opaque terrain',nuclearVolume);
-  // Compile and render the independent front, including a view from inside.
+  // Refraction must move real background pixels, not paint a white dome.
   const frontFrames=await page.evaluate(async()=>{
-   const T=await import('/dist/vendor/three.module.min.js'),{createNuclearFrontFactory}=await import('/dist/nuclear-front.mjs');
-   const gpu=new T.WebGLRenderer({antialias:false}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.05,60),pack=createNuclearFrontFactory(),front=pack.create('balanced'),pixels=new Uint8Array(128*128*4),results=[];
-   gpu.setSize(128,128);scene.background=new T.Color('#000000');scene.add(front.group);const cfg={radius:3,visualScale:1,shakeEnabled:true,shakeRange:12,shakeTravel:1.2};
-   try{for(const [age,inside]of [[.35,false],[.65,false],[.65,true],[2,false]]){camera.position.set(0,inside?1.5:8,inside?1:18);camera.lookAt(0,inside?1.5:1,inside?-8:0);front.update(age,cfg);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,pixels);let visible=0,hash=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>12)visible++;hash=Math.imul(hash^pixels[i],16777619)^pixels[i+1];}results.push({age,inside,visible,hash});}}finally{gpu.setRenderTarget(null);front.dispose();pack.dispose();target.dispose();gpu.dispose();}return results;
+   const T=await import('/dist/vendor/three.module.min.js'),{createNuclearFrontFactory}=await import('/dist/nuclear-front.mjs'),{createOpticalEffects}=await import('/dist/optical-effects.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true}),scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.05,60),optical=createOpticalEffects(),pack=createNuclearFrontFactory(optical),front=pack.create('balanced'),pixels=new Uint8Array(128*128*4),results=[];
+   gpu.setSize(128,128);scene.background=new T.Color('#606060');scene.add(front.group);const cfg={radius:3,visualScale:1,shakeEnabled:true,shakeRange:12,shakeTravel:1.2};
+   const pattern=new T.Mesh(new T.PlaneGeometry(70,70),new T.ShaderMaterial({vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 vUv;void main(){float c=mod(floor(vUv.x*100.)+floor(vUv.y*100.),2.);gl_FragColor=vec4(vec3(.12+.68*c),1.); #include <colorspace_fragment>\n}'.replace('; #include',';\n#include')}));
+   pattern.position.set(0,3,-12);scene.add(pattern);const gl=gpu.getContext();
+   function render(warp){if(warp)optical.render(gpu,scene,camera);else gpu.render(scene,camera);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);return pixels.slice();}
+   function difference(a,b){let changed=0,total=0;for(let i=0;i<a.length;i+=4){const d=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]);if(d>9)changed++;total+=d;}return{changed,total};}
+   try{for(const [age,inside]of [[.35,false],[.65,false],[.65,true],[2,false]]){
+    camera.position.set(0,inside?1.5:8,inside?1:18);camera.lookAt(0,inside?1.5:1,inside?-8:0);front.update(age,cfg);
+    front.group.visible=false; // isolate the optical front from its dust
+    const base=render(false),warped=render(true);
+    results.push({age,inside,...difference(base,warped)});
+   }
+   pattern.visible=false;front.update(.65,cfg);front.group.visible=false;
+   results.push({flat:true,...difference(render(false),render(true))});
+   }finally{pattern.geometry.dispose();pattern.material.dispose();front.dispose();pack.dispose();optical.dispose();gpu.dispose();}return results;
   });
-  assert(frontFrames.slice(0,3).every(f=>f.visible>20),JSON.stringify(frontFrames));assert.notEqual(frontFrames[0].hash,frontFrames[1].hash);assert.equal(frontFrames[3].visible,0);console.log('PASS: independent expanding nuclear front in real WebGL, outside and inside',frontFrames);
+  assert(frontFrames.slice(0,3).every(f=>f.changed>20),JSON.stringify(frontFrames));assert.equal(frontFrames[3].changed,0);assert.equal(frontFrames[4].changed,0,'flat background cannot acquire a tinted shell');console.log('PASS: optical nuclear pressure front outside and inside, no colored shell, no residual distortion',frontFrames);
   const q=createThrowQueue(),terminal=[];
   assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,impactDelay:5,shakeEnabled:true,shakeIntensity:4,shakeDuration:4,shakeRange:100,shakeTravel:.3,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
   let detonations=0;const warning=q.advance(map,true,100,()=>detonations++,{onFlightEnd:e=>terminal.push(e)});
