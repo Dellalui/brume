@@ -5,6 +5,7 @@ import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-rec
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {impactVisualRadius,MAX_VISUAL_SCALE} from './vfx-dimensions.mjs';
+import {normalizeTerrainProfile,terrainStyle,excavationDepth,debrisMotion} from './impact-terrain-style.mjs';
 import {damageableTree,treeImpactHits,cutTreeGraph,resizeDamagedTree} from './tree-damage.mjs';
 import {removeUnsupportedTrees} from './tree-support.mjs';
 import {materializeNaturalImpactSite} from './natural-forest.mjs';
@@ -27,7 +28,8 @@ export function throwConfig(item){
  const flightStyle=FLIGHT_STYLES.some(([id])=>id===item?.flightStyle)?item.flightStyle:'orb',flightColor=/^#[0-9a-f]{6}$/i.test(item?.flightColor||'')?item.flightColor:layers.find(l=>l.enabled)?.color||preset.color;
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ const terrainProfile=normalizeTerrainProfile(item.terrainProfile),groundStyle=terrainStyle(terrainProfile,preset.id,layers.find(l=>l.enabled)?.kind);
+ return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -202,7 +204,8 @@ export function planImpact(map,point,item,W,shared=null){
   const hx=Math.max(x-point.x,point.x-x-1,0),hy=Math.max(y-point.y,point.y-y-1,0);
   if(shape==='cube'?Math.max(hx,hy)>r:hx*hx+hy*hy>r*r)continue;
   const ground=W.groundAt(map,x,y);
-  if(ground>minBlockHeight(map)){
+  const depth=excavationDepth(cfg.groundStyle,r,hx,hy,x,y);
+  if(depth>0&&ground>minBlockHeight(map)){
    const directColumn=groundHit&&x===contact.cell[0]&&y===contact.cell[1],directTop=directColumn?Math.min(ground,Math.floor((point.z+EPS)*2)/2+.5):null;
    const first=impactVolumeDistance(point,shape,r,x,y,ground-.5,1,1,.5);
    // A cliff is implicit soil. On a lateral hit examine the half-layers
@@ -212,7 +215,7 @@ export function planImpact(map,point,item,W,shared=null){
     if(index.groundLocked(x,y)){if(first<=r||directColumn||canCutSide&&point.z-r<ground)plan.protectedCount++}
     else{
      const top=canCutSide?Math.min(ground,Math.floor((point.z+r+.5)*2)/2):ground;
-     let above=null;for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
+     let above=null;for(let z=top;z>minBlockHeight(map)&&top-z<depth-EPS&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
       const direct=directColumn&&z===directTop;
       const distance=direct?0:impactVolumeDistance(point,shape,r,x,y,z-.5,1,1,.5),remaining=(cfg.power-distance)*cfg.damageStrength-materialHardness('dirt');
       if(remaining<0){if(canCutSide)continue;break}
@@ -375,7 +378,7 @@ export function chargeEvent(id,position,level,radius,duration,age){return {id,po
 export function createThrowQueue(namespace='throw'){
  let items=[],serial=0;
  const pointAt=(p,d)=>({x:p.from.x+p.direction.x*d,y:p.from.y+p.direction.y*d,z:p.from.z+p.direction.z*d});
- const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level);
+ const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level);
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
@@ -396,7 +399,7 @@ export function createThrowQueue(namespace='throw'){
   },
   debris(map,point,item,count,now,level=map.editLevel||0){
    if(!(count>0)||item.debrisEnabled===false||!Number.isFinite(now)||!point||![point.x,point.y,point.z].every(Number.isFinite)||items.length>=64)return false;
-   const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,color:'#8b7861',strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
+   const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,debrisStyle:cfg.groundStyle,color:debrisMotion(cfg.groundStyle).color,strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
    items.push({id:namespace+'-'+(++serial),map,to:{...point},level,config,layers:[{id:'fragments',delay:0,duration:config.duration,config,feedbackSent:true}],impactAt:now,started:now,duration:0,visualOnly:true});return true;
   },
   advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null}={}){
