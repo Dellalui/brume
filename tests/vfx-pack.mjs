@@ -18,6 +18,7 @@ assert.equal(distanceVfxQuality('minimal',1000),'minimal');
 assert.equal(impactQuality({visualQuality:'high'},'minimal'),'minimal');
 assert.equal(impactQuality({visualQuality:'high'},'low',1,0,false),'low');
 assert.equal(impactQuality({},'ultra',1,0),'ultra');
+assert.equal(impactQuality({id:'nuclear'},'balanced',1,.9),'balanced');assert.equal(impactQuality({id:'nuclear'},'ultra',1,.9),'balanced');assert.equal(impactQuality({id:'nuclear'},'low',1,.9),'low');assert.equal(impactQuality({id:'nuclear'},'ultra',9,.9),'minimal');assert.equal(impactQuality({id:'fire'},'ultra',1,.9),'low');
 const controller=createVfxQualityController();let now=0;
 assert.equal(controller.select('adaptive',now),'balanced');
 for(let i=0;i<10;i++)controller.select('adaptive',now+=30,26);

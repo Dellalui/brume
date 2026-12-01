@@ -61,6 +61,9 @@ export function impactQuality(config,quality,count=1,coverage=0,honorOverride=tr
  if(quality==='minimal')return 'minimal';
  const wanted=honorOverride&&config.visualQuality==='high'&&quality!=='ultra'?'high':quality;
  if(count>8)return 'minimal';
+ // A single continuous nuclear volume uses its own bounded near-camera
+ // step budget. Do not remove its fine smoke octave just for filling the view.
+ if(config.id==='nuclear'&&count<3&&coverage>=.45&&['balanced','high','ultra'].includes(wanted))return 'balanced';
  if(count>=3||coverage>=.65)return 'low';
  if((count===2||coverage>=.45)&&['high','ultra'].includes(wanted))return 'balanced';
  return ['low','balanced','high','ultra'].includes(wanted)?wanted:'balanced';

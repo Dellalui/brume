@@ -6,7 +6,7 @@ import {vfxProfile} from './vfx-quality.mjs';
 
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
-const STEPS=[18,24,30,36,44],CLOSE_STEPS=[18,22,26,30,32];
+const STEPS=[20,26,34,40,44],CLOSE_STEPS=[20,24,30,34,36];
 const vertex=`
  varying vec3 vPoint;varying vec3 vOrigin;
  uniform vec3 boundsCenter;uniform vec3 boundsSize;
@@ -30,11 +30,19 @@ const fragment=`
  uniform float dustHeight;uniform float dustAmount;uniform float heat;uniform float flash;
  uniform float shapeMode;uniform vec3 hotColor;
  float hash3(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
- float noise3(vec3 p){
-  vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
-   mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);
+ // Value noise and its analytic gradient: directional lighting without
+ // extra shadow rays or another eight hash evaluations per sample.
+ vec4 noiseGradient(vec3 p){
+  vec3 i=floor(p),f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);
+  float a=hash3(i),b=hash3(i+vec3(1,0,0)),c=hash3(i+vec3(0,1,0)),d=hash3(i+vec3(1,1,0));
+  float e=hash3(i+vec3(0,0,1)),g=hash3(i+vec3(1,0,1)),h=hash3(i+vec3(0,1,1)),j=hash3(i+vec3(1,1,1));
+  float m=mix(a,b,u.x),n=mix(c,d,u.x),o=mix(e,g,u.x),r=mix(h,j,u.x);
+  float l=mix(m,n,u.y),k=mix(o,r,u.y);
+  vec3 grad=vec3(mix(mix(b-a,d-c,u.y),mix(g-e,j-h,u.y),u.z),
+   mix(n-m,r-o,u.z),k-l)*du;
+  return vec4(mix(l,k,u.z),grad);
  }
+ float noise3(vec3 p){return noiseGradient(p).x;}
  float smoothMin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
  float roundNorm(vec3 p){return mix(length(p),max(max(abs(p.x),abs(p.y)),abs(p.z)),shapeMode==3.? .65:0.);}
  void main(){
@@ -48,51 +56,80 @@ const fragment=`
   float start=max(0.,max(lo.x,max(lo.y,lo.z))),end=min(hi.x,min(hi.y,hi.z));
   if(end<=start||fade<=.001)discard;
   float ds=(end-start)/steps,opacity=0.,first=-1.;vec3 accum=vec3(0.);
+  // Stable per-pixel substep offset breaks up regularly spaced density slices.
+  float phase=.25+.5*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   for(int i=0;i<44;i++){
    if(float(i)>=steps||opacity>.985)break;
-   float t=start+(float(i)+.5)*ds;vec3 p=vOrigin+ray*t;
+   float t=start+(float(i)+phase)*ds;vec3 p=vOrigin+ray*t;
    vec3 q=p;
    if(shapeMode==2.)q.xz/=1.-.55*clamp(q.y,0.,1.);
    float h=clamp(q.y/max(.1,capHeight),0.,1.);
-   vec2 axis=vec2(sin(h*4.8+elapsed*.9),cos(h*5.2-elapsed*.65))*.11*h;
-   vec2 xz=q.xz-axis;float radial=length(q.xz);
+   vec2 axis=vec2(sin(h*4.8+elapsed*.9)+.32*sin(h*12.-elapsed*.7),cos(h*5.2-elapsed*.65))*.14*h;
+   vec2 xz=q.xz-axis;float radial=length(q.xz),r=length(xz);
+   vec2 radialDir=xz/max(r,.001);
    float ball=(roundNorm((q-vec3(0.,ballRadius*.82,0.))/ballRadius)-1.)*ballRadius;
-   // Widened foot extends below the impact plane; taper into the stem,
-   // then blend the upper end into an ellipsoidal crown and rolling rim.
-   float stemWidth=(.27+.20*(1.-smoothstep(.0,.30,h))+.12*smoothstep(.70,1.,h))*(.5+.5*formation);
-   float stem=max(length(xz)-stemWidth,max(-.20-q.y,q.y-capHeight));
-   float crown=(roundNorm(vec3(xz.x/capRadius,(q.y-capHeight)/capDepth,xz.y/capRadius))-1.)*capDepth;
-   float rim=length(vec2(length(xz)-capRadius*.67,(q.y-capHeight+.08)*1.12))-capDepth*.70;
-   float body=smoothMin(stem,smoothMin(crown,rim,.15),.19);
-   float ridge=(radial-dustRadius*.72)/max(.15,dustRadius*.47);
-   float dustTop=dustHeight*(.42+.58*exp(-ridge*ridge));
-   float dustField=max(radial-dustRadius,max(-.065-q.y,q.y-dustTop));
+   // Uneven shoulders, a broadened foot and a continuous, crooked stem.
+   // The rolling rim sits just underneath the crown, never as separate spheres.
+   float lobes=.53*sin(radialDir.x*5.+radialDir.y*3.+elapsed*.55)+.47*sin(radialDir.y*8.-radialDir.x*4.-elapsed*.41);
+   float capY=capHeight+.09*lobes*formation;
+   float capW=capRadius*(1.+.085*lobes*formation);
+   float stemWidth=(.245+.235*(1.-smoothstep(.0,.32,h))+.145*smoothstep(.66,1.,h)+.045*sin(h*15.-elapsed*2.2))*(.5+.5*formation);
+   float stem=max(r-stemWidth,max(-.20-q.y,q.y-capHeight));
+   float crown=(roundNorm(vec3(xz.x/capW,(q.y-capY)/capDepth,xz.y/capW))-1.)*capDepth;
+   float rim=length(vec2(r-capW*.72,(q.y-capY+.14)*1.20))-capDepth*.66;
+   float body=smoothMin(stem,smoothMin(crown,rim,.14),.15);
+   float dustEdge=dustRadius*(1.+.065*lobes);
+   float ridge=(radial-dustEdge*.72)/max(.15,dustEdge*.47);
+   float dustTop=dustHeight*(.42+.58*exp(-ridge*ridge))*(1.+.22*lobes);
+   float dustField=max(radial-dustEdge,max(-.065-q.y,q.y-dustTop));
    float envelope=min(formation<.99?ball:100.,min(formation>.01?body:100.,dustAmount>.005?dustField:100.));
-   if(envelope>.24)continue;
-   // Shared coordinates prevent visible seams. The domain rises and twists.
-   float twist=elapsed*.35+h*.82;
+   if(envelope>.33)continue;
+   // Rising flow along the stem, rolling circulation around the crown.
+   // Warp the sampling coordinates, not the geometry, for connected detail.
+   float twist=elapsed*.29+h*.76;
    vec3 adv=vec3(q.x*cos(twist)-q.z*sin(twist),q.y-elapsed*.53,q.x*sin(twist)+q.z*cos(twist));
-   float n=noise3(adv*4.7);
-   float fine=noise3(adv*11.3+vec3(9.,3.,5.));
-   if(detail>3.)fine=.72*fine+.28*noise3(adv*23.1+vec3(2.,7.,1.));
-   float rough=(n-.5)*.24+(fine-.5)*.095;
-   float initial=(1.-formation)*(1.-smoothstep(-.075,.095,ball+rough));
-   float mature=formation*(1.-smoothstep(-.09,.12,body+rough));
-   float smoke=(1.-(1.-initial)*(1.-mature))*mix(.48,1.,n);
-   // A connected dust blanket, rather than a necklace of floating balls.
-   float dust=dustAmount*(1.-smoothstep(-.065,.13,dustField+rough*.70))*mix(.30,.85,fine);
+   float rollWeight=formation*smoothstep(.63,.98,h)*smoothstep(.18,.65,r);
+   vec2 crossSection=vec2(r-capW*.67,q.y-capY+.11);
+   float rollAngle=elapsed*1.35+.35*lobes;
+   vec2 rolled=vec2(cos(rollAngle)*crossSection.x-sin(rollAngle)*crossSection.y,sin(rollAngle)*crossSection.x+cos(rollAngle)*crossSection.y);
+   adv.xz+=(rolled.x-crossSection.x)*radialDir*rollWeight;
+   adv.y=mix(adv.y,capY-.11+rolled.y-elapsed*.12,rollWeight);
+   // Three scales: billows, ridges and wispy erosion. Fine structure remains
+   // even at low settings, while the third octave is reserved for higher LODs.
+   vec4 broad=noiseGradient(adv*4.3);
+   vec4 grain=noiseGradient(adv*10.8+vec3(9.,3.,5.)+broad.yzw*.15);
+   float n=broad.x,fine=grain.x,micro=.5;
+   if(detail>2.5)micro=noise3(adv*23.4+vec3(2.,7.,1.));
+   float rough=(n-.5)*.37+(fine-.5)*.155+(micro-.5)*.052;
+   float initial=(1.-formation)*(1.-smoothstep(-.060,.064,ball+rough*.70));
+   float mature=formation*(1.-smoothstep(-.075,.062,body+rough));
+   float structure=clamp(.24+.87*smoothstep(.12,.86,n*.68+fine*.26+micro*.06),.24,1.);
+   float smoke=(1.-(1.-initial)*(1.-mature))*structure;
+   // Ragged low blanket with a rolling outer skirt and thin trailing tendrils.
+   float dust=dustAmount*(1.-smoothstep(-.048,.10,dustField+rough*.60))*mix(.24,.91,smoothstep(.12,.88,fine*.65+n*.35));
    if(shapeMode==1.){float hollow=smoothstep(.12,.48,radial);smoke*=hollow;dust*=hollow;}
    float mass=smoke+dust*.70;
    if(mass<.002)continue;
    float stepAlpha=1.-exp(-mass*ds*6.2);
    if(first<0.&&stepAlpha>.002)first=t;
-   float lighting=clamp(.15+.65*n+.23*fine+.13*h+.10*clamp(q.x,-1.,1.),0.,1.);
-   vec3 ash=mix(vec3(.018,.017,.016),vec3(.23,.20,.17),lighting);
-   vec3 earth=mix(vec3(.045,.037,.030),vec3(.32,.25,.18),lighting);
-   vec3 coal=mix(vec3(.46,.036,.006),vec3(1.,.34,.035),clamp(n*.65+fine*.35,0.,1.));
-   coal=mix(coal,hotColor,.20);
-   float hot=heat*smoothstep(.28,.80,n*.72+fine*.28+.15*(1.-h));
-   vec3 fire=mix(ash,coal,hot);fire=mix(fire,vec3(1.,.91,.73),flash*.92);
+   // Local extinction and a directional derivative give the billows lit
+   // shoulders and dark folds. A warm underside survives the initial flash.
+   vec3 grad=broad.yzw*.67+grain.yzw*.33;
+   vec3 lightDir=normalize(vec3(-.64,.72,.28));
+   vec3 outerNormal=normalize(vec3(xz.x,max(.08,q.y-capY+.17)*1.35,xz.y)+vec3(.001));
+   float facing=.5+.5*dot(outerNormal,lightDir);
+   float relief=clamp(.52+.28*dot(grad,lightDir),0.,1.);
+   float pocket=smoothstep(.25,.78,n*.62+fine*.30+micro*.08);
+   float lighting=clamp(.10+.43*relief+.29*facing+.17*pocket+.09*h,0.,1.);
+   float shade=pow(lighting,1.35)*(1.-.24*smoothstep(.58,.98,mass));
+   vec3 ash=mix(vec3(.012,.013,.014),vec3(.29,.275,.25),shade);
+   vec3 earth=mix(vec3(.035,.027,.021),vec3(.31,.245,.18),lighting);
+   float crownCool=mix(1.,.51,smoothstep(.52,.98,h)*formation);
+   float ember=heat*crownCool*smoothstep(.32,.82,pocket+.14*(1.-h));
+   vec3 coal=mix(vec3(.29,.018,.003),vec3(1.,.34,.035),smoothstep(.18,.90,pocket));
+   coal=mix(coal,hotColor,.12);
+   coal=mix(coal,vec3(1.,.73,.30),pow(pocket,3.)*heat*.58);
+   vec3 fire=mix(ash,coal,ember);fire=mix(fire,vec3(1.,.91,.73),flash*.92);
    vec3 color=mix(earth,fire,smoke/max(.001,mass));
    accum+=(1.-opacity)*stepAlpha*color;opacity+=(1.-opacity)*stepAlpha;
   }
@@ -117,11 +154,11 @@ export function createNuclearCloud(geometry,quality,shape,color,continuous=false
  function update(age,radius,close=false){
   age=Math.max(0,age);radius=Math.max(.001,radius);
   const form=smooth(.08,.65,age),rise=smooth(.20,2.7,age),spread=smooth(.09,1.6,age);
-  const ball=.10+.55*smooth(0,.17,age),capHeight=.40+1.88*form+.54*rise,capRadius=.30+1.05*smooth(.14,1.55,age),capDepth=.26+.27*form+.07*rise;
-  const dustRadius=.32+1.60*spread,dustHeight=.12+.21*spread,dustAmount=smooth(.08,.32,age)*(1-smooth(2.05,3,age))*.88;
+  const ball=.10+.55*smooth(0,.17,age),capHeight=.40+1.88*form+.54*rise,capRadius=.30+1.18*smooth(.14,1.55,age),capDepth=.26+.33*form+.08*rise;
+  const dustRadius=.32+1.70*spread,dustHeight=.10+.22*spread,dustAmount=smooth(.08,.32,age)*(1-smooth(2.05,3,age))*.88;
   const fade=continuous?.66:1-smooth(1.86,3,age);
-  const extent=Math.max(ball+.25,form>.01?capRadius+.38:0,dustAmount>.005?dustRadius+.25:0);
-  const bottom=form>.01?-.29:-.25,top=Math.max(ball*1.82+.25,form>.01?capHeight+capDepth+.25:0,dustAmount>.005?dustHeight+.25:0);
+  const extent=Math.max(ball+.34,form>.01?capRadius*1.09+.44:0,dustAmount>.005?dustRadius*1.07+.30:0);
+  const bottom=form>.01?-.40:-.32,top=Math.max(ball*1.82+.34,form>.01?capHeight+capDepth+.44:0,dustAmount>.005?dustHeight*1.22+.30:0);
   uniforms.boundsCenter.value.set(0,(top+bottom)*.5,0);uniforms.boundsSize.value.set(extent*2,top-bottom,extent*2);
   mesh.position.set(0,uniforms.boundsCenter.value.y*radius*height,0);mesh.scale.set(extent*2*radius*width,(top-bottom)*radius*height,extent*2*radius*width);
   mesh.visible=fade>.004;

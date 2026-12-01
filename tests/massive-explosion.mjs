@@ -60,8 +60,8 @@ for(const quality of ['minimal','low','balanced','high','ultra']){
  spell.update(1.5,12);assert(u.capHeight.value>firstHeight+1.5,'the mushroom rises');assert(!ring.visible);assert(core.visible);
  assert(u.boundsCenter.value.y-u.boundsSize.value.y*.5<0,'volume spans the impact plane');
  assert(u.dustAmount.value>0&&u.dustRadius.value>u.capRadius.value,'connected low dust blanket spreads beyond crown');
- assert(u.dustHeight.value<u.capHeight.value*.25);assert(u.flash.value===0&&u.heat.value<.1,'incandescence cools into smoke');
- const detail=u.detail.value;spell.update(1.5,12,true);assert(u.steps.value>=18&&u.detail.value===detail,'close views retain turbulence detail');
+ assert(u.dustHeight.value<u.capHeight.value*.25);assert(u.capDepth.value>.5,'the crown has a thick rolling rim');assert(core.material.fragmentShader.includes('noiseGradient')&&core.material.fragmentShader.includes('rollWeight'),'volumetric relief and circulation are present');assert(u.flash.value===0&&u.heat.value<.1,'incandescence cools into smoke');
+ const detail=u.detail.value;spell.update(1.5,12,true);assert(u.steps.value>=20&&u.detail.value===detail,'close views retain turbulence detail');
  const before=[...core.position.toArray(),...core.scale.toArray()];assert(before.every(Number.isFinite));
  spell.update(.2,12);spell.update(1.5,12);assert.deepEqual([...core.position.toArray(),...core.scale.toArray()],before,'late/replayed frames remain deterministic');
  assert.equal(core.geometry,geometry);assert(!core.castShadow&&!core.material.depthWrite);
