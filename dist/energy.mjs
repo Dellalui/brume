@@ -35,7 +35,7 @@ export function createEnergy(a,body,texture,quality='balanced',shared=null){
  let previous=null,boltFrame=-1,disposed=false;return {group,system,batch,height,update(time,camera,opacity=1){if(disposed)return;const dt=previous===null?1/30:Math.min(.05,Math.max(0,time-previous));previous=time;uniforms.time.value=time*speed;uniforms.alpha.value=opacity*intensity;
  group.updateWorldMatrix(true,true);
  // A detached preview should not be simulated: Quarks deliberately disposes orphan emitters.
- let root=group;while(root.parent)root=root.parent;if(root.isScene){if(shared)shared.update([system],dt*speed);else batch.update(dt*speed);for(let i=0;i<system.particleNum;i++)system.particles[i].color.w*=opacity;if(!shared)for(let b of batch.batches)b.update();}
+ let root=group;while(root.parent)root=root.parent;if(root.isScene){if(shared)shared.update([system],dt*speed);else batch.update(dt*speed);if(!shared||system.emitter.visible)for(let i=0;i<system.particleNum;i++)system.particles[i].color.w*=opacity;if(!shared)for(let b of batch.batches)b.update();}
  bolts.group.visible=a.lightning!==false;if(a.lightning!==false)bolts.update(time*speed,opacity*intensity);
  },dispose(){if(disposed)return;disposed=true;group.remove(bolts.group);bolts.dispose();system.dispose();particleMaterial.dispose();group.traverse(o=>{o.geometry?.dispose();if(o.material){for(let m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});group.clear();}};
 }

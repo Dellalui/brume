@@ -7,17 +7,17 @@ import {vfxProfile} from './vfx-quality.mjs';
 export function createSharedVfxBatch(fraction=1){
  const batch=new BatchedRenderer();batch.name='Brume VFX · lots mutualisés';
  batch.matrixAutoUpdate=false;batch.matrixWorldAutoUpdate=false;batch.visible=false;
- let active=new Set(),capacity=0,remaining=0,simulated=0,dropped=0,uploads=0,visible=0;
+ const active=new Set();let capacity=0,systemLimit=0,remaining=0,simulated=0,dropped=0,uploads=0,visible=0;
  function addSystem(system){system.emitter.visible=false;batch.addSystem(system);}
- function begin(quality){for(const s of active)s.emitter.visible=false;active.clear();capacity=Math.max(1,Math.floor(vfxProfile(quality).particles*fraction));remaining=capacity;simulated=dropped=uploads=visible=0;}
+ function begin(quality){for(const s of active)s.emitter.visible=false;active.clear();capacity=Math.max(1,Math.floor(vfxProfile(quality).particles*fraction));systemLimit=Math.max(1,Math.floor(vfxProfile(quality).systems*fraction));remaining=capacity;simulated=dropped=uploads=visible=0;}
  function update(systems,dt){
   for(const s of systems){
    if(active.has(s)||!batch.systemToBatchIndex.has(s))continue;
-   if(remaining<=0){s.emitter.visible=false;dropped++;continue;}
+   if(remaining<=0||simulated>=systemLimit){s.emitter.visible=false;dropped++;continue;}
    // Existing storage remains pooled. Do not submit stale particles after
    // a visibility change, or allow one emitter to overrun the frame budget.
    s.emitter.visible=true;active.add(s);s.particleNum=Math.min(s.particleNum,remaining);
-   s.update(dt);s.particleNum=Math.min(s.particleNum,remaining);
+   s.update(dt);if(!batch.systemToBatchIndex.has(s)){s.emitter.visible=false;continue;}s.particleNum=Math.min(s.particleNum,remaining);
    remaining-=s.particleNum;simulated++;
   }
  }
@@ -35,5 +35,5 @@ export function createSharedVfxBatch(fraction=1){
   for(const b of batch.batches){b.geometry.dispose();b.material.dispose();b.settings.material.dispose();batch.remove(b);}
   batch.batches.length=0;batch.systemToBatchIndex.clear();batch.removeFromParent();
  }
- return {batch,addSystem,begin,update,end,dispose,stats:()=>({systems:batch.systemToBatchIndex.size,simulated,particles:visible,budget:capacity,uploads,dropped,batches:batch.batches.length})};
+ return {batch,addSystem,begin,update,end,dispose,stats:()=>({systems:batch.systemToBatchIndex.size,simulated,particles:visible,budget:capacity,systemLimit,uploads,dropped,batches:batch.batches.length})};
 }
