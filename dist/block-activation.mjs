@@ -11,7 +11,7 @@ export const activationLibrary=world=>[...PRESETS.map(p=>({id:'builtin:'+p.id,na
 export function chooseActivationRecipe(id,world){
  const preset=activationLibrary(world).find(p=>p.id===id);if(!preset)return null;
  const cfg=throwConfig(preset.item);
- return {recipeId:id,recipe:{...feedbackSettings(cfg),preset:cfg.id,name:cfg.name,power:cfg.power,damageStrength:cfg.damageStrength,debrisEnabled:cfg.debrisEnabled,destroy:cfg.destroy,visualScale:cfg.visualScale,visualQuality:cfg.visualQuality,layers:cfg.layers.map(l=>({...l}))}};
+ return {recipeId:id,recipe:{...feedbackSettings(cfg),preset:cfg.id,name:cfg.name,power:cfg.power,damageStrength:cfg.damageStrength,terrainProfile:cfg.groundStyle,debrisEnabled:cfg.debrisEnabled,destroy:cfg.destroy,visualScale:cfg.visualScale,visualQuality:cfg.visualQuality,layers:cfg.layers.map(l=>({...l}))}};
 }
 export function activationRecipe(settings,world){
  const s=activationSettings(settings);

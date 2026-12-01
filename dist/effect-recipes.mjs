@@ -13,10 +13,10 @@ const number=(v,fallback,min,max)=>Number.isFinite(Number(v))?Math.min(max,Math.
 export function normalizeLayer(v={},i=0){const type=EFFECT_TYPES.find(t=>t.id===v.kind)||EFFECT_TYPES[0];return {id:String(v.id||'layer-'+i),kind:type.id,...normalizeLayerSound(v),enabled:v.enabled!==false,delay:number(v.delay,0,0,3600),duration:number(v.duration,3,.1,3600),size:number(v.size,1,.05,20),...vfxDimensions(v),strength:number(v.strength,1,0,3),shape:SHAPES.some(s=>s.id===v.shape)?v.shape:'sphere',color:/^#[0-9a-f]{6}$/i.test(v.color)?v.color:type.color}}
 export function normalizeLayers(layers){return (Array.isArray(layers)?layers:[]).map((l,i)=>({...normalizeLayer(l,i),id:'layer-'+i}))}
 const l=(kind,delay=0,duration=3,shape='sphere',size=1,strength=1)=>normalizeLayer({kind,delay,duration,shape,size,strength});
-const original=EFFECT_TYPES.slice(0,9).map((t,i)=>({id:t.id,name:['Explosion classique','Explosion de feu','Explosion de givre','Décharge de foudre','Explosion arcanique','Impact de poussière','Déflagration toxique','Éclat sacré','Implosion du néant'][i],color:t.color,symbol:['✹','✦','❋','ϟ','✧','◉','☣','✺','◎'][i],layers:[l(t.id)]}));
+const original=EFFECT_TYPES.slice(0,9).map((t,i)=>({id:t.id,name:['Explosion classique','Explosion de feu','Explosion de givre','Décharge de foudre','Explosion arcanique','Impact de poussière','Déflagration toxique','Éclat sacré','Implosion du néant'][i],color:t.color,symbol:['✹','✦','❋','ϟ','✧','◉','☣','✺','◎'][i],...(['toxic','holy','dust'].includes(t.id)?{settings:Object.freeze({destroy:false})}:{}),layers:[l(t.id)]}));
 export const RECIPE_PRESETS=Object.freeze([...original,
  {id:'blackhole',name:'Trou noir',color:'#ffb97a',symbol:'◉',layers:[l('blackhole',0,8),l('void',0,2,'ring',1.4)]},
- {id:'heatwave',name:'Mirage thermique',color:'#f6b57c',symbol:'≈',layers:[l('distortion',0,6,'dome',1.5,.7)]},
+ {id:'heatwave',name:'Mirage thermique',color:'#f6b57c',symbol:'≈',settings:Object.freeze({destroy:false}),layers:[l('distortion',0,6,'dome',1.5,.7)]},
  {id:'shockwave',name:'Onde de pression',color:'#c7e4ef',symbol:'◎',layers:[l('shockwave',0,2,'ring',1.6),l('distortion',0,1.5,'ring',1.6)]},
  {id:'supernova',name:'Supernova',color:'#ffe7ae',symbol:'✺',layers:[l('holy',0,2),l('fire',.25,4,'sphere',1.6),l('distortion',.25,2,'sphere',2),l('dust',1,5,'dome',1.8)]},
  {id:'volcano',name:'Éruption volcanique',color:'#ff5926',symbol:'▲',layers:[l('fire',0,4,'cone'),l('blast',.25,2,'column',.7),l('dust',.8,6,'column',1.4)]},
@@ -24,8 +24,8 @@ export const RECIPE_PRESETS=Object.freeze([...original,
  {id:'thunder',name:'Tempête électrique',color:'#91b4ff',symbol:'ϟ',layers:[l('storm',0,2,'column'),l('storm',.6,2,'sphere',1.3),l('storm',1.2,2,'ring',1.6),l('distortion',0,3,'sphere',1.6,.4)]},
  {id:'plasma',name:'Déflagration plasma',color:'#a57cff',symbol:'✧',layers:[l('arcane',0,3,'sphere'),l('fire',0,2,'ring',1.3),l('distortion',0,2,'sphere',1.5)]},
  {id:'meteor',name:'Impact de météore',color:'#ff9b50',symbol:'☄',layers:[l('blast',0,2),l('shockwave',0,2,'disc',2),l('fire',.15,4,'dome',1.4),l('dust',.4,5,'column',1.8)]},
- {id:'alchemy',name:'Nuage alchimique',color:'#ace15c',symbol:'☣',layers:[l('toxic',0,5,'dome',1.4),l('distortion',0,4,'dome',1.5,.6)]},
- {id:'judgment',name:'Jugement céleste',color:'#ffeba5',symbol:'✚',layers:[l('holy',0,4,'column'),l('holy',.5,3,'ring',1.8),l('shockwave',.5,2,'disc',2)]},
+ {id:'alchemy',name:'Nuage alchimique',color:'#ace15c',symbol:'☣',settings:Object.freeze({destroy:false}),layers:[l('toxic',0,5,'dome',1.4),l('distortion',0,4,'dome',1.5,.6)]},
+ {id:'judgment',name:'Jugement céleste',color:'#ffeba5',symbol:'✚',settings:Object.freeze({destroy:false}),layers:[l('holy',0,4,'column'),l('holy',.5,3,'ring',1.8),l('shockwave',.5,2,'disc',2)]},
  {id:'singularity',name:'Singularité instable',color:'#b494e8',symbol:'◉',layers:[l('blackhole',0,6),l('void',4.5,1.5,'sphere',1.5),l('arcane',6,3,'cube',1.6),l('distortion',6,2,'sphere',2)]},
  {id:'sonic',name:'Triple choc sonique',color:'#c4eef4',symbol:'≋',layers:[l('shockwave',0,2,'ring'),l('shockwave',.35,2,'ring',1.4),l('shockwave',.7,2,'ring',1.8),l('distortion',0,3,'ring',2)]},
  {id:'cube',name:'Rupture cubique',color:'#ce9aff',symbol:'▣',layers:[l('arcane',0,4,'cube'),l('ice',.5,3,'cube',1.3)]},

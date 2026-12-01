@@ -1,5 +1,8 @@
 import * as T from './vendor/three.module.min.js';
-import {createLightning} from './lightning.mjs';
+import {createLightning,impactLightningPulse} from './lightning.mjs';
+import {createNuclearFrontFactory} from './nuclear-front.mjs';
+import {nuclearWaveSpec} from './impact-feedback.mjs';
+import {debrisMotion} from './impact-terrain-style.mjs';
 import {IMPACT_MS,flightTrail} from './throw-effects.mjs';
 import {createOpticalEffects} from './optical-effects.mjs';
 import {createSpellBodies} from './spell-bodies.mjs';
@@ -69,7 +72,7 @@ function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+
 // Analytic motion, fixed-size instance buffers and one-shot Quarks accents.
 // The impact effects never change world state or add dynamic shadow maps.
 export function createThrowVisuals(factory){
- const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,flightCount=0;
+ const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const nuclearFronts=createNuclearFrontFactory(),impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const optical=createOpticalEffects(),proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,fallbackBolts=null,flightCount=0;const fallbackBoltMat=new T.MeshBasicMaterial({color:'#d6edff',transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending});
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // Generate shared assets outside the first impact's frame where idle time is available.
  let warmRequest=typeof globalThis.requestIdleCallback==='function'?globalThis.requestIdleCallback(()=>{warmRequest=null;for(const kind of ['halo','ring','fire','smoke'])texture(kind);factory.warmBurstTextures?.();bodies??=createSpellBodies();}):null;
@@ -85,7 +88,7 @@ export function createThrowVisuals(factory){
  function batch(n,geometry,material){const m=new T.InstancedMesh(geometry,material,n);m.instanceMatrix.setUsage(T.DynamicDrawUsage);m.frustumCulled=false;m.count=0;return m}
  // Only reuse ordinary detached impact meshes. Optical effects and lightning
  // own additional live state and retain their original disposal path.
- function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
+ function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.nuclearFront?.dispose();e.lens?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
  function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale,p.config.widthScale??1,p.config.heightScale??1,p.config.lift??0]);}
  function remove(id,e,retain=true){group.remove(e.root);entries.delete(id);
   if(retain&&e.body&&!e.lens&&!e.bolt&&e.poolKey){
@@ -109,7 +112,7 @@ export function createThrowVisuals(factory){
  }
  function debris(e,p,radius){
   if(!e.shards){const n=Math.min(p.config.debrisCount||1,{minimal:10,low:20,balanced:36,high:52,ultra:64}[e.quality]||36);e.shards=attach(e,batch(n,debrisGeo,basic(p.config.color)));e.shards.name='Débris de blocs';e.shardSeeds=seeds(n,[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11));}
-  let count=0;for(const s of e.shardSeeds){const t=p.age-.32*s.r;if(t<0||t>1.45)continue;const spread=radius*(.12*s.r+(1-Math.exp(-t*3))*.82*s.r),h=Math.max(.02,Math.min(9,radius*.32+1.1)*(s.up*2*t-1.1*t*t)+.06),size=Math.min(.65,Math.max(.12,radius*.035))*s.size*(1-.45*t/1.45);dummy.position.set(Math.cos(s.a)*spread,h,Math.sin(s.a)*spread);dummy.rotation.set(s.spin+t*5,s.a+t*3,s.phase*6+t*4);dummy.scale.set(size,size*.85,size*1.1);dummy.updateMatrix();e.shards.setMatrixAt(count++,dummy.matrix);}
+  const motion=debrisMotion(p.config.debrisStyle);let count=0;for(const s of e.shardSeeds){const t=p.age-.32*s.r;if(t<0||t>1.45)continue;const spread=radius*motion.spread*(.12*s.r+(1-Math.exp(-t*3))*.82*s.r),h=Math.max(.02,Math.min(9,radius*.32+1.1)*motion.lift*(s.up*2*t-1.1*t*t)+.06),size=Math.min(.65,Math.max(.12,radius*.035))*s.size*(1-.45*t/1.45);dummy.position.set(Math.cos(s.a)*spread,h,Math.sin(s.a)*spread);dummy.rotation.set(s.spin+t*5,s.a+t*3,s.phase*6+t*4);dummy.scale.set(size,size*.85,size*1.1);dummy.updateMatrix();e.shards.setMatrixAt(count++,dummy.matrix);}
   e.shards.count=count;e.shards.visible=count>0;e.shards.material.opacity=1-smooth(1.05,1.65,p.age);uploadLiveAttribute(e.shards.instanceMatrix,count);
  }
  function prepareFlight(e,p){
@@ -131,12 +134,12 @@ export function createThrowVisuals(factory){
   e.body=bodies.create(p.config.id,quality,p.config.shape,p.config.color);e.root.add(e.body.group);
   // The mushroom cloud owns its fire, smoke and pressure front. Never add
   // generic secondary bursts or rubble to this dedicated animation.
-  if(p.config.id==='nuclear'){e.poolKey=poolKey(p,quality);impactBuilds++;return;}
+  if(p.config.id==='nuclear'){e.nuclearFront=nuclearFronts.create(quality);e.root.add(e.nuclearFront.group);e.poolKey=poolKey(p,quality);impactBuilds++;return;}
   e.flash=add(sprite(profile.flash,texture('halo'),true));
   e.smoke=profile.smoke?add(batch(smokeCount,plane,basic(profile.cloud,texture('smoke')))):null;e.fire=profile.fire?add(batch(fireCount,plane,basic('#ffffff',texture('fire')))):null;
   e.shards=profile.shards?add(batch(shardCount,shardGeo,basic(profile.shards,null,['arcane','holy','storm','void'].includes(p.config.id)))):null;if(e.shards)e.shards.material.vertexColors=true;
   e.flash.name='Impact flash';if(e.smoke)e.smoke.name='Residual smoke';if(e.shards)e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';
-  e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:impactVisualRadius(p.config)*2.4,quality}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
+  e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:Math.max(4,impactVisualRadius(p.config)*2.4),quality,mode:'impact',seed:[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11)}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
   e.lens=quality!=='minimal'&&['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
   for(const o of [e.flash,e.smoke,e.fire,e.shards])if(o)o.visible=false;
@@ -174,12 +177,16 @@ export function createThrowVisuals(factory){
   list=list.filter(p=>p.phase==='flight'||(p.config.strength??1)>0&&Number.isFinite(p.age)&&p.age<(p.config.duration??IMPACT_MS/1000));
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
-  for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=p.phase==='flight'?Math.max(6,(p.config.trailLength??5)+3):vfxVisualRadius(p.config)*(p.config.id==='nuclear'?4.5:4)+2;if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
-  flightCount=visible.filter(p=>p.phase==='flight').length;visible.sort((a,b)=>Number(b.phase==='charge'||b.config.id==='nuclear')-Number(a.phase==='charge'||a.config.id==='nuclear')||distances.get(a)-distances.get(b));
+  for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=p.phase==='flight'?Math.max(6,(p.config.trailLength??5)+3):Math.max(vfxVisualRadius(p.config)*(p.config.id==='nuclear'?4.5:4)+2,p.config.id==='nuclear'?nuclearWaveSpec(p.config).radius+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
+  flightCount=visible.filter(p=>p.phase==='flight').length;const priority=p=>p.phase==='impact'&&p.config.id==='nuclear'?3:p.phase==='impact'&&p.config.id==='storm'&&p.age<.65?2:p.phase==='charge'?1:0;visible.sort((a,b)=>priority(b)-priority(a)||distances.get(a)-distances.get(b));
   const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit);
   if(fallback.length){if(!proxy||proxy.instanceMatrix.count<fallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(fallback.length)));proxy.name='Impacts simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=fallback.length;
    for(let i=0;i<fallback.length;i++){const p=fallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=impactVisualRadius(p.config),fade=Math.max(.01,Math.sin(progress*Math.PI));const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config),s=p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65;dummy.position.set(p.position.x,p.position.z+d.lift+(p.phase==='flight'?0:r*.35*d.heightScale),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
   }else if(proxy){group.remove(proxy);proxy.count=0;if(proxy.instanceMatrix.count>256){proxy.dispose();proxy=null}}
+  // Over-budget lightning retains a cheap jagged primary arc instead of
+  // degenerating into a generic orb. One shared buffer, bounded per frame.
+  const strikes=fallback.filter(p=>p.phase==='impact'&&p.config.id==='storm'&&impactLightningPulse(p.age)>0).slice(0,128);
+  if(strikes.length){if(!fallbackBolts){fallbackBolts=new T.InstancedMesh(beamGeo,fallbackBoltMat,128*3);fallbackBolts.name='Éclairs simplifiés';fallbackBolts.frustumCulled=false;fallbackBolts.instanceMatrix.setUsage(T.DynamicDrawUsage);}if(fallbackBolts.parent!==group)group.add(fallbackBolts);let n=0;for(const p of strikes){const r=Math.max(1,impactVisualRadius(p.config)),d=vfxDimensions(p.config),x=p.position.x,y=p.position.z+d.lift,z=p.position.y,h=Math.max(4,r*2.4)*d.heightScale,w=Math.max(.025,r*.018)*d.widthScale*impactLightningPulse(p.age),s=(p.id.length%2?1:-1)*r*.18*d.widthScale;let previous=new T.Vector3(x,y+.05,z);for(let i=1;i<=3;i++){const next=new T.Vector3(x+(i%2?s:-s),y+h*i/3,z+(i===2?s:0));beamDirection.copy(next).sub(previous);const length=beamDirection.length();dummy.position.copy(previous).add(next).multiplyScalar(.5);dummy.quaternion.setFromUnitVectors(beamUp,beamDirection.normalize());dummy.scale.set(w,length,w);dummy.updateMatrix();fallbackBolts.setMatrixAt(n++,dummy.matrix);previous=next;}}fallbackBolts.count=n;uploadLiveAttribute(fallbackBolts.instanceMatrix,n);}else if(fallbackBolts){fallbackBolts.count=0;group.remove(fallbackBolts);}
   let burstSlots=Math.max(0,MAX_IMPACT_BURSTS-[...entries.values()].filter(e=>e.fx).length);
   for(const p of visible.slice(0,detailLimit)){
    const coverage=vfxVisualRadius(p.config)/Math.max(.01,distances.get(p)),close=coverage>=.65;
@@ -205,11 +212,11 @@ export function createThrowVisuals(factory){
    }
    prepareImpact(e,p);if(e.lens)e.lens.update({...at,z:at.z+dims.lift},r,p.age,life,strength,camera,dims);
    e.body.update(a,r,close);
-   if(kind==='nuclear'){e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
+   if(kind==='nuclear'){e.nuclearFront.update(p.age,p.config,strength);e.body.group.getObjectByName('Front de pression 3D').visible=false;e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
    if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&['blast','fire','ice','storm','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    e.flash.visible=!e.lens&&!['dust','toxic','shockwave','distortion','blackhole'].includes(kind)&&a<.42;e.flash.material.opacity=(1-smooth(0,.25,a))*.42;billboard(e.flash,r*(.65+1.1*smooth(0,.15,a)));
    if(!e.lens&&kind!=='shockwave'){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind);fragments(e,a,r,kind)}else{if(e.smoke)e.smoke.visible=false;if(e.shards)e.shards.visible=false;if(e.fire)e.fire.visible=false}
-   if(e.bolt){if(a<1.10)e.bolt.update(a,1-smooth(.55,1.10,a));else e.bolt.group.visible=false}
+   if(e.bolt)e.bolt.update(p.age,Math.min(1,strength));
    for(const material of e.materials){material.opacity*=Math.min(1,strength);if(material.color){material.userData.baseColor??=material.color.clone();material.color.copy(material.userData.baseColor).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}
    e.body.group.traverse(o=>{if(o.material?.uniforms?.fade){o.material.uniforms.fade.value*=Math.min(1,strength);for(const key of ['hotColor','highlightColor']){const u=o.material.uniforms[key];if(u){o.material.userData[key]??=u.value.clone();u.value.copy(o.material.userData[key]).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}}});
    if(e.fx){if(a<1.8)e.fx.update(time,camera,(1-smooth(1.45,1.8,a))*Math.min(1,strength));else{e.root.remove(e.fx.group);e.fx.dispose();e.fx=null}}
@@ -217,5 +224,5 @@ export function createThrowVisuals(factory){
   for(const [id,e]of entries)if(!active.has(id))remove(id,e);
   return list.length>0;
  }
- return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();debrisGeo.dispose();bodies?.dispose()}};
+ return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:proxy?.count||0,instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();if(fallbackBolts){group.remove(fallbackBolts);fallbackBolts.dispose();}fallbackBoltMat.dispose();nuclearFronts.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();debrisGeo.dispose();bodies?.dispose()}};
 }
