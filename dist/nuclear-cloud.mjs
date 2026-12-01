@@ -1,29 +1,38 @@
-// Continuous density field for the fictional nuclear VFX. The box is
-// only a ray integration proxy: its faces are never shaded as smoke.
-// No billboard sorting, detached spherical instances, depth capture or lights.
+// Continuous density field for the fictional nuclear VFX. A conservative
+// screen rectangle covers the analytic volume, not its rasterized back faces.
+// Near/far clipping of a proxy box must never cut holes in visible smoke.
 import * as T from './vendor/three.module.min.js';
 import {vfxProfile} from './vfx-quality.mjs';
 
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const STEPS=[20,26,34,40,44],CLOSE_STEPS=[20,24,30,34,36];
-const vertex=`
- varying vec3 vPoint;varying vec3 vOrigin;
- uniform vec3 boundsCenter;uniform vec3 boundsSize;
- vec3 localVector(mat3 b,vec3 v){
-  vec3 a=cross(b[1],b[2]),c=cross(b[2],b[0]),d=cross(b[0],b[1]);
-  return vec3(dot(a,v),dot(c,v),dot(d,v))/max(1e-18,dot(b[0],a));
+// Eight corners of the conceptual box, not the geometry of the screen quad.
+const corners=Array.from({length:8},(_,i)=>new T.Vector4(i&1?.5:-.5,i&2?.5:-.5,i&4?.5:-.5,1));
+function projectBounds(matrix,rect,corner){
+ let left=Infinity,bottom=Infinity,right=-Infinity,top=-Infinity;
+ for(const p of corners){
+  corner.copy(p).applyMatrix4(matrix);
+  // A corner crosses the near plane: the projected bounds can become
+  // unbounded. Cover the viewport and let the analytic slab test reject rays.
+  if(corner.w<=0||corner.z<=-corner.w){rect.set(-1,-1,1,1);return;}
+  const x=corner.x/corner.w,y=corner.y/corner.w;
+  left=Math.min(left,x);right=Math.max(right,x);bottom=Math.min(bottom,y);top=Math.max(top,y);
  }
+ // Ignore far clipping here: a ray can meet visible density before its exit
+ // from a box whose rear face is beyond the camera's far plane.
+ rect.set(Math.max(-1,Math.min(1,left)),Math.max(-1,Math.min(1,bottom)),Math.max(-1,Math.min(1,right)),Math.max(-1,Math.min(1,top)));
+}
+const vertex=`
+ varying vec2 vNdc;uniform vec4 screenRect;
  void main(){
-  vec4 mv=modelViewMatrix*vec4(position,1.);
-  vPoint=position*boundsSize+boundsCenter;
-  vec3 toOrigin=isOrthographic?vec3(0.,0.,-mv.z):-mv.xyz;
-  vOrigin=vPoint+localVector(mat3(modelViewMatrix),toOrigin)*boundsSize;
-  gl_Position=projectionMatrix*mv;
+  vNdc=mix(screenRect.xy,screenRect.zw,uv);
+  gl_Position=vec4(vNdc,0.,1.);
  }`;
 const fragment=`
- varying vec3 vPoint;varying vec3 vOrigin;
+ varying vec2 vNdc;
  uniform vec3 boundsCenter;uniform vec3 boundsSize;uniform mat4 volumeToClip;
+ uniform mat4 clipToView;uniform mat4 viewToVolume;
  uniform float elapsed;uniform float fade;uniform float steps;uniform float detail;
  uniform float ballRadius;uniform float formation;uniform float capHeight;
  uniform float capRadius;uniform float capDepth;uniform float dustRadius;
@@ -46,14 +55,28 @@ const fragment=`
  float smoothMin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
  float roundNorm(vec3 p){return mix(length(p),max(max(abs(p.x),abs(p.y)),abs(p.z)),shapeMode==3.? .65:0.);}
  void main(){
-  // Integrate from the nearest point of the proxy (or the camera when inside).
-  // Back faces also work when the near clipping plane cuts through the cloud.
-  vec3 ray=normalize(vPoint-vOrigin);
+  // Build the view ray independently of box triangles and clip it to the
+  // camera's visible interval, including perspective, orthographic and
+  // oblique reflection cameras. Start at the actual near plane.
+  vec4 nearH=clipToView*vec4(vNdc,-1.,1.);
+  vec4 midH=clipToView*vec4(vNdc,0.,1.);
+  if(abs(nearH.w)<1e-8||abs(midH.w)<1e-8)discard;
+  vec3 nearView=nearH.xyz/nearH.w,midView=midH.xyz/midH.w;
+  vec3 vOrigin=(viewToVolume*vec4(nearView,1.)).xyz*boundsSize+boundsCenter;
+  vec3 direction=(viewToVolume*vec4(midView-nearView,0.)).xyz*boundsSize;
+  float rayLength=length(direction);
+  if(rayLength<1e-9)discard;
+  vec3 ray=direction/rayLength;
   vec3 invRay=1./(mix(vec3(-1.),vec3(1.),step(vec3(0.),ray))*max(abs(ray),vec3(.00001)));
   vec3 a=(boundsCenter-boundsSize*.5-vOrigin)*invRay;
   vec3 b=(boundsCenter+boundsSize*.5-vOrigin)*invRay;
   vec3 lo=min(a,b),hi=max(a,b);
   float start=max(0.,max(lo.x,max(lo.y,lo.z))),end=min(hi.x,min(hi.y,hi.z));
+  vec4 farH=clipToView*vec4(vNdc,1.,1.);
+  if(farH.w>1e-8){
+   vec3 farDelta=(viewToVolume*vec4(farH.xyz/farH.w-nearView,0.)).xyz*boundsSize;
+   end=min(end,dot(farDelta,ray));
+  }
   if(end<=start||fade<=.001)discard;
   float ds=(end-start)/steps,opacity=0.,first=-1.;vec3 accum=vec3(0.);
   // Stable per-pixel substep offset breaks up regularly spaced density slices.
@@ -138,18 +161,29 @@ const fragment=`
   // fictitious box face. The transparent volume never writes depth.
   vec3 hit=vOrigin+ray*first;
   vec4 clip=volumeToClip*vec4((hit-boundsCenter)/boundsSize,1.);
-  gl_FragDepth=clamp(clip.z/max(clip.w,.00001)*.5+.5,0.,1.);
+  if(clip.w<=0.)discard;
+  float depth=clip.z/clip.w*.5+.5;
+  if(depth>1.00001||depth<-.00001)discard;
+  gl_FragDepth=clamp(depth,0.,1.);
   gl_FragColor=vec4(accum/max(opacity,.001),opacity*fade);
   #include <colorspace_fragment>
  }`;
 
 export function createNuclearCloud(geometry,quality,shape,color,continuous=false){
  const level=vfxProfile(quality).layers-1;
- const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capHeight:{value:.4},capRadius:{value:.3},capDepth:{value:.3},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},shapeMode:{value:shape==='ring'?1:shape==='cone'?2:shape==='cube'?3:0},hotColor:{value:new T.Color(color)}};
- const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.BackSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
+ const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capHeight:{value:.4},capRadius:{value:.3},capDepth:{value:.3},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},shapeMode:{value:shape==='ring'?1:shape==='cone'?2:shape==='cube'?3:0},hotColor:{value:new T.Color(color)}};
+ const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.FrontSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
  const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Champignon nucléaire volumétrique';
  mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;
- mesh.onBeforeRender=(_renderer,_scene,camera)=>uniforms.volumeToClip.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+ const volumeToView=new T.Matrix4(),corner=new T.Vector4();
+ mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+  volumeToView.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
+  uniforms.volumeToClip.value.multiplyMatrices(camera.projectionMatrix,volumeToView);
+  uniforms.viewToVolume.value.copy(volumeToView).invert();
+  uniforms.clipToView.value.copy(camera.projectionMatrix).invert();
+  projectBounds(uniforms.volumeToClip.value,uniforms.screenRect.value,corner);
+  material.uniformsNeedUpdate=true;
+ };
  const width=shape==='column'?.48:shape==='ring'?1.12:1,height=shape==='ring'||shape==='disc'?.23:shape==='column'?1.48:1;
  function update(age,radius,close=false){
   age=Math.max(0,age);radius=Math.max(.001,radius);

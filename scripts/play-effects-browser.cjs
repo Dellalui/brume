@@ -73,6 +73,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    }}finally{gpu.setRenderTarget(null);blocker.geometry.dispose();blocker.material.dispose();spell.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
   });
   assert(nuclearVolume.slice(0,3).every(s=>s.alpha>35&&s.rgb>12),JSON.stringify(nuclearVolume));assert(nuclearVolume[3].rgb<2,JSON.stringify(nuclearVolume));console.log('PASS: continuous nuclear density outside, inside, orthographic and behind opaque terrain',nuclearVolume);
+  // Regression: a giant cloud can be partially in front of the far plane
+  // while all of its rear proxy faces are clipped. It must still be visible.
+  const clippedCloud=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false,alpha:true}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),pack=createSpellBodies(),spell=pack.create('nuclear','balanced','sphere','#ffb76a'),buf=new Uint8Array(128*128*4);
+   const camera=new T.PerspectiveCamera(45,1,.05,30);gpu.setSize(128,128);gpu.setClearColor(0,0);scene.add(spell.group);spell.update(1.1,1.2);
+   const samples=[];
+   try{for(const [kind,z,near,far]of [['normal',1.8,.05,30],['farCutsProxy',1.8,.05,2.6],['nearCutsVolume',1.2,.9,12],['farBeforeVolume',1.8,.05,.2]]){
+    camera.position.set(0,1.3,z);camera.lookAt(0,1.3,-1);camera.near=near;camera.far=far;camera.updateProjectionMatrix();
+    gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,buf);
+    let alpha=0,covered=0,n=0;for(let y=56;y<72;y++)for(let x=56;x<72;x++){const a=buf[(y*128+x)*4+3];alpha+=a;covered+=Number(a>20);n++;}
+    samples.push({kind,alpha:alpha/n,coverage:covered/n});
+   }}finally{gpu.setRenderTarget(null);spell.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
+  });
+  assert(clippedCloud.slice(0,3).every(f=>f.alpha>35&&f.coverage>.8),JSON.stringify(clippedCloud));assert.equal(clippedCloud[3].coverage,0,JSON.stringify(clippedCloud));console.log('PASS: nuclear volume survives near/far clipping without a geometric hole',clippedCloud);
   // Refraction must move real background pixels, not paint a white dome.
   const frontFrames=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createNuclearFrontFactory}=await import('/dist/nuclear-front.mjs'),{createOpticalEffects}=await import('/dist/optical-effects.mjs');

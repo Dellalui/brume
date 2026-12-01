@@ -54,7 +54,7 @@ assert.equal(received[0].config.duration,16);
 const pack=createSpellBodies();let last=0;
 for(const quality of ['minimal','low','balanced','high','ultra']){
  const spell=pack.create('nuclear',quality,'sphere','#ffb76a');const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D'),u=core.material.uniforms,geometry=core.geometry;
- spell.update(0,12);assert(core.visible);assert(!core.isInstancedMesh,'one continuous density field, not isolated balls');assert.equal(spell.group.children.length,2);
+ spell.update(0,12);assert(core.visible);assert(!core.isInstancedMesh,'one continuous density field, not isolated balls');assert.equal(core.geometry.type,'PlaneGeometry','screen proxy cannot be clipped at the rear face of the volume');assert.equal(spell.group.children.length,2);
  assert(u.steps.value>last&&u.steps.value<=44);last=u.steps.value;const firstHeight=u.capHeight.value;
  spell.update(.38,12);assert(ring.visible);assert(u.formation.value>0);
  spell.update(1.5,12);assert(u.capHeight.value>firstHeight+1.5,'the mushroom rises');assert(!ring.visible);assert(core.visible);
@@ -64,7 +64,7 @@ for(const quality of ['minimal','low','balanced','high','ultra']){
  const detail=u.detail.value;spell.update(1.5,12,true);assert(u.steps.value>=20&&u.detail.value===detail,'close views retain turbulence detail');
  const before=[...core.position.toArray(),...core.scale.toArray()];assert(before.every(Number.isFinite));
  spell.update(.2,12);spell.update(1.5,12);assert.deepEqual([...core.position.toArray(),...core.scale.toArray()],before,'late/replayed frames remain deterministic');
- assert.equal(core.geometry,geometry);assert(!core.castShadow&&!core.material.depthWrite);
+ assert.equal(core.geometry,geometry);assert(!core.castShadow&&!core.material.depthWrite&&core.material.depthTest);assert(u.clipToView.value.isMatrix4&&u.viewToVolume.value.isMatrix4&&u.screenRect.value.isVector4);
  spell.update(2.5,12);assert(core.visible,'residual cloud persists');assert.equal(u.heat.value,0);
  spell.update(3,12);assert(!core.visible);spell.dispose();
 }
