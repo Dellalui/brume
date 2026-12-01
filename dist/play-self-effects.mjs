@@ -62,7 +62,7 @@ export function createSelfEffectPainter(createCanvas){
     }else{
      x=w*(side?.83+.17*seed:.17-.17*seed);y=h*(fall?phase:1-phase);sx=short*(e.kind==='snow'?.028:.035)*scale;sy=sx*(e.kind==='rain'||e.kind==='waterfall'?4:1);alpha=(.3+.55*Math.sin(phase*Math.PI))*e.intensity;
     }
-    ctx.globalAlpha=Math.max(0,Math.min(.92,alpha));const d=vfxDimensions(e);sx*=Math.min(2,d.widthScale);sy*=Math.min(2,d.heightScale);ctx.drawImage(image,x-sx/2,y-sy/2,sx,sy);drawn++;
+    ctx.globalAlpha=Math.max(0,Math.min(.92,alpha));const d=vfxDimensions(e);sx*=Math.min(1.25,d.widthScale);sy*=Math.min(1.5,d.heightScale);ctx.drawImage(image,x-sx/2,y-sy/2,sx,sy);drawn++;
    }
    if(aura){
     // Animated luminous filaments, not a static tinted screen or text label.

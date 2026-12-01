@@ -21,7 +21,7 @@ const vertex=`
   }
   vec4 q=vec4(p,1.);vec3 n=normal;
   #ifdef USE_INSTANCING
-   q=instanceMatrix*q;n=mat3(instanceMatrix)*n;
+   q=instanceMatrix*q;mat3 basis=mat3(instanceMatrix);n/=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));n=basis*n;
   #endif
   vec4 mv=modelViewMatrix*q;vEye=normalize(-mv.xyz);vNormal=normalize(normalMatrix*n);gl_Position=projectionMatrix*mv;
  }`;
@@ -87,7 +87,7 @@ export function createSpellBodies(){
   else g=new T.SphereGeometry(1,Math.max(8,Math.floor(n/2)),Math.max(5,Math.floor(n/4)));
   assets.set(key,g);return g;
  }
- function create(kind,quality,shape='sphere',color='#ffb05b'){
+ function create(kind,quality,shape='sphere',color='#ffb05b',continuous=false){
   kind=Object.hasOwn(modes,kind)?kind:'blast';const mode=modes[kind],profile=vfxProfile(quality),group=new T.Group();
   group.name='Corps 3D procédural';group.userData.spellSignature=kind;
   const count=[2,4,7,10,14][profile.layers-1],isGas=['blast','fire','dust','toxic'].includes(kind),isRay=['holy','storm','distortion','shockwave'].includes(kind);
@@ -104,12 +104,12 @@ export function createSpellBodies(){
   if(hole){hole.name='Cœur du néant';group.add(hole);}
   const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35}[kind];
   function update(age,radius,close=false){
-   const t=sat(age/life),intro=smooth(0,.12,age),fade=(.32+.68*intro)*(1-smooth(.62,1,t));
+   const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(.32+.68*intro)*(1-smooth(.62,1,t));
    group.visible=true;main.visible=fade>.004;main.material.uniforms.fade.value=fade;main.material.uniforms.elapsed.value=age;
    // Position and shape are deterministic functions of the recipe age.
    // No loss of pillars/crystals/glyphs on late reception or a slow frame.
    for(let i=0;i<count;i++){
-    const s=seeded(i,1),k=seeded(i,2),angle=TAU*(i/count)+s*.5,spread=.55+.45*k,expand=1-Math.exp(-age*5);
+    const s=seeded(i,1),k=seeded(i,2),angle=TAU*(i/count)+s*.5,spread=.55+.45*k;
     let x=0,y=0,z=0,sx=1,sy=1,sz=1,rx=0,ry=angle,rz=0;
     if(kind==='holy'){
      const r=(i===0?0:.58+.20*s)*expand;x=Math.cos(angle)*r;z=Math.sin(angle)*r;
@@ -136,7 +136,7 @@ export function createSpellBodies(){
     dummy.position.set(x*radius,y*radius,z*radius);dummy.rotation.set(rx,ry,rz);dummy.scale.set(Math.max(.001,sx*radius),Math.max(.001,sy*radius),Math.max(.001,sz*radius));dummy.updateMatrix();main.setMatrixAt(i,dummy.matrix);
    }
    main.count=count;main.instanceMatrix.clearUpdateRanges();main.instanceMatrix.addUpdateRange(0,count*16);main.instanceMatrix.needsUpdate=true;
-   const sacred=['holy','arcane','void','blackhole'].includes(kind),ringFade=sacred?fade*(.6+.4*intro):smooth(0,.04,age)*(1-smooth(.38,kind==='shockwave'?1.35:.95,age));
+   const sacred=['holy','arcane','void','blackhole'].includes(kind),ringFade=continuous?fade*.65:sacred?fade*(.6+.4*intro):smooth(0,.04,age)*(1-smooth(.38,kind==='shockwave'?1.35:.95,age));
    const width=radius*(kind==='void'?1.4-1.1*expand:.2+(kind==='shockwave'?2.3:1.45)*expand);
    ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;
    if(second){second.visible=fade>.01;second.scale.set(width*.72,1,width*.72);second.rotation.set(kind==='arcane'?Math.PI/2:0,-age*.8,kind==='blackhole'?.24:0);second.position.y=radius*(kind==='blackhole'?.65:kind==='arcane'?.65:.12);second.material.uniforms.fade.value=fade*.6;second.material.uniforms.elapsed.value=age;}
