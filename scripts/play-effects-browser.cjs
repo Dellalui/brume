@@ -44,6 +44,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await setQuality('minimal');await page.waitForFunction(()=>document.body.dataset.guestVfxQuality==='minimal'&&Number(document.body.dataset.guestVfxParticles)>0&&Number(document.body.dataset.guestVfxParticles)<=165);
   await setQuality('balanced');await page.waitForFunction(()=>document.body.dataset.guestVfxQuality==='balanced');
   console.log('PASS: personal VFX quality switches, procedural textures and WebGL aura shader.');
+  // Render the actual spell shaders to a small GPU target and inspect pixels.
+  // Identical tint ensures the visual changes are not merely color changes.
+  const signatures=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(160,160);const target=new T.WebGLRenderTarget(160,160),scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.1,80);camera.position.set(5,3.8,8);camera.lookAt(0,1.1,0);scene.background=new T.Color('#000000');const pack=createSpellBodies(),pixels=new Uint8Array(160*160*4),results=[];
+   try{for(const kind of ['blast','fire','ice','storm','arcane','toxic','holy','void','dust','distortion','blackhole','shockwave']){const spell=pack.create(kind,'balanced','sphere','#ffb46a');scene.add(spell.group);spell.update(.38,1.2);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,160,160,pixels);let visible=0,hash=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>24)visible++;hash=Math.imul(hash^pixels[i],16777619)^pixels[i+1];}results.push({kind,visible,hash});scene.remove(spell.group);spell.dispose();}}finally{gpu.setRenderTarget(null);target.dispose();pack.dispose();gpu.dispose();}return results;
+  });
+  assert(signatures.every(s=>s.visible>20),JSON.stringify(signatures));assert.equal(new Set(signatures.map(s=>s.hash)).size,12,'all twelve families have distinct rendered silhouettes at identical tint');console.log('PASS: twelve different spell signatures rendered on real WebGL',signatures);
   const q=createThrowQueue(),terminal=[];
   assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
   const effects=q.advance(map,true,100,()=>{},{onFlightEnd:e=>terminal.push(e)});
