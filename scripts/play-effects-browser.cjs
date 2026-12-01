@@ -60,11 +60,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   });
   assert(cloudPixels.every(s=>s.centerAlpha>65),JSON.stringify(cloudPixels));console.log('PASS: poison interior has visible density outside and inside the volume',cloudPixels);
   const q=createThrowQueue(),terminal=[];
-  assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
-  const effects=q.advance(map,true,100,()=>{},{onFlightEnd:e=>terminal.push(e)});
-  assert.equal(effects[0].phase,'impact');assert.equal(terminal.length,1);
+  assert(q.fire(map,true,{x:5,y:8.5,z:.7},{x:1,y:0,z:0},{preset:'blast',destroy:false,range:20,speed:100,impactDelay:5,layers:[{id:'one',kind:'blast',duration:8}]},W,0));
+  let detonations=0;const warning=q.advance(map,true,100,()=>detonations++,{onFlightEnd:e=>terminal.push(e)});
+  assert.equal(warning[0].phase,'charge');assert.equal(detonations,0);assert.equal(terminal.length,1);
   clearInterval(timer);timer=null;await flight;
-  await sync(false,[...effects,...terminal].map(e=>({...e,level:0})));
+  await sync(false,[...warning,...terminal].map(e=>({...e,level:0})));await page.waitForFunction(()=>Number(document.body.dataset.guestCharges)>0&&Number(document.body.dataset.guestRenderedCharges)>0,{}, {timeout:5000});assert.equal(detonations,0);
+  const effects=q.advance(map,true,5100,()=>detonations++);assert.equal(detonations,1);assert.equal(effects[0].phase,'impact');await sync(false,effects.map(e=>({...e,level:0})));await page.waitForFunction(()=>Number(document.body.dataset.guestCharges)===0&&Number(document.body.dataset.guestRenderedCharges)===0,{}, {timeout:5000});
   await sync(); // No later snapshot contains the impact; server keeps the animation alive.
   await page.waitForFunction(()=>Number(document.body.dataset.guestImpacts)>0&&Number(document.body.dataset.guestRenderedImpacts)>0,{}, {timeout:7000});
   try{await page.waitForFunction(()=>Number(document.body.dataset.guestFlightFrames)>0,{}, {timeout:7000});}catch(e){console.error('Guest flight diagnostics',await page.evaluate(()=>({...document.body.dataset})),errors);throw e;}

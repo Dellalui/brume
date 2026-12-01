@@ -5,6 +5,7 @@ import {throwConfig,createThrowQueue,applyImpactBatch,chargeEvent,THROW_ITEMS} f
 import {createActivationQueue,setActivation} from '../dist/block-activation.mjs';
 import {packLiveImpacts,createLiveImpactFeed,visibleLiveEffects,ageLiveImpacts} from '../dist/play-presentation.mjs';
 import {createThrowVisuals} from '../dist/throw-visuals.mjs';
+import {paintPlayOverlay} from '../dist/play-overlay.mjs';
 
 const map=W.newMap('fuse','Fuse',24,24);W.prepareBlocks(map);W.setBlock(map,12,12,0,'glass');
 const from={x:10,y:12.5,z:.5},at={x:12.5,y:12.5,z:.5},q=createThrowQueue();
@@ -21,8 +22,10 @@ const impact=advance(2100);assert.equal(impact[0].phase,'impact');assert.equal(h
 const result=applyImpactBatch(map,hits,W);assert(result.count>0);assert.equal(result.impactEdits.length,1);assert.equal(W.blockAt(map,12,12,0),null);
 const debris=createThrowQueue('debris');assert(!debris.debris(map,at,{},0,2101));assert(!debris.debris(map,at,{debrisEnabled:false},20,2101));assert(debris.debris(map,at,{},10000,2101));
 const chunks=debris.advance(map,true,2400,()=>assert.fail('visual-only debris must not damage'),{onFeedback:()=>assert.fail('no duplicate explosion audio')});assert.equal(chunks[0].config.id,'debris');assert.equal(chunks[0].config.debrisCount,96);
+const labels=[],ctx={save(){},restore(){},beginPath(){},roundRect(){},fill(){},stroke(){},fillRect(){},fillText(s){labels.push(s)}};paintPlayOverlay(ctx,640,480,()=>({x:320,y:240}),{charges:[{...warning,age:.5}]});assert(labels.includes('Impact dans 1.5 s'));
 const packed=packLiveImpacts([warning,...chunks]);assert.equal(packed[0].phase,'charge');assert.equal(packed[1].config.debrisCount,96);
 assert.equal(ageLiveImpacts([packed[0]],2000).length,0);
+const observer=W.newObject('hero',10,12,'viewer');blockMap: {const seenMap=W.newMap('visibility','Visibility',24,24);W.prepareBlocks(seenMap);seenMap.objects=[observer];const ev={...warning,position:{x:12.5,y:12.5,z:1}};assert.equal(visibleLiveEffects(seenMap,observer,{impacts:[ev],impactAt:100},100,[]).impacts.length,1);seenMap.fog.push(W.cellKey(12,12));assert.equal(visibleLiveEffects(seenMap,observer,{impacts:[ev],impactAt:100},100,[]).impacts.length,0);}
 const feed=createLiveImpactFeed();feed.update([warning],100);assert.equal(feed.snapshot(1000)[0].phase,'charge');feed.update([],1100);assert.equal(feed.snapshot(1100).length,0,'cancelled warning disappears');
 q.launch(map,true,from,at,{impactDelay:2},W,3000);q.advance(map,true,3200,()=>assert.fail());q.clear();assert.equal(q.advance(map,true,8000,()=>assert.fail()).length,0);
 const blockMap=W.newMap('armed','Armed',24,24);W.prepareBlocks(blockMap);W.setBlock(blockMap,12,12,0,'glass');const ref={kind:'voxel',x:12,y:12,z:0};
