@@ -59,6 +59,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const samples=[];try{for(const inside of [false,true]){camera.position.copy(center).add(new T.Vector3(0,0,inside?0:5));camera.lookAt(center.clone().add(new T.Vector3(0,0,-1)));gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,buf);let alpha=0,n=0;for(let y=52;y<76;y++)for(let x=52;x<76;x++){alpha+=buf[(y*128+x)*4+3];n++;}samples.push({inside,centerAlpha:alpha/n});}}finally{gpu.setRenderTarget(null);cloud.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
   });
   assert(cloudPixels.every(s=>s.centerAlpha>65),JSON.stringify(cloudPixels));console.log('PASS: poison interior has visible density outside and inside the volume',cloudPixels);
+  // The continuous mushroom also renders inside its proxy, in orthographic
+  // view, and respects opaque geometry in front of the visible density.
+  const nuclearVolume=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false,alpha:true}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),pack=createSpellBodies(),spell=pack.create('nuclear','balanced','sphere','#ffb76a'),buf=new Uint8Array(128*128*4);
+   const camera=new T.PerspectiveCamera(45,1,.05,30),ortho=new T.OrthographicCamera(-3,3,3,-3,.05,30),blocker=new T.Mesh(new T.PlaneGeometry(8,8),new T.MeshBasicMaterial({color:0}));
+   gpu.setSize(128,128);gpu.setClearColor(0,0);scene.add(spell.group);spell.update(1.1,1.2);blocker.position.set(0,1.3,3);
+   const samples=[];try{for(const kind of ['outside','inside','ortho','occluded']){
+    const view=kind==='ortho'?ortho:camera;view.position.set(0,1.3,kind==='inside'?0:6);view.lookAt(0,1.3,-1);if(kind==='occluded')scene.add(blocker);
+    gpu.setRenderTarget(target);gpu.render(scene,view);gpu.readRenderTargetPixels(target,0,0,128,128,buf);let alpha=0,rgb=0,n=0;
+    for(let y=58;y<70;y++)for(let x=58;x<70;x++){const i=(y*128+x)*4;alpha+=buf[i+3];rgb+=buf[i]+buf[i+1]+buf[i+2];n++;}samples.push({kind,alpha:alpha/n,rgb:rgb/n});
+   }}finally{gpu.setRenderTarget(null);blocker.geometry.dispose();blocker.material.dispose();spell.dispose();pack.dispose();target.dispose();gpu.dispose();}return samples;
+  });
+  assert(nuclearVolume.slice(0,3).every(s=>s.alpha>35&&s.rgb>12),JSON.stringify(nuclearVolume));assert(nuclearVolume[3].rgb<2,JSON.stringify(nuclearVolume));console.log('PASS: continuous nuclear density outside, inside, orthographic and behind opaque terrain',nuclearVolume);
   // Compile and render the independent front, including a view from inside.
   const frontFrames=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createNuclearFrontFactory}=await import('/dist/nuclear-front.mjs');
