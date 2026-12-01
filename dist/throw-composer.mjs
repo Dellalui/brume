@@ -11,13 +11,13 @@ export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDel
  function edit(fn){const item=getItem();if(item?.kind!=='throw')return;item.layers=throwConfig(item).layers;fn(item);item.layers=normalizeLayers(item.layers);onChange();render()}
  function render(){const item=getItem();root.replaceChildren();if(item?.kind!=='throw')return;const cfg=throwConfig(item),saved=getSaved(),all=[...RECIPE_PRESETS,...saved.map(p=>({...p,id:'saved:'+p.id}))];
   const head=node('div');head.className='composer-toolbar';
-  const library=select([['','Choisir un preset…'],...all.map(p=>[p.id,p.name])],'',id=>{const p=all.find(p=>p.id===id);if(!p)return;edit(o=>{o.layers=normalizeLayers(p.layers);o.name=p.name;o.recipeId=id.startsWith('saved:')?p.id.slice(6):null;o.preset=RECIPE_PRESETS.some(x=>x.id===p.id)?p.id:'blast';Object.assign(o,feedbackSettings(p.settings),p.settings||{})})});library.setAttribute('aria-label','Bibliothèque de presets');head.append(library,button('Prévisualiser au viseur',onPreview));root.append(head);
+  const library=select([['','Choisir un preset…'],...all.map(p=>[p.id,p.name])],'',id=>{const p=all.find(p=>p.id===id);if(!p)return;edit(o=>{o.layers=normalizeLayers(p.layers);o.name=p.name;o.recipeId=id.startsWith('saved:')?p.id.slice(6):null;o.preset=RECIPE_PRESETS.some(x=>x.id===p.id)?p.id:'blast';Object.assign(o,id.startsWith('saved:')?{}:{power:3,damageStrength:1,visualScale:1.25},feedbackSettings(p.settings),p.settings||{})})});library.setAttribute('aria-label','Bibliothèque de presets');head.append(library,button('Prévisualiser au viseur',onPreview));root.append(head);
   root.append(field('Nom du preset',input('text',cfg.name,v=>edit(o=>o.name=v))));
   const flight=node('fieldset');flight.className='projectile-flight-card';flight.append(node('legend','Projectile en vol'));
   const flightGrid=node('div');flightGrid.className='effect-layer-grid';
   flightGrid.append(field('Style de vol',select(FLIGHT_STYLES,cfg.flightStyle,v=>edit(o=>o.flightStyle=v))),field('Longueur de traînée (cases)',input('number',cfg.trailLength,v=>edit(o=>o.trailLength=v),0,24,.5)),field('Taille du projectile ×',input('number',cfg.flightSize,v=>edit(o=>o.flightSize=v),.25,3,.05)),field('Couleur du projectile',input('color',cfg.flightColor,v=>edit(o=>o.flightColor=v))));
   flight.append(flightGrid,button('Couleur automatique',()=>edit(o=>delete o.flightColor)));root.append(flight);
-  const settings=Object.fromEntries(['range','speed','power','destroy','visualScale','visualQuality','flightStyle','trailLength','flightSize'].map(k=>[k,cfg[k]]));settings.flightColor=item.flightColor||'';Object.assign(settings,feedbackSettings(cfg));
+  const settings=Object.fromEntries(['range','speed','power','damageStrength','destroy','visualScale','visualQuality','flightStyle','trailLength','flightSize'].map(k=>[k,cfg[k]]));settings.flightColor=item.flightColor||'';Object.assign(settings,feedbackSettings(cfg));
   const feedback=node('fieldset');feedback.className='projectile-flight-card impact-feedback-card';feedback.append(node('legend','Secousses et sons à l’impact'));
   feedback.append(field('Tremblement de caméra',check(cfg.shakeEnabled,v=>edit(o=>o.shakeEnabled=v))));
   const shakeGrid=node('div');shakeGrid.className='effect-layer-grid';
@@ -40,7 +40,7 @@ export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDel
    card.append(sound,button('Écouter le son',()=>onSoundPreview(layer,cfg)));
    const controls=node('div');controls.className='composer-toolbar';controls.append(button('Dupliquer',()=>edit(o=>o.layers.splice(index+1,0,{...o.layers[index]}))),button('Retirer',()=>edit(o=>o.layers.splice(index,1))));card.append(controls);root.append(card);
   });
-  const note=node('p','Le projectile suit le viseur, puis déclenche les effets au premier contact. Les délais commencent à l’impact. La première couche active définit la forme des dégâts ; les autres sont visuelles. Largeur, hauteur et élévation sont purement visuelles, indépendantes du rayon destructeur. Les lentilles suivent aussi ces dimensions.');note.className='micro';root.append(note);
+  const note=node('p','Le projectile suit le viseur, puis déclenche les effets au premier contact. Les délais commencent à l’impact. La première couche active définit la forme des dégâts ; les autres sont visuelles. Le rayon et la force destructrice se règlent au-dessus du compositeur. Largeur, hauteur et élévation sont purement visuelles, indépendantes du rayon destructeur. Les lentilles suivent aussi ces dimensions.');note.className='micro';root.append(note);
  }
  return{render};
 }

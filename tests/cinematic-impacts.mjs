@@ -7,7 +7,7 @@ import {PRESETS,throwConfig,IMPACT_MS} from '../dist/throw-effects.mjs';
 import {canvasStub} from '../test-support/three-fixture.mjs';
 assert.equal(IMPACT_MS,3000);
 assert.equal(throwConfig({power:3,visualScale:99,visualQuality:'high'}).radius,3);
-assert.equal(throwConfig({power:3,visualScale:99,visualQuality:'high'}).visualScale,2);
+assert.equal(throwConfig({power:3,visualScale:99,visualQuality:'high'}).visualScale,8);
 assert.equal(throwConfig({power:3,visualScale:-99}).visualScale,.75);
 assert.equal(throwConfig({visualQuality:'invalid'}).visualQuality,'auto');
 const factory=createEffects(()=>canvasStub(128,128)),visuals=createThrowVisuals(factory),scene=new T.Scene(),camera=new T.PerspectiveCamera();

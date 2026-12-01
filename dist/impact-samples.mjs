@@ -14,7 +14,8 @@ export const IMPACT_PROFILES=Object.freeze({
  void:profile(2.6,.66,1.40,.85,.29,.30,.40,.48,'stone',.72),
  distortion:profile(2.0,.65,.82,.92,.43,.33,.30,.26,'electric',.75),
  blackhole:profile(3.3,.72,1.65,1.00,.28,.33,.47,.62,'stone',.8),
- shockwave:profile(2.2,1.12,1.32,.79,.22,.26,.34,.32,'stone')
+ shockwave:profile(2.2,1.12,1.32,.79,.22,.26,.34,.32,'stone'),
+ nuclear:profile(4.1,1.25,1.8,1.1,.42,.48,.55,.92,'stone')
 });
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function randomGenerator(seed){let state=seed>>>0||1;return ()=>{state^=state<<13;state^=state>>>17;state^=state<<5;return (state>>>0)/4294967296}}

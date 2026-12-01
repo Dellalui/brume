@@ -17,7 +17,7 @@ for(const [kind,variants]of Object.entries(bank)){
  }
  assert.notDeepEqual(variants[0],variants[1],'independent variations');
 }
-assert.equal(samples,36);assert(bytes<10*1024*1024);
+assert.equal(samples,EFFECT_TYPES.length*IMPACT_VARIANTS);assert(bytes<10*1024*1024);
 assert.deepEqual(bank.blast[0],renderImpactSample('blast',0));
 const listener={x:0,y:0,z:0,rx:1,ry:0,rz:0};
 const near=impactHearing({x:1,y:0,z:0},listener,48),far=impactHearing({x:36,y:0,z:0},listener,48);
@@ -33,7 +33,7 @@ class Context{
  resume(){return Promise.resolve()}close(){return Promise.resolve()}
 }
 const worker={terminate(){this.terminated=true}},ctx=new Context(),audio=createGameAudio({createContext:()=>ctx,createImpactWorker:()=>worker});
-worker.onmessage({data:{bank}});assert(worker.terminated);assert(audio.unlock());assert.equal(audio.stats().impactSamples,36);
+worker.onmessage({data:{bank}});assert(worker.terminated);assert(audio.unlock());assert.equal(audio.stats().impactSamples,EFFECT_TYPES.length*IMPACT_VARIANTS);
 const event=(kind,x=1)=>({position:{x,y:0,z:0},config:{id:kind,soundEnabled:true,soundVolume:1,soundRange:48}});
 assert.equal(audio.playImpacts([event('blast'),event('blast'),event('blast'),event('blast'),event('fire')],listener),2,'duplicates do not starve other kinds');
 assert.equal(ctx.oscillators,0);assert(ctx.buffers.every(n=>n.loop===false));assert(ctx.buffers.every(n=>n.buffer.sampleRate===rate));
@@ -44,4 +44,4 @@ assert(audio.stats().voices<=MAX_SOUND_VOICES);assert.equal(ctx.oscillators,0);
 const count=audio.stats().started;ctx.currentTime=1.5;assert(audio.playImpacts([event('blast')],listener)>0);assert(audio.stats().started>count);assert(audio.stats().voices<=MAX_SOUND_VOICES);
 audio.dispose();
 const slowWorker={terminate(){}},ctx2=new Context(),slow=createGameAudio({createContext:()=>ctx2,createImpactWorker:()=>slowWorker});
-assert(slow.unlock());assert.equal(slow.stats().impactSamples,1);assert(slow.play('blast',{x:0,y:0,z:0},listener));assert.equal(ctx2.oscillators,0);slowWorker.onmessage({data:{bank}});assert.equal(slow.stats().impactSamples,36);slow.dispose();
+assert(slow.unlock());assert.equal(slow.stats().impactSamples,1);assert(slow.play('blast',{x:0,y:0,z:0},listener));assert.equal(ctx2.oscillators,0);slowWorker.onmessage({data:{bank}});assert.equal(slow.stats().impactSamples,EFFECT_TYPES.length*IMPACT_VARIANTS);slow.dispose();
