@@ -15,7 +15,7 @@ assert.equal(q.advance(m,true,8000,()=>count++).length,0);assert.equal(q.size,0)
 for(let i=0;i<100;i++)assert(q.launch(m,true,from,to,{range:0,speed:100},W,0));assert.equal(q.size,100);assert.equal(q.advance(m,true,1100,()=>{}).length,100);
 q.clear();assert.equal(q.size,0);
 const layers=normalizeLayers([{kind:'fire',duration:2},{kind:'ice',duration:3}]);assert.deepEqual(arrangeLayers(layers,true).map(l=>l.delay),[0,2]);assert.deepEqual(arrangeLayers(layers,false).map(l=>l.delay),[0,0]);assert.equal(recipeDuration(arrangeLayers(layers,true)),5);
-assert.equal(RECIPE_PRESETS.length,24);assert.equal(new Set(RECIPE_PRESETS.map(p=>p.id)).size,24);assert.equal(SHAPES.length,7);
+assert.equal(RECIPE_PRESETS.length,25);assert.equal(new Set(RECIPE_PRESETS.map(p=>p.id)).size,25);assert.equal(SHAPES.length,7);
 for(const preset of RECIPE_PRESETS){const cfg=throwConfig({preset:preset.id});assert(cfg.duration>0);assert(cfg.layers.every(l=>Number.isFinite(l.delay+l.duration)&&l.duration>0));assert.deepEqual(JSON.parse(JSON.stringify(cfg.layers)),cfg.layers)}
 assert(normalizeLayers([{kind:'bad',duration:NaN,size:Infinity}]).every(l=>Number.isFinite(l.duration+l.size)));
 // Real block effects are not construction-only previews. Distinct queue
@@ -32,4 +32,4 @@ assert.deepEqual(renderableImpacts({map:m,mode:'mj',building:true,thrownEffects:
 m.fog.push('101,1');assert.deepEqual(renderableImpacts({map:m,mode:'selected',blockEffects:blocks}),[]);m.fog=[];
 m.editLevel=1;assert.deepEqual(renderableImpacts({map:m,mode:'mj',blockEffects:blocks}),[]);m.editLevel=0;
 game.advance(m,true,5000,()=>{});assert.equal(game.size,0);
-console.log('PASS: 24 recipes, seven shapes, launch range/unlimited throws, flight speed, concurrent/delayed layers, gaps, immutable launches, single impact and cleanup.');
+console.log('PASS: 25 recipes, seven shapes, launch range/unlimited throws, flight speed, concurrent/delayed layers, gaps, immutable launches, single impact and cleanup.');

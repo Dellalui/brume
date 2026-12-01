@@ -3,7 +3,7 @@ import * as W from './world.mjs';
 import {bodyCondition} from './body-condition.mjs';
 import {walletValues} from './character-ledger.mjs';
 // Network requests target the fixed 60 Hz simulation cadence. The host can wake immediately on new input.
-export const PLAY_VERSION=5,PLAY_POLL_MS=16,PLAY_HOST_POLL_MS=10,PLAY_WALK_SEND_MS=17,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_FLIGHT_LINGER_MS=300,PLAY_FLIGHT_TERMINAL_MS=2000,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
+export const PLAY_VERSION=6,PLAY_POLL_MS=16,PLAY_HOST_POLL_MS=10,PLAY_WALK_SEND_MS=17,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_FLIGHT_LINGER_MS=300,PLAY_FLIGHT_TERMINAL_MS=2000,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
 export const WALK_HZ=60,WALK_DT=1/WALK_HZ,WALK_PACKET=12,WALK_WINDOW=90;
 export const validWalkStream=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
 export const playDefaults=Object.freeze({health:true,bars:true,names:true});

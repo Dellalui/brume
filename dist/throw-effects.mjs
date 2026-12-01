@@ -4,23 +4,29 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
+import {impactVisualRadius,MAX_VISUAL_SCALE} from './vfx-dimensions.mjs';
 import {damageableTree,treeImpactHits,cutTreeGraph,resizeDamagedTree} from './tree-damage.mjs';
 import {removeUnsupportedTrees} from './tree-support.mjs';
 import {materializeNaturalImpactSite} from './natural-forest.mjs';
 export const PRESETS=RECIPE_PRESETS;
 export const FLIGHT_STYLES=Object.freeze([['orb','Orbe et traînée'],['ribbon','Traînée lumineuse continue'],['beads','Chapelet de boules'],['bare','Boule seule']]);
-export const MAX_RADIUS=6,MAX_REMOVALS=512,IMPACT_MS=3000;
+// Bounded construction-game edits. Larger radius increases the edit budget,
+// without altering the established limit for normal-sized impacts.
+export const MAX_RADIUS=24,BASE_IMPACT_REMOVALS=512,MAX_REMOVALS=8192,IMPACT_MS=3000;
+export const impactRemovalLimit=radius=>Math.min(MAX_REMOVALS,Math.floor(BASE_IMPACT_REMOVALS*Math.max(1,(Math.min(MAX_RADIUS,Math.max(1,radius))/6)**2)));
 export function throwConfig(item){
  const preset=PRESETS.find(p=>p.id===item?.preset)||PRESETS[0];
+ item={...preset.settings,...item};
  const power=Number.isFinite(Number(item?.power))?Math.max(1,Math.min(MAX_RADIUS,Math.round(Number(item.power)))):3;
- const visualScale=Number.isFinite(Number(item?.visualScale))?Math.max(.75,Math.min(2,Number(item.visualScale))):1.25;
+ const visualScale=Number.isFinite(Number(item?.visualScale))?Math.max(.75,Math.min(MAX_VISUAL_SCALE,Number(item.visualScale))):1.25;
+ const damageStrength=Number.isFinite(Number(item.damageStrength))?Math.max(.25,Math.min(8,Number(item.damageStrength))):1;
  const range=Number.isFinite(Number(item?.range))?Math.max(0,Number(item.range)):48;
  const speed=Number.isFinite(Number(item?.speed))?Math.max(.1,Math.min(300,Number(item.speed))):30;
  const layers=normalizeLayers(item?.layers??preset.layers);
  const flightStyle=FLIGHT_STYLES.some(([id])=>id===item?.flightStyle)?item.flightStyle:'orb',flightColor=/^#[0-9a-f]{6}$/i.test(item?.flightColor||'')?item.flightColor:layers.find(l=>l.enabled)?.color||preset.color;
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageShape,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,damageShape,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -35,7 +41,6 @@ export function validImpact(map,point,W){
 // Gameplay resistance in arbitrary power units; no real-world explosive model.
 export const MATERIAL_HARDNESS=Object.freeze({grass:.6,dirt:.6,sand:.35,gravel:.8,clay:.9,snow:.25,mud:.4,stone:1.5,cobble:1.4,granite:2.8,marble:2.2,slate:1.8,coal:1.6,iron:3,copper:2.4,gold:2,crystal:2.5,oak:1.2,pinewood:1,birchwood:1,planks:.8,darkplanks:.8,paleplanks:.8,brick:1.6,stonebrick:2,sandstone:1.1,tile:.9,leaves:.2,darkleaves:.2,hay:.2,cactus:.5,ice:.7,glass:.35,water:.15,lava:.15,basalt:3,infernal:2.5,ash:.3,magma:2,obsidian:5,soul:.6,hellbrick:2.5,glowstone:1.2});
 export function materialHardness(material){return MATERIAL_HARDNESS[material]??1.2}
-function canBreak(power,distance,material){return power-distance>=materialHardness(material)}
 // Game-space volumes, independent of visualScale and secondary VFX layers.
 const EPS=1e-7,BIN=8;
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
@@ -103,7 +108,7 @@ function impactIndex(map,W){
 // a solid object contributes once, not once per crossed cell. These are
 // arbitrary gameplay attenuation units, not physical blast simulation.
 function createImpactSampler(map,point,W,index,placed,contact){
- const columns=new Map(),placedColumns=new Map();
+ const columns=new Map(),placedColumns=new Map(),placedById=placed.length>64?new Map(placed.map(v=>[v.id,v])):null;
  const sourceContains=b=>b.qx<=EPS&&b.qy<=EPS&&b.qz<=EPS;
  const records=(x,y)=>{
   const k=x+','+y;if(columns.has(k))return columns.get(k);
@@ -116,7 +121,7 @@ function createImpactSampler(map,point,W,index,placed,contact){
   columns.set(k,list);return list;
  };
  function objectsAt(x,y){
-  const k=x+','+y;if(!placedColumns.has(k))placedColumns.set(k,placed.filter(v=>v.bounds.x<x+1+EPS&&v.bounds.x+v.bounds.w>x-EPS&&v.bounds.y<y+1+EPS&&v.bounds.y+v.bounds.h>y-EPS));return placedColumns.get(k);
+  const k=x+','+y;if(!placedColumns.has(k)){const local=placedById?index.query(x-EPS,y-EPS,x+1+EPS,y+1+EPS).map(e=>placedById.get(e.o.id)).filter(Boolean):placed;placedColumns.set(k,local.filter(v=>v.bounds.x<x+1+EPS&&v.bounds.x+v.bounds.w>x-EPS&&v.bounds.y<y+1+EPS&&v.bounds.y+v.bounds.h>y-EPS));}return placedColumns.get(k);
  }
  function crossesPlaced(v,dx,dy,dz){
   const b=v.b,velX=dx*b.c+dy*b.s,velY=-dx*b.s+dy*b.c;
@@ -171,12 +176,22 @@ export function planImpact(map,point,item,W,shared=null){
   const b=boxInfo(point,o.x,o.y,z,w,d,h,o.facing||0);
   placed.push({o,id:o.id,b,bounds,locked:index.locked(o),source:b.qx<=EPS&&b.qy<=EPS&&b.qz<=EPS&&!(contact?.kind==='object'&&contact.id===o.id),solid:W.BLOCKS[o.material]?.solid!==false,loss:materialHardness(o.material)*.35});
  }
- const sampler=createImpactSampler(map,point,W,index,placed,contact);
+ const sampler=createImpactSampler(map,point,W,index,placed,contact),removalLimit=impactRemovalLimit(r);
+ // Empty terrain has no explicit shielding geometry. Avoid tracing tens of
+ // thousands of identical empty cell paths when a large crater is planned.
+ let emptyVolume=r>6&&!placed.some(v=>v.solid);
+ if(emptyVolume)outer:for(let y=ymin;y<=ymax;y++)for(let x=xmin;x<=xmax;x++)if(Object.keys(map.blocks?.[x+','+y]||{}).length){emptyVolume=false;break outer;}
+ const shielded=emptyVolume?()=>false:sampler.shielded;
+ // Large craters may have many more candidates than the edit budget. Defer
+ // ground shielding to the nearest-first selection, retaining each column's
+ // top-down dependency. Small explosions keep the established planner.
+ const groundAbove=r>6&&!emptyVolume?new WeakMap():null,groundChecked=groundAbove?new WeakMap():null;
+ function groundReachable(target){const pending=[];let b=target;while(b&&!groundChecked.has(b)){pending.push(b);b=groundAbove.get(b)}let ok=b?groundChecked.get(b):true;while(pending.length){const v=pending.pop();if(ok&&!v.direct&&shielded(v,v.remaining)){ok=false;plan.resistedCount++;}groundChecked.set(v,ok)}return groundChecked.get(target);}
  function candidate(entry,material,distance,locked,tx,ty,tz,direct=false,resistance=materialHardness(material)){
   if(direct)distance=0; // direct contact is eligible even for a hollow shape
   if(distance>r)return;
   if(locked){plan.protectedCount++;return}
-  const remaining=cfg.power-distance-resistance;
+  const remaining=(cfg.power-distance)*cfg.damageStrength-resistance;
   if(remaining<0){plan.resistedCount++;return}
   candidates.push({...entry,distance,remaining,tx,ty,tz,direct});
  }
@@ -196,12 +211,13 @@ export function planImpact(map,point,item,W,shared=null){
     if(index.groundLocked(x,y)){if(first<=r||directColumn||canCutSide&&point.z-r<ground)plan.protectedCount++}
     else{
      const top=canCutSide?Math.min(ground,Math.floor((point.z+r+.5)*2)/2):ground;
-     for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
+     let above=null;for(let z=top;z>minBlockHeight(map)&&(!canCutSide||z>=point.z-r-EPS);z-=.5){
       const direct=directColumn&&z===directTop;
-      const distance=direct?0:impactVolumeDistance(point,shape,r,x,y,z-.5,1,1,.5),remaining=cfg.power-distance-materialHardness('dirt');
+      const distance=direct?0:impactVolumeDistance(point,shape,r,x,y,z-.5,1,1,.5),remaining=(cfg.power-distance)*cfg.damageStrength-materialHardness('dirt');
       if(remaining<0){if(canCutSide)continue;break}
       const target={kind:'ground',x,y,z,distance,remaining,tx:x+.5,ty:y+.5,tz:z-.25,direct,...(canCutSide?{lateral:true}:{})};
-      if(!direct&&sampler.shielded(target,remaining)){plan.resistedCount++;if(canCutSide)continue;break}
+      if(groundAbove){if(above&&!canCutSide)groundAbove.set(target,above);above=target;}
+      else if(!direct&&shielded(target,remaining)){plan.resistedCount++;if(canCutSide)continue;break}
       candidates.push(target);
      }
     }
@@ -230,8 +246,9 @@ export function planImpact(map,point,item,W,shared=null){
  candidates.sort((a,b)=>Number(!!b.direct)-Number(!!a.direct)||a.distance-b.distance||(b.z??0)-(a.z??0));
  let accepted=0;
  for(const b of candidates){
-  if(!b.direct&&b.kind!=='ground'&&sampler.shielded(b,b.remaining)){plan.resistedCount++;continue}
-  if(accepted===MAX_REMOVALS){plan.limited=true;break}
+  if(accepted===removalLimit){plan.limited=true;break}
+  if(b.kind==='ground'&&groundAbove&&!groundReachable(b))continue;
+  if(!b.direct&&b.kind!=='ground'&&shielded(b,b.remaining)){plan.resistedCount++;continue}
   accepted++;const {remaining,tx,ty,tz,voxelId,objectId,direct,...hit}=b;
   (b.kind==='voxel'?plan.voxels:b.kind==='ground'?plan.ground:b.kind==='tree'?plan.trees:plan.objects).push(hit);
  }
@@ -333,7 +350,7 @@ export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null)
  return {changed,count,protectedCount,resistedCount,limited,destructive,changes};
 }
 function impactLayers(config){
- return config.layers.filter(l=>l.enabled).map(layer=>({id:layer.id,delay:layer.delay,duration:layer.duration,config:{...config,id:layer.kind,color:layer.color,shape:layer.shape,strength:layer.strength,radius:config.radius*layer.size,widthScale:layer.widthScale,heightScale:layer.heightScale,lift:layer.lift,soundVisualRadius:config.radius*layer.size*config.visualScale,soundProfile:layer.soundProfile,soundSize:layer.soundSize,soundGain:layer.soundGain,soundDelay:layer.soundDelay,duration:layer.duration}}));
+ return config.layers.filter(l=>l.enabled).map(layer=>({id:layer.id,delay:layer.delay,duration:layer.duration,config:{...config,id:layer.kind,color:layer.color,shape:layer.shape,strength:layer.strength,radius:config.radius*layer.size,widthScale:layer.widthScale,heightScale:layer.heightScale,lift:layer.lift,soundVisualRadius:impactVisualRadius({...config,radius:config.radius*layer.size}),soundProfile:layer.soundProfile,soundSize:layer.soundSize,soundGain:layer.soundGain,soundDelay:layer.soundDelay,duration:layer.duration}}));
 }
 export function flightPosition(from,to,t,out={},linear=false){
  t=Math.max(0,Math.min(1,t));const arc=linear?0:Math.sin(t*Math.PI)*.28;
@@ -356,7 +373,7 @@ export function flightTrail(from,to,t,out=[],{linear=false,length=5}={}){
 export function createThrowQueue(namespace='throw'){
  let items=[],serial=0;
  const pointAt=(p,d)=>({x:p.from.x+p.direction.x*d,y:p.from.y+p.direction.y*d,z:p.from.z+p.direction.z*d});
- const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,destroy:p.config.destroy,damageShape:p.config.damageShape,...(p.contact?{contact:p.contact}:{})});
+ const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,damageShape:p.config.damageShape,...(p.contact?{contact:p.contact}:{})});
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
@@ -422,4 +439,4 @@ export function renderableImpacts(opts){
  const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));
  return [...construction,...blocks,...live];
 }
-export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true}));
+export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,...p.settings}));

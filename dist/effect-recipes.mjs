@@ -1,7 +1,7 @@
 import {vfxDimensions} from './vfx-dimensions.mjs';
 // Serializable recipes; delays are relative to impact, never to projectile launch.
 export const EFFECT_TYPES=Object.freeze([
- ['blast','Explosion','#ffb25c'],['fire','Feu','#ff6230'],['ice','Givre','#9cdeff'],['storm','Foudre','#d6edff'],['arcane','Arcane','#c08aff'],['dust','Poussière','#c2a581'],['toxic','Toxique','#b9e85b'],['holy','Sacré','#ffe3a0'],['void','Implosion','#aa7cff'],['distortion','Distorsion','#83dbea'],['blackhole','Trou noir','#ffb97a'],['shockwave','Onde de choc','#c7e4ef']
+ ['blast','Explosion','#ffb25c'],['fire','Feu','#ff6230'],['ice','Givre','#9cdeff'],['storm','Foudre','#d6edff'],['arcane','Arcane','#c08aff'],['dust','Poussière','#c2a581'],['toxic','Toxique','#b9e85b'],['holy','Sacré','#ffe3a0'],['void','Implosion','#aa7cff'],['distortion','Distorsion','#83dbea'],['blackhole','Trou noir','#ffb97a'],['shockwave','Onde de choc','#c7e4ef'],['nuclear','Bombe nucléaire','#ffb76a']
 ].map(([id,name,color])=>Object.freeze({id,name,color})));
 export const SOUND_PROFILES=Object.freeze([['auto','Automatique (effet visuel)'],['none','Silencieux'],...EFFECT_TYPES.map(t=>[t.id,t.id==='holy'?'Explosion sainte':t.name])]);
 export const SOUND_SIZES=Object.freeze([['auto','Selon la taille visuelle'],['small','Petite'],['medium','Moyenne'],['large','Grande'],['massive','Massive']]);
@@ -29,7 +29,8 @@ export const RECIPE_PRESETS=Object.freeze([...original,
  {id:'singularity',name:'Singularité instable',color:'#b494e8',symbol:'◉',layers:[l('blackhole',0,6),l('void',4.5,1.5,'sphere',1.5),l('arcane',6,3,'cube',1.6),l('distortion',6,2,'sphere',2)]},
  {id:'sonic',name:'Triple choc sonique',color:'#c4eef4',symbol:'≋',layers:[l('shockwave',0,2,'ring'),l('shockwave',.35,2,'ring',1.4),l('shockwave',.7,2,'ring',1.8),l('distortion',0,3,'ring',2)]},
  {id:'cube',name:'Rupture cubique',color:'#ce9aff',symbol:'▣',layers:[l('arcane',0,4,'cube'),l('ice',.5,3,'cube',1.3)]},
- {id:'sandstorm',name:'Souffle des sables',color:'#cbb38b',symbol:'◌',layers:[l('dust',0,6,'cone',1.8),l('shockwave',0,2,'disc',1.6),l('distortion',0,4,'cone',1.5,.5)]}
+ {id:'sandstorm',name:'Souffle des sables',color:'#cbb38b',symbol:'◌',layers:[l('dust',0,6,'cone',1.8),l('shockwave',0,2,'disc',1.6),l('distortion',0,4,'cone',1.5,.5)]},
+ {id:'nuclear',name:'Bombe nucléaire',color:'#ffb76a',symbol:'☢',settings:Object.freeze({power:18,damageStrength:2.5,visualScale:1.75,shakeEnabled:true,shakeIntensity:2,shakeDuration:2,shakeRange:100,soundRange:0,soundRangeVersion:2}),layers:[normalizeLayer({kind:'nuclear',duration:16,shape:'sphere',soundSize:'massive'})]}
 ].map(p=>Object.freeze({...p,layers:normalizeLayers(p.layers)})));
 export const recipeDuration=layers=>layers.reduce((n,l)=>l.enabled===false?n:Math.max(n,l.delay+l.duration),0);
 export function arrangeLayers(layers,sequential=false){let time=0;return normalizeLayers(layers).map(l=>{const next={...l,delay:sequential?time:0};if(l.enabled)time+=l.duration;return next})}

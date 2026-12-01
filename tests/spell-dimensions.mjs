@@ -30,11 +30,11 @@ for(const kind of EFFECT_TYPES.map(t=>t.id)){
  for(const quality of ['minimal','low','balanced','high','ultra']){
   const spell=pack.create(kind,quality,'sphere','#ffbb77');
   spell.update(.38,2);const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
-  assert(core.visible&&core.material.uniforms.fade.value>0);assert(core.instanceMatrix.array.every(Number.isFinite));assert(ring.visible);
+  assert(core.visible&&core.material.uniforms.fade.value>0);assert(core.instanceMatrix.array.every(Number.isFinite));assert.equal(ring.visible,!['toxic','dust'].includes(kind));
   if(quality==='balanced')matrices.add(Array.from(core.instanceMatrix.array).map(n=>n.toFixed(3)).join(','));
   const storage=core.instanceMatrix;spell.update(.6,2);assert.equal(core.instanceMatrix,storage,'no per-frame GPU allocation');
   spell.update(3,2);assert(!core.visible);spell.dispose();
  }
 }
-assert.equal(matrices.size,12,'distinct animated transformations, not just colors');pack.dispose();
-console.log('PASS: visual axes and elevation persist from recipes to world and guest, damage unchanged, 12 distinct spell signatures at five quality levels.');
+assert.equal(matrices.size,EFFECT_TYPES.length,'distinct animated transformations, not just colors');pack.dispose();
+console.log('PASS: visual axes and elevation persist from recipes to world and guest, damage unchanged, 13 distinct spell signatures at five quality levels.');
