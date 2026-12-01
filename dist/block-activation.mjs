@@ -1,6 +1,6 @@
 import {maxBlockHeight} from './vertical-limits.mjs';
 import {nearbyBlocks,containsBlock} from './placed-geometry.mjs';
-import {PRESETS,throwConfig} from './throw-effects.mjs';
+import {PRESETS,throwConfig,chargeEvent} from './throw-effects.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 const number=(v,d,lo,hi)=>v!==null&&v!==''&&Number.isFinite(Number(v))?Math.max(lo,Math.min(hi,Number(v))):d;
 export function activationSettings(raw={}){
@@ -11,7 +11,7 @@ export const activationLibrary=world=>[...PRESETS.map(p=>({id:'builtin:'+p.id,na
 export function chooseActivationRecipe(id,world){
  const preset=activationLibrary(world).find(p=>p.id===id);if(!preset)return null;
  const cfg=throwConfig(preset.item);
- return {recipeId:id,recipe:{...feedbackSettings(cfg),preset:cfg.id,name:cfg.name,power:cfg.power,damageStrength:cfg.damageStrength,destroy:cfg.destroy,visualScale:cfg.visualScale,visualQuality:cfg.visualQuality,layers:cfg.layers.map(l=>({...l}))}};
+ return {recipeId:id,recipe:{...feedbackSettings(cfg),preset:cfg.id,name:cfg.name,power:cfg.power,damageStrength:cfg.damageStrength,debrisEnabled:cfg.debrisEnabled,destroy:cfg.destroy,visualScale:cfg.visualScale,visualQuality:cfg.visualQuality,layers:cfg.layers.map(l=>({...l}))}};
 }
 export function activationRecipe(settings,world){
  const s=activationSettings(settings);
@@ -108,11 +108,11 @@ export function createActivationQueue(){
   pending=pending.filter(p=>p.map===map&&stillValid(p,W));
   const b=resolveActivationBlock(map,ref,W),s=activationSettings(b?.raw);
   if(!b||!s.enabled||s.used||pending.length>=16||pending.some(p=>p.key===b.key))return false;
-  pending.push({map,ref:{...ref},key:b.key,raw:b.raw,object:b.object,material:b.material,at:now+s.delay*1000});return true;
+  pending.push({map,ref:{...ref},key:b.key,raw:b.raw,object:b.object,material:b.material,started:now,at:now+s.delay*1000});return true;
  },advance(map,now,W,fire){
   const due=pending.filter(p=>p.map===map&&p.at<=now);pending=pending.filter(p=>p.map===map&&p.at>now&&stillValid(p,W));
   for(const p of due){const b=stillValid(p,W);if(b)fire(b,activationSettings(b.raw))}
- },remaining(map,ref,now,W){const p=pending.find(p=>p.map===map&&p.key===activationKey(ref));return p&&stillValid(p,W)?Math.max(0,p.at-now):null},next(map){return pending.reduce((n,p)=>p.map===map?Math.min(n,p.at):n,Infinity)},has(map,ref){return pending.some(p=>p.map===map&&p.key===activationKey(ref))},clear(){pending=[]}};
+ },visuals(map,now,W,world){return pending.flatMap(p=>{if(p.map!==map||now>=p.at)return [];const b=stillValid(p,W);if(!b)return [];const s=activationSettings(b.raw),cfg=throwConfig(activationRecipe(s,world));return [chargeEvent('activation:'+p.key,activationVisualPoint(b,true,map),b.level,s.kind==='recoil'?s.radius:cfg.radius,(p.at-p.started)/1000,(now-p.started)/1000)];});},remaining(map,ref,now,W){const p=pending.find(p=>p.map===map&&p.key===activationKey(ref));return p&&stillValid(p,W)?Math.max(0,p.at-now):null},next(map){return pending.reduce((n,p)=>p.map===map?Math.min(n,p.at):n,Infinity)},has(map,ref){return pending.some(p=>p.map===map&&p.key===activationKey(ref))},clear(){pending=[]}};
 }
 // Recoil is a bounded fictional gameplay displacement. Every small step is
 // validated with the same terrain/actor collision routines as tactical walking.

@@ -20,13 +20,14 @@ export function throwConfig(item){
  const power=Number.isFinite(Number(item?.power))?Math.max(1,Math.min(MAX_RADIUS,Math.round(Number(item.power)))):3;
  const visualScale=Number.isFinite(Number(item?.visualScale))?Math.max(.75,Math.min(MAX_VISUAL_SCALE,Number(item.visualScale))):1.25;
  const damageStrength=Number.isFinite(Number(item.damageStrength))?Math.max(.25,Math.min(8,Number(item.damageStrength))):1;
+ const impactDelay=item.impactDelay!=null&&item.impactDelay!==''&&Number.isFinite(Number(item.impactDelay))?Math.max(0,Math.min(30,Number(item.impactDelay))):0;
  const range=Number.isFinite(Number(item?.range))?Math.max(0,Number(item.range)):48;
  const speed=Number.isFinite(Number(item?.speed))?Math.max(.1,Math.min(300,Number(item.speed))):30;
  const layers=normalizeLayers(item?.layers??preset.layers);
  const flightStyle=FLIGHT_STYLES.some(([id])=>id===item?.flightStyle)?item.flightStyle:'orb',flightColor=/^#[0-9a-f]{6}$/i.test(item?.flightColor||'')?item.flightColor:layers.find(l=>l.enabled)?.color||preset.color;
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,damageShape,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -331,7 +332,7 @@ export function applyImpact(map,plan,W,changes=null,shared=null){
 // Preserve impact order and the per-impact removal/protection rules while
 // letting the editor commit one transaction for simultaneous hits.
 export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null){
- let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[],treesCut:[],treesRemoved:[]};let index=null;
+ let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[],treesCut:[],treesRemoved:[]};let index=null;const impactEdits=[];
  for(const impact of impacts){
   const {point}=impact;let item=impact.item;
   if(item.destroy===false)continue;
@@ -343,11 +344,11 @@ export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null)
   index??=impactIndex(map,W);const plan=planImpact(map,point,item,W,index);if(metrics)metrics['calcul dégâts']=(metrics['calcul dégâts']||0)+performance.now()-t;
   if(plan.voxels.length||plan.objects.length||plan.ground.length||plan.trees.length){
    if(!changed){beforeChange();changed=true}
-   const t=metrics?performance.now():0;count+=applyImpact(map,plan,W,changes,index);if(metrics)metrics['coupe blocs']=(metrics['coupe blocs']||0)+performance.now()-t;
+   const t=metrics?performance.now():0;const removed=applyImpact(map,plan,W,changes,index);count+=removed;if(removed>0)impactEdits.push({point,item,count:removed,level:impact.level??map.editLevel??0});if(metrics)metrics['coupe blocs']=(metrics['coupe blocs']||0)+performance.now()-t;
   }
   protectedCount+=plan.protectedCount;resistedCount+=plan.resistedCount;limited+=Number(plan.limited);
  }
- return {changed,count,protectedCount,resistedCount,limited,destructive,changes};
+ return {changed,count,protectedCount,resistedCount,limited,destructive,changes,impactEdits};
 }
 function impactLayers(config){
  return config.layers.filter(l=>l.enabled).map(layer=>({id:layer.id,delay:layer.delay,duration:layer.duration,config:{...config,id:layer.kind,color:layer.color,shape:layer.shape,strength:layer.strength,radius:config.radius*layer.size,widthScale:layer.widthScale,heightScale:layer.heightScale,lift:layer.lift,soundVisualRadius:impactVisualRadius({...config,radius:config.radius*layer.size}),soundProfile:layer.soundProfile,soundSize:layer.soundSize,soundGain:layer.soundGain,soundDelay:layer.soundDelay,duration:layer.duration}}));
@@ -370,10 +371,11 @@ export function flightTrail(from,to,t,out=[],{linear=false,length=5}={}){
    get size(){return pending?.impacts.length||0;}
   };
  }
+export function chargeEvent(id,position,level,radius,duration,age){return {id,position:{...position},tail:{...position},level,phase:'charge',age:Math.max(0,age),config:{id:'charge',color:'#eec681',radius:Math.max(1,Math.min(MAX_RADIUS,radius)),visualScale:1,strength:1,duration,widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false}};}
 export function createThrowQueue(namespace='throw'){
  let items=[],serial=0;
  const pointAt=(p,d)=>({x:p.from.x+p.direction.x*d,y:p.from.y+p.direction.y*d,z:p.from.z+p.direction.z*d});
- const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,damageShape:p.config.damageShape,...(p.contact?{contact:p.contact}:{})});
+ const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level);
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
@@ -390,7 +392,12 @@ export function createThrowQueue(namespace='throw'){
   },
   impact(map,point,item,W,now,level=map.editLevel||0){
    if(!validImpact(map,point,W)||!Number.isFinite(now)||items.length>=32)return false;
-   const config=throwConfig(item);items.push({id:namespace+'-'+(++serial),map,to:{x:point.x,y:point.y,z:point.z},config,layers:impactLayers(config),level,impactAt:now,started:now,duration:0});return true;
+   const config=throwConfig(item);items.push({id:namespace+'-'+(++serial),map,to:{x:point.x,y:point.y,z:point.z},config,layers:impactLayers(config),level,impactAt:now,started:now,duration:0,visualOnly:true});return true;
+  },
+  debris(map,point,item,count,now,level=map.editLevel||0){
+   if(!(count>0)||item.debrisEnabled===false||!Number.isFinite(now)||!point||![point.x,point.y,point.z].every(Number.isFinite)||items.length>=64)return false;
+   const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,color:'#8b7861',strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
+   items.push({id:namespace+'-'+(++serial),map,to:{...point},level,config,layers:[{id:'fragments',delay:0,duration:config.duration,config,feedbackSent:true}],impactAt:now,started:now,duration:0,visualOnly:true});return true;
   },
   advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null}={}){
    if(!enabled){items=[];return []}
@@ -401,13 +408,13 @@ export function createThrowQueue(namespace='throw'){
      const next=Math.min(p.maximum,Math.max(p.travel,(now-p.started)*p.config.speed/1000));
      if(next>p.travel){
       const hit=traceProjectile(map,pointAt(p,p.travel),pointAt(p,next),p.W);
-      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;notify(p,onImpact)}
+      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now}
       else p.travel=next;
      }
      if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;}
      if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.travel>0){const tail=pointAt(p,Math.max(0,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id,config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
      if(p.missed)continue;
-    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;notify(p,onImpact);if(onFlightEnd){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
+    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;if(onFlightEnd){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
     if(p.impactAt===null){
      const linear=!!p.direction,t=linear?p.travel/p.maximum:(now-p.started)/p.duration,tailT=linear?t-p.config.trailLength/p.maximum:t-p.config.trailLength/Math.max(.001,throwDistance(p.from,p.to));
      const flight={id:p.id,config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0,level:p.level,flightSample:++p.flightSample};
@@ -415,7 +422,10 @@ export function createThrowQueue(namespace='throw'){
      else flight.trail=flightTrail(p.from,p.to,t,[],{linear,length:p.config.trailLength});
      visible.push(flight);continue;
     }
-    const age=(now-p.impactAt)/1000;
+    const fuse=p.visualOnly?0:p.config.impactDelay,elapsed=(now-p.impactAt)/1000;
+    if(elapsed<fuse){visible.push(chargeEvent(p.id+':charge',p.to,p.level,p.config.radius,fuse,elapsed));continue;}
+    if(!p.visualOnly&&!p.notified){p.notified=true;notify(p,onImpact);}
+    const age=elapsed-fuse;
     for(const layer of p.layers){
      const elapsed=age-layer.delay;if(elapsed<0)continue;
      // Dispatch exactly once when the layer starts, not once per frame.
@@ -424,7 +434,7 @@ export function createThrowQueue(namespace='throw'){
      if(elapsed>=layer.duration)continue;visible.push({id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed})
     }
    }
-   items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<p.config.duration*1000));
+   items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000));
    return visible;
   },
   clear(){items=[]},get size(){return items.length}
@@ -439,4 +449,4 @@ export function renderableImpacts(opts){
  const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));
  return [...construction,...blocks,...live];
 }
-export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,...p.settings}));
+export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,impactDelay:2,...p.settings}));
