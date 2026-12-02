@@ -116,6 +116,8 @@ npm run start:demo
 
 Ouvrir http://127.0.0.1:8081/ ; profils Alice/Bob, mot de passe `demo`, code serveur `admin` prérempli. Le mode de test écoute uniquement sur localhost, refuse les requêtes proxifiées et utilise `data/demo-admin/` sans ouvrir la base normale. Ne pas l'utiliser pour des données réelles ou l'exposer à Internet. Le mode `npm start` conserve sa clé forte.
 
+Si le port HTTP est occupé (`EADDRINUSE`), le serveur s'arrête avec un diagnostic sans tuer le processus déjà présent. Vérifier si une instance Brume est déjà ouverte sur ce port. Si le port appartient à un autre service, définir `PORT` avant le lancement (PowerShell : `$env:PORT='8082'; .\lancer.cmd --demo`, Linux : `PORT=8082 ./lancer.sh --demo`). Ouvrir alors l'adresse affichée au démarrage. Ne pas lancer deux serveurs sur le même dossier de données. Le port du cluster PostgreSQL optionnel est indépendant du port HTTP.
+
 ### Mode autonome (navigateur, toujours disponible)
 
 GitHub Pages et le serveur statique ne possèdent pas de base serveur ; ils conservent IndexedDB. Pour migrer depuis Pages, ouvrir **Cartes → Exporter la campagne (.json)**, puis importer ce fichier dans le mode serveur. L'origine du site change : les données du navigateur ne sont pas directement accessibles entre domaines ou ports.

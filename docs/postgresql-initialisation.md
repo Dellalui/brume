@@ -4,7 +4,7 @@ Cette etape ajoute un runtime PostgreSQL et un test de connexion independants. E
 
 ## Lanceurs Windows (double-clic)
 
-- `lancer-demo.cmd` : lance Brume en `--demo --offline`, sur 127.0.0.1:8081, code admin, sans mise a jour Git. La demo du jeu reste sur SQLite.
+- `lancer-demo.cmd` : lance Brume en `--demo --offline`, sur 127.0.0.1:8081 par défaut (variable `PORT` personnalisable), code admin, sans mise a jour Git. La demo du jeu reste sur SQLite.
 - `initialiser-postgresql.cmd` : initialise PostgreSQL local par defaut. Pour une instance distante, definir DATABASE_URL puis executer `initialiser-postgresql.cmd --external`.
 - `initialiser-postgresql-demo.cmd` : initialise un cluster PostgreSQL de test dans `data/demo-admin/postgresql/`, ignore les variables de connexion et de dossier de production et verifie le redemarrage. Aucun serveur distant n'est autorise dans ce mode.
 
