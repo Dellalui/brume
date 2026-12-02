@@ -3,7 +3,7 @@ import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {normalizeGeneration} from '../dist/terrain-generator.mjs';
 import {createBiomeVegetation} from '../dist/biome-vegetation.mjs';
-const map=W.newMap('v17-exact','Exact',128,128);W.prepareBlocks(map);map.terrainGenerator=normalizeGeneration({version:5,treeMode:'blocks',vegetation:100});
+const map=W.newMap('v17-exact','Exact',128,128);W.prepareBlocks(map);map.ground={};map.terrainGenerator=normalizeGeneration({version:5,treeMode:'blocks',vegetation:100});
 const group=new T.Group(),layer=createBiomeVegetation(group,null,{workerFactory:()=>null});
 const origin={x:64,y:64},candidates=[{x:64.5,y:64.5,z:2,kind:'conifer',biome:'taiga',angle:0,size:1}],rects=[];
 const rebuild=signature=>layer.rebuild(map,rects,origin,64,1000,signature,true,candidates,false,'normal','off');
