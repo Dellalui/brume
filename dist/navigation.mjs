@@ -135,6 +135,15 @@ function flyEmbedded(a,boxes){
  for(const dx of [-e,e])for(const dz of [-e,e])if(clearPoint(new T.Vector3(a.x+dx,a.y,a.z+dz),boxes,0))return false;
  return true;
 }
+// Teleport exits are checked locally; never sweep the entire distance
+// between worlds or let collision recovery accept an embedded endpoint.
+export function portalCameraPathClear(map,from,to){
+ if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite))return false;
+ const a=new T.Vector3(from.x,from.y,from.z),b=new T.Vector3(to.x,to.y,to.z),radius=.19;
+ for(const p of [a,b])if(p.y-radius<W.minFlyHeight(map)||p.y+radius>W.maxFlyHeight(map)||![-radius,radius].every(dx=>[-radius,radius].every(dz=>W.activeCell(map,p.x+dx,p.z+dz))))return false;
+ const boxes=boxesNear(map,a,Math.max(3,a.distanceTo(b)+2),null);
+ return clearPoint(a,boxes,radius)&&clearPoint(b,boxes,radius)&&boxes.every(box=>cameraBoxEntry(a,b,box,radius)===Infinity);
+}
 export function sweepCameraMotion(map,from,to,liquids=null){
  const a=new T.Vector3(from.x,from.y,from.z),b=new T.Vector3(to.x,to.y,to.z);
  if(![...a.toArray(),...b.toArray()].every(Number.isFinite))return {...from};

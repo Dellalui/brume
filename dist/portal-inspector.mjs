@@ -12,7 +12,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const button=(id,label,fn,cls='wide')=>{const b=node('button',label);b.type='button';b.id=id;b.className=cls;b.onclick=fn;root.append(b);return b;};
  root.replaceChildren(node('h3','Portail · destination et apparence'));
  const enabled=checkbox('portalEnabled','Portail actif',config.enabled);
- const automatic=checkbox('portalAutomatic','Traversée automatique',legacy?false:config.automatic);
+ const automatic=checkbox('portalAutomatic','Traversée automatique (personnages et vol MJ)',legacy?false:config.automatic);
  const mapInput=field('Monde de destination',select('portalTarget',[['','Aucune destination'],...world.maps.map(m=>[m.id,m.name+(m===map?' (ici)':'')])],o.target||''));
  const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail']],o.targetPortal?'linked':'coordinates'));
  const coordinateBox=node('div'),coordinateRow=node('div');coordinateRow.className='row';coordinateBox.append(coordinateRow);
@@ -98,6 +98,6 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  }).disabled=locked;
  button('clearPortalDestination','Déconnecter',()=>change(()=>clearPortalLink(o))).disabled=locked;
  button('removePortal','Supprimer le portail',()=>remove(o),'danger wide').disabled=locked;
- const help=node('p','Traversée par un personnage hors combat, ou clic en mode Jouer. La vue réelle est limitée aux zones résidentes dans la V1. La téléportation fonctionne même en qualité minimale.');help.className='micro';root.append(help);
+ const help=node('p','Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle est limitée aux zones résidentes. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
  if(locked)for(const el of root.querySelectorAll('input,select'))el.disabled=true;
 }

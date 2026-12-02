@@ -51,6 +51,52 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
  if(z!==undefined&&(!Number.isFinite(z)||z<W.minBlockHeight(target)||z>W.maxBlockHeight(target)))return null;
  return {target,x,y,z,level,heading,linked};
 }
+// Camera-space frame shared by the rendered window and free-flight transit.
+// The map's second horizontal coordinate is Three's Z; Y is altitude.
+export function portalFrame(map,o,W){
+ const p=W.center(o);
+ return {x:p.x,y:W.elevation(o,map)+(o.height||1)/2,z:p.y,heading:o.facing||0};
+}
+export function portalDestinationFrame(dest,source,W){
+ if(dest.linked)return portalFrame(dest.target,dest.linked,W);
+ const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
+ return {x:dest.x+.5,y:base+(source.height||1)/2,z:dest.y+.5,heading:dest.heading};
+}
+export function flyPortalCrossing(world,map,from,to,angle,W){
+ if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z,angle].every(Number.isFinite)||Math.hypot(to.x-from.x,to.z-from.z)<1e-7)return null;
+ let best=null,first=Infinity;
+ for(const o of portalIndex(map)){
+  const c=normalizePortalConfig(o.portalConfig);
+  if(!o.portalConfig||!c.automatic||!portalActive(map,o)||!o.target)continue;
+  const src=portalFrame(map,o,W),a=src.heading,nx=Math.sin(a),nz=-Math.cos(a);
+  const d0=(from.x-src.x)*nx+(from.z-src.z)*nz,d1=(to.x-src.x)*nx+(to.z-src.z)*nz;
+  if(d0*d1>0||Math.abs(d0-d1)<1e-7)continue;
+  const t=d0/(d0-d1);if(t<0||t>1||t>=first)continue;
+  const hit={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
+  const u=((hit.x-src.x)*Math.cos(a)+(hit.z-src.z)*Math.sin(a))/Math.max(.1,(o.w||1)/2),v=(hit.y-src.y)/Math.max(.1,(o.height||1)/2);
+  if(!insidePortal(c.shape,u,v))continue;
+  const dest=resolvePortalDestination(world,map,o,W);if(!dest)continue;
+  const dst=portalDestinationFrame(dest,o,W);
+  let position,entry,exitAngle;
+  if(dest.linked){
+   // Same rigid half-turn as the virtual camera in portalViewMatrix.
+   const delta=a-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta),side=Math.sign(d0)||-Math.sign(d1);
+   const ex=Math.sin(dst.heading)*side,ez=-Math.cos(dst.heading)*side;
+   const transform=p=>({x:dst.x+(p.x-src.x)*cos+(p.z-src.z)*sin,y:dst.y+p.y-src.y,z:dst.z-(p.x-src.x)*sin+(p.z-src.z)*cos});
+   entry=transform(hit);entry.x+=ex*.24;entry.z+=ez*.24;
+   position=transform(to);
+   const clearance=(position.x-dst.x)*ex+(position.z-dst.z)*ez;
+   const push=Math.max(0,.34-clearance);position.x+=ex*push;position.z+=ez*push;
+   exitAngle=((angle+delta)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+  }else{
+   // A coordinate destination is an exact cell, not a second physical gate.
+   position={x:dst.x,y:dst.y+hit.y-src.y,z:dst.z};entry={...position};
+   exitAngle=((-dst.heading-Math.PI/4)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
+  }
+  first=t;best={portal:o,target:dest.target,position,entry,angle:exitAngle,linked:dest.linked};
+ }
+ return best;
+}
 export function portalLanding(world,from,actor,portal,W,options={}){
  const dest=resolvePortalDestination(world,from,portal,W,options);if(!dest)return {error:'Portail inactif ou destination indisponible.'};
  const {target,x,y,z,level}=dest,precise=!!portal.portalConfig||!!portal.targetPortal||Number.isFinite(portal.spawnZ);

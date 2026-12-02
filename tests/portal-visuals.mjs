@@ -29,3 +29,28 @@ now=1100;fail=false;render.prepare(gpu,world,camera,{...opts,mode:'selected'},ca
 render.prepare(gpu,world,camera,{...opts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cache,null,W);assert.equal(renders,2);
 render.dispose();root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: four 3D portal contours, transformed camera, oblique clipping, bounded render, state restoration, failure fallback and guest protection.');
+
+// Two linked, simultaneously visible portals must each retain a distinct
+// destination texture. One extra world draw per capture interval, not per portal.
+const pairMap=W.newMap('pair','Pair',32,32);W.prepareBlocks(pairMap);
+const a=configureNewPortal(W.newObject('portal',8,8,'a')),b=configureNewPortal(W.newObject('portal',12,8,'b'));
+a.target=b.target=pairMap.id;a.targetPortal=b.id;b.targetPortal=a.id;pairMap.objects.push(a,b);
+const pairScene=new T.Scene(),pairCache=new Map();
+for(const p of [a,b]){const m=createPortalModel(p),c=W.center(p);m.position.set(c.x,W.elevation(p,pairMap),c.y);m.userData.object=p;m.userData.alpha=1;pairScene.add(m);pairCache.set(p.id,{root:m});}
+const pairCamera=new T.PerspectiveCamera(60,4/3,.1,100);pairCamera.position.set(11.2,1.5,16);pairCamera.lookAt(11.2,1.5,8.12);pairCamera.updateMatrixWorld(true);
+let pairTime=0,pairDraws=0,target=null;
+const pairGpu={isWebGLRenderer:true,autoClear:false,shadowMap:{autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return target;},setRenderTarget(v){target=v;},render(s,cam){pairDraws++;assert(cam!==pairCamera);for(const {root}of pairCache.values())assert(!root.visible);}};
+const pairRender=createPortalRenderer({clock:()=>pairTime}),pairOpts={map:pairMap,mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
+const u=id=>pairCache.get(id).root.userData.portalSurface.material.uniforms;
+pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);assert.equal(pairDraws,1);assert.equal(pairRender.stats().portalViewsReady,1);
+pairTime=55;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
+assert.equal(pairDraws,2);assert.equal(pairRender.stats().portalViewsReady,2);assert.equal(u('a').hasView.value,1);assert.equal(u('b').hasView.value,1);assert.notEqual(u('a').destination.value,u('b').destination.value);
+const stable=u('a').captureViewProjection.value.elements.slice();
+pairCamera.position.x+=.1;pairCamera.updateMatrixWorld(true);pairTime=60;
+pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
+assert.equal(pairDraws,2);assert.deepEqual(u('a').captureViewProjection.value.elements,stable);
+pairTime=115;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W,{priority:true});assert.equal(pairDraws,2);assert.equal(pairRender.stats().portalViewsReady,2);
+pairTime=120;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);assert.equal(pairDraws,3);
+pairRender.prepare(pairGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},pairCache,null,W);assert.equal(pairRender.stats().portalViewsReady,0);assert.equal(u('a').hasView.value,0);assert.equal(u('b').hasView.value,0);
+pairRender.dispose();for(const {root}of pairCache.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
+console.log('PASS: independent cached views for a pair, bounded cadence, capture-time projection and impact priority.');
