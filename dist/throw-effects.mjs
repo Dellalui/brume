@@ -397,7 +397,7 @@ export function createThrowQueue(namespace='throw'){
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
    p.from=toMap(crossing.entry);
-   const d=p.direction;p.direction={x:d.x*crossing.cos+d.y*crossing.sin,y:-d.x*crossing.sin+d.y*crossing.cos,z:d.z};
+   p.direction=toMap(crossing.transformDirection(toScene(p.direction)));
    if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
    p.to=pointAt(p,p.maximum);
   }
