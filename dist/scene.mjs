@@ -1121,3 +1121,13 @@ export function renderer(canvas,options={}){
  };
  return new Proxy(primary,{get(_target,key){return Object.hasOwn(api,key)?api[key]:pool.active[key];}});
 }
+
+// Stop editor bootstrap before it can schedule work or touch a failed renderer.
+export function requireWebGLScene(scene){
+ if(scene.error){
+  const error=new Error('WebGL 2 indisponible : la scène 3D n’a pas pu être initialisée.',{cause:scene.error});
+  error.code='BRUME_WEBGL_INIT_FAILED';
+  throw error;
+ }
+ return scene;
+}

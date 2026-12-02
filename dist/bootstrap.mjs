@@ -32,10 +32,13 @@ try{
  document.body.dataset.editorReady='true';
 }catch(error){
  console.error('Initialisation de Brume impossible',error);
+ app.inert=true;
+ const webglFailed=error.code==='BRUME_WEBGL_INIT_FAILED';
+ document.body.dataset.editorError=webglFailed?'webgl':'startup';
  const notice=document.createElement('div');notice.setAttribute('role','alert');
  notice.style.cssText='position:fixed;inset:0;z-index:9999;display:grid;place-content:center;gap:16px;padding:24px;background:#14231f;color:#eef2e9;text-align:center';
- const title=document.createElement('strong');title.textContent='Impossible de démarrer Brume';
- const detail=document.createElement('p');detail.textContent='Rechargez la page. Aucune sauvegarde de remplacement n’a été créée. '+(error.message||'');
+ const title=document.createElement('strong');title.textContent=webglFailed?'WebGL 2 indisponible':'Impossible de démarrer Brume';
+ const detail=document.createElement('p');detail.textContent=webglFailed?'Le navigateur n’a pas pu créer la scène 3D. Après une perte de contexte, fermez toutes les fenêtres du navigateur et relancez-le. Vérifiez que l’accélération graphique est active, ou essayez un autre navigateur compatible WebGL 2. Aucune sauvegarde de remplacement n’a été créée.':'Rechargez la page. Aucune sauvegarde de remplacement n’a été créée. '+(error.message||'');
  const reload=document.createElement('button');reload.textContent='Recharger Brume';reload.onclick=()=>{const url=new URL(location.href);url.searchParams.set('reload',Date.now());location.replace(url)};
  const projects=document.createElement('button');projects.textContent='Retour à Mes projets';projects.onclick=()=>location.assign('./projects.html');notice.append(title,detail,reload,projects);document.body.append(notice);
 }

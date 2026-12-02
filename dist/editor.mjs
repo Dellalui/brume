@@ -62,7 +62,7 @@ import {audioPreferences,listenerPose} from './impact-feedback.mjs';
 import {createGameAudio,materialSound} from './game-audio.mjs';
 import {createSettingsStore,ACTIONS,controlAction,controlLabel,historyShortcut} from './settings-store.mjs';
 import {mountSettings} from './canvas-settings.mjs';
-import {renderer} from './scene.mjs';
+import {renderer,requireWebGLScene} from './scene.mjs';
 import {rememberInspector,organizeInspector} from './interface.mjs';
 import {mountWorkspace,syncDockState,organizeSceneSettings,applyGraphicsProfile,cameraSnapshot,normalizeSearch} from './workspace-ui.mjs';
 import {environmentLight,environmentSettings} from './environment.mjs';
@@ -72,7 +72,7 @@ import {mountWorldCreator,generationLabel} from './world-creator.mjs';
 var workspaceUI,canvasHUD;
 let inventoryOpen=false,inventoryQuery='',inventoryFamily='all',contextState=null;
 function closeContext(){if(contextState){contextState=null;canvasHUD?.schedule()}}
-const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s),canvas=$('#map'),scene=renderer(canvas),uid=()=>crypto.randomUUID();
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s),canvas=$('#map'),scene=requireWebGLScene(renderer(canvas)),uid=()=>crypto.randomUUID();
 const pendingThrownImpacts=createImpactFrameQueue(),throwQueue=createThrowQueue(),blockEffectQueue=createThrowQueue('block-impact'),blockActivations=createActivationQueue();
 const preferences=createSettingsStore(localStorage);// Legacy diagnostic links select the same local preference once. The
 // normal settings menu is authoritative after that, even on reload.
