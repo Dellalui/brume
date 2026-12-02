@@ -18,6 +18,8 @@ jobs:
       - run: npm test
       - name: WebGL2 surface precision regression
         run: node scripts/surface-precision-browser.cjs
+      - name: Packed voxel geometry and cluster pixel parity
+        run: node scripts/voxel-packed-browser.cjs
       - name: Live guest explosion WebGL regression
         run: node scripts/play-effects-browser.cjs
       - run: npm run release

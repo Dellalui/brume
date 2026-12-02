@@ -83,6 +83,25 @@ function finishGroup(g){
  }
  return {kind:g.kind,face:g.face,data,ranges,bounds};
 }
+// Partition already-merged quads, never their covered area. A large
+// distant sector gets at most four batches per material, with exact bounds.
+// Large rectangles crossing the middle stay whole in their owning batch.
+// Small groups keep their original draw count.
+function finishGroups(g,size,cluster){
+ let length=0;for(const d of g.dirs)length+=d.length;
+ if(!cluster||size!==128||length<1024*4)return [finishGroup(g)];
+ const bins=new Map(),half=size/2;
+ for(let dir=0;dir<6;dir++){
+  const src=g.dirs[dir];
+  for(let i=0;i<src.length;i+=4){
+   const a=src[i],x=a&255,y=a>>>8,k=Number(x>=half)+2*Number(y>=half);
+   let bin=bins.get(k);if(!bin){bin={kind:g.kind,face:g.face,dirs:Array.from({length:6},()=>[])};bins.set(k,bin);}
+   bin.dirs[dir].push(a,src[i+1],src[i+2],src[i+3]);
+  }
+ }
+ if(bins.size<2)return [finishGroup(g)];
+ return [...bins.values()].map(finishGroup);
+}
 // Greedy merging along both axes. Keep the former interval strips when
 // the new rectangular partition would produce more quads.
 function sideRectangles(strips){
@@ -95,7 +114,7 @@ function sideRectangles(strips){
  const merged=[];bitRows(rows,(u,z,w,h)=>merged.push([u,z,w,h]));
  return merged.length<=old.length?merged:old;
 }
-function buildSector(job,size){
+function buildSector(job,size,cluster){
  const {x:ox,y:oy,sites,blocks}=job,side=size+2,columns=new Map(),scratch=new Uint8Array(WIDTH_Z),occupied=new Map();
  const append=(x,y,z,h,m,priority)=>{
   x-=ox;y-=oy;if(x< -1||x>size||y< -1||y>size||!m)return;
@@ -147,7 +166,7 @@ function buildSector(job,size){
   const {dir,plane,m}=list[0];for(const [u,z,w,h]of sideRectangles(list))emit(dir<2?plane:u,dir<2?u:plane,z,dir,w,h,m);
  }
  let bytes=0,faces=0;const packed=[];
- for(const g of groups.values()){const p=finishGroup(g);bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
+ for(const g of groups.values())for(const p of finishGroups(g,size,cluster)){bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
  return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,projectileTrees:sites,...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
 }
 export function decodePackedFace(data,i,sector){
@@ -156,7 +175,7 @@ export function decodePackedFace(data,i,sector){
 // Explicit blocks use the same voxel runs and override overlapping
 // procedural cells. Exact descriptors authorize reuse of a resident
 // buffer; never infer equality from a hash or a merely similar shape.
-export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[]}={}){
+export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],cluster=true}={}){
  if(![32,64,128].includes(size))throw Error('Invalid voxel sector side');
  const jobs=new Map(),old=new Map(known);
  function job(ix,iy){const id=key(ix,iy);let j=jobs.get(id);if(!j){j={key:size+':'+id,x:ix*size,y:iy*size,sites:[],blocks:[]};jobs.set(id,j);}return j;}
@@ -170,9 +189,9 @@ export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[]}=
  const result=[];
  for(const j of jobs.values()){
   j.blocks.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||a[3]-b[3]||a[4]-b[4]);
-  const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id]),j.blocks]);
+  const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id]),j.blocks,size===128&&cluster?1:0]);
   if(old.get(j.key)===signature){result.push({key:j.key,signature,reuse:true});continue;}
-  const plan=buildSector(j,size);if(plan.faces)result.push({...plan,signature});
+  const plan=buildSector(j,size,cluster);if(plan.faces)result.push({...plan,signature});
  }
  return result;
 }

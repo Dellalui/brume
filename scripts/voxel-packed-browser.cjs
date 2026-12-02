@@ -26,6 +26,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    if(triangles!==layer.stats().packedVoxelFaces*2)throw Error('Incorrect instanced triangle count '+triangles);
    reference.visible=false;root.visible=true;gpu.shadowMap.enabled=true;sun.castShadow=true;read();
    layer.dispose();for(const m of reference.children){m.geometry.dispose();m.material.dispose();}scene.remove(reference);
+   // Exact far clusters, tested with the same quads at the same camera.
+   gpu.shadowMap.enabled=false;sun.castShadow=false;
+   const wide=[],wideRoot=new T.Group(),flatRoot=new T.Group();scene.add(wideRoot,flatRoot);
+   for(const ox of [8,72])for(const oy of [8,72])for(let x=0;x<8;x++)for(let y=0;y<8;y++)wide.push({x:ox+x*2,y:oy+y*2,z:0,height:1,material:'stone'});
+   const clustered=createPackedVoxelLayer(wideRoot,null,biomeTreeRecipe,{workerFactory:()=>null}),flat=createPackedVoxelLayer(flatRoot,null,biomeTreeRecipe,{workerFactory:()=>null,cluster:false});
+   for(const l of [clustered,flat]){if(!l.prepare(map,'far',[],wide,true,true)||!l.commit(map,'far'))throw Error('Wide packed publication failed');}
+   camera.left=camera.bottom=-12;camera.right=camera.top=12;camera.far=100;camera.position.set(15,35,20);camera.lookAt(15,0,15);camera.updateProjectionMatrix();
+   wideRoot.visible=false;const wideFlat=read(),flatTriangles=gpu.info.render.triangles;
+   flatRoot.visible=false;wideRoot.visible=true;const wideCluster=read(),clusterTriangles=gpu.info.render.triangles;
+   let clusterDifferent=0,clusterLit=0;for(let i=0;i<wideFlat.length;i+=4){if(wideFlat[i]+wideFlat[i+1]+wideFlat[i+2]>10)clusterLit++;if(Math.max(...[0,1,2].map(c=>Math.abs(wideFlat[i+c]-wideCluster[i+c])))>1)clusterDifferent++;}
+   if(clusterDifferent||clusterLit<100||clusterTriangles>=flatTriangles)throw Error('Far cluster parity/culling '+JSON.stringify({clusterDifferent,clusterLit,clusterTriangles,flatTriangles}));
+   const farClusterMetrics={clusterDifferent,clusterLit,clusterTriangles,flatTriangles};clustered.dispose();flat.dispose();scene.remove(wideRoot,flatRoot);
    const surfaces=createSurfaceLibrary({createCanvas:()=>document.createElement('canvas')});
    const textured=createPackedVoxelLayer(root,(m,spec)=>surfaces.apply(m,spec),biomeTreeRecipe);
    const sites=[{x:4.5,y:4.5,z:0,kind:'deciduous',biome:'temperate_forest',size:1,angle:0}];
@@ -74,7 +86,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    }
    if(revealedWood<1000||canopy<2500||voids>10)throw Error('Incorrect foliage/wood interface: '+[revealedWood,canopy,voids]);
    const glError=gpu.getContext().getError();caps.dispose();plate.geometry.dispose();plate.material.dispose();surfaces.dispose();target.dispose();gpu.dispose();
-   return {changed,visible,triangles,stats,holes,leaves,topGreen,bottomGreen,woodRingContrast:ranges,revealedWood,canopy,voids,glError};
+   return {changed,visible,triangles,farClusterMetrics,stats,holes,leaves,topGreen,bottomGreen,woodRingContrast:ranges,revealedWood,canopy,voids,glError};
   });
   assert.equal(result.glError,0);assert.equal(result.stats.planFallbacks,0);assert(result.stats.packedVoxelFaces>0);assert.deepEqual(errors,[]);console.log('PASS: real WebGL2 packed voxel geometry, reference pixel parity, shadow pass, textured shader and dedicated worker',JSON.stringify(result));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
