@@ -427,10 +427,11 @@ export function createThrowQueue(namespace='throw'){
    const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,debrisStyle:cfg.groundStyle,color:debrisMotion(cfg.groundStyle).color,strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
    items.push({id:namespace+'-'+(++serial),map,to:{...point},level,config,layers:[{id:'fragments',delay:0,duration:config.duration,config,feedbackSent:true}],impactAt:now,started:now,duration:0,visualOnly:true});return true;
   },
-  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null,presentFreshLayers=false,world=null}={}){
+  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null,presentFreshLayers=false,world=null,remoteVisuals=null}={}){
    if(!enabled){items=[];return []}
    const universe=world||{maps:[map]};items=items.filter(p=>universe.maps.includes(p.map));
    const visible=[];
+   const emit=(p,event)=>{if(p.map===map)visible.push(event);else if(remoteVisuals){let list=remoteVisuals.get(p.map);if(!list)remoteVisuals.set(p.map,list=[]);list.push(event);}};
    for(const p of items){
     if(p.impactAt===null&&p.direction){
      advanceRay(p,now,universe);
@@ -438,17 +439,17 @@ export function createThrowQueue(namespace='throw'){
      if(p.missed)continue;
     }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;if(onFlightEnd&&p.map===map){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
     if(p.impactAt===null){
-     if(p.map!==map)continue;
+     if(p.map!==map&&!remoteVisuals)continue;
      const linear=!!p.direction,span=linear?Math.max(.001,p.maximum-(p.segmentStart||0)):Math.max(.001,throwDistance(p.from,p.to)),t=linear?(p.travel-(p.segmentStart||0))/span:(now-p.started)/p.duration,tailT=t-p.config.trailLength/span;
      const flight={id:p.id+(p.portalHops?':portal'+p.portalHops:''),config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0,level:p.level,flightSample:++p.flightSample};
      if(deferTrails){flight.flightFrom=p.from;flight.flightTo=p.to;flight.flightProgress=t;flight.flightLinear=linear}
      else flight.trail=flightTrail(p.from,p.to,t,[],{linear,length:p.config.trailLength});
-     visible.push(flight);continue;
+     emit(p,flight);continue;
     }
     const fuse=p.visualOnly?0:p.config.impactDelay,elapsed=(now-p.impactAt)/1000;
-    if(elapsed<fuse){if(p.map===map)visible.push(chargeEvent(p.id+':charge',p.to,p.level,p.config.radius,fuse,elapsed));continue;}
+    if(elapsed<fuse){emit(p,chargeEvent(p.id+':charge',p.to,p.level,p.config.radius,fuse,elapsed));continue;}
     if(!p.visualOnly&&!p.notified){p.notified=true;notify(p,onImpact);}
-    if(p.map!==map)continue;
+    if(p.map!==map&&!remoteVisuals)continue;
     const age=elapsed-fuse;
     for(const layer of p.layers){
      let elapsed=age-layer.delay;if(elapsed<0)continue;
@@ -461,13 +462,13 @@ export function createThrowQueue(namespace='throw'){
      if(presentFreshLayers)elapsed-=layer.presentationOffset;
      // Dispatch exactly once when the layer starts, not once per frame.
      // Do not replay stale sounds when returning from a suspended tab.
-     if(!layer.feedbackSent){layer.feedbackSent=true;if(onFeedback&&elapsed<=.5)onFeedback({id:p.id+':'+layer.id,config:layer.config,position:p.to,level:p.level,phase:'impact',age:elapsed})}
+     if(!layer.feedbackSent){layer.feedbackSent=true;if(p.map===map&&onFeedback&&elapsed<=.5)onFeedback({id:p.id+':'+layer.id,config:layer.config,position:p.to,level:p.level,phase:'impact',age:elapsed})}
      if(elapsed>=layer.duration)continue;
      // Measure contact-to-first-submission independently from flight time
      // and explicit fuse/layer delay. No damage or effect timing changes.
-     const first=presentFreshLayers&&!p.visualStartSent&&layer.config.id!=='debris'&&(layer.config.strength??1)>0;
+     const first=p.map===map&&presentFreshLayers&&!p.visualStartSent&&layer.config.id!=='debris'&&(layer.config.strength??1)>0;
      if(first)p.visualStartSent=true;
-     visible.push({id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed,...(first?{firstVisualDueAt:p.impactAt+(fuse+layer.delay)*1000}:{})})
+     emit(p,{id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed,...(first?{firstVisualDueAt:p.impactAt+(fuse+layer.delay)*1000}:{})})
     }
    }
    items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000||presentFreshLayers&&now<(p.visualUntil||0)));

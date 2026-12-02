@@ -116,7 +116,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
  function release(){for(const id of views.keys())forget(id);interactionWindows.clear();liveRoots=[];readyCount=0;primaryId=null;}
- function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null}={}){
+ function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null,renderCapture=null,effectsFor=null}={}){
   interactionWindows.clear();const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
@@ -231,7 +231,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     }
     if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=state?.retained===true&&state.shadowsEnabled===true;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
-    gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,virtual);
+    gpu.autoClear=true;gpu.setRenderTarget(v.texture);
+    const capture=state?.renderPortalCapture||(!remote?renderCapture:null),events=effectsFor?.(dest.target);
+    if(capture)capture(gpu,virtual,events||[],quality);else gpu.render(drawScene,virtual);
     drawCalls+=Math.max(0,(gpu.info?.render?.calls||0)-callsBefore);triangles+=Math.max(0,(gpu.info?.render?.triangles||0)-trianglesBefore);
     viewRenders++;frameRenders++;viewPixels+=v.texture.width*v.texture.height;
     // Publish only the view rendered from THIS frame's eye. There is no

@@ -50,6 +50,15 @@ optical.render(gpu,world,camera,draw);
 assert.equal(body.core.geometry,geometry);
 assert.throws(()=>optical.render(gpu,world,camera,()=>{throw Error('capture failed');}),/capture failed/);
 assert.equal(body.group.parent,parent);assert.equal(body.disc.material.uniforms.lensed.value,0);
+// The portal framebuffer is smaller than the canvas. Its already-linear
+// color and its own depth must be sampled in that framebuffer's pixels.
+gpu.getRenderTarget=()=>({width:320,height:192});
+gpu.copyFramebufferToTexture=texture=>{assert.equal(texture.image.width,320);assert.equal(texture.image.height,192);};
+optical.render(gpu,world,camera,draw);
+assert.equal(lens.mesh.material.uniforms.resolution.value.x,320);
+assert.equal(lens.mesh.material.uniforms.resolution.value.y,192);
+assert.equal(lens.mesh.material.uniforms.sceneLinear.value,1);
+delete gpu.getRenderTarget;
 assert(gravityFragment.includes('gl_FragDepth=planeDepth'));
 assert(gravityFragment.includes('viewDepthAt(source)<z-depthEpsilon'));
 assert(gravityFragment.includes('if(b<=coreRatio*1.005'));
