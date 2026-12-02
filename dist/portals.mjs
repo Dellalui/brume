@@ -37,7 +37,8 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
   if(target===from&&linked?.id===portal.id||!portalActive(target,linked,publicOnly))return null;
   const c=W.center(linked),a=linked.facing||0,exit=Math.max(.85,(linked.d||.24)/2+.7);
   // Return on the outward side of the linked opening, not inside its plane.
-  x=Math.floor(c.x+Math.sin(a)*exit);y=Math.floor(c.y-Math.cos(a)*exit);
+  const planarExit=exit*Math.cos(portalPitch(linked.portalConfig?.pitch));
+  x=Math.floor(c.x+Math.sin(a)*planarExit);y=Math.floor(c.y-Math.cos(a)*planarExit);
   z=target.blocks?W.elevation(linked,target):undefined;
   heading=a;pitch=portalPitch(linked.portalConfig?.pitch);level=W.levelOf(linked);
  }else{
@@ -95,7 +96,7 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={})
   if(!cross||cross.t>=first)continue;
   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest)continue;
   const dst=portalDestinationFrame(dest,o,W),delta=src.heading-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta);
-  const back=portalBasis(dst).back,normal={x:back.x*-cross.side,y:back.y*-cross.side,z:back.z*-cross.side};
+  const back=portalBasis(dst).back,normal={x:back.x*cross.side,y:back.y*cross.side,z:back.z*cross.side};
   const transformDirection=v=>portalTransformDirection(v,src,dst);
   const transform=q=>{const v=transformDirection(sub(q,src));return {x:dst.x+v.x,y:dst.y+v.y,z:dst.z+v.z};};
   const bias=q=>{const clearance=dot(sub(q,dst),normal);if(clearance<1e-5){const d=1e-5-clearance;q.x+=normal.x*d;q.y+=normal.y*d;q.z+=normal.z*d;}return q;};

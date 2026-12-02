@@ -46,7 +46,7 @@ export function createPortalRotationGizmo(){
  paint(ctx,camera,width,height,portal,W,map,dpr=1){
   if(!ctx||!portal||!camera){this.clear();return;}
   const p=W.center(portal),center=new T.Vector3(p.x,W.elevation(portal,map)+(portal.height||1)/2,p.y),r=Math.max(.85,(portal.w||1)*.72,(portal.d||.24)*.85),yaw=portal.facing||0,pitch=portal.portalConfig?.pitch||0;
-  rings={yaw:rotationRing(camera,center,r,width,height,yaw),pitch:rotationRing(camera,center,r*1.12,width,height,yaw,'pitch')};id=portal.id;
+  rings={yaw:rotationRing(camera,center,r,width,height,yaw),pitch:portal.portalConfig?rotationRing(camera,center,r*1.12,width,height,yaw,'pitch'):null};id=portal.id;
   ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineJoin='round';ctx.lineCap='round';
   for(const [axis,current,color,label] of [['yaw',yaw,'#6be5a0','Y'],['pitch',pitch,'#ff9b83','X']]){
    const ring=rings[axis];if(!ring)continue;
