@@ -77,3 +77,9 @@ try{
  for(const r of realSeen){const expected=buildNaturalChunk(chunkWorkerPayload(map,r.id,edits));assert.deepEqual(r,expected)}
 }finally{real.dispose();await Promise.all(threads.map(t=>t.terminate()))}
 console.log('PASS: parallel workers, exact terrain and halo transfer, bounded publication, stale cancellation, failure fallback and native thread execution.');
+
+const hybridWorkers=[],hybrid=createChunkWorkerPool(()=>{const w=new ManualWorker();hybridWorkers.push(w);return w},{count:4,remote:{token:'test',baseURL:'http://localhost'}});
+hybrid.advance({map,edits,ids:ids.slice(0,4)},()=>{});
+assert.deepEqual(hybridWorkers.map(w=>!!w.messages[0].remote),[false,false,true,true],'keep nearest work local and never serialize all work on server');
+assert.equal(hybrid.stats().chunkLocalJobs,2);assert.equal(hybrid.stats().chunkRemoteJobs,2);hybrid.dispose();
+console.log('PASS: hybrid chunk worker pool preserves local capacity and uses remote cache in parallel.');

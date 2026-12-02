@@ -6,8 +6,8 @@ if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof docum
   try{
    const {serial,payload,remote}=data;
    if(remote&&Date.now()>=remoteRetryAt){
-    try{const {result,source}=await fetchNaturalChunk(remote,payload);self.postMessage({serial,result,source},result.samples?[result.samples.buffer]:[]);return;}
-    catch{remoteRetryAt=Date.now()+15000;}
+    try{const {result,source}=await fetchNaturalChunk(remote,payload,{timeout:400});self.postMessage({serial,result,source},result.samples?[result.samples.buffer]:[]);return;}
+    catch{remoteRetryAt=Date.now()+5000;}
    }
    const key=JSON.stringify(payload.map.terrainGenerator);
    if(key!==generatorKey){generatorKey=key;generator=payload.map.terrainGenerator}else payload.map.terrainGenerator=generator;

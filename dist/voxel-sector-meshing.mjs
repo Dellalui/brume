@@ -48,6 +48,40 @@ function blueprint(site,recipe){
  if(runs.byteLength<=BLUEPRINT_BUDGET){blueprintCache.set(id,value);blueprintBytes+=runs.byteLength;}
  return value;
 }
+// A visual-only LOD for very distant natural canopies. Never modify the
+// authoritative layout (including all holes and half-blocks) used for
+// projectile collision. Wood, explicit blocks and close trees stay exact.
+// A 2x2x2 world-cell bin uses the dominant existing leaf material. Clip
+// every bin to the original canopy extent so it cannot grow the tree's AABB.
+const coarseLayouts=new WeakMap();
+function coarseLeafLayout(layout){
+ let cached=coarseLayouts.get(layout);if(cached)return cached;
+ const exact=layout.runs,bins=new Map(),out=[];
+ let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+ for(let i=0;i<exact.length;i+=5){
+  const [x,y,z,h,m]=exact.subarray(i,i+5);
+  if(!leaf(m)){out.push(x,y,z,h,m);continue;}
+  minX=Math.min(minX,x);minY=Math.min(minY,y);minZ=Math.min(minZ,z);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);maxZ=Math.max(maxZ,z+h);
+  for(let k=Math.floor(z/4);k<=Math.floor((z+h-1)/4);k++){
+   const bx=Math.floor(x/2)*2,by=Math.floor(y/2)*2,bz=k*4,id=bx+','+by+','+bz;
+   let b=bins.get(id);if(!b){b={x:bx,y:by,z:bz,materials:new Map()};bins.set(id,b);}
+   b.materials.set(m,(b.materials.get(m)||0)+Math.min(z+h,bz+4)-Math.max(z,bz));
+  }
+ }
+ if(!bins.size)return layout;
+ for(const b of bins.values()){
+  const m=[...b.materials].sort((a,b)=>b[1]-a[1]||a[0]-b[0])[0][0],z=Math.max(minZ,b.z),h=Math.min(maxZ,b.z+4)-z;
+  for(let y=Math.max(minY,b.y);y<=Math.min(maxY,b.y+1);y++)for(let x=Math.max(minX,b.x);x<=Math.min(maxX,b.x+1);x++)out.push(x,y,z,h,m);
+ }
+ cached={id:layout.id+'|leaf-lod2',runs:Int16Array.from(out)};
+ coarseLayouts.set(layout,cached);return cached;
+}
+export function farVoxelDetail(origin,radius,quality){
+ // Keep existing small horizons exact. Max is always the old full mesh.
+ if(radius<1024||quality==='max'||quality==='off')return null;
+ const distance=quality==='high'?1024:quality==='low'?384:quality==='extreme'?256:512;
+ return {x:Math.floor(origin.x/128)*128+64,y:Math.floor(origin.y/128)*128+64,distance};
+}
 // Rectangles are greedy merged across all blocks in a sector, not per
 // tree. A one-column halo participates in visibility but never owns faces.
 function bitRows(rows,emit){
@@ -121,7 +155,7 @@ function buildSector(job,size,cluster){
   const lo=Math.max(MIN_Z,z),hi=Math.min(MAX_Z,z+h);if(hi<=lo)return;
   const i=(y+1)*side+x+1;let c=columns.get(i);if(!c){c=[];columns.set(i,c);}c.push(lo,hi,m,priority);
  };
- for(const s of sites){const a=s.layout.runs;for(let i=0;i<a.length;i+=5)append(s.x+a[i],s.y+a[i+1],s.z+a[i+2],a[i+3],a[i+4],leaf(a[i+4])?0:1);}
+ for(const s of sites){const a=(s.renderLayout||s.layout).runs;for(let i=0;i<a.length;i+=5)append(s.x+a[i],s.y+a[i+1],s.z+a[i+2],a[i+3],a[i+4],leaf(a[i+4])?0:1);}
  for(const b of blocks)append(b[0],b[1],b[2],b[3],b[4],2);
  let minZ=Infinity,maxZ=-Infinity,voxels=0;
  for(const [i,c]of columns){
@@ -167,7 +201,7 @@ function buildSector(job,size,cluster){
  }
  let bytes=0,faces=0;const packed=[];
  for(const g of groups.values())for(const p of finishGroups(g,size,cluster)){bytes+=p.data.byteLength;faces+=p.data.length/4;packed.push(p);}
- return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,projectileTrees:sites,...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
+ return {key:job.key,x:ox,y:oy,size,z:minZ,height:maxZ-minZ,groups:packed,voxels,faces,bytes,projectileTrees:sites.map(s=>s.renderLayout?{x:s.x,y:s.y,z:s.z,site:s.site,layout:s.layout}:s),...(size===32?{collision:packCollisionColumns(occupied,size)}:{})};
 }
 export function decodePackedFace(data,i,sector){
  const a=data[i],b=data[i+1];return {x:sector.x+(a&255),y:sector.y+(a>>>8),z:sector.z+(b&1023),dir:b>>>10,w:data[i+2],h:data[i+3]};
@@ -175,21 +209,21 @@ export function decodePackedFace(data,i,sector){
 // Explicit blocks use the same voxel runs and override overlapping
 // procedural cells. Exact descriptors authorize reuse of a resident
 // buffer; never infer equality from a hash or a merely similar shape.
-export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],cluster=true}={}){
+export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],cluster=true,farDetail=null}={}){
  if(![32,64,128].includes(size))throw Error('Invalid voxel sector side');
  const jobs=new Map(),old=new Map(known);
  function job(ix,iy){const id=key(ix,iy);let j=jobs.get(id);if(!j){j={key:size+':'+id,x:ix*size,y:iy*size,sites:[],blocks:[]};jobs.set(id,j);}return j;}
  function bins(x0,y0,x1,y1,fn){for(let iy=Math.floor((y0-1)/size);iy<=Math.floor((y1+1)/size);iy++)for(let ix=Math.floor((x0-1)/size);ix<=Math.floor((x1+1)/size);ix++)fn(job(ix,iy));}
  const ordered=sites.slice().sort((a,b)=>a.x-b.x||a.y-b.y||a.z-b.z);
  for(const site of ordered){const recipe=recipeFor(site);if(!recipe)continue;const layout=blueprint(site,recipe);if(!layout.runs.length)continue;
-  const x=Math.floor(site.x),y=Math.floor(site.y),z=Math.floor(site.z*2+1e-7),s={x,y,z,site,layout};
+  const x=Math.floor(site.x),y=Math.floor(site.y),z=Math.floor(site.z*2+1e-7),coarse=size===128&&farDetail&&Math.max(Math.abs(x-farDetail.x),Math.abs(y-farDetail.y))>=farDetail.distance,s={x,y,z,site,layout,...(coarse?{renderLayout:coarseLeafLayout(layout)}:{})};
   bins(x+layout.minX,y+layout.minY,x+layout.maxX,y+layout.maxY,j=>j.sites.push(s));
  }
  for(const b of explicit){if(!packedOpaqueKind(b.material)||!Number.isInteger(b.x)||!Number.isInteger(b.y)||!Number.isInteger(b.z*2)||![.5,1].includes(b.height))continue;const v=[b.x,b.y,b.z*2,b.height*2,materialIds.get(b.material)];bins(b.x,b.y,b.x,b.y,j=>j.blocks.push(v));}
  const result=[];
  for(const j of jobs.values()){
   j.blocks.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||a[3]-b[3]||a[4]-b[4]);
-  const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id]),j.blocks,size===128&&cluster?1:0]);
+  const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id,s.renderLayout?.id||null]),j.blocks,size===128&&cluster?1:0]);
   if(old.get(j.key)===signature){result.push({key:j.key,signature,reuse:true});continue;}
   const plan=buildSector(j,size,cluster);if(plan.faces)result.push({...plan,signature});
  }

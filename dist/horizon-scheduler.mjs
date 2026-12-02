@@ -24,9 +24,9 @@ export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),
  return job.cursor===job.ids.length;
 }
 let cacheSessionSerial=0;
-export function createHorizonScheduler(factory,onReady=()=>{}){
+export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false}={}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
- let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0;
+ let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0;
  function reset(){current=pending=ready=null;cachedSectors.clear();worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
@@ -61,7 +61,19 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;return {region,plan:null,terrainKey:null};}
   const priorDesired=desired;desired={map:m,origin:region.origin};
   const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
-  if(current?.map!==m||current.radius!==radius){reset();current=capture();return {region,plan:null,terrainKey:key};}
+  // A distant visual horizon must not hold the initial nearby world hostage.
+  // The actual target radius and region stay unchanged. A small coherent
+  // preview uses the same generator, seam and near collision as usual.
+  let bootstrapping=false;
+  function bootstrap(){
+   reset();current=capture();
+   if(progressive&&m.terrainGenerator.version===5&&radius>=1024&&ensure()){
+    const preview=Math.min(radius,Math.max(256,(m.renderSettings?.far??80)+32));
+    if(preview<radius){current={...current,key:horizonTerrainKey(opts,region,preview),renderRadius:preview};previewStarts++;bootstrapping=true;return true;}
+   }
+   return false;
+  }
+  if(current?.map!==m||current.radius!==radius){if(!bootstrap())return {region,plan:null,terrainKey:key};}
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null,preparing=false;
   if(ready){
@@ -80,8 +92,8 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   // an actual discontinuous camera jump (and legacy terrain).
   const jump=priorDesired?.map===m?Math.hypot(region.origin.x-priorDesired.origin.x,region.origin.y-priorDesired.origin.y):Infinity;
   const safeV5Wait=m.terrainGenerator.version===5&&(current.region.cell(region.origin.x,region.origin.y)||jump<=jumpLimit);
-  if(!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
-   reset();fallbacks++;current=capture();return {region,plan:null,terrainKey:key};
+  if(!bootstrapping&&!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
+   fallbacks++;if(!bootstrap())return {region,plan:null,terrainKey:key};plan=null;preparing=false;
   }
   if(key!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
@@ -91,8 +103,8 @@ export function createHorizonScheduler(factory,onReady=()=>{}){
   }
   // Start warming incoming chunks immediately, concurrently with the worker.
   // Never run both preparation callbacks in the same frame.
-  if(pending&&!preparing)preparePending(pending.region,pending.key);
-  return {region:current.region,plan,terrainKey:current.key};
+  if(pending&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key);
+  return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius)}),dispose:reset};
 }

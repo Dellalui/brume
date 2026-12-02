@@ -88,7 +88,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   }catch{fail();}
   return worker;
  }
- function prepare(map,key,sites,blocks,casts,horizon,background=false){
+ function prepare(map,key,sites,blocks,casts,horizon,background=false,farDetail=null){
   if(liveMap&&liveMap!==map||pending&&pending.map!==map)clear();
   if(liveMap===map&&liveKey===key)return true;
   const prepared=ready.get(key);
@@ -102,9 +102,9 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   if((horizon||background)&&ensure()){
    if(pending)return false;
    pending={id:++serial,key,map,count:sites.length,casts};
-   try{worker.postMessage({id:serial,sites,blocks,size:horizon?128:32,known,cluster});return false;}catch{fail();}
+   try{worker.postMessage({id:serial,sites,blocks,size:horizon?128:32,known,cluster,farDetail});return false;}catch{fail();}
   }
-  const start=performance.now(),plans=packVoxelSectors(sites,recipeFor,blocks,{size:horizon?128:32,known,cluster});workerMs=performance.now()-start;
+  const start=performance.now(),plans=packVoxelSectors(sites,recipeFor,blocks,{size:horizon?128:32,known,cluster,farDetail});workerMs=performance.now()-start;
   ready.set(key,{map,count:sites.length,casts,plans});return true;
  }
  function commit(map,key){
