@@ -173,7 +173,7 @@ export function createThrowVisuals(factory){
   e.shards=profile.shards?add(batch(shardCount,shardGeo,basic(profile.shards,null,['arcane','holy','storm','void'].includes(p.config.id)))):null;if(e.shards)e.shards.material.vertexColors=true;
   e.flash.name='Impact flash';if(e.smoke)e.smoke.name='Residual smoke';if(e.shards)e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';
   e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:Math.max(4,impactVisualRadius(p.config)*2.4),quality,mode:'impact',seed:[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11)}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
-  e.lens=quality!=='minimal'&&['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
+  e.lens=(p.config.id==='blackhole'||quality!=='minimal'&&p.config.id==='distortion')?optical.create(p.config.id,p.config.color):null;
   if(p.config.id==='blackhole')e.lens?.setBody(e.body);
   e.pressure=quality!=='minimal'&&p.config.id==='shockwave'?optical.createPressureFront():null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);

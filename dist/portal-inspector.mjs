@@ -19,6 +19,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const x=field('Arrivée X',number('spawnX','',0,W.INFINITE_MAP_SIZE),coordinateRow),y=field('Arrivée Y',number('spawnY','',0,W.INFINITE_MAP_SIZE),coordinateRow);
  const z=field('Altitude Z (vide : sol)',number('spawnZ',o.spawnZ,-10000,10000,.1),coordinateBox);
  const yaw=field('Orientation du plan d’arrivée (°)',number('spawnFacing',Math.round((o.spawnFacing??o.facing??0)*180/Math.PI),-36000,36000,.1),coordinateBox);
+ const exitPitch=field('Inclinaison du plan d’arrivée (°)',number('portalExitPitch',config.exitPitch*180/Math.PI,-90,90,.1),coordinateBox);
  root.append(coordinateBox);
  const linkBox=node('div'),link=field('Portail d’arrivée',select('portalLinkedTarget',[],' '),linkBox);root.append(linkBox);
  const note=node('p');note.className='micro';root.append(note);
@@ -32,7 +33,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   }
   z.min=target?W.minBlockHeight(target):-10000;z.max=target?W.maxBlockHeight(target):10000;
   z.disabled=!target?.blocks||locked;
-  if(reset){z.value='';yaw.value=Math.round((o.facing||0)*180/Math.PI);}
+  if(reset){z.value='';yaw.value=Math.round((o.facing||0)*180/Math.PI);exitPitch.value=config.pitch*180/Math.PI;}
   link.replaceChildren();const blank=node('option','Choisir un portail');blank.value='';link.append(blank);
   for(const p of target?.objects||[])if(p.type==='portal'&&!(target===map&&p.id===o.id)){const op=node('option',p.name+(portalActive(target,p)?'':' (inactif)'));op.value=p.id;link.append(op);}
   if(!reset&&o.targetPortal&&!Array.from(link.options).some(op=>op.value===o.targetPortal)){const missing=node('option','Portail supprimé ou absent');missing.value=o.targetPortal;link.append(missing);}
@@ -43,7 +44,8 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  function toggle(){const linked=destinationMode.value==='linked';coordinateBox.hidden=linked;linkBox.hidden=!linked;link.disabled=locked||!selectedMap;}
  mapInput.onchange=()=>populate(true);destinationMode.onchange=toggle;populate();
  const rotation=field('Orientation du portail (°)',number('portalYaw',Math.round((o.facing||0)*180/Math.PI*10)/10,-36000,36000,.1));
- const rotationHelp=node('p','Anneau vert dans la vue 3D : faire glisser pour tourner le portail autour de l’axe vertical. Maj : pas de 15°.');rotationHelp.className='micro';root.append(rotationHelp);
+ const pitch=field('Inclinaison verticale (°)',number('portalPitch',config.pitch*180/Math.PI,-90,90,.1));
+ const rotationHelp=node('p','Anneau vert Y : orientation. Anneau rouge X : inclinaison verticale, jusqu’à une ouverture horizontale. Maj : pas de 15°.');rotationHelp.className='micro';root.append(rotationHelp);
  const shape=field('Forme',select('portalShape',[['circle','Cercle'],['arch','Arche'],['gate','Porte'],['rift','Faille']],config.shape));
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
  const distortion=field('Distorsion optique',number('portalDistortion',config.distortion,0,1.5,.05));
@@ -54,7 +56,9 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const values=[distortion,intensity,animation].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation][i].min)||n>Number([distortion,intensity,animation][i].max)))throw Error('Paramètres visuels hors limites.');
   if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
-  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
+  const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
+  if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;
@@ -87,7 +91,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
    let p=dest.linked;
    if(p){if(p.locked||dest.target.groups?.some(g=>g.id===p.group&&g.locked))throw Error('Le portail de retour est verrouillé.');}
    else{
-    p=configureNewPortal(W.newObject('portal',dest.x,dest.y,uid()));p.name='Retour · '+o.name;p.facing=dest.heading;
+    p=configureNewPortal(W.newObject('portal',dest.x,dest.y,uid()));p.name='Retour · '+o.name;p.facing=dest.heading;p.portalConfig.pitch=dest.pitch||0;
     p.x=dest.x+.5-p.w/2;p.y=dest.y+.5-p.d/2;if(dest.z!==undefined)p.baseZ=dest.z;
     p.group=dest.target.groups.find(g=>g.id==='decor')?.id||dest.target.groups[0].id;
     if(W.placementError(dest.target,p))throw Error('Pas assez de place pour créer le retour.');

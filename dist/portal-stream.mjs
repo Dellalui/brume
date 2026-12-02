@@ -1,6 +1,7 @@
 // One additional scene residency, shared GPU, no duplicate campaign.
 // The caller supplies real scene preparation; this module owns lifetime,
 // epoch checks, scheduling and atomic handoff, independently of WebGL.
+import {portalRegionCoversExit} from './portal-visuals.mjs';
 const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
 
 // Terrain epochs describe a map's content, not the player's chart. Keep
@@ -46,7 +47,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // Returning through a nearby portal must not shrink or rebuild the
   // world just left. Reuse its exact already-uploaded foreground region
   // and horizon as long as both content and presentation still match.
-  if(retained?.core===spare&&retained.map===map&&retained.epoch===epoch&&retained.key===viewKey(map,opts)&&parked?.ready&&covers(parked,map,exit)&&parked.epoch===epoch){
+  if(retained?.core===spare&&retained.map===map&&retained.epoch===epoch&&retained.key===viewKey(map,opts)&&parked?.ready&&covers(parked,map,exit)&&portalRegionCoversExit(parked.region,map,exit.x,exit.z)&&parked.epoch===epoch){
    requested={map,key:'retained'};retainedHits++;return {...parked,retained:true};
   }
   retained=null;
@@ -54,8 +55,8 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // second map or a far-away transformed eye outside its playable bounds.
   const far=Math.max(16,Math.min(map.renderSettings?.far??80,32));
   const region=spare.portalRegion(map,exit,far);
-  const desiredHorizon=opts.localVideo?.horizon==='off'?0:Math.min(128,Math.max(0,(Number(opts.localVideo?.horizon)||32)*16));
-  const horizon=Math.max(map.width,map.height)<=64?0:Math.min(desiredHorizon,['minimal','low'].includes(quality)?64:128);
+  const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
+  const horizon=Math.max(map.width,map.height)<=64?0:desiredHorizon;
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.environment,map.lighting,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?s:null;

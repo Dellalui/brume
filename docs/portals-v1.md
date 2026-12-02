@@ -59,3 +59,23 @@ Le préchargement ne bloque plus indéfiniment le vol MJ : après deux secondes 
 ## Réutilisation du monde quitté et budget de capture
 
 La révision de rendu suit désormais la carte, et non le changement d'espace. Une scène de retour prête, inchangée et encore résidente conserve sa région et son horizon déjà publiés au lieu d'être reconstruite en aperçu de 32 cases. Sa variante d'ombres déjà rendue est conservée pendant la capture, sans mise à jour des ombres. Un changement de révision ou de réglages invalide cette réutilisation. La limite existante de deux scènes et l'expiration de la scène secondaire restent en place. Le changement de carte à chaud ne réinitialise plus les instantanés du terrain de toute la campagne. En qualité adaptative, la vue principale reste prioritaire et les vues supplémentaires sont interrompues si le coût CPU de préparation/capture dépasse un quart du budget de l'image. Le profilage distingue les durées de préparation et de capture ainsi que les réutilisations et arrêts de budget. Aucun nouveau shader ; la première compilation GPU et les vraies transitions à froid restent à mesurer sur le GPU de l'utilisateur.
+
+
+## Orientation spatiale des ouvertures
+
+Le portail dispose d’une orientation Y et d’une inclinaison X (-90 à +90 degrés), modifiables dans l’inspecteur et au moyen de deux anneaux. Une sortie par coordonnées possède également une inclinaison. La même transformation rigide relie la vue, les segments de déplacement et les projectiles ; en vol MJ, l’orientation de la caméra est conservée à travers le passage, roulis compris. Le personnage conserve sa gravité et les règles de placement sur grille. Le shader de bulle et la résidence des mondes restent ceux de la PR #102. L’interaction distante et la présentation des effets traversants nécessitent des tests d’intégration supplémentaires.
+
+
+### Visée et casse à travers une ouverture
+
+La visée de construction et l’inspecteur utilisent le rayon transformé par l’ouverture effectivement rendue. Un obstacle avant le portail gagne ; la distance restante est mesurée après la sortie. Les résultats portent la carte de destination et la casse agit sur cette carte sans changer la carte active. Les groupes verrouillés restent protégés, l’annulation conserve un instantané de la campagne et le cache de la destination est invalidé. La sélection distante dispose d’un inspecteur dédié et d’un contour dans la vue capturée (Alt conserve la sélection locale). La construction directe (blocs, portes, objets, arbres, schémas) et le pinceau de terrain réutilisent les outils de la carte cible. Le contour de prévisualisation est dessiné dans la capture et la pose utilise la direction transformée. Les outils de brouillard, cadres, pipette et sélection de zone restent locaux ; pas de récursion dans les ouvertures non rendues. Le rayon physique n’imite pas la réfraction optique décorative transitoire.
+
+
+### Effets dans les deux cartes
+
+La simulation des projectiles n’avance qu’une fois par image ; les événements visuels sont distribués par carte, y compris les débris des impacts distants. La capture utilise un ensemble de particules et de lentilles indépendant de la caméra principale. Les effets optiques lisent les dimensions réelles et la couleur linéaire de la cible de rendu ; la lentille gravitationnelle conserve un budget de deux effets optiques visibles et reste disponible en qualité minimale. Les effets audio, les dégâts et le tremblement ne sont pas déclenchés une seconde fois. Les effets optiques restent à valider sur WebGL2 matériel avec portails inclinés, effets simultanés et changement de carte.
+
+
+### Stabilité de l’ouverture et du terrain distant
+
+La projection de l’ouverture utilise la matrice modèle-vue relative à la caméra, et son polygone est découpé au voisinage du plan proche avec un tampon GPU fixe. Le shader de bulle ne révèle pas le monde source si la capture est indisponible. Une capture distante n’est publiée qu’une fois la géométrie prête ; une marge de terrain de 16 cases autour de la sortie évite une capture locale au bord de la résidence. L’horizon secondaire reste borné à 64–128 cases et sa taille ne varie plus avec les paliers de qualité des captures. Les tests de précision à 500 000 unités et les tests de refus d’une scène incomplète couvrent ces changements. Les captures utilisateur doivent encore être reproduites en WebGL2 réel.

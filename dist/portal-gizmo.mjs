@@ -11,16 +11,16 @@ function project(camera,p,width,height){
 }
 // The real horizontal Y-axis ring is projected into the viewport. If it
 // becomes edge-on use a screen-facing dial with the same yaw convention.
-export function rotationRing(camera,center,radius,width,height,facing=0){
+export function rotationRing(camera,center,radius,width,height,facing=0,axis='yaw'){
  const origin=project(camera,center,width,height);if(!origin)return null;
  const n=96,points=[];
- for(let i=0;i<=n;i++){const a=i/n*TAU,p=project(camera,new T.Vector3(center.x+Math.sin(a)*radius,center.y,center.z-Math.cos(a)*radius),width,height);points.push(p?{...p,a}:null);}
+ for(let i=0;i<=n;i++){const a=i/n*TAU,p=project(camera,axis==='pitch'?new T.Vector3(center.x+Math.sin(facing)*Math.cos(a)*radius,center.y+Math.sin(a)*radius,center.z-Math.cos(facing)*Math.cos(a)*radius):new T.Vector3(center.x+Math.sin(a)*radius,center.y,center.z-Math.cos(a)*radius),width,height);points.push(p?{...p,a}:null);}
  const valid=points.filter(Boolean);
  if(valid.length<8)return null;
  const spanX=Math.max(...valid.map(p=>p.x))-Math.min(...valid.map(p=>p.x)),spanY=Math.max(...valid.map(p=>p.y))-Math.min(...valid.map(p=>p.y));
  const dial=spanY<20||spanX<20||Math.max(spanX,spanY)>Math.max(width,height)*2;
  if(dial){
-  const r=Math.max(38,Math.min(84,Math.max(spanX,spanY)*.45));
+  const r=Math.max(38,Math.min(84,Math.max(spanX,spanY)*.45))*(axis==='pitch'?1.30:1);
   for(let i=0;i<=n;i++){const a=i/n*TAU;points[i]={x:origin.x+Math.sin(a)*r,y:origin.y-Math.cos(a)*r,a};}
  }
  return {points,origin,dial,facing,width,height};
@@ -39,17 +39,23 @@ export function ringAngle(ring,x,y,preferred=null){
  return best;
 }
 export function createPortalRotationGizmo(){
- let ring=null,id=null;
- return {clear(){ring=null;id=null;},hit(x,y){const p=ringAngle(ring,x,y);return p&&p.distance<=11?{id,angle:p.angle}:null;},angle(x,y,preferred){return ringAngle(ring,x,y,preferred)?.angle??null;},
+ let rings={},id=null;
+ return {clear(){rings={};id=null;},hit(x,y){
+  let best=null;for(const axis of ['yaw','pitch']){const p=ringAngle(rings[axis],x,y);if(p&&p.distance<=11&&(!best||p.distance<best.distance))best={id,axis,...p};}return best;
+ },angle(x,y,preferred,axis='yaw'){return ringAngle(rings[axis],x,y,preferred)?.angle??null;},
  paint(ctx,camera,width,height,portal,W,map,dpr=1){
   if(!ctx||!portal||!camera){this.clear();return;}
-  const p=W.center(portal),center=new T.Vector3(p.x,W.elevation(portal,map)+(portal.height||1)*.52,p.y);
-  ring=rotationRing(camera,center,Math.max(.85,(portal.w||1)*.72,(portal.d||.24)*.85),width,height,portal.facing||0);id=portal.id;if(!ring)return;
+  const p=W.center(portal),center=new T.Vector3(p.x,W.elevation(portal,map)+(portal.height||1)/2,p.y),r=Math.max(.85,(portal.w||1)*.72,(portal.d||.24)*.85),yaw=portal.facing||0,pitch=portal.portalConfig?.pitch||0;
+  rings={yaw:rotationRing(camera,center,r,width,height,yaw),pitch:portal.portalConfig?rotationRing(camera,center,r*1.12,width,height,yaw,'pitch'):null};id=portal.id;
   ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineJoin='round';ctx.lineCap='round';
-  function path(){ctx.beginPath();let started=false;for(const p of ring.points){if(!p){started=false;continue;}if(!started){ctx.moveTo(p.x,p.y);started=true;}else ctx.lineTo(p.x,p.y);}}
-  path();ctx.strokeStyle='#061711';ctx.lineWidth=7;ctx.stroke();path();ctx.strokeStyle='#6be5a0';ctx.lineWidth=3;ctx.stroke();
-  const current=wrap(portal.facing||0),index=Math.round(current/TAU*(ring.points.length-1)),handle=ring.points[index];
-  if(handle){ctx.beginPath();ctx.moveTo(ring.origin.x,ring.origin.y);ctx.lineTo(handle.x,handle.y);ctx.strokeStyle='#e7d19a';ctx.lineWidth=1.5;ctx.stroke();ctx.beginPath();ctx.arc(handle.x,handle.y,5,0,TAU);ctx.fillStyle='#ffe2a0';ctx.fill();}
-  ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='#081311';ctx.fillStyle='#c9f9d9';const label='Y · '+Math.round(current*180/Math.PI)%360+'°';ctx.strokeText(label,ring.origin.x,ring.origin.y-13);ctx.fillText(label,ring.origin.x,ring.origin.y-13);ctx.restore();
+  for(const [axis,current,color,label] of [['yaw',yaw,'#6be5a0','Y'],['pitch',pitch,'#ff9b83','X']]){
+   const ring=rings[axis];if(!ring)continue;
+   ctx.beginPath();let started=false;for(const p of ring.points){if(!p){started=false;continue;}if(!started){ctx.moveTo(p.x,p.y);started=true;}else ctx.lineTo(p.x,p.y);}
+   ctx.strokeStyle='#061711';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle=color;ctx.lineWidth=3;ctx.stroke();
+   const index=Math.round(wrap(current)/TAU*(ring.points.length-1)),handle=ring.points[index];
+   if(handle){ctx.beginPath();ctx.moveTo(ring.origin.x,ring.origin.y);ctx.lineTo(handle.x,handle.y);ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.stroke();ctx.beginPath();ctx.arc(handle.x,handle.y,5,0,TAU);ctx.fillStyle=color;ctx.fill();}
+   ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='#081311';ctx.fillStyle=color;
+   const text=label+' · '+Math.round((axis==='pitch'?current:wrap(current))*180/Math.PI)+'°',dy=axis==='yaw'?-15:15;ctx.strokeText(text,ring.origin.x,ring.origin.y+dy);ctx.fillText(text,ring.origin.x,ring.origin.y+dy);
+  }ctx.restore();
  }};
 }

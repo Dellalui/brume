@@ -30,3 +30,18 @@ visible=q.advance(other,true,60,record,{world:universe});assert(visible[0]?.phas
 visible=q.advance(m,true,120,record,{world:universe});assert.equal(visible.length,0);assert.equal(hits.length,1);assert.equal(hits[0].target,other);assert.equal(hits[0].item.contact.id,Math.floor(rd.x)+','+Math.floor(rd.z+3)+','+Math.floor(rd.y));
 q.advance(m,true,200,record,{world:universe});assert.equal(hits.length,1);q.clear();
 console.log('PASS: portal projectile travel, direction, range, clipped trail, wall priority, cross-map collision and single target notification.');
+
+// One simulation tick publishes effects by destination without drawing them
+// in the source map or notifying the impact a second time.
+const remoteVisuals=new Map();let remoteFeedback=0;hits.length=0;
+q.fire(m,true,from,dir,cfg,W,0);
+visible=q.advance(m,true,50,record,{world:universe,remoteVisuals,deferTrails:true});
+assert.equal(visible.length,0);assert.equal(remoteVisuals.get(other)?.length,1);
+assert.equal(remoteVisuals.get(other)[0].phase,'flight');
+assert(remoteVisuals.get(other)[0].id.includes(':portal1'));
+remoteVisuals.clear();q.advance(m,true,120,record,{world:universe,remoteVisuals,onFeedback:()=>remoteFeedback++});
+assert.equal(hits.length,1);assert.equal(hits[0].target,other);assert.equal(remoteFeedback,0);
+assert(remoteVisuals.get(other)?.some(p=>p.phase==='impact'));
+q.advance(m,true,180,record,{world:universe,remoteVisuals:new Map()});
+assert.equal(hits.length,1);q.clear();
+console.log('PASS: cross-map visual snapshots without duplicate simulation, audio or damage.');
