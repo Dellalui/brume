@@ -150,11 +150,11 @@ export function portalApproach(localEye,width,height,shape){
 export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
  const views=new Map();
- let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
+ let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
  function release(){for(const id of views.keys())forget(id);liveRoots=[];readyCount=0;primaryId=null;}
  function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null}={}){
-  const now=clock(),map=opts.map;costMs=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
+  const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
@@ -218,7 +218,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    return target;
   }
   if(warm&&prepareDestination){
-   transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality});
+   const before=clock();transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality});preloadMs=clock()-before;
    active=true;
   }
   if(!chosen.length){if(views.size)release();return active;}
@@ -226,7 +226,12 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const keep=new Set(chosen.map(c=>c.o.id));for(const id of views.keys())if(!keep.has(id))forget(id);
   const ratioByQuality={minimal:.32,low:.48,balanced:.65,high:.82,ultra:1};
   const ratio=ratioByQuality[quality]*(priority&&settings.portalAdaptive!==false?.72:1);
+  const captureBudget=Math.max(2,250/(Number(settings.portalTargetFps)||60));
   for(const candidate of chosen){
+   // The closest aperture always remains live. Under automatic quality
+   // do not submit more views after the first has exhausted the budget.
+   // Manual quality preserves its explicit multi-view behavior.
+   if(frameRenders>0&&settings.portalAdaptive!==false&&costMs+preloadMs>=captureBudget){budgetStops++;break;}
    const {root,surface,o,dst,dest,remote,rect}=candidate;
    const state=remote?warmState:null;
    if(remote&&(!state||state.map!==dest.target||!(state.region?.terrainView||state.region)?.cell(dst.x,dst.z)))continue;
@@ -250,7 +255,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     else if(v.texture.width>pixels||v.texture.height>pixels||w>v.texture.width*1.25||h>v.texture.height*1.25||w<v.texture.width*.50||h<v.texture.height*.50)v.texture.setSize(w,h);
     for(const obj of [...drawPortals,...drawExclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
     if(drawSky)drawSky.position.copy(virtual.position);
-    if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=false;}if(gpu.info)gpu.info.autoReset=false;
+    if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=state?.retained===true&&state.shadowsEnabled===true;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
     gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,virtual);
     drawCalls+=Math.max(0,(gpu.info?.render?.calls||0)-callsBefore);triangles+=Math.max(0,(gpu.info?.render?.triangles||0)-trianglesBefore);
@@ -265,5 +270,5 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   }
   return active;
  }
- return {prepare,reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalClosest:Number.isFinite(closest)?closest:null}),dispose:release};
+ return {prepare,reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose:release};
 }

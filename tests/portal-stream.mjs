@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createPortalScenePool} from '../dist/portal-stream.mjs';
+import {createPortalScenePool,createPortalEpochs} from '../dist/portal-stream.mjs';
 import {createRenderRegion} from '../dist/render-region.mjs';
 import {createWorldLoading} from '../dist/world-loading.mjs';
 const a={id:'a',width:4096,height:4096,objects:[],buildRevision:1,renderSettings:{far:80}},b={id:'b',width:4096,height:4096,objects:[],buildRevision:2,renderSettings:{far:80}},c={...b,id:'c'};
@@ -43,3 +43,31 @@ assert.equal(manual.stats().portalSecondaryScenes,1);
 manual.begin({...manualOpts,map:c,terrainEpoch:2});assert.equal(manual.stats().portalSecondaryScenes,0);assert.equal(freed,1);
 manual.dispose();
 console.log('PASS: cold/manual map change releases previous secondary residency.');
+
+// Map epochs must not change solely because the observer changes chart.
+// On return, preserve the full resident working set instead of making
+// another small preview. Real edits invalidate the retained snapshot.
+const epochs=createPortalEpochs();
+const home=core('home'),h=home.portalRegion(a,p,80);home.install(a,h,100,true);
+let preparations=0,retime=0;
+const resident=createPortalScenePool(home,{clock:()=>retime,make:()=>core('destination'),prepare(core,{map,region,epoch}){preparations++;core.install(map,region,epoch,true);}});
+let source=a,activeEpoch=100;
+const portalTerrainEpoch=m=>epochs.forMap(m,source,activeEpoch);
+const fromA={...opts,terrainEpoch:activeEpoch,portalTerrainEpoch};
+resident.begin(fromA);const dest=resident.request({...req,opts:fromA});
+assert.equal(dest.epoch,101);assert.equal(preparations,1);
+assert(resident.promote(b,q,101));source=b;activeEpoch=101;
+const fromB={...fromA,map:b,terrainEpoch:activeEpoch};
+resident.begin(fromB);let retained=resident.request({map:a,eye:{},exit:p,opts:fromB,quality:'low'});
+assert(retained.retained&&retained.ready);assert.equal(retained.region,h);assert.equal(retained.epoch,100);assert.equal(preparations,1,'return does not prepare or shrink the former foreground');
+retime+=500;resident.begin(fromB);retained=resident.request({map:a,eye:{},exit:p,opts:fromB,quality:'ultra'});
+assert.equal(retained.region,h);assert.equal(preparations,1,'adaptive resolution does not rebuild parked geometry');
+assert.equal(resident.stats().portalRetainedHits,2);
+assert(resident.canPromote(a,p,100));
+a.buildRevision++;
+const fresh=portalTerrainEpoch(a);assert.notEqual(fresh,100);
+assert(!resident.canPromote(a,p,fresh),'remote edits invalidate retained geometry');
+retime+=100;resident.begin(fromB);const rebuilt=resident.request({map:a,eye:{},exit:p,opts:fromB,quality:'low'});
+assert(rebuilt.ready&&!rebuilt.retained);assert.equal(rebuilt.epoch,fresh);assert.equal(preparations,2);
+assert(resident.promote(a,p,fresh));resident.dispose();
+console.log('PASS: unchanged map epochs and exact foreground residency survive a warm return; edits invalidate cached geometry.');
