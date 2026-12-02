@@ -6,6 +6,7 @@ import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
 import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
+import {createLiveSightIndex} from './live-sight-index.mjs';
 import {packLiveEffects,createLiveImpactFeed,visibleLiveEffects} from '../dist/play-presentation.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
 const hash=token=>createHash('sha256').update(token).digest('hex');
@@ -36,11 +37,11 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
    if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();}
-   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
+   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.sight=createLiveSightIndex(room.staticObjects);room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
   if(!Array.isArray(input.actors)||input.actors.length>5000||input.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages live invalides');
-  const map=room.map;map.objects=room.staticObjects.concat(input.actors);
+  const map=room.map;map.objects=room.staticObjects.concat(input.actors);room.sight.update(input.actors,map.objects);
   map.combat=input.combat?.active?{active:true,ids:Array.isArray(input.combat.ids)?input.combat.ids.filter(id=>typeof id==='string').slice(0,5000):[]}:null;
   room.current=map.combat?.ids.includes(input.current)?input.current:null;room.round=Math.max(1,Math.floor(Number(input.round)||1));room.at=now();
   if(input.environment&&typeof input.environment==='object')map.environment=input.environment;
@@ -100,11 +101,13 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!w||w.actorId!==actor.id){w={actorId:actor.id,stream:randomBytes(16).toString('hex'),ack:0,accepted:0,frames:[],motion:walkMotion(),lastAt:now()};r.walks.set(g.id,w);}
   return w;
  }
+ function sightWalls(r,level){return r.sight?.matches(r.map.objects)?r.sight.walls(level):W.obstacles(r.map,'blocksSight',level);}
+ function sightActors(r){return r.sight?.matches(r.map.objects)?r.sight.actors():r.map.objects.filter(W.character);}
  function state(g,input){
   presence.set(g.id,now());const r=roomFor(g.project),actor=assigned(g,r);
   if(!actor){imageAccess.delete(g.id);return {version:PLAY_VERSION,status:r?'waiting':'offline',name:g.name};}
-  const map=r.map,config=settings(g.project),walls=W.obstacles(map,'blocksSight',W.levelOf(actor)),actors=[];
-  for(const o of map.objects)if(W.character(o)&&actorVisible(map,actor,o,walls))actors.push(publicActor(o,config,o.id===actor.id));
+  const map=r.map,config=settings(g.project),walls=sightWalls(r,W.levelOf(actor)),actors=[];
+  for(const o of sightActors(r))if(actorVisible(map,actor,o,walls))actors.push(publicActor(o,config,o.id===actor.id));
   const images=new Set([...r.geometryImages,...campaignImageIds(actors)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
@@ -147,7 +150,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   // Recheck currently visible actors; a prior allowed image must not grant
   // general read access after a character disappears or an assignment changes.
   if(!r.geometryImages.has(id)){
-   const walls=W.obstacles(r.map,'blocksSight',W.levelOf(actor)),objects=r.map.objects.filter(o=>W.character(o)&&actorVisible(r.map,actor,o,walls)).map(o=>publicActor(o,settings(g.project),o.id===actor.id));
+   const walls=sightWalls(r,W.levelOf(actor)),objects=sightActors(r).filter(o=>actorVisible(r.map,actor,o,walls)).map(o=>publicActor(o,settings(g.project),o.id===actor.id));
    if(!campaignImageIds(objects).includes(id))fail(404,'Image inaccessible');
   }
   const projectOwner=r.owner;return projects.storage(projectOwner,g.project).getImage(id);

@@ -7,21 +7,35 @@ import {vfxProfile} from './vfx-quality.mjs';
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const STEPS=[20,26,34,40,44],CLOSE_STEPS=[20,24,30,34,36];
-// Eight corners of the conceptual box, not the geometry of the screen quad.
+// Project the vertices of the box clipped against the homogeneous near
+// plane. A convex polytope reaches its projected extrema at its vertices
+// while w is positive; edge intersections are vertices of the clipped box.
+// Never use a tighter rectangle when the projection is singular.
 const corners=Array.from({length:8},(_,i)=>new T.Vector4(i&1?.5:-.5,i&2?.5:-.5,i&4?.5:-.5,1));
-function projectBounds(matrix,rect,corner){
+const edges=[];for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit))edges.push([i,i|bit]);
+export function projectNuclearBounds(matrix,rect,projected=corners.map(()=>new T.Vector4()),hit=new T.Vector4()){
  let left=Infinity,bottom=Infinity,right=-Infinity,top=-Infinity;
- for(const p of corners){
-  corner.copy(p).applyMatrix4(matrix);
-  // A corner crosses the near plane: the projected bounds can become
-  // unbounded. Cover the viewport and let the analytic slab test reject rays.
-  if(corner.w<=0||corner.z<=-corner.w){rect.set(-1,-1,1,1);return;}
-  const x=corner.x/corner.w,y=corner.y/corner.w;
-  left=Math.min(left,x);right=Math.max(right,x);bottom=Math.min(bottom,y);top=Math.max(top,y);
+ function include(p){
+  if(!(p.w>1e-8))return false;
+  const x=p.x/p.w,y=p.y/p.w;
+  if(!Number.isFinite(x)||!Number.isFinite(y))return false;
+  left=Math.min(left,x);right=Math.max(right,x);bottom=Math.min(bottom,y);top=Math.max(top,y);return true;
  }
- // Ignore far clipping here: a ray can meet visible density before its exit
- // from a box whose rear face is beyond the camera's far plane.
- rect.set(Math.max(-1,Math.min(1,left)),Math.max(-1,Math.min(1,bottom)),Math.max(-1,Math.min(1,right)),Math.max(-1,Math.min(1,top)));
+ for(let i=0;i<8;i++){
+  const p=projected[i].copy(corners[i]).applyMatrix4(matrix);
+  if(p.z+p.w>=0&&!include(p)){rect.set(-1,-1,1,1);return rect;}
+ }
+ for(const [a,b]of edges){
+  const p=projected[a],q=projected[b],dp=p.z+p.w,dq=q.z+q.w;
+  if((dp<0)===(dq<0))continue;
+  hit.copy(p).lerp(q,dp/(dp-dq));
+  if(!include(hit)){rect.set(-1,-1,1,1);return rect;}
+ }
+ if(left===Infinity){rect.set(0,0,0,0);return rect;}
+ // Keep a small numerical guard around the projected boundary; do not
+ // clip to the far plane here because a ray can meet visible density first.
+ const limit=x=>Math.max(-1,Math.min(1,x)),pad=.0001;
+ rect.set(limit(left-pad),limit(bottom-pad),limit(right+pad),limit(top+pad));return rect;
 }
 const vertex=`
  varying vec2 vNdc;uniform vec4 screenRect;
@@ -175,13 +189,13 @@ export function createNuclearCloud(geometry,quality,shape,color,continuous=false
  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.FrontSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
  const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Champignon nucléaire volumétrique';
  mesh.castShadow=false;mesh.receiveShadow=false;mesh.frustumCulled=false;
- const volumeToView=new T.Matrix4(),corner=new T.Vector4();
+ const volumeToView=new T.Matrix4(),projected=corners.map(()=>new T.Vector4()),hit=new T.Vector4();
  mesh.onBeforeRender=(_renderer,_scene,camera)=>{
   volumeToView.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
   uniforms.volumeToClip.value.multiplyMatrices(camera.projectionMatrix,volumeToView);
   uniforms.viewToVolume.value.copy(volumeToView).invert();
   uniforms.clipToView.value.copy(camera.projectionMatrix).invert();
-  projectBounds(uniforms.volumeToClip.value,uniforms.screenRect.value,corner);
+  projectNuclearBounds(uniforms.volumeToClip.value,uniforms.screenRect.value,projected,hit);
   material.uniformsNeedUpdate=true;
  };
  const width=shape==='column'?.48:shape==='ring'?1.12:1,height=shape==='ring'||shape==='disc'?.23:shape==='column'?1.48:1;

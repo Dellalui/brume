@@ -52,3 +52,15 @@ mock.onmessage({data:{id:mock.sent.id,plans:packVoxelSectors([],()=>null,b,{size
 assert(asyncLayer.prepare(map,'incoming',[],b,true,false,true));assert(asyncLayer.isCurrent(map,'live'));assert(asyncLayer.commit(map,'incoming'));assert(asyncLayer.isCurrent(map,'incoming'));
 assert(asyncLayer.prepare(map,'edit',[],[],true,false),'direct edits must not wait on a worker');assert(asyncLayer.commit(map,'edit'));assert.equal(asyncRoot.children.length,0);asyncLayer.dispose();
 console.log('PASS: asynchronous incoming near voxel sectors and synchronous live edits.');
+
+// Distant culling groups preserve every greedy quad, byte for byte. The
+// collision/sector address and the original face count remain unchanged.
+const wide=[];for(const ox of [8,72])for(const oy of [8,72])for(let x=0;x<8;x++)for(let y=0;y<8;y++)wide.push(block(ox+x*2,oy+y*2));
+const flat=packVoxelSectors([],()=>null,wide,{size:128,cluster:false}),clustered=packVoxelSectors([],()=>null,wide,{size:128});
+assert.equal(flat.length,1);assert.equal(clustered.length,1);assert.equal(flat[0].groups.length,1);assert.equal(clustered[0].groups.length,4);
+assert.equal(flat[0].faces,clustered[0].faces);assert.equal(flat[0].bytes,clustered[0].bytes);
+const quads=plans=>plans.flatMap(p=>p.groups.flatMap(g=>Array.from({length:g.data.length/4},(_,i)=>[g.kind,g.face,...g.data.subarray(i*4,i*4+4)].join(',')))).sort();
+assert.deepEqual(quads(flat),quads(clustered));assert.deepEqual(coverage(clustered),reference(wide));
+assert(clustered[0].groups.every(g=>g.bounds[3]-g.bounds[0]<=16&&g.bounds[5]-g.bounds[2]<=16));
+assert(packVoxelSectors([],()=>null,wide,{size:128,known:flat.map(p=>[p.key,p.signature])}).every(p=>!p.reuse),'layout signature includes cluster policy');
+console.log('PASS: exact packed far clusters with identical quads, tighter bounds and no extra face bytes.');
