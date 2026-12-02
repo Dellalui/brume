@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import * as W from '../dist/world.mjs';
+import {normalizeGeneration} from '../dist/terrain-generator.mjs';
+import {createBiomeVegetation} from '../dist/biome-vegetation.mjs';
+const map=W.newMap('v17-exact','Exact',128,128);W.prepareBlocks(map);map.terrainGenerator=normalizeGeneration({version:5,treeMode:'blocks',vegetation:100});
+const group=new T.Group(),layer=createBiomeVegetation(group,null,{workerFactory:()=>null});
+const origin={x:64,y:64},candidates=[{x:64.5,y:64.5,z:2,kind:'conifer',biome:'taiga',angle:0,size:1}],rects=[];
+const rebuild=signature=>layer.rebuild(map,rects,origin,64,1000,signature,true,candidates,false,'normal','off');
+assert(rebuild('a'));const first=layer.details(),meshes=group.children.slice();assert(first.packedVoxelFaces>0);
+map.blockRevision++;map.buildRevision++;map.ground['12,12']=-2;
+assert.equal(rebuild('b'),false);assert.equal(layer.details().packedInputExactReuses,1);assert.equal(layer.details().packedVoxelFaces,first.packedVoxelFaces);assert.equal(layer.details().batchReuses,first.batchReuses);assert.deepEqual(group.children,meshes);
+map.ground['64,64']=-2;map.blockRevision++;map.buildRevision++;assert(rebuild('c'));assert.equal(layer.details().packedVoxelFaces,0);
+delete map.ground['64,64'];map.blockRevision++;map.buildRevision++;assert(rebuild('d'));assert.equal(layer.details().packedVoxelFaces,first.packedVoxelFaces);
+layer.dispose();console.log('PASS: unchanged forest across world revisions does not revisit meshes; actual candidate blocking and restoration are immediate.');
