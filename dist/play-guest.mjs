@@ -4,6 +4,7 @@ import {createPartyVisionCache} from './party-vision.mjs';
 import {cameraFromHeading} from './player-control.mjs';
 import {createWalkPrediction,putWalkPose} from './play-motion.mjs';
 import {normalizeSettings} from './settings-store.mjs';
+import {RESOLUTION_OPTIONS,normalizeResolution} from './render-size.mjs';
 import {npcImageURL} from './npc-presets.mjs';
 import {campaignImageIds} from './campaign-transfer.mjs';
 import {createPlayAPI} from './play-api.mjs';
@@ -18,10 +19,14 @@ const fragment=new URLSearchParams(location.hash.slice(1));let token=fragment.ge
 const server=!!document.querySelector('meta[name="brume-storage"][content="server"]');
 let api,scene=null,map=null,staticObjects=[],actor=null,state=null,knownMap=null,epoch=0,visionEpoch=0,cache=createPartyVisionCache(),lights=null,explored=new Set(),images=new Map(),loadingImages=new Map(),pings=[],measurement=null,tool='move',keys=new Set(),pendingFrame=false,transition=null,drag=null,stopped=false,polling=false,walkBusy=false,lastIntent='',noticeUntil=0,ready=false,visualActors=new Map(),portalViews=new Map();
 const prediction=createWalkPrediction(),videoDefaults=normalizeSettings({}).video;
+const resolutionSelect=$('guestResolution');
+for(const [id,label] of RESOLUTION_OPTIONS){const option=document.createElement('option');option.value=id;option.textContent=label;resolutionSelect.append(option)}
+try{resolutionSelect.value=normalizeResolution(localStorage.getItem('brume-guest-resolution'))}catch{resolutionSelect.value='auto'}
+resolutionSelect.addEventListener('change',()=>{try{localStorage.setItem('brume-guest-resolution',normalizeResolution(resolutionSelect.value))}catch{}schedule()});
 let lightKey='',guestHUD=null,remoteImpacts=[],remoteImpactAt=0,lastHudKey='',selfEffectKey='',flightFrames=0;
 const remoteFlights=createLiveFlightPresentation();
 const walkDiagnostics=new URLSearchParams(location.search).has('walkDiagnostics');
-const localVideo=()=>({...videoDefaults,horizon:$('guestHorizon').value,lod:$('guestLevel').value,effects:$('guestEffects').value,portalQuality:$('guestPortalQuality').value,portalAdaptive:$('guestPortalAdaptive').checked,portalTargetFps:Number($('guestPortalTarget').value)});
+const localVideo=()=>({...videoDefaults,resolution:resolutionSelect.value,horizon:$('guestHorizon').value,lod:$('guestLevel').value,effects:$('guestEffects').value,portalQuality:$('guestPortalQuality').value,portalAdaptive:$('guestPortalAdaptive').checked,portalTargetFps:Number($('guestPortalTarget').value)});
 const guestBars=()=>actor?W.displayBars({...actor,showHealth:actor.showHealth&&$('guestHealth').checked,bars:$('guestBars').checked?actor.bars:[]}):[];
 const playerHud=()=>ready&&actor?{id:actor.id,name:actor.name,bars:guestBars(),wallet:actor.wallet||[],body:$('guestHealth').checked?actor.bodyCondition:null}:null;
 function syncGuestHud(){const key=JSON.stringify(playerHud());if(key!==lastHudKey){lastHudKey=key;guestHUD?.schedule();}}
