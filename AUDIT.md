@@ -8,6 +8,7 @@ Ce document est l'index permanent des audits. Chaque audit est un instantané da
 | --- | --- | --- | --- |
 | 2026-11-30 | [`7fc0b8b`](https://github.com/Dellalui/brume/commit/7fc0b8b0cec6bdcf37a315bc7da709fc45c64b38) | [Audit initial complet](docs/audits/2026-11-30.md) | [174/174 programmes, WebGL et Pages OK](https://github.com/Dellalui/brume/actions/runs/46430291531) |
 | 2026-12-02 | [`be44ff9`](https://github.com/Dellalui/brume/commit/be44ff9e2df6ae64a49a54ecb57b7185d702a6c0) | [Audit de performance à qualité constante](docs/audits/2026-12-02.md) | [191/191, WebGL et Pages OK](https://github.com/Dellalui/brume/actions/runs/46711378126), performance matérielle non mesurée |
+| 2026-12-02 | [`847576e`](https://github.com/Dellalui/brume/commit/847576e01c5c08f0c90211ca9d3fdc1cbf1afd10) | [Retour par portail](docs/audits/2026-12-02-02.md) | 7 programmes ciblés réussis, mesure matérielle en attente |
 
 ## Suivi des priorités
 
@@ -19,7 +20,7 @@ Ces états décrivent le dernier audit, pas nécessairement le code futur. Un co
 | A-002 | P1 | Quotas, erreurs IndexedDB, écritures concurrentes | En cours : conflits de révision serveur, quotas/erreurs mode autonome à traiter |
 | A-003 | P1 | Cohérence du déploiement et contrôles navigateur avant main | Ouvert |
 | A-004 | P1 | Coût géométrique de la forêt à 64–128 chunks | Mode voxel fixe confirmé au 02/12; mesure actuelle nécessaire |
-| A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | Réévaluation post-V10; publication voxel et wet path encore synchrones |
+| A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | Publication voxel et wet path synchrones. [Portails](docs/audits/2026-12-02-02.md) : isoler préchargement, interface et extension de région. |
 | A-006 | P1 | Cohérence terrain, visée, collisions et persistance | À renforcer |
 | A-007 | P1 | Mémoire longue durée et coûts cachés des caches | Budgets locaux présents; comptabilité globale et plateau à mesurer |
 | A-008 | P2 | Qualité visuelle du feuillage et ombres | À mesurer |
