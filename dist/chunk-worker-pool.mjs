@@ -6,7 +6,7 @@ export function chunkWorkerCount(cores=globalThis.navigator?.hardwareConcurrency
 }
 export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=()=>{},remote=null}={}){
  const limit=Math.max(0,Math.min(4,Math.floor(Number(count)||0))),slots=[];
- let unavailable=limit===0,current=null,serial=0,submitted=0,completed=0,applied=0,discarded=0,failures=0,peak=0,serverHits=0,serverMisses=0,serverFallbacks=0;
+ let unavailable=limit===0,current=null,serial=0,submitted=0,completed=0,applied=0,discarded=0,failures=0,peak=0,serverHits=0,serverMisses=0,serverFallbacks=0,localJobs=0,remoteJobs=0;
  function cancel(){if(current)discarded+=current.ready.length;current=null}
  function fail(){
   if(unavailable)return;
@@ -20,7 +20,7 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
   for(let i=0;i<limit;i++){
    let worker=null;try{worker=factory?.()}catch{}
    if(!worker){if(!slots.length){unavailable=true;return false}break}
-   const slot={worker,task:null};slots.push(slot);
+   const slot={worker,task:null,index:i};slots.push(slot);
    worker.onerror=worker.onmessageerror=fail;
    worker.onmessage=({data})=>{
     if(unavailable||!slot.task)return;
@@ -47,10 +47,14 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
    if(slot.task||batch.next>=job.ids.length||outstanding>=slots.length*2)continue;
    const id=job.ids[batch.next++],task={batch,id,serial:++serial};
    slot.task=task;
-   try{slot.worker.postMessage({serial:task.serial,payload:chunkWorkerPayload(job.map,id,job.edits),...(remote?{remote}:{})});submitted++;outstanding++}catch{fail();return 'unavailable'}
+   // Keep the first wave and at least half the actual slots local. A
+   // serialized cold SQLite worker can never monopolize browser progress.
+   // The remaining slots still read warm cache entries and populate misses.
+   const useRemote=!!remote&&slot.index>=Math.ceil(slots.length/2);
+   try{slot.worker.postMessage({serial:task.serial,payload:chunkWorkerPayload(job.map,id,job.edits),...(useRemote?{remote}:{})});submitted++;outstanding++;if(useRemote)remoteJobs++;else localJobs++;}catch{fail();return 'unavailable'}
   }
   peak=Math.max(peak,slots.filter(s=>s.task).length);
   return 'pending';
  }
- return {advance,cancel,stats:()=>({chunkWorkers:slots.length,chunkWorkerLimit:limit,chunkWorkerBusy:slots.filter(s=>s.task).length,chunkWorkerReady:current?.ready.length||0,chunkWorkerSubmitted:submitted,chunkWorkerCompleted:completed,chunkWorkerApplied:applied,chunkWorkerDiscarded:discarded,chunkWorkerFailures:failures,chunkWorkerPeak:peak,chunkServerHits:serverHits,chunkServerMisses:serverMisses,chunkServerFallbacks:serverFallbacks}),dispose(){cancel();unavailable=true;for(const s of slots){s.task=null;s.worker.terminate()}slots.length=0}};
+ return {advance,cancel,stats:()=>({chunkWorkers:slots.length,chunkWorkerLimit:limit,chunkWorkerBusy:slots.filter(s=>s.task).length,chunkWorkerReady:current?.ready.length||0,chunkWorkerSubmitted:submitted,chunkWorkerCompleted:completed,chunkWorkerApplied:applied,chunkWorkerDiscarded:discarded,chunkWorkerFailures:failures,chunkWorkerPeak:peak,chunkServerHits:serverHits,chunkServerMisses:serverMisses,chunkServerFallbacks:serverFallbacks,chunkLocalJobs:localJobs,chunkRemoteJobs:remoteJobs}),dispose(){cancel();unavailable=true;for(const s of slots){s.task=null;s.worker.terminate()}slots.length=0}};
 }

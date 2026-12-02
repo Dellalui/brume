@@ -44,14 +44,15 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
   for(const [m,e]of cache)if(!m.parent||m.geometry!==e.geometry){disposeEntry(e);cache.delete(m);}
   if(!enabled||!camera?.isPerspectiveCamera){misses=wait=0;previousPose=previousProjection=null;return;}
   camera.updateMatrixWorld();const pose=camera.matrixWorld.elements,projection=camera.projectionMatrix.elements;
-  if(!previousPose||!previousProjection||projection.some((x,i)=>x!==previousProjection[i])||(pose[12]-previousPose[12])**2+(pose[13]-previousPose[13])**2+(pose[14]-previousPose[14])**2>16||pose[8]*previousPose[8]+pose[9]*previousPose[9]+pose[10]*previousPose[10]<.995){misses=wait=0;previousPose=pose.slice();previousProjection=projection.slice();}
+  if(!previousProjection||projection.some((x,i)=>x!==previousProjection[i])){misses=wait=0;previousProjection=projection.slice();}previousPose=pose;
   if(wait>0){wait--;stats.voxelVisibilitySkipped=1;return;}
   const start=clock(),expired=()=>clock()-start>=budgetMs,depthExpired=()=>clock()-start>=depthBudgetMs;
   try{
    camera.updateMatrixWorld();eye.setFromMatrixPosition(camera.matrixWorld);frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
    raster.begin(camera);groups.length=plates.length=trees.length=0;
+   let visited=0;
    for(const root of roots){if(!root.visible)continue;root.updateWorldMatrix(true,false);
-    for(const m of root.children){if(!m.visible||!m.layers.test(camera.layers)||!m.isMesh||m.count===0)continue;
+    for(const m of root.children){if(++visited%32===0&&expired()){stats.voxelVisibilityBudgetStops++;return;}if(!m.visible||!m.layers.test(camera.layers)||!m.isMesh||m.count===0)continue;
      if(!m.userData.voxelForest&&!m.userData.packedVoxelSector&&!m.userData.terrainOccluders)continue;
      const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;if(!bound)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;
@@ -59,6 +60,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
      groups.push({m,d:Math.max(0,sphere.center.distanceTo(eye)-sphere.radius),terrainWorldAligned});
     }
    }
+   if(expired()){stats.voxelVisibilityBudgetStops++;return;}
    groups.sort((a,b)=>a.d-b.d);
    // Prioritize foreground terrain and crown plates. Each recorded face is
    // an actual quad in the mesh; screen cells are written only if fully
@@ -81,7 +83,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
      if(raster.add({points:coordinates}))stats.voxelVisibilityOccluderFaces++;
     }
    }
-   stats.voxelVisibilityCovered=raster.covered();if(raster.covered())raster.seal();
+   stats.voxelVisibilityCovered=raster.covered();if(!stats.voxelVisibilityCovered||expired()){if(expired())stats.voxelVisibilityBudgetStops++;return;}raster.seal();
    // Highest geometry cost first. Retain original caster meshes for sun
    // and point light cameras; restore all originals before a mirror pass.
    const candidates=groups.filter(({m})=>(m.userData.voxelForest&&m.isInstancedMesh||m.userData.packedVoxelSector)&&!m.castShadow&&m.geometry.boundingBox).sort((a,b)=>forestDrawTriangles(b.m,b.m.geometry)-forestDrawTriangles(a.m,a.m.geometry));
@@ -110,7 +112,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
     if(!publish(m,keep))continue;const saved=off+hidden;stats.voxelVisibilityFrustum+=off;stats.voxelVisibilityOccluded+=hidden;stats.voxelVisibilityTriangles+=saved*cost(m);stats.voxelVisibilityBatches++;
    }
   }catch(error){restore();stats.voxelVisibilityTriangles=stats.voxelVisibilityBatches=stats.voxelVisibilityFrustum=stats.voxelVisibilityOccluded=0;}
-  finally{stats.voxelVisibilityMs=clock()-start;if(!stats.voxelVisibilityOccluded&&stats.voxelVisibilityTriangles<500000){if(++misses>=3)wait=Math.min(120,30*(misses-2));}else{misses=wait=0;}}
+  finally{stats.voxelVisibilityMs=clock()-start;if(!stats.voxelVisibilityOccluded&&stats.voxelVisibilityTriangles<500000){if(++misses>=2)wait=Math.min(120,15*(misses-1));}else{misses=wait=0;}}
  }
  return {begin,restore,dispose,stats:()=>({...stats,voxelVisibilityCacheBytes:cacheBytes,voxelVisibilityCacheEntries:cache.size,voxelVisibilityCacheEvictions:cacheEvictions})};
 }

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {packVoxelSectors,farVoxelDetail} from '../dist/voxel-sector-meshing.mjs';
+import {biomeTreeRecipe} from '../dist/biome-vegetation.mjs';
+const site=(x,y)=>({x:x+.5,y:y+.5,z:0,size:1.75,angle:0,kind:'tropical',biome:'tropical_rainforest'});
+const near=site(128,128),far=Array.from({length:36},(_,i)=>site(1024+(i%6)*16,1024+Math.floor(i/6)*16)),sites=[near,...far],origin={x:128,y:128};
+assert.equal(farVoxelDetail(origin,512,'normal'),null);assert.equal(farVoxelDetail(origin,2048,'max'),null);
+const detail=farVoxelDetail(origin,2048,'normal'),exact=packVoxelSectors(sites,biomeTreeRecipe,[],{size:128}),mixed=packVoxelSectors(sites,biomeTreeRecipe,[],{size:128,farDetail:detail});
+const faces=p=>p.reduce((n,x)=>n+x.faces,0);
+assert(faces(mixed)<faces(exact),'distant canopy LOD must actually reduce geometry');
+const nearPlans=p=>p.filter(x=>x.x<512&&x.y<512);
+assert.deepEqual(nearPlans(mixed),nearPlans(exact),'near trees remain identical');
+const layoutData=p=>p.flatMap(x=>x.projectileTrees.map(t=>[x.key,t.x,t.y,t.z,t.layout.id,Array.from(t.layout.runs)]));
+assert.deepEqual(layoutData(mixed),layoutData(exact),'exact projectile collision layouts preserved');
+assert.deepEqual(packVoxelSectors(sites,biomeTreeRecipe,[],{size:32,farDetail:detail}),packVoxelSectors(sites,biomeTreeRecipe,[],{size:32}));
+const switched=packVoxelSectors(sites,biomeTreeRecipe,[],{size:128,known:exact.map(x=>[x.key,x.signature]),farDetail:detail});
+assert(switched.some(p=>p.reuse));assert(switched.some(p=>!p.reuse));
+console.log('PASS: mixed distant foliage geometry, full near geometry and exact projectile layouts',JSON.stringify({exact:faces(exact),mixed:faces(mixed)}));

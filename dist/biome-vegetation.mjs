@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import {geometryBufferBytes} from './voxel-memory.mjs';
 import {installVoxelDirectionalDraw} from './voxel-face-culling.mjs';
 import {createPackedVoxelLayer} from './voxel-sector-renderer.mjs';
+import {farVoxelDetail} from './voxel-sector-meshing.mjs';
 import {applyVoxelFoliage,createVoxelFoliageShadows} from './voxel-foliage-texture.mjs';
 import {normalizeForestLOD,normalizeForestClusters} from './render-detail.mjs';
 import {forestClusterSize,forestClusterAddress,FOREST_CLUSTER_LEVELS,forestClusterLOD,projectedForestHeight,forestDrawTriangles,retainInstanceSlots} from './forest-clusters.mjs';
@@ -573,30 +574,30 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  const legacy=createLegacyBiomeVegetation(parent,setupMaterial),packed=createPackedVoxelLayer(parent,setupMaterial,biomeTreeRecipe,options);
  let mode=false,inputMap=null,inputSerial=0,displayReadyMap=null,explicit={key:0,blocks:[]};const inputsCache=new Map();
  function setPackedBlocks(next){explicit=next||{key:0,blocks:[]};}
- function inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon){
+ function inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality){
 
   if(inputMap!==map){inputsCache.clear();inputMap=map;}
   // The current view and an incoming streaming region are prepared on
   // alternating calls. Give each independent stable identities, and do
   // not invalidate the far forest for an irrelevant nearby claim.
-  const stamp=JSON.stringify([signature,explicit.key,casts,horizon]),revision=map.forestRevision||0,old=inputsCache.get(stamp);
+  const farDetail=horizon?farVoxelDetail(origin,radius,quality):null,stamp=JSON.stringify([signature,explicit.key,casts,horizon,farDetail]),revision=map.forestRevision||0,old=inputsCache.get(stamp);
   if(old?.revision===revision){inputsCache.delete(stamp);inputsCache.set(stamp,old);return old;}
   const source=candidates??biomeVegetationCandidates(map,rects,origin,radius,horizon),sites=filterBiomeVegetationSites(map,source,origin,radius,maxSites,horizon);
   const trees=[],simple=[];for(const s of sites)(biomeTreeRecipe(s)?trees:simple).push(s);
   const equalSites=(a,b)=>!!a&&a.length===b.length&&b.every((s,i)=>{const p=a[i];return p.x===s.x&&p.y===s.y&&p.z===s.z&&p.kind===s.kind&&p.biome===s.biome&&p.angle===s.angle&&p.size===s.size&&p.coverageScale===s.coverageScale;});
-  const key=old&&equalSites(old.trees,trees)&&equalSites(old.simple,simple)?old.key:++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks};
+  const key=old&&equalSites(old.trees,trees)&&equalSites(old.simple,simple)?old.key:++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks,farDetail};
   inputsCache.delete(stamp);inputsCache.set(stamp,p);while(inputsCache.size>3)inputsCache.delete(inputsCache.keys().next().value);return p;
  }
  function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();inputsCache.clear();inputMap=null;displayReadyMap=null;mode=next;}return mode;}
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   if(!switchMode(map))return legacy.prepare(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters,clock,budgetMs,maxSlices);
-  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
-  return packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon,true)&&legacy.prepare(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters,clock,budgetMs,maxSlices);
+  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality);
+  return packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon,true,p.farDetail)&&legacy.prepare(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters,clock,budgetMs,maxSlices);
  }
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
   if(!switchMode(map))return legacy.rebuild(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality,clusters);
-  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon);
-  if(!packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon)){displayReadyMap=null;return false;}
+  const p=inputs(map,rects,origin,radius,maxSites,signature,casts,candidates,horizon,quality);
+  if(!packed.prepare(map,p.key,p.trees,p.blocks,casts,horizon,false,p.farDetail)){displayReadyMap=null;return false;}
   const changed=packed.commit(map,p.key);
   if(!packed.isCurrent(map,p.key)){displayReadyMap=null;return changed;}
   const simpleChanged=legacy.rebuild(map,[],origin,radius,maxSites,p.key+'|simple',casts,p.simple,horizon,quality,clusters);
