@@ -79,3 +79,8 @@ La simulation des projectiles n’avance qu’une fois par image ; les événeme
 ### Stabilité de l’ouverture et du terrain distant
 
 La projection de l’ouverture utilise la matrice modèle-vue relative à la caméra, et son polygone est découpé au voisinage du plan proche avec un tampon GPU fixe. Le shader de bulle ne révèle pas le monde source si la capture est indisponible. Une capture distante n’est publiée qu’une fois la géométrie prête ; une marge de terrain de 16 cases autour de la sortie évite une capture locale au bord de la résidence. L’horizon secondaire reste borné à 64–128 cases et sa taille ne varie plus avec les paliers de qualité des captures. Les tests de précision à 500 000 unités et les tests de refus d’une scène incomplète couvrent ces changements. Les captures utilisateur doivent encore être reproduites en WebGL2 réel.
+
+
+### Redressement de la caméra MJ après franchissement
+
+La première image conserve la transformation rigide exacte de l'ouverture, puis la caméra MJ rétablit progressivement la verticale du monde de destination (180–480 ms selon le roulis). Le redressement ne change ni la direction du regard ni la position, fonctionne sans touche enfoncée et ne modifie pas les portails, les projectiles ou les personnages. Le rendu revient à son régime normal dès la fin de la transition. Les anciennes sauvegardes contenant un roulis résiduel sont également redressées lors du premier affichage MJ.

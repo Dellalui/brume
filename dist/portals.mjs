@@ -142,6 +142,33 @@ export function portalHandoffWait(previous,source,exit,now){
  const startedAt=previous?.source===source&&previous.id===id&&previous.target===target?previous.startedAt:now;
  return {source,id,target,startedAt,expired:now-startedAt>=2000};
 }
+// The crossing itself is a rigid transform so the first frame matches the
+// portal image. Free-flight controls use the destination's world vertical;
+// recover that reference after the seam instead of keeping a permanent roll.
+// This presentation state is not persisted and never changes gaze or position.
+export function createPortalCameraLeveler(){
+ let camera=null,start=0,initial=0,expected=0,duration=0;
+ function reset(){camera=null;}
+ function advance(c,now){
+  if(c?.mode!=='fly'||!Number.isFinite(c.roll)||!Number.isFinite(now)){reset();return {active:false,changed:false,settled:false};}
+  const angle=Math.atan2(Math.sin(c.roll),Math.cos(c.roll));
+  if(Math.abs(angle)<1e-6){
+   const changed=c.roll!==0;c.roll=0;reset();
+   return {active:false,changed,settled:changed};
+  }
+  if(camera!==c||c.roll!==expected||now<start){
+   camera=c;start=now;initial=angle;expected=c.roll;
+   duration=Math.max(180,480*Math.abs(angle)/Math.PI);
+   return {active:true,changed:false,settled:false};
+  }
+  const u=clamp((now-start)/duration,0,1),smooth=u*u*(3-2*u);
+  const next=u>=1?0:initial*(1-smooth),changed=c.roll!==next;
+  c.roll=expected=next;
+  if(u>=1){reset();return {active:false,changed,settled:true};}
+  return {active:true,changed,settled:false};
+ }
+ return {advance,reset};
+}
 export function flyPortalCrossing(world,map,from,to,angle,W,{tilt=0,roll=0}={}){
  if(!Number.isFinite(angle))return null;
  const exit=portalSegmentCrossing(world,map,from,to,W);if(!exit)return null;
