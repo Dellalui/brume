@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {createDetachedMeshCache} from '../dist/detached-mesh-cache.mjs';
+const c=createDetachedMeshCache({maxBytes:200,maxEntries:2}),a={},b={};
+const mesh=(n=8)=>({parent:null,instanceMatrix:{array:new Float32Array(n)},instanceColor:{array:new Float32Array(3)},disposed:0,dispose(){this.disposed++;}});
+c.select(a);const m=mesh(),n=mesh(),o=mesh();assert(c.put('0|0|1','aaa',m));assert(c.put('1|0|1','bbb',n));
+c.select(a);assert(c.matches('0|0|1','aaa'));assert(c.put('2|0|1','ccc',o));assert.equal(n.disposed,1);assert.equal(m.disposed,0);assert.equal(c.take('0|0|1','different'),null);assert.equal(c.take('0|0|1','aaa'),m);assert.equal(m.disposed,0);
+c.select(b);assert.equal(o.disposed,1);assert.equal(c.stats().earthMeshCacheBytes,0);assert.equal(c.take('2|0|1','ccc'),null);
+const huge=mesh(128);assert.equal(c.put('x','huge',huge),false);assert.equal(huge.disposed,1);const parented=mesh();parented.parent={};assert.throws(()=>c.put('x','live',parented));
+c.clear();assert.equal(c.stats().earthMeshCacheEntries,0);
+console.log('PASS: bounded detached mesh retention, strict visual signature, LRU, map isolation, oversize disposal and no live mesh caching.');

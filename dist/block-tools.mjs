@@ -37,7 +37,8 @@ export function applyBlockPlan(map,plan,canPlace=()=>true){
 }
 export function cutawayPoint(point,origin,direction,radius=1.1){if(point.y<=origin.y-.78)return false;let x=point.x-origin.x,y=point.y-origin.y,z=point.z-origin.z,t=x*direction.x+y*direction.y+z*direction.z;if(t<0)return false;return (x-direction.x*t)**2+(y-direction.y*t)**2+(z-direction.z*t)**2<radius*radius}
 // World-fixed source placement based on actual exposed faces.
-const emitterCache=new WeakMap();
+const emitterCache=new WeakMap();let emitterFullScans=0,emitterEmptyReuses=0,emitterJournalColumns=0;
+export const blockEmitterStats=()=>({emitterFullScans,emitterEmptyReuses,emitterJournalColumns});
 export function lightSpace(map){
  const hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
  function open(x,y,z,ignore){
@@ -70,23 +71,34 @@ export function exposedLightPosition(map,{x,y,z,w=1,d=1,h=1,angle=0,owner=null,l
  }
  return best;
 }
-export function blockLightSources(map,space=lightSpace(map)){
+export function blockLightSources(map,space=lightSpace(map),edit=null){
  if(map.blockLighting?.enabled===false||map.blockLighting?.power===0)return[];
  const power=map.blockLighting?.power??1,radius=map.blockLighting?.radius??5,groups=[...space.hidden].sort().join('|');
  let e=emitterCache.get(map);
  if(!e||e.blocks!==map.blocks||e.heights!==map.blockHeights||e.ground!==map.ground||e.blockGroups!==map.blockGroups||e.objects!==map.objects||e.chunks!==map.chunks||e.chunkCount!==map.chunks.length||e.revision!==map.blockRevision||e.build!==map.buildRevision||e.groups!==groups||e.power!==power||e.radius!==radius||!Number.isFinite(map.blockRevision)){
-  const sources=[];
+  // A prior full scan proved that not even a hidden or buried emissive
+  // voxel existed. With a complete impact journal only changed columns
+  // can introduce one. Do not equate 'no visible lights' with this proof.
+  const emptyProof=e?.noEmitters===true&&e.blocks===map.blocks&&edit?.impactOnly&&edit.map===map&&edit.previousBlockRevision===(e.revision||0)&&edit.previousBuildRevision===(e.build||0)&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0)&&Array.isArray(edit.changes?.voxels)&&Array.isArray(edit.changes?.addedVoxels);
+  const changed=emptyProof?new Set([...edit.changes.voxels,...edit.changes.addedVoxels].map(id=>id.split(',').slice(0,2).join(','))):null;
+  if(changed)emitterJournalColumns+=changed.size;
+  const stillEmpty=!!changed&&[...changed].every(k=>!Object.values(map.blocks?.[k]||{}).some(kind=>BLOCKS[kind]?.emissive));
+  const sources=[];let noEmitters=true;
+  if(stillEmpty)emitterEmptyReuses++;
+  else{emitterFullScans++;
   for(const [k,column]of Object.entries(map.blocks||{})){
-   const [x,y]=k.split(',').map(Number);if(!activeCell(map,x,y))continue;
+   const [x,y]=k.split(',').map(Number),active=activeCell(map,x,y);
    for(const [base,kind]of Object.entries(column)){
+    if(!BLOCKS[kind]?.emissive)continue;noEmitters=false;
     const z=+base,id=k+','+z;
-    if(!BLOCKS[kind]?.emissive||space.hidden.has(map.blockGroups?.[id]))continue;
+    if(!active||space.hidden.has(map.blockGroups?.[id]))continue;
     const h=blockSize(map,x,y,z),position=exposedLightPosition(map,{x:x+.5,y:y+.5,z:z+h/2,h,liquid:kind==='lava'},space);
     if(!position)continue;
     sources.push({...position,renderPosition:{x:x+.5,y:y+.5,z:z+h/2},power,radius,color:BLOCKS[kind].accent||BLOCKS[kind].top,block:true,owner:null,sourceId:'voxel:'+id,secondary:false});
    }
   }
-  e={blocks:map.blocks,heights:map.blockHeights,ground:map.ground,blockGroups:map.blockGroups,objects:map.objects,chunks:map.chunks,chunkCount:map.chunks.length,revision:map.blockRevision,build:map.buildRevision,groups,power,radius,sources};emitterCache.set(map,e);
+  }
+  e={blocks:map.blocks,heights:map.blockHeights,ground:map.ground,blockGroups:map.blockGroups,objects:map.objects,chunks:map.chunks,chunkCount:map.chunks.length,revision:map.blockRevision,build:map.buildRevision,groups,power,radius,sources,noEmitters};emitterCache.set(map,e);
  }
  // Keep all exposed emitters. Tactical sampling is already spatially indexed.
  return e.sources;
