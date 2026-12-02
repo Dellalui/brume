@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {binaryPackage,externalConnection} from '../server/postgres-runtime.mjs';
+assert.equal(binaryPackage('win32','x64'),'@embedded-postgres/windows-x64');
+assert.equal(binaryPackage('linux','arm64'),'@embedded-postgres/linux-arm64');
+assert.throws(()=>binaryPackage('win32','arm64'),/non disponible/);
+assert.throws(()=>externalConnection('https://localhost/db'),/invalide/);
+assert.throws(()=>externalConnection(undefined),/invalide/);
+assert.throws(()=>externalConnection('postgresql://localhost'),/invalide/);
+assert.equal(new URL(externalConnection('postgresql://u:p@db.example/brume')).searchParams.get('sslmode'),'verify-full');
+assert.equal(new URL(externalConnection('postgresql://u:p@localhost/brume')).searchParams.get('sslmode'),null);
+assert.equal(new URL(externalConnection('postgresql://u:p@db.example/brume?sslmode=require')).searchParams.get('sslmode'),'require');
+console.log('Configuration PostgreSQL : OK');
