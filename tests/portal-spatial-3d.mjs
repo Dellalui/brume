@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,portalFrame,portalBasis,portalTransformDirection,flyPortalCrossing,normalizePortalConfig} from '../dist/portals.mjs';
+import {configureNewPortal,portalFrame,portalBasis,portalTransformDirection,flyPortalCrossing,normalizePortalConfig,createPortalCameraLeveler} from '../dist/portals.mjs';
 import {createPortalModel,portalViewMatrix,portalFragment,clipAperturePolygon,updatePortalAperture,portalVertex} from '../dist/portal-visuals.mjs';
 import {perspectiveCamera} from '../dist/navigation.mjs';
 import {rotationRing,ringAngle,rotationDelta} from '../dist/portal-gizmo.mjs';
@@ -54,3 +54,34 @@ c.position.set(6,7,10);c.lookAt(0,1.5,0);c.updateMatrixWorld(true);
 const ring=rotationRing(c,new T.Vector3(0,1.5,0),2,800,600,.5,'pitch'),point=ring.points[24],hit=ringAngle(ring,point.x,point.y,Math.PI/2);
 assert(hit&&Math.abs(rotationDelta(hit.angle,Math.PI/2))<.001);
 console.log('PASS: '+checks+' three-dimensional rigid portal camera transforms, inclined aperture rejection, bubble shader preserved, pitch ring.');
+
+
+// Reproduce a floor/wall transition with the destination's up vector
+// inverted. Keep the seam's exact first frame, then level at rest.
+for(const fps of [30,60,144]){
+ const leveler=createPortalCameraLeveler(),pose={mode:'fly',angle:1.2,tilt:.35,roll:Math.PI,fly:{x:4,y:3,z:2}},position=pose.fly;
+ const initial=camera(b,pose,position),forward=initial.getWorldDirection(new T.Vector3());
+ assert(leveler.advance(pose,1000).active);assert.equal(pose.roll,Math.PI);
+ let last=Math.abs(pose.roll),done=false;
+ for(let i=1;i<=Math.ceil(fps*.55);i++){
+  const step=leveler.advance(pose,1000+i*1000/fps);
+  assert(Math.abs(pose.roll)<=last+1e-10,'roll converges monotonically');
+  last=Math.abs(pose.roll);
+  assert(camera(b,pose,position).getWorldDirection(new T.Vector3()).distanceTo(forward)<1e-9,'gaze never moves during stabilization');
+  assert.equal(pose.fly,position);assert.equal(pose.angle,1.2);assert.equal(pose.tilt,.35);
+  if(step.settled){done=true;assert(!step.active);break;}
+ }
+ assert(done);assert.equal(pose.roll,0);
+ assert(!leveler.advance(pose,2000).active,'idle camera stops requesting frames');
+ const upright=camera(b,pose,position).matrixWorld;
+ assert(new T.Vector3().setFromMatrixColumn(upright,1).y>0,'destination vertical is upright');
+}
+// Reverse traversal, old saves, and interrupted mouse look are supported.
+const leveler=createPortalCameraLeveler(),legacy={mode:'fly',roll:-Math.PI/2,angle:0,tilt:1};
+assert(leveler.advance(legacy,0).active);legacy.angle=.8;legacy.tilt=-.9;
+assert(leveler.advance(legacy,120).active);assert.equal(legacy.angle,.8);assert.equal(legacy.tilt,-.9);
+const second={mode:'fly',roll:Math.PI/2,angle:.5,tilt:0};
+assert(leveler.advance(second,130).active);assert.equal(second.roll,Math.PI/2);
+assert(leveler.advance(second,610).settled);assert.equal(second.roll,0);
+const third={mode:'third',roll:Math.PI};assert(!leveler.advance(third,620).active);assert.equal(third.roll,Math.PI);
+console.log('PASS: portal roll recovery at 30/60/144 Hz, no movement/input overwrite, idle stop and camera handoff.');
