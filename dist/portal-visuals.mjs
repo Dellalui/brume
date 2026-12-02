@@ -1,14 +1,12 @@
 import * as T from './vendor/three.module.min.js';
-import {createPortalStencilComposer,portalStencilSupported} from './portal-stencil.mjs';
 import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,portalDestinationFrame} from './portals.mjs';
 
 export const portalVertex=`
  uniform mat4 captureViewProjection;
- uniform float proximity,rayMask;
+ uniform float proximity;
  varying vec2 vUv;varying vec4 vCaptureClip;
  void main(){
   vUv=uv;vec4 p=vec4(position,1.);
-  if(rayMask>.5){vCaptureClip=vec4(uv*2.-1.,0.,1.);gl_Position=vCaptureClip;return;}
   vCaptureClip=captureViewProjection*modelMatrix*p;
   gl_Position=projectionMatrix*modelViewMatrix*p;
   // Do not let the ordinary camera near plane erase the opening just
@@ -16,47 +14,22 @@ export const portalVertex=`
   if(proximity>0.&&gl_Position.w>0.)gl_Position.z=max(gl_Position.z,-gl_Position.w+gl_Position.w*.00002);
  }
 `;
-// Reconstruct aperture intersections per pixel at the camera near plane.
-export const portalRayFragment=`
- uniform float rayMask,shape;
- uniform mat4 clipToLocal,localToClip;
- uniform vec3 localEye;
- uniform vec2 planeSize;
+export const portalFragment=`
+ uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView;
+ uniform vec3 tint;uniform sampler2D destination;
+ uniform float captureAspect,proximity;
+ uniform vec4 captureRect;
  varying vec2 vUv;varying vec4 vCaptureClip;
  float aperture(vec2 p){
   if(shape>1.5&&shape<2.5)return max(abs(p.x),abs(p.y));
   if(shape>.5&&shape<1.5)return p.y<0.?max(abs(p.x),abs(p.y)):length(p);
   return length(p);
  }
- vec2 apertureUV(){
-  if(rayMask<.5){gl_FragDepth=gl_FragCoord.z;return vUv;}
-  vec4 q=clipToLocal*vec4(vUv*2.-1.,-1.,1.);
-  if(abs(q.w)<.0000001)discard;
-  vec3 d=q.xyz/q.w-localEye;
-  if(abs(d.z)<.0000001)discard;
-  float t=-localEye.z/d.z;
-  if(t<=0.)discard;
-  vec3 p=localEye+d*t;
-  vec4 c=localToClip*vec4(p.xy,0.,1.);
-  if(c.w<=0.)discard;
-  gl_FragDepth=clamp(c.z/c.w*.5+.5,.000001,1.);
-  return p.xy/planeSize+.5;
- }
-`;
-export const portalMaskFragment=`${portalRayFragment}
- void main(){if(aperture(apertureUV()*2.-1.)>=.9090909)discard;gl_FragColor=vec4(0.);}
-`;
-export const portalFragment=`
- uniform float elapsed,opacity,enabled,distortion,intensity,detail,hasView;
- uniform vec3 tint;uniform sampler2D destination;
- uniform float captureAspect,proximity;
- uniform vec4 captureRect;
- ${portalRayFragment}
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
  vec3 linearize(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
  void main(){
-  vec2 p=apertureUV()*2.-1.;float r=aperture(p),a=length(p)>.00001?atan(p.y,p.x):0.;
+  vec2 p=vUv*2.-1.;float r=aperture(p),a=length(p)>.00001?atan(p.y,p.x):0.;
   float aa=max(fwidth(r),.001),t=elapsed;
   float ragged=shape>2.5?.036*sin(a*13.+sin(a*7.+t*.4)*2.):.009*sin(a*9.+t*.6);
   float edge=.90909+ragged;
@@ -114,7 +87,7 @@ function contour(shape,t){
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=Math.max(.2,o.w||1),h=Math.max(.1,o.height||1),d=Math.max(.06,Math.min(.5,o.d||.24)),group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:shapes[c.shape]},hasView:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},rayMask:{value:0},clipToLocal:{value:new T.Matrix4()},localToClip:{value:new T.Matrix4()},localEye:{value:new T.Vector3()},planeSize:{value:new T.Vector2(w*1.10,h*1.10)}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:shapes[c.shape]},hasView:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(new T.PlaneGeometry(w*1.10,h*1.10),material);surface.position.y=h/2;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
@@ -168,17 +141,6 @@ export function cropPortalProjection(camera,rect){
  const crop=new T.Matrix4().set(1/rect.w,0,0,(1-2*rect.x-rect.w)/rect.w,0,1/rect.h,0,(1-2*rect.y-rect.h)/rect.h,0,0,1,0,0,0,0,1);
  camera.projectionMatrix.premultiply(crop);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();return camera;
 }
-export function updatePortalRayMask(surface,camera,eye,rect){
- const u=surface.material.uniforms;
- const on=!!rect&&Math.abs(eye.z)<Math.max(.0001,camera.near*2)&&Math.abs(eye.z)>1e-7;
- u.rayMask.value=Number(on);surface.frustumCulled=!on;
- if(on){
-  u.clipToLocal.value.copy(surface.matrixWorld).invert().multiply(camera.matrixWorld).multiply(camera.projectionMatrixInverse);
-  u.localToClip.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(surface.matrixWorld);
-  u.localEye.value.copy(eye);
- }
- return on;
-}
 export function portalApproach(localEye,width,height,shape){
  const x=Math.abs(localEye.x)/Math.max(.1,width/2),y=localEye.y/Math.max(.1,height/2);
  const r=shape==='gate'||shape==='arch'&&y<0?Math.max(x,Math.abs(y)):Math.hypot(x,y);
@@ -187,13 +149,12 @@ export function portalApproach(localEye,width,height,shape){
 }
 export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
- const views=new Map(),stencil=createPortalStencilComposer(portalVertex,portalMaskFragment);
- let pendingNative=null,stencilRenders=0,stencilFallbacks=0;
+ const views=new Map();
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
- function release(){for(const id of views.keys())forget(id);liveRoots=[];readyCount=0;primaryId=null;pendingNative=null;}
+ function release(){for(const id of views.keys())forget(id);liveRoots=[];readyCount=0;primaryId=null;}
  function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null}={}){
-  const now=clock(),map=opts.map;pendingNative=null;stencilRenders=stencilFallbacks=0;costMs=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
+  const now=clock(),map=opts.map;costMs=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
@@ -203,7 +164,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const {root}of cache.values()){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
-   u.hasView.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;u.rayMask.value=0;surface.frustumCulled=true;
+   u.hasView.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
    const rim=root.userData.portalRim;
    if(rim){rim.visible=true;rim.material.transparent=true;rim.material.depthWrite=false;rim.material.opacity=root.userData.alpha??1;}
    if(!root.visible||!o)continue;
@@ -213,7 +174,6 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    u.proximity.value=approach;
    if(rim){rim.material.opacity=(root.userData.alpha??1)*(1-approach);rim.visible=rim.material.opacity>.005;}
    const rect=camera.isPerspectiveCamera?portalScreenRect(surface,camera):null,visible=!!rect||frustum.intersectsObject(surface);
-   if(camera.isPerspectiveCamera)updatePortalRayMask(surface,camera,eye,rect);
    if(visible){visibleCount++;if(c.enabled&&c.animation>0)active=true;}
    // The live geometry on the far side can come from the current region
    // or one bounded secondary scene, including another campaign map.
@@ -269,21 +229,15 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const candidate of chosen){
    const {root,surface,o,dst,dest,remote,rect}=candidate;
    const state=remote?warmState:null;
-   if(remote&&(!state||state.ready===false||state.map!==dest.target||!(state.region?.terrainView||state.region)?.cell(dst.x,dst.z)))continue;
+   if(remote&&(!state||state.map!==dest.target||!(state.region?.terrainView||state.region)?.cell(dst.x,dst.z)))continue;
    const drawScene=state?.scene||world,drawSky=state?.sky||sky;
    const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
    const drawExclude=state?.exclude||exclude;
    const target=transformed(candidate);
    if(!clipPortalProjection(virtual,target))continue;
-   // Defer one nearby native view until the compositor decides whether
-   // it needs the legacy colour/depth capture instead.
-   const native=remote&&state.ready===true&&!pendingNative&&candidate.approach>.15&&portalStencilSupported(gpu);
-   const fullCamera=native?virtual.clone():null;
-   const captureCamera=native?virtual.clone():virtual;
-   cropPortalProjection(captureCamera,rect);
-   const capture=()=>{
+   cropPortalProjection(virtual,rect);
    let v=views.get(o.id);if(!v){v={texture:null,retryAt:-Infinity};views.set(o.id,v);}
-   if(now<v.retryAt)return;
+   if(now<v.retryAt)continue;
    // Size the actual visible rectangle, not the whole display. Quantized
    // allocations and a shrink hysteresis prevent target reallocations
    // every time the player moves a few pixels.
@@ -295,31 +249,21 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     if(!v.texture){v.texture=new T.WebGLRenderTarget(w,h,{depthBuffer:true,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});v.texture.texture.generateMipmaps=false;v.texture.texture.name='Portal opening '+o.id;}
     else if(v.texture.width>pixels||v.texture.height>pixels||w>v.texture.width*1.25||h>v.texture.height*1.25||w<v.texture.width*.50||h<v.texture.height*.50)v.texture.setSize(w,h);
     for(const obj of [...drawPortals,...drawExclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
-    if(drawSky)drawSky.position.copy(captureCamera.position);
+    if(drawSky)drawSky.position.copy(virtual.position);
     if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=false;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
-    gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,captureCamera);
+    gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,virtual);
     drawCalls+=Math.max(0,(gpu.info?.render?.calls||0)-callsBefore);triangles+=Math.max(0,(gpu.info?.render?.triangles||0)-trianglesBefore);
     viewRenders++;frameRenders++;viewPixels+=v.texture.width*v.texture.height;
     // Publish only the view rendered from THIS frame's eye. There is no
     // temporal cache of an old camera pose, even when quality is reduced.
-    const u=surface.material.uniforms;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);if(!liveRoots.includes(root))liveRoots.push(root);readyCount++;
+    const u=surface.material.uniforms;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);liveRoots.push(root);readyCount++;
    }catch{viewFailures++;v.retryAt=now+1000;
    }finally{
     gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
    }
-   };
-   if(native){pendingNative={root,surface,scene:drawScene,camera:fullCamera,sky:drawSky,exclude:[...drawPortals,...drawExclude],capture};liveRoots.push(root);}
-   else capture();
   }
   return active;
  }
- function ensureTextures(){if(!pendingNative)return;const view=pendingNative;pendingNative=null;stencilFallbacks++;view.capture();}
- function renderNative(gpu,world,camera){
-  if(!pendingNative)return false;
-  const before=clock();
-  if(!stencil.render(gpu,world,camera,pendingNative)){costMs+=clock()-before;return false;}
-  pendingNative=null;stencilRenders++;readyCount++;costMs+=clock()-before;return true;
- }
- return {prepare,ensureTextures,renderNative,reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalStencilRenders:stencilRenders,portalStencilFallbacks:stencilFallbacks,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();stencil.dispose();}};
+ return {prepare,reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalClosest:Number.isFinite(closest)?closest:null}),dispose:release};
 }
