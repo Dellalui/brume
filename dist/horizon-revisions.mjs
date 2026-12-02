@@ -1,4 +1,5 @@
 import {structuralBuildRevision} from './stream-revisions.mjs';
+import * as W from './world.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {finishPlan} from './cooperative-plan.mjs';
 import {horizonSurfaceEditTokens,retainHorizonSurfaceIndex,horizonSurfaceIndexStats} from './horizon-surface-index.mjs';
@@ -64,8 +65,33 @@ export function* horizonProxyKeySteps(opts,region,radius,terrainKey,signatures=n
   const [x,y]=k.split(',').map(Number);if(region.cell(x,y)||!inRange(x+.5,y+.5))continue;
   columns.push([k,c,Object.keys(c).map(z=>[m.blockHeights?.[k+','+z],m.blockGroups?.[k+','+z]])]);
  }
- const objects=[];signatures?.begin(opts,localEdit);for(const o of m.objects){if(++work%8===0)yield;if(['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2))objects.push(signatures?signatures.get(o):o);}
+ const objects=[];signatures?.begin(opts,localEdit);for(const o of m.objects){if(++work%8===0)yield;if(['tree','block'].includes(o.type)&&!region.object(o)&&inRange(o.x+(o.w||1)/2,o.y+(o.d||1)/2))objects.push([signatures?signatures.get(o):o,W.elevation(o,m)]);}
  return JSON.stringify([terrainKey,opts.blockSlice,m.editLevel,m.transitionLevel,m.groups.map(g=>[g.id,g.visible]),m.fog,columns,objects]);
+}
+
+// A proxy object can be supported by terrain or a placed block. Comparing
+// the actual elevations protects against seemingly local changes affecting
+// a distant object's support. For very large object sets fail open.
+export function proxyElevations(map,region,radius){
+ if(map.objects.length>512)return null;
+ const out=[];
+ for(const o of map.objects){
+  if(!['tree','block'].includes(o.type)||region.object(o))continue;
+  const p=W.center(o);
+  if(Math.abs(p.x-region.origin.x)<=radius&&Math.abs(p.y-region.origin.y)<=radius)out.push([o.id,W.elevation(o,map)]);
+ }
+ return out;
+}
+export function retainProxyImpact(previous,opts,region,radius,scope,edit=opts.impactEdit){
+ const map=opts.map,c=edit?.changes;
+ if(!previous||previous.map!==map||previous.scope!==scope||previous.objects!==map.objects||previous.blocks!==map.blocks||previous.chunks!==map.chunks||!previous.elevations||
+    !edit?.impactOnly||edit.map!==map||edit.from!==previous.epoch||edit.to!==opts.terrainEpoch||edit.previousBlockRevision!==previous.blockRevision||edit.previousBuildRevision!==previous.buildRevision||edit.previousStructuralBuildRevision!==previous.structuralRevision||edit.blockRevision!==(map.blockRevision||0)||edit.buildRevision!==(map.buildRevision||0)||
+    !Array.isArray(c?.objects)||c.objects.length||!Array.isArray(c.treesCut)||c.treesCut.length||c.treesRemoved?.length||c.naturalTreePromotions||!Array.isArray(c.voxels)||!Array.isArray(c.addedVoxels)||!Array.isArray(c.groundColumns)||c.groundColumns.length!==c.ground)return null;
+ const local=id=>{const [x,y]=id.split(',').map(Number);return Number.isInteger(x)&&Number.isInteger(y)&&(region.cell(x,y)||Math.abs(x+.5-region.origin.x)>radius||Math.abs(y+.5-region.origin.y)>radius);};
+ if(!c.voxels.every(local)||!c.addedVoxels.every(local))return null;
+ const elevations=proxyElevations(map,region,radius);
+ if(!elevations||elevations.length!==previous.elevations.length||!elevations.every((p,i)=>p[0]===previous.elevations[i][0]&&Object.is(p[1],previous.elevations[i][1])))return null;
+ return elevations;
 }
 
 // Forest promotion is append-only and increments both build revisions. If

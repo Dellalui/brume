@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {beginImpactJournal,finishImpactJournal} from '../dist/impact-edit-journal.mjs';
+import {proxyElevations,retainProxyImpact,horizonProxyKey} from '../dist/horizon-revisions.mjs';
+const m=W.newMap('proxy-local','Proxy local',256,256);W.prepareBlocks(m);m.ground={};m.objects=[];m.buildRevision=0;
+const region={origin:{x:40,y:40},cell:(x,y)=>x>=16&&x<80&&y>=16&&y<80,object:o=>o.x<80&&o.y<80},radius=128,scope='same',opts={map:m,terrainEpoch:0};
+const far={...W.newObject('tree',100,100,'far'),x:100,y:100,w:1,d:1,height:1,material:'stone',baseZ:0};m.objects.push(far);
+const previous=()=>({map:m,scope,objects:m.objects,blocks:m.blocks,chunks:m.chunks,epoch:opts.terrainEpoch,blockRevision:m.blockRevision||0,buildRevision:m.buildRevision,structuralRevision:m.buildRevision,elevations:proxyElevations(m,region,radius)});
+const hit=(x,y)=>{const p=previous(),t=beginImpactJournal(m,opts.terrainEpoch);assert(W.digGround(m,x,y));m.buildRevision++;opts.terrainEpoch++;opts.impactEdit=finishImpactJournal(m,opts.terrainEpoch,t,{objects:[],voxels:[],addedVoxels:[],treesCut:[],treesRemoved:[],ground:1,groundColumns:[x+','+y]});assert(opts.impactEdit);return p;};
+assert(retainProxyImpact(hit(40,40),opts,region,radius,scope));assert(retainProxyImpact(hit(79,40),opts,region,radius,scope),'a changing terrain seam need not rebuild fixed proxies');assert.equal(retainProxyImpact(hit(40,41),opts,region,radius,'new scope'),null);
+delete far.baseZ;const before=horizonProxyKey(opts,region,radius,'terrain');const p=hit(100,100);assert.equal(retainProxyImpact(p,opts,region,radius,scope),null);assert.notEqual(horizonProxyKey(opts,region,radius,'terrain'),before,'elevation is an explicit proxy dependency');
+const p2=previous(),token=beginImpactJournal(m,opts.terrainEpoch);assert(W.setBlock(m,112,112,0,'stone'));m.buildRevision++;opts.terrainEpoch++;opts.impactEdit=finishImpactJournal(m,opts.terrainEpoch,token,{objects:[],voxels:[],addedVoxels:['112,112,0'],treesCut:[],treesRemoved:[],ground:0,groundColumns:[]});assert(opts.impactEdit);assert.equal(retainProxyImpact(p2,opts,region,radius,scope),null);
+console.log('PASS: verified local impact proxy reuse, scope guard, exact distant elevation and voxel invalidation.');
