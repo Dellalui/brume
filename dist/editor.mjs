@@ -892,12 +892,13 @@ function renderCreative(){
  renderInventory();
 }
 function creativePreview(e){
- portalBrush=null;if(!creativeActive())return;if(e)creativeLastEvent={clientX:e.clientX,clientY:e.clientY};const item=heldItem();
- if(inventoryOpen||document.pointerLockElement!==canvas){drawBrush=null;schedule();return}
- if(item?.kind==='throw'){if(drawBrush){drawBrush=null;schedule()}return}
+ if(!creativeActive()){portalBrush=null;return;}if(e)creativeLastEvent={clientX:e.clientX,clientY:e.clientY};const item=heldItem();
+ if(inventoryOpen||document.pointerLockElement!==canvas){portalBrush=null;drawBrush=null;schedule();return}
+ if(item?.kind==='throw'){const had=!!(drawBrush||portalBrush);portalBrush=null;drawBrush=null;if(had)schedule();return}
+ const now=Date.now();if(e&&now-creativePreviewTime<45)return;creativePreviewTime=now;portalBrush=null;
  const {x:portalX,y:portalY}=creativeCoordinates(),portalReach=world.builder?.reach||12;
- const routed=scene.portalAimAt(portalX,portalY,portalReach);
- if(routed.throughPortal){
+ const routed=scene.portalAimAt(portalX,portalY,portalReach,{remoteOnly:true});
+ if(routed?.throughPortal){
   drawBrush=null;
   if(!routed.blocked&&world.maps.includes(routed.map)){
    const breaking=creativeStroke?.button===0;
@@ -914,11 +915,10 @@ function creativePreview(e){
  }
  if(['brush','fogbrush'].includes(item?.kind)){let p=creativePoint(),box=CT.brushBox(p,item,false);drawBrush=box?{...box,zone:true}:null;schedule();return}if(['frame','pipette'].includes(item?.kind)){drawBrush=null;schedule();return}
  if(item?.kind==='selection'){if(creativeZone)drawBrush={...creativeZone,zone:true};schedule();return}if(item?.kind==='inspect'){drawBrush=null;schedule();return}
- const now=Date.now();if(e&&now-creativePreviewTime<45)return;creativePreviewTime=now;
  const {x,y}=creativeCoordinates(),reach=world.builder?.reach||12,isTree=item?.kind==='treeType',breaking=creativeStroke?.button===0;
  // Trees only need the terrain/support hit; never raycast every leaf of
  // nearby trees just to retrieve an unused object id.
- const {point:p,id}=isTree&&!breaking?{point:scene.world(x,y,reach),id:null}:routed;
+ const {point:p,id}=isTree&&!breaking?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach);
  const targetBox=isTree&&!breaking?null:creativeTargetBox(p,id,x,y),point=withFormAim(p,x,y);
  // A left-button stroke is destroying, not placing. Avoid collision,
  // geometry and placement validation for a ghost that cannot be used.
@@ -1011,8 +1011,8 @@ function creativeUse(){
  function applyCreativeUse(){
   if(!creativeStroke||document.pointerLockElement!==canvas||inventoryOpen)return;
   const item=heldItem(),{x,y}=creativeCoordinates(),reach=world.builder?.reach||12,brush=['brush','fogbrush'].includes(item.kind);
-  const routed=scene.portalAimAt(x,y,reach);
-  if(routed.throughPortal){
+  const routed=scene.portalAimAt(x,y,reach,{remoteOnly:true});
+  if(routed?.throughPortal){
    if(routed.source!==map()||routed.blocked||!world.maps.includes(routed.map))return;
    let result;
    try{
@@ -1027,7 +1027,7 @@ function creativeUse(){
    if(portalInspected?.selection.map===routed.map&&result.removed.includes(portalInspected.selection.id)){portalInspected=null;renderInspector();}
    return;
   }
-  const aim=brush?{point:scene.world(x,y,reach),id:null}:routed,p=withFormAim(aim.point,x,y);let changed=false,placementToken=null,placed=null,removalToken=null,removed=null,soundMaterial=item.material;const supportColumns=new Set(),supportAreas=[];if(['brush','fogbrush'].includes(item.kind)){useCreativeBrush(p,item,creativeStroke.button===0);return}
+  const aim=brush?{point:scene.world(x,y,reach),id:null}:scene.aimAt(x,y,reach),p=withFormAim(aim.point,x,y);let changed=false,placementToken=null,placed=null,removalToken=null,removed=null,soundMaterial=item.material;const supportColumns=new Set(),supportAreas=[];if(['brush','fogbrush'].includes(item.kind)){useCreativeBrush(p,item,creativeStroke.button===0);return}
  if(creativeStroke.button===0){
   const id=aim.id||p.objectId||p.placedBlock?.id,o=map().objects.find(o=>o.id===id);
   if(o){if(locked(o)){toast('Cet élément ou son groupe est verrouillé.');return}if(creativeStroke.seen.has(o.id))return;creativeStroke.seen.add(o.id);soundMaterial=o.material||'stone';if(o.type==='block'){supportAreas.push(W.bounds(o));removalToken=scene.beginRemovalEdit(map(),terrainEpoch);removed={voxels:[],objects:[o.id],ground:0,groundColumns:[]}}map().objects=map().objects.filter(t=>t.id!==o.id);if(selection===o.id)selection=null;changed=true}

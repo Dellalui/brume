@@ -1090,15 +1090,15 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const surfaceDistance=[p.x,p.y,p.z].every(Number.isFinite)?Math.hypot(p.x-origin.x,p.y-origin.z,p.z-origin.y):Infinity;
   return {point:p,id,distance:Math.min(query.objectDistance??Infinity,surfaceDistance)};
  }
- function portalAimAt(x,y,reach=Infinity){
-  const local=()=>({...aimAt(x,y,reach),map:last.map,source:last.map,throughPortal:false});
+ function portalAimAt(x,y,reach=Infinity,{remoteOnly=false}={}){
+  const local=()=>remoteOnly?null:{...aimAt(x,y,reach),map:last.map,source:last.map,throughPortal:false};
   if(last.mode!=='mj'||!camera?.isPerspectiveCamera||!portalRenderer.hasInteractionWindows())return local();
   const r=interactionRay(x,y);if(!r)return local();
   const toScene=p=>({x:p.x,y:p.z,z:p.y});
   const result=portalRayInteraction({maps:last.portalWorldMaps||[last.map]},last.map,toScene(r.origin),toScene(r.direction),Math.min(camera.far,reach),W,{
    query:aimRay,windowFor:id=>{const win=portalRenderer.interactionWindow(id);return win?.remote&&win.revision!==sceneRevision(win.map)?{...win,ready:false}:win;}
   });
-  return result||local();
+  return result&&(!remoteOnly||result.throughPortal)?result:local();
  }
  const sampleHudBuffers=createMemoryHudSampler(()=>measureSceneBuffers(scene).profileResidentBufferBytes);
  return{render,pick,world,aimAt,portalAimAt,screen,projectPoint,interactionRay,
