@@ -581,9 +581,9 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  function* inputSteps(map,rects,origin,radius,maxSites,candidates,horizon){
   let source=candidates;
   if(source==null){
-   const stamp=JSON.stringify([map.terrainGenerator,origin.x,origin.y,radius,horizon]),memo=candidateMemo.get(rects);
+   const stamp=JSON.stringify([map.terrainGenerator,origin.x,origin.y,radius,horizon]),memo=Object.isFrozen(rects)?candidateMemo.get(rects):null;
    if(memo?.stamp===stamp){source=memo.sites;inputCandidateHits++;}
-   else{source=yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon);candidateMemo.set(rects,{stamp,sites:source});inputCandidateBuilds++;}
+   else{source=yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon);if(Object.isFrozen(rects))candidateMemo.set(rects,{stamp,sites:source});inputCandidateBuilds++;}
   }
   const sites=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon),trees=[],simple=[];let n=0;
   for(const s of sites){(biomeTreeRecipe(s)?trees:simple).push(s);if(++n%128===0)yield;}
@@ -611,10 +611,10 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
   // The new global revision may describe a change wholly unrelated to
   // this forest. Reuse an exact recent input across different stamps;
   // the mesh worker and collision publication must not run again.
-  const detail=JSON.stringify(farDetail),equal=p=>p&&p.casts===casts&&p.horizon===horizon&&p.detail===detail&&p.explicitKey===explicit.key&&p.blocks===explicit.blocks&&equalSites(p.trees,trees)&&equalSites(p.simple,simple);
+  const detail=JSON.stringify(farDetail),scope=JSON.stringify([origin.x,origin.y,radius,maxSites]),equal=p=>p&&p.scope===scope&&p.casts===casts&&p.horizon===horizon&&p.detail===detail&&p.explicitKey===explicit.key&&p.blocks===explicit.blocks&&equalSites(p.trees,trees)&&equalSites(p.simple,simple);
   const equivalent=equal(old)?old:[...inputsCache.values()].reverse().find(equal);
   if(equivalent)inputExactReuses++;
-  const key=equivalent?.key??++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks,farDetail,detail,casts,horizon,explicitKey:explicit.key};
+  const key=equivalent?.key??++inputSerial,p={map,key,revision,trees,simple,blocks:explicit.blocks,farDetail,detail,scope,casts,horizon,explicitKey:explicit.key};
   inputsCache.delete(stamp);inputsCache.set(stamp,p);while(inputsCache.size>3)inputsCache.delete(inputsCache.keys().next().value);return p;
  }
  function switchMode(map){const next=usesBlockTrees(map);if(next!==mode){legacy.clear();packed.clear();inputsCache.clear();cancelInputs();inputMap=null;displayReadyMap=null;mode=next;}return mode;}

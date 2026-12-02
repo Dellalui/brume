@@ -698,7 +698,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    yield;
   }
   const specs=yield* nearSurfacePlanner.steps(map,entries,region,naturalWaterOccupancy(map,opts.impactEdit||localReliefEdit));
-  return {surfaceSpecs:specs,surfaceKey:surfaceSetKey(specs),nearForest:{rects,origin:region.origin,radius:Math.max(96,Math.hypot(x1-x0,y1-y0)/2),signature:groundSignature(x0,y0,region,signatures)}};
+  return {surfaceSpecs:specs,surfaceKey:surfaceSetKey(specs),nearForest:{rects:Object.freeze(rects),origin:region.origin,radius:Math.max(96,Math.hypot(x1-x0,y1-y0)/2),signature:groundSignature(x0,y0,region,signatures)}};
  }
  function finishIncomingSurfaces(opts,region,plan,key,job,stageRadius){
   const map=opts.map;if(map.terrainGenerator?.version!==5)return true;
@@ -787,7 +787,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const forestOrigin=renderRegion?.origin||{x:(x0+x1)/2,y:(y0+y1)/2},forestRadius=Math.max(96,Math.hypot(tw,th)/2);
   // A water/voxel revision can leave every terrain descriptor untouched.
   // Retain the immutable candidate source in that case.
-  if(vegetationGround?.map!==map||vegetationGround.signature!==signature||vegetationGround.origin.x!==forestOrigin.x||vegetationGround.origin.y!==forestOrigin.y||vegetationGround.radius!==forestRadius)vegetationGround={map,rects,origin:forestOrigin,radius:forestRadius,signature};
+  if(vegetationGround?.map!==map||vegetationGround.signature!==signature||vegetationGround.origin.x!==forestOrigin.x||vegetationGround.origin.y!==forestOrigin.y||vegetationGround.radius!==forestRadius)vegetationGround={map,rects:Object.freeze(rects),origin:forestOrigin,radius:forestRadius,signature};
   terrain=terrainGroup;terrain.count=logicalCells;groundPlanes=rects.length;warmGround(map,renderRegion,windowKey);
  }
  // Object/forest edits must refresh the vegetation independently of the
