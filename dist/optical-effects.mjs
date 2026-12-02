@@ -17,9 +17,12 @@ void main(){
  float angle=atan(p.y,p.x);
  vec2 radial=p/max(r,.001),tangent=vec2(-radial.y,radial.x);
  float fringe=1.-smoothstep(.72,1.,r);
- float wave=sin(r*28.-elapsed*7.)*exp(-r*2.);
- vec2 delta=radial*wave*.008*strength*fringe;
- if(blackHole>.5)delta=(radial*.028/(.2+r)+tangent*.016*(1.-r))*strength*fringe;
+ // Refraction depends on local turbulent gradients, not a regular sinusoidal
+ // plastic shell. The accreting object bends the background towards itself.
+ float turbulence=sin(p.x*19.+sin(p.y*11.+elapsed*1.7)*1.8-elapsed*3.)*cos(p.y*14.-elapsed*2.1);
+ float wave=sin(r*21.-elapsed*5.+turbulence*.75);
+ vec2 delta=(radial*wave*.0045+tangent*turbulence*.0018)*strength*fringe;
+ if(blackHole>.5)delta=(radial*.030/(.13+r)+tangent*.006*(1.-r))*strength*fringe;
  vec2 at=clamp(uv+delta,vec2(.001),vec2(.999));
  vec3 col=texture2D(sceneColor,at).rgb;
  // Weak chromatic separation along the pressure front.
@@ -27,11 +30,18 @@ void main(){
  col.b=texture2D(sceneColor,clamp(at-delta*.15,vec2(.001),vec2(.999))).b;
  col=linearize(col);
  if(blackHole>.5){
-  float horizon=1.-smoothstep(.25,.29,r);
-  col=mix(col,vec3(.001,.001,.004),horizon);
-  float ring=exp(-pow((r-.34)*38.,2.));
-  float disk=exp(-pow((r-.47)*15.,2.))*(.55+.45*sin(angle*8.-elapsed*3.+r*35.));
-  col+=tint*(ring*2.2+disk*.55)*strength;
+  float horizon=1.-smoothstep(.22,.25,r);
+  col=mix(col,vec3(.001,.001,.003),horizon);
+  // Stylized lensed upper/lower arcs and an asymmetric, thin hot disc.
+  // This is an artistic screen-space approximation, not ray-traced GR.
+  float photon=exp(-pow((r-.267)*86.,2.));
+  float diskRadius=length(vec2(p.x,p.y*3.4));
+  float band=exp(-pow((diskRadius-.48)*9.,2.))*(1.-horizon);
+  float lane=.48+.52*pow(.5+.5*sin(diskRadius*55.+sin(angle*5.-elapsed*1.4)*2.5),2.);
+  float arc=exp(-pow((r-.35)*27.,2.))*pow(abs(sin(angle)),5.);
+  float bright=.55+.45*cos(angle-.45);
+  vec3 heat=mix(tint,vec3(1.,.88,.62),.65*photon+.20*lane);
+  col+=heat*(photon*.75+arc*.58+band*lane*.8)*bright*strength;
  }
  gl_FragColor=vec4(col,fringe*opacity);
  #include <colorspace_fragment>
@@ -70,14 +80,15 @@ export function createOpticalEffects(){
  const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),pressureGeometry=new T.SphereGeometry(1,48,24,0,Math.PI*2,0,Math.PI/2),size=new T.Vector2(),entries=new Set(),frustum=new T.Frustum(),projection=new T.Matrix4();let target=null;
  function create(kind,color){const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},resolution:{value:size},elapsed:{value:0},opacity:{value:0},strength:{value:1},blackHole:{value:kind==='blackhole'?1:0},tint:{value:new T.Color(color||'#ffb97a')}},vertexShader:vertex,fragmentShader:lensFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide});
   const mesh=new T.Mesh(geometry,material);mesh.name=kind==='blackhole'?'Lentille gravitationnelle':'Distorsion du décor';mesh.visible=false;scene.add(mesh);entries.add(mesh);
-  return {mesh,update(position,radius,age,duration,strength,camera,dimensions={widthScale:1,heightScale:1}){mesh.position.set(position.x,position.z+radius*(kind==='blackhole'?.64:.6)*dimensions.heightScale,position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.set(radius*1.7*dimensions.widthScale,radius*1.7*dimensions.heightScale,1);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.min(1,t*12,(1-t)*8);mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
+  return {mesh,update(position,radius,age,duration,strength,camera,dimensions={widthScale:1,heightScale:1}){mesh.position.set(position.x,position.z+radius*(kind==='blackhole'?.64:.6)*dimensions.heightScale,position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.set(radius*1.7*dimensions.widthScale,radius*1.7*dimensions.heightScale,1);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.max(0,Math.min(1,.32+t*8,(1-t)*5));mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
  }
  function createPressureFront(){
   const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},resolution:{value:size},elapsed:{value:0},opacity:{value:0},inside:{value:0}},vertexShader:pressureVertex,fragmentShader:pressureFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
   const mesh=new T.Mesh(pressureGeometry,material),eye=new T.Vector3();mesh.name='Réfraction de pression';mesh.visible=false;mesh.castShadow=false;mesh.receiveShadow=false;scene.add(mesh);entries.add(mesh);
   mesh.onBeforeRender=(_gpu,_scene,camera)=>{
    camera.getWorldPosition(eye);eye.sub(mesh.position);
-   material.uniforms.inside.value=camera.isPerspectiveCamera&&eye.y>=0&&eye.lengthSq()<mesh.scale.x*mesh.scale.x?1:0;
+   const inside=mesh.scale.x===mesh.scale.y&&mesh.scale.x===mesh.scale.z?eye.lengthSq()<mesh.scale.x*mesh.scale.x:eye.x*eye.x/(mesh.scale.x*mesh.scale.x)+eye.y*eye.y/(mesh.scale.y*mesh.scale.y)+eye.z*eye.z/(mesh.scale.z*mesh.scale.z)<1;
+   material.uniforms.inside.value=camera.isPerspectiveCamera&&eye.y>=0&&inside?1:0;
   };
   return {mesh,update(position,radius,age,alpha){
    mesh.position.set(position.x,position.z,position.y);mesh.scale.setScalar(Math.max(.001,radius));

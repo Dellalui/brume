@@ -9,7 +9,7 @@ export function createParticleEffect(e,texture,shared=null){
  const vector=c=>new T.Vector3(c.r,c.g,c.b),white=new T.Vector3(1,1,1),colored=vector(tint);
  function emitter(style){return{type:'BrumesEmitter',update(){},initialize(p){let angle=Math.random()*Math.PI*2,r=Math.sqrt(Math.random()),r2=.1+Math.random()*.9;p.position.set(Math.cos(angle)*r*size,0,Math.sin(angle)*r*size);p.velocity.set(0,p.startSpeed,0);p.vfxPhase=angle;p.vfxRadius=r;p.vfxSeed=Math.random();
  if(style==='cloud'){p.position.y=Math.random()*.22*size;p.velocity.set((Math.random()-.5)*.15*size,p.startSpeed,(Math.random()-.5)*.15*size)}
- if(style==='fall'){if(kind==='waterfall'){p.position.x*=.35;p.position.z*=.08}p.position.y=3.5*size;p.velocity.y=-p.startSpeed;p.velocity.x=kind==='snow'?.12*size:.15*size}
+ if(style==='fall'){if(kind==='waterfall'){p.position.x*=.35;p.position.z*=.08}p.position.y=(3.25+.5*p.vfxSeed)*size;p.velocity.y=-p.startSpeed*(.85+.22*p.vfxSeed);p.velocity.x=kind==='snow'?.12*size:.15*size}
  if(style==='implode'){const up=Math.random()*2-1,radius=Math.sqrt(1-up*up);p.position.set(Math.cos(angle)*radius,up,Math.sin(angle)*radius).multiplyScalar(size*1.6);p.velocity.copy(p.position).normalize().multiplyScalar(-p.startSpeed)}
  if(style==='burst'){const up=Math.random()*2-1,radius=Math.sqrt(1-up*up);p.position.set(0,0,0);p.velocity.set(Math.cos(angle)*radius*p.startSpeed,up*p.startSpeed,Math.sin(angle)*radius*p.startSpeed)}
  if(['burst','implode'].includes(style)){if(['ring','disc'].includes(e.shape)){p.velocity.y=0;p.position.y=0}else if(e.shape==='cone'){p.velocity.y=Math.abs(p.velocity.y)+p.startSpeed*.5;p.velocity.x*=.45;p.velocity.z*=.45}else if(e.shape==='column'){p.velocity.x*=.35;p.velocity.z*=.35;p.velocity.y=Math.abs(p.velocity.y)*1.8}else if(e.shape==='dome')p.velocity.y=Math.abs(p.velocity.y)}
@@ -22,11 +22,23 @@ export function createParticleEffect(e,texture,shared=null){
  if(systems.length>=profile.layers)return;
  const material=new T.MeshBasicMaterial({map:texture(tex),transparent:true,depthWrite:false,toneMapped:!additive,blending:additive?T.AdditiveBlending:T.NormalBlending});materials.push(material);
  const motion={type:'BrumesMotion',initialize(){},frameUpdate(){},reset(){},update(p,dt){p.color.w*=attenuation;p.size.y*=stretch;
- if(swirl){let a=p.vfxPhase+p.age*(kind==='vortex'?3.4:1.4),r=size*(kind==='vortex'?.25+p.age/p.life*.75:.35+p.vfxRadius*.6);p.position.x=Math.cos(a)*r;p.position.z=Math.sin(a)*r;p.position.y=kind==='fireflies'?(.25+p.vfxSeed*1.3)*size+Math.sin(p.age*2+p.vfxPhase)*.15:p.age/p.life*size*2.4;}
- if(kind==='snow')p.velocity.x=Math.sin(p.age*2+p.vfxPhase)*.16*size;
+ if(swirl){let a=p.vfxPhase+p.age*(kind==='vortex'?3.4:1.4),r=size*(kind==='vortex'?.25+p.age/p.life*.75:.35+p.vfxRadius*.6);p.position.x=Math.cos(a)*r;p.position.z=Math.sin(a)*r;p.position.y=kind==='fireflies'?(.25+p.vfxSeed*1.3)*size+Math.sin(p.age*2+p.vfxPhase)*.15:p.age/p.life*size*2.4;if(kind==='fireflies')p.color.w*=.14+.86*Math.pow(.5+.5*Math.sin(p.age*2.5+p.vfxPhase),2);}
+ if(kind==='snow'){p.velocity.x=Math.sin(p.age*2+p.vfxPhase)*.18*size;p.velocity.z=Math.cos(p.age*1.6+p.vfxPhase)*.11*size;}
+ if(kind==='rain')p.velocity.x=(.08+.07*p.vfxSeed)*size;
+ if(kind==='waterfall'&&style==='fall')p.velocity.y-=dt*size*.8;
+ if(style==='cloud'&&['mist','poison','dust','waterfall'].includes(kind)){
+  p.velocity.x=(.035+.055*p.vfxSeed+.045*Math.sin(p.age*.9+p.vfxPhase))*size;
+  p.velocity.z=.045*Math.cos(p.age*.7+p.vfxPhase)*size;
+ }
+ if(style==='rise'&&['fire','smoke','embers'].includes(kind)){
+  const buoyancy=kind==='fire'?.28:kind==='smoke'?.13:.08;
+  p.velocity.y+=dt*size*buoyancy*(1-Math.min(1,p.age/p.life));
+  p.velocity.x=Math.sin(p.age*(kind==='fire'?5:1.6)+p.vfxPhase)*size*(kind==='fire'?.10:.08);
+  p.velocity.z=Math.cos(p.age*2.3+p.vfxPhase)*size*.07;
+ }
  if(style==='spray')p.velocity.y-=dt*size*1.8;
  if(style==='burst'){p.velocity.multiplyScalar(Math.max(0,1-dt*1.5));if(kind==='blast_ice'||kind==='blast_dust')p.velocity.y-=dt*size*.6}
- if(kind==='smoke')p.velocity.x=Math.sin(p.age+p.vfxPhase)*.12*size;
+ if(kind==='smoke')p.velocity.x+=.035*size;
  },toJSON(){return{type:this.type}},clone(){return this}};
  const system=new ParticleSystem({duration:burst?.2:2,looping:!burst,worldSpace:false,shape:emitter(style),startLife:new IntervalValue(...life),startSpeed:new IntervalValue(velocity[0]*size,velocity[1]*size),startSize:new IntervalValue(width[0]*size,width[1]*size),startRotation:new ConstantValue(0),startColor:new ConstantColor(new T.Vector4(1,1,1,1)),emissionOverTime:new ConstantValue(burst?0:rate*density),emissionBursts:burst?[{time:0,count:new ConstantValue(Math.max(1,Math.round(burst*density))),probability:1}]:[],material,behaviors:[new SizeOverLife(new PiecewiseBezier([[new Bezier(...grow),0]])),new ColorOverLife(new Gradient(colors,[[0,0],[alpha,.13],[alpha*.8,.65],[0,1]])),motion]});systems.push(system);group.add(system.emitter);if(shared)shared.addSystem(system);else batch.addSystem(system);
  }
@@ -61,11 +73,11 @@ export function createParticleEffect(e,texture,shared=null){
  case 'smoke':layer({tex:'cloud',rate:12,life:[2.4,3.8],width:[.5,.85],velocity:[.4,.65],additive:false,alpha:.19,grow:[.2,.7,1.3,1.9]});break;
  case 'mist':case 'poison':layer({style:'cloud',tex:'cloud',rate:10,life:[3,5],width:[.7,1.4],velocity:[.015,.05],additive:false,alpha:kind==='poison'?.16:.10,stretch:.65,grow:[.4,1,1.6,2]});if(kind==='poison')layer({style:'cloud',tex:'soft',rate:5,life:[1,2],width:[.025,.07],velocity:[.1,.3],alpha:.35});break;
  case 'dust':layer({style:'cloud',tex:'cloud',rate:6,life:[2,4],width:[.4,.8],velocity:[.03,.12],additive:false,alpha:.09,grow:[.3,1,1.3,1.5]});layer({style:'cloud',tex:'spark',rate:14,life:[2,4],width:[.012,.025],velocity:[.03,.1],alpha:.35});break;
- case 'rain':layer({style:'fall',tex:'streak',additive:false,rate:48,life:[.5,.7],width:[.035,.055],velocity:[5,6],stretch:9,alpha:.45,grow:[1,1,1,1]});break;
- case 'snow':layer({style:'fall',tex:'soft',additive:false,rate:14,life:[3.5,4.6],width:[.045,.085],velocity:[.7,.85],alpha:.75,grow:[.8,1,1,.5]});break;
- case 'waterfall':layer({style:'fall',tex:'streak',rate:48,life:[.65,.85],width:[.11,.18],velocity:[4.1,5],stretch:7,alpha:.28});layer({style:'cloud',tex:'cloud',rate:12,life:[.8,1.3],width:[.22,.5],velocity:[.04,.15],additive:false,alpha:.2});break;
+ case 'rain':layer({style:'fall',tex:'streak',additive:false,rate:48,life:[.48,.66],width:[.018,.034],velocity:[5,6],stretch:13,alpha:.37,grow:[1,1,1,1]});break;
+ case 'snow':layer({style:'fall',tex:'soft',additive:false,rate:14,life:[3.5,4.6],width:[.025,.075],velocity:[.55,.85],alpha:.68,grow:[.8,1,1,.5]});break;
+ case 'waterfall':layer({style:'fall',tex:'streak',rate:48,life:[.59,.78],width:[.07,.15],velocity:[4.1,5],stretch:11,alpha:.35});layer({style:'cloud',tex:'cloud',rate:12,life:[.8,1.3],width:[.22,.5],velocity:[.04,.15],additive:false,alpha:.2});break;
  case 'embers':case 'sparks':layer({style:kind==='sparks'?'spray':'rise',tex:'spark',rate:kind==='sparks'?34:18,life:kind==='sparks'?[.3,.8]:[.8,1.6],width:[.025,.06],velocity:kind==='sparks'?[1.3,2.6]:[.5,1.1],stretch:kind==='sparks'?2:1,colors:[[white,0],[colored,.25],[new T.Vector3(.7,.07,.005),1]]});break;
- case 'fireflies':layer({style:'orbit',tex:'soft',rate:5,life:[2.5,4],width:[.06,.09],velocity:[0,0],swirl:true,alpha:.9});break;
+ case 'fireflies':layer({style:'orbit',tex:'soft',rate:5,life:[2.5,4],width:[.035,.065],velocity:[0,0],swirl:true,alpha:.85});break;
  case 'magic':case 'heal':layer({style:'cloud',tex:kind==='heal'?'cross':'spark',rate:16,life:[1,2],width:[.06,.13],velocity:[.5,.9],alpha:.8});layer({style:'cloud',tex:'soft',rate:5,life:[1.2,2],width:[.4,.6],velocity:[.3,.5],alpha:.09});break;
  case 'vortex':layer({style:'orbit',tex:'streak',rate:48,life:[1.3,2],width:[.035,.07],velocity:[0,0],swirl:true,stretch:4,alpha:.7});layer({style:'orbit',tex:'cloud',rate:7,life:[1,2],width:[.3,.5],velocity:[0,0],swirl:true,alpha:.08});break;
  case 'beam':layer({style:'pillar',tex:'streak',rate:18,life:[.8,1.3],width:[.12,.25],velocity:[1.5,2.5],stretch:16,alpha:.18});layer({style:'pillar',tex:'spark',rate:12,life:[1,2],width:[.03,.06],velocity:[.7,1.3],alpha:.85});break;

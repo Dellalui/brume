@@ -14,11 +14,11 @@ const names={blast:'Couronne de flammes et de débris',fire:'Jets de flammes inc
 const vertex=`
  varying vec2 vUv;varying vec3 vNormal;varying vec3 vLocal;varying vec3 vEye;
  varying vec3 vCloudRay;varying vec3 vCloudEye;varying vec3 vCloudSeed;
- uniform float elapsed;uniform float mode;uniform float ringPass;
+ uniform float elapsed;uniform float mode;uniform float ringPass;uniform float gasVolume;
  vec3 cloudLocal(mat3 b,vec3 v){vec3 a=cross(b[1],b[2]),c=cross(b[2],b[0]),d=cross(b[0],b[1]);return vec3(dot(a,v),dot(c,v),dot(d,v))/max(1e-12,abs(dot(b[0],a)));}
  void main(){
   vUv=uv;vec3 p=position;vLocal=p;
-  if(ringPass<.5&&(mode<1.5||mode==8.)){
+  if(ringPass<.5&&gasVolume<.5&&(mode<1.5||mode==8.)){
    float wobble=sin(p.x*11.+p.y*9.+elapsed*8.)*cos(p.z*8.-p.y*7.-elapsed*5.);
    p*=1.+wobble*.085;
   }
@@ -28,7 +28,7 @@ const vertex=`
   #endif
   vec4 mv=modelViewMatrix*q;vEye=normalize(-mv.xyz);vNormal=normalize(normalMatrix*n);
   vCloudRay=vec3(0.,0.,-1.);vCloudEye=vec3(1e5);vCloudSeed=vec3(0.);
-  if(ringPass<.5&&mode==5.){
+  if(ringPass<.5&&gasVolume>.5){
    mat3 worldBasis=mat3(modelViewMatrix);
    #ifdef USE_INSTANCING
     worldBasis=worldBasis*mat3(instanceMatrix);vCloudSeed=instanceMatrix[3].xyz*.037;
@@ -42,7 +42,7 @@ const fragment=`
  varying vec2 vUv;varying vec3 vNormal;varying vec3 vLocal;varying vec3 vEye;
  varying vec3 vCloudRay;varying vec3 vCloudEye;varying vec3 vCloudSeed;
  uniform vec3 hotColor;uniform vec3 highlightColor;
- uniform float elapsed;uniform float mode;uniform float ringPass;uniform float fade;uniform float detail;
+ uniform float elapsed;uniform float mode;uniform float ringPass;uniform float fade;uniform float detail;uniform float gasVolume;
  float band(float r,float at,float w){return 1.-smoothstep(w,w*2.,abs(r-at));}
  float rnd(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -53,40 +53,68 @@ const fragment=`
   if(ringPass>.5){
    vec2 p=vUv*2.-1.;float r=length(p),angle=atan(p.y,p.x);
    float rim=band(r,.77,.017)+band(r,.63,.009)*.48;
-   if(mode==4.||mode==6.||mode==7.||mode==10.){
-    float glyph=pow(max(0.,cos(angle*12.+elapsed*1.4)),14.)*smoothstep(.66,.69,r)*(1.-smoothstep(.73,.76,r));
-    rim+=glyph*.8+band(r,.43+.025*sin(angle*6.-elapsed*4.),.01)*.6;
-   }else if(mode==12.){float edge=.83+.016*sin(angle*17.+elapsed*5.);rim=band(r,edge,.035)*.52+band(r,edge-.09,.06)*.15;}
-   else if(mode==11.||mode==9.){rim=band(r,.83,.021)+band(r,.67,.011)*.32;}
-   else rim*=.55+.45*sin(angle*9.+elapsed*8.)*sin(angle*9.+elapsed*8.);
-   c=mode==12.?vec3(.62,.42,.25):mix(hotColor,highlightColor,clamp(rim*.6,0.,.75));a=(rim+exp(-abs(r-.76)*20.)*(mode==12.?.06:.25))*fade;
+   if(mode==12.){
+    // Preserve the dedicated nuclear ground pass exactly.
+    float edge=.83+.016*sin(angle*17.+elapsed*5.);rim=band(r,edge,.035)*.52+band(r,edge-.09,.06)*.15;
+    c=vec3(.62,.42,.25);a=(rim+exp(-abs(r-.76)*20.)*.06)*fade;
+   }else if(mode==10.){
+    // A turbulent, differentially rotating accretion disc, not a rune.
+    float inner=smoothstep(.22,.31,r),outer=1.-smoothstep(.72,.98,r);
+    float shear=noise(vec3(cos(angle)*3.,sin(angle)*3.,r*21.-elapsed*1.7/max(.18,r)));
+    float bands=.35+.65*pow(.5+.5*sin(r*46.+shear*7.),2.);
+    float beaming=.65+.35*cos(angle-.8);
+    c=mix(hotColor*.28,highlightColor,pow(max(0.,1.-r),3.))*beaming;
+    a=inner*outer*bands*(.45+.55*shear)*fade*.8;
+   }else if(mode==4.||mode==6.||mode==7.){
+    float glyph=pow(max(0.,cos(angle*12.+elapsed*1.4)),18.)*smoothstep(.66,.69,r)*(1.-smoothstep(.73,.76,r));
+    float arc=band(r,.77,.007)*(.45+.55*pow(.5+.5*sin(angle*5.+elapsed*2.),3.));
+    rim=arc+band(r,.63,.005)*.3+glyph*.7;
+    c=mix(hotColor,highlightColor,clamp(rim*.6,0.,.75));
+    a=(rim*.65+exp(-abs(r-.76)*26.)*.07)*fade;
+   }else{
+    // A thin uneven density front. No painted white concentric circles.
+    float irregular=noise(vec3(p*5.8,elapsed*.85));
+    float edge=.82+(irregular-.5)*.064;
+    float front=exp(-pow((r-edge)/.037,2.));
+    float wake=exp(-pow((r-edge+.065)/.09,2.))*.32;
+    c=mix(hotColor,highlightColor,.12+.32*irregular);
+    a=(front+wake)*(.18+.58*irregular)*fade*(mode==9.?.20:.48)*(1.-smoothstep(.91,1.,r));
+   }
   }else{
    float facing=abs(dot(normalize(vNormal),normalize(vEye))),rim=pow(1.-facing,2.);
    float h=clamp(vUv.y,0.,1.);vec3 p=vLocal*5.+vec3(elapsed*.6,-elapsed*3.,elapsed*.9);
-   if(mode==5.){
-    // Integrate density across the interior chord, rather than shade the
-    // polygon shell. Two to four bounded samples; no screen-wide raymarch.
+   if(gasVolume>.5){
+    // Bounded density integration through each lobe, not a tinted polygon
+    // shell. Hot turbulent gas cools as the cloud expands. Dust/poison are
+    // non-emissive scattering media; two to four local samples only.
     bool inside=dot(vCloudEye,vCloudEye)<.998;
     if((!gl_FrontFacing&&!inside)||(gl_FrontFacing&&inside))discard;
     vec3 surface=normalize(vLocal),ray=normalize(vCloudRay);
     vec3 start=inside?vCloudEye:surface;
     float depth=inside?length(surface-start):max(0.,-2.*dot(surface,ray));
     float steps=detail>3.5?4.:detail>2.5?3.:2.;
-    float mass=0.,light=0.;
+    float mass=0.,light=0.;vec3 scatter=vec3(0.);
     for(int i=0;i<4;i++){
      if(float(i)>=steps)break;
      vec3 q=start+ray*depth*(float(i)+.5)/steps;
-     vec3 drift=q*3.1+vCloudSeed+vec3(elapsed*.12,-elapsed*.36,elapsed*.09);
+     vec3 drift=q*3.5+vCloudSeed+vec3(elapsed*.24,-elapsed*(mode<1.5?1.8:.37),elapsed*.16);
      float n=noise(drift);
-     if(detail>3.5)n=.67*n+.33*noise(drift*2.35+5.);
-     float edge=clamp((1.-length(q))*2.2,0.,1.);
-     float d=edge*smoothstep(.04,.75,n+.24);
-     mass+=d;light+=d*(.26+.54*n+.20*q.y);
+     if(detail>2.5)n=.70*n+.30*noise(drift*2.45+5.);
+     float edge=clamp((1.-length(q))*2.5,0.,1.);
+     float d=edge*smoothstep(.16,.76,n+.16);
+     float lighting=clamp(.24+.54*n+.23*q.y,0.,1.);
+     vec3 shade=hotColor*(.23+.62*lighting);
+     if(mode<1.5){
+      float hot=smoothstep(.23,.82,n+.25*(1.-q.y)-elapsed*(mode==0.?.48:.29));
+      vec3 cold=mix(vec3(.035,.023,.018),hotColor*.22,.28);
+      shade=mix(cold,hotColor,hot);
+      shade=mix(shade,highlightColor,pow(hot,4.)*.83);
+     }
+     scatter+=d*shade;mass+=d;light+=d*lighting;
     }
     float optical=mass/steps*depth;
-    float shade=light/max(.001,mass);
-     c=mix(hotColor*.19,hotColor*.83,clamp(shade+.12,0.,1.));
-     a=(1.-exp(-optical*3.8))*fade;
+    c=scatter/max(.001,mass);
+    a=(1.-exp(-optical*(mode<1.5?3.0:3.4)))*fade*.88;
    }else if(mode==11.||mode==9.){
     float fringe=pow(1.-facing,3.),wave=pow(max(0.,sin(h*15.-elapsed*10.)),6.);
     c=mix(hotColor,highlightColor,fringe*.7);a=fade*(.04+fringe*.50+wave*.15)*smoothstep(0.,.12,h);
@@ -96,15 +124,19 @@ const fragment=`
     if(mode<1.5){float heat=smoothstep(.22,.85,n+.23*(1.-h));c=mix(hotColor*.24,hotColor,heat);c=mix(c,highlightColor,pow(heat,3.)*.8);a=soft*(.42+.5*heat)*fade;}
     else{c=hotColor*(.5+.45*n);a=soft*(.3+.55*n)*fade;}
    }else if(mode==2.){
-    float facet=.42+.58*abs(dot(normalize(vNormal),normalize(vec3(.4,.8,.5))));
-    c=mix(hotColor*facet,highlightColor,rim*.7+.20*pow(abs(sin(h*18.)),12.));a=(.6+.35*rim)*fade;
+    float facet=.30+.70*abs(dot(normalize(vNormal),normalize(vec3(.4,.8,.5))));
+    float frost=noise(vLocal*10.+vec3(elapsed*.2));
+    float glint=pow(abs(dot(normalize(vNormal),normalize(vEye+vec3(.18,.48,.1)))),20.);
+    c=mix(hotColor*facet*(.55+.45*frost),highlightColor,clamp(rim*.38+glint*.65,0.,1.));
+    a=(.50+.32*rim+.18*glint)*fade;
    }else if(mode==6.||mode==3.){
-    float flow=pow(max(0.,sin(vUv.x*37.+h*13.-elapsed*13.)),8.);
-    float taper=smoothstep(0.,.1,h)*(1.-smoothstep(.65,1.,h));
-    c=mix(hotColor,highlightColor,clamp(.24+flow*.7,0.,1.));a=(.22+.60*rim+flow*.45)*taper*fade;
+    float flow=pow(max(0.,sin(vUv.x*29.+h*11.-elapsed*6.+noise(p)*3.)),5.);
+    float taper=smoothstep(0.,.045,h)*(1.-smoothstep(.42,1.,h));
+    c=mix(hotColor,highlightColor,.35+flow*.48);
+    a=(.045+.15*facing+flow*.45)*taper*fade;
    }else{
-    float streak=pow(max(0.,cos(vUv.x*25.+h*18.-elapsed*9.)),7.);
-    c=mix(hotColor,highlightColor,rim*.45+streak*.45);a=(.25+.5*rim+streak*.35)*fade;
+    float streak=pow(max(0.,cos(vUv.x*31.+h*21.-elapsed*(mode==7.?-8.:6.)+noise(p)*4.)),10.);
+    c=mix(hotColor,highlightColor,clamp(rim*.35+streak*.60,0.,1.));a=(.035+.22*rim+streak*.55)*fade;
    }
   }
   gl_FragColor=vec4(c,clamp(a,0.,1.));
@@ -136,9 +168,11 @@ export function createSpellBodies(){
  function create(kind,quality,shape='sphere',color='#ffb05b',continuous=false){
   kind=Object.hasOwn(modes,kind)?kind:'blast';const mode=modes[kind],profile=vfxProfile(quality),group=new T.Group();
   group.name='Corps 3D procédural';group.userData.spellSignature=kind;
-  const count=kind==='toxic'?[6,10,14,18,24][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1],isGas=['blast','fire','dust','toxic'].includes(kind),isRay=kind==='holy';
-  const type=kind==='toxic'?'cloud':kind==='ice'?'crystal':['distortion','shockwave'].includes(kind)?'dome':isRay?'shaft':isGas?(shape==='cube'?'cube':shape==='dome'?'dome':'sphere'):'blade';
-  function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass?T.NormalBlending:T.AdditiveBlending});}
+  const isGas=['blast','fire','dust','toxic'].includes(kind),isRay=kind==='holy';
+  const count=kind==='toxic'?[6,10,14,18,24][profile.layers-1]:isGas?[2,3,5,7,9][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1];
+  const type=kind==='toxic'||isGas&&shape!=='cube'?'cloud':kind==='ice'?'crystal':['distortion','shockwave'].includes(kind)?'dome':isRay?'shaft':isGas?'cube':'blade';
+  const gasVolume=type==='cloud'?1:0;
+  function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},gasVolume:{value:gasVolume},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass||ringPass&&['blast','fire','dust'].includes(kind)?T.NormalBlending:T.AdditiveBlending});}
   const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
   if(kind==='nuclear'){
    const cloud=createNuclearCloud(geo('screen','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
@@ -147,16 +181,16 @@ export function createSpellBodies(){
   const main=new T.InstancedMesh(geo(type,quality),material(0),count);
   main.name='Noyau turbulent 3D';main.userData.signature=names[kind];main.frustumCulled=false;main.instanceMatrix.setUsage(T.DynamicDrawUsage);main.castShadow=false;main.receiveShadow=false;
 
-  const second=profile.layers>=3&&['holy','arcane','void','blackhole','shockwave','distortion'].includes(kind)?new T.Mesh(geo('ring',quality),material(1)):null;
+  const second=profile.layers>=3&&['holy','arcane','void'].includes(kind)?new T.Mesh(geo('ring',quality),material(1)):null;
   if(second){second.name='Anneau secondaire animé';second.frustumCulled=false;group.add(second);}
   group.add(main,ground);
   // A black hole remains recognisable even without the costly optical pass.
-  const hole=kind==='blackhole'||kind==='void'?new T.Mesh(geo('sphere',quality),new T.MeshBasicMaterial({color:'#0b0615',transparent:true,depthWrite:false})):null;
+  const hole=kind==='blackhole'||kind==='void'?new T.Mesh(geo('sphere',quality),new T.MeshBasicMaterial({color:kind==='blackhole'?'#010104':'#0b0615',transparent:kind!=='blackhole',depthWrite:kind==='blackhole'})):null;
   if(hole){hole.name='Cœur du néant';group.add(hole);}
   const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35}[kind];
   function update(age,radius,close=false){
    const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(.32+.68*intro)*(1-smooth(.62,1,t));
-   group.visible=true;main.visible=fade>.004;main.material.uniforms.fade.value=fade;main.material.uniforms.elapsed.value=age;main.material.uniforms.detail.value=close?Math.min(2,profile.layers):profile.layers;
+   group.visible=true;main.visible=fade>.004&&!['storm','distortion','shockwave','blackhole'].includes(kind);main.material.uniforms.fade.value=main.visible?fade:0;main.material.uniforms.elapsed.value=age;main.material.uniforms.detail.value=close?Math.min(2,profile.layers):profile.layers;
    // Position and shape are deterministic functions of the recipe age.
    // No loss of pillars/crystals/glyphs on late reception or a slow frame.
    for(let i=0;i<count;i++){
@@ -194,11 +228,11 @@ export function createSpellBodies(){
     dummy.position.set(x*radius,y*radius,z*radius);dummy.rotation.set(rx,ry,rz);dummy.scale.set(Math.max(.001,sx*radius),Math.max(.001,sy*radius),Math.max(.001,sz*radius));dummy.updateMatrix();main.setMatrixAt(i,dummy.matrix);
    }
    main.count=count;main.instanceMatrix.clearUpdateRanges();main.instanceMatrix.addUpdateRange(0,count*16);main.instanceMatrix.needsUpdate=true;
-   const sacred=['holy','arcane','void','blackhole'].includes(kind),ringFade=['dust','toxic'].includes(kind)?0:continuous?fade*.65:sacred?fade*(.6+.4*intro):smooth(0,.04,age)*(1-smooth(.38,kind==='shockwave'?1.35:.95,age));
-   const width=radius*(kind==='void'?1.4-1.1*expand:.2+(kind==='shockwave'?2.3:1.45)*expand);
-   ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;
+   const sacred=['holy','arcane','void'].includes(kind),ringFade=['dust','toxic','storm','fire'].includes(kind)?0:kind==='blackhole'?fade:continuous?fade*.65:sacred?fade*(.6+.4*intro):(.45+.55*smooth(0,.04,age))*(1-smooth(.21,kind==='shockwave'?1.35:.8,age));
+   const width=radius*(kind==='blackhole'?1.22:kind==='void'?1.4-1.1*expand:.18+(kind==='shockwave'?2.5:1.35)*expand);
+   ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.position.y=kind==='blackhole'?radius*.64:.045;ground.rotation.y=age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;
    if(second){second.visible=fade>.01;second.scale.set(width*.72,1,width*.72);second.rotation.set(kind==='arcane'?Math.PI/2:0,-age*.8,kind==='blackhole'?.24:0);second.position.y=radius*(kind==='blackhole'?.65:kind==='arcane'?.65:.12);second.material.uniforms.fade.value=fade*.6;second.material.uniforms.elapsed.value=age;}
-   if(hole){hole.visible=fade>.01;hole.material.opacity=fade;hole.position.y=radius*.64;hole.scale.setScalar(radius*(kind==='blackhole'?.35:.30*(1-.65*expand)));}
+   if(hole){hole.visible=fade>.01;hole.material.opacity=kind==='blackhole'?1:fade;hole.position.y=radius*.64;hole.scale.setScalar(radius*(kind==='blackhole'?.31*(.5+.5*intro)*(1-smooth(.85,1,t)):.30*(1-.65*expand)));}
   }
   return {group,update,dispose(){main.dispose();main.material.dispose();ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
  }

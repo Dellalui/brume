@@ -18,9 +18,11 @@ export function createEnergy(a,body,texture,quality='balanced',shared=null){
  vec4 mv=modelViewMatrix*vec4(p,1.);vView=normalize(-mv.xyz);vNormal=normalize(normalMatrix*vec3(normal.x,.22,normal.z));gl_Position=projectionMatrix*mv;}`,
  fragmentShader:`uniform float time;uniform vec3 tint;uniform float alpha;varying vec2 vUv;varying vec3 vNormal;varying vec3 vView;
  void main(){float h=vUv.y;float edge=pow(1.-abs(dot(normalize(vNormal),normalize(vView))),2.2);
- float flow=sin(vUv.x*100.+sin(h*10.-time*5.)*2.-h*19.+time*3.);float filaments=pow(max(flow,0.),9.);
- float fade=smoothstep(0.,.09,h)*(1.-smoothstep(.68,1.,h));float opacity=(.035+edge*.45+filaments*.17)*fade*alpha;
- gl_FragColor=vec4(mix(tint,vec3(1.),filaments*.32),opacity);}`
+ float flow=sin(vUv.x*100.+sin(h*10.-time*5.)*2.-h*19.+time*3.);
+ float detail=sin(vUv.x*173.-h*28.+sin(h*16.-time*7.)*2.+time*4.);
+ float filaments=pow(max(flow,0.),12.)*(.45+.55*pow(max(detail,0.),3.));
+ float fade=smoothstep(0.,.055,h)*(1.-smoothstep(.48,1.,h));float opacity=(.014+edge*.19+filaments*.42)*fade*alpha;
+ gl_FragColor=vec4(mix(tint,vec3(1.),filaments*.58),opacity);}`
  }));shell.name='Enveloppe verticale';shell.frustumCulled=false;group.add(shell);
  const batch=shared?.batch||new BatchedRenderer();if(!shared)batch.name='Quarks énergie';
  // Quarks writes world positions into its instance buffer. Do not apply the owner transform twice.

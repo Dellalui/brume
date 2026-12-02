@@ -30,7 +30,7 @@ for(const kind of EFFECT_TYPES.map(t=>t.id)){
  for(const quality of ['minimal','low','balanced','high','ultra']){
   const spell=pack.create(kind,quality,'sphere','#ffbb77');
   spell.update(.38,2);const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
-  assert(core.visible&&core.material.uniforms.fade.value>0);assert.equal(ring.visible,!['toxic','dust'].includes(kind));
+  const solidBody=!['storm','distortion','shockwave','blackhole'].includes(kind);assert.equal(core.visible,solidBody);assert.equal(core.material.uniforms.fade.value>0,solidBody);assert.equal(ring.visible,!['toxic','dust','storm','fire'].includes(kind));
   if(kind==='nuclear'){
    assert(!core.isInstancedMesh,'continuous nuclear volume replaces the spherical instances');
    const u=core.material.uniforms,storage=core.geometry,center=u.boundsCenter.value,size=u.boundsSize.value;
