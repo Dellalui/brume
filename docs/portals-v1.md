@@ -74,3 +74,8 @@ La visée de construction et l’inspecteur utilisent le rayon transformé par l
 ### Effets dans les deux cartes
 
 La simulation des projectiles n’avance qu’une fois par image ; les événements visuels sont distribués par carte, y compris les débris des impacts distants. La capture utilise un ensemble de particules et de lentilles indépendant de la caméra principale. Les effets optiques lisent les dimensions réelles et la couleur linéaire de la cible de rendu ; la lentille gravitationnelle conserve un budget de deux effets optiques visibles et reste disponible en qualité minimale. Les effets audio, les dégâts et le tremblement ne sont pas déclenchés une seconde fois. Les effets optiques restent à valider sur WebGL2 matériel avec portails inclinés, effets simultanés et changement de carte.
+
+
+### Stabilité de l’ouverture et du terrain distant
+
+La projection de l’ouverture utilise la matrice modèle-vue relative à la caméra, et son polygone est découpé au voisinage du plan proche avec un tampon GPU fixe. Le shader de bulle ne révèle pas le monde source si la capture est indisponible. Une capture distante n’est publiée qu’une fois la géométrie prête ; une marge de terrain de 16 cases autour de la sortie évite une capture locale au bord de la résidence. L’horizon secondaire reste borné à 64–128 cases et sa taille ne varie plus avec les paliers de qualité des captures. Les tests de précision à 500 000 unités et les tests de refus d’une scène incomplète couvrent ces changements. Les captures utilisateur doivent encore être reproduites en WebGL2 réel.

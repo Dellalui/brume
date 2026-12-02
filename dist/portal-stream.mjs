@@ -54,8 +54,8 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // second map or a far-away transformed eye outside its playable bounds.
   const far=Math.max(16,Math.min(map.renderSettings?.far??80,32));
   const region=spare.portalRegion(map,exit,far);
-  const desiredHorizon=opts.localVideo?.horizon==='off'?0:Math.min(128,Math.max(0,(Number(opts.localVideo?.horizon)||32)*16));
-  const horizon=Math.max(map.width,map.height)<=64?0:Math.min(desiredHorizon,['minimal','low'].includes(quality)?64:128);
+  const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
+  const horizon=Math.max(map.width,map.height)<=64?0:desiredHorizon;
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.environment,map.lighting,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?s:null;

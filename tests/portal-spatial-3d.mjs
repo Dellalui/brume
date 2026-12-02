@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {configureNewPortal,portalFrame,portalBasis,portalTransformDirection,flyPortalCrossing,normalizePortalConfig} from '../dist/portals.mjs';
-import {createPortalModel,portalViewMatrix,portalFragment} from '../dist/portal-visuals.mjs';
+import {createPortalModel,portalViewMatrix,portalFragment,clipAperturePolygon,updatePortalAperture,portalVertex} from '../dist/portal-visuals.mjs';
 import {perspectiveCamera} from '../dist/navigation.mjs';
 import {rotationRing,ringAngle,rotationDelta} from '../dist/portal-gizmo.mjs';
 
@@ -37,6 +37,19 @@ assert.equal(surface.rotation.x,pa.portalConfig.pitch);
 assert.deepEqual(model.children,[surface],'no decorative rim');
 assert(portalFragment.includes('refraction'),'preserve bubble shader');
 const c=new T.PerspectiveCamera(75,4/3,.05,180);
+model.position.set(500000,0,500000);surface.rotation.x=0;model.updateMatrixWorld(true);
+const g=surface.geometry,original=g.attributes.position;
+const project=()=>clipAperturePolygon(g.parameters.width,g.parameters.height,new T.Matrix4().multiplyMatrices(c.matrixWorldInverse,surface.matrixWorld).premultiply(c.projectionMatrix).elements);
+for(const distance of [.005,.015,.04,.08])for(const yaw of [0,.45,1.0,1.5]){
+ c.position.set(500000,pa.height/2,500000+distance);c.lookAt(c.position.clone().add(new T.Vector3(Math.sin(yaw),0,-Math.cos(yaw))));c.updateMatrixWorld(true);
+ const p=project();assert(p.rect&&p.poly.length>=3);assert(p.poly.every(v=>v.cw>=.00001-1e-8&&Math.abs(v.cx)<=v.cw+1e-8&&Math.abs(v.cy)<=v.cw+1e-8));
+ if(yaw===0&&distance<.04)assert(p.rect.w>.999&&p.rect.h>.999);
+ assert.equal(updatePortalAperture(surface,p),p.near);assert.equal(surface.material.uniforms.nearClip.value,Number(p.near));
+ assert(g.drawRange.count<=48&&g.drawRange.count%3===0);assert.equal(g.attributes.position,original);
+}
+c.position.set(500000,pa.height/2,500005);c.lookAt(500000,pa.height/2,500000);c.updateMatrixWorld(true);
+assert(!updatePortalAperture(surface,project()));assert.equal(g.drawRange.count,6);assert(surface.frustumCulled);
+assert(portalVertex.includes('vCaptureClip=gl_Position;'));assert(!portalVertex.includes('gl_FragDepth')&&!portalFragment.includes('gl_FragDepth'));
 c.position.set(6,7,10);c.lookAt(0,1.5,0);c.updateMatrixWorld(true);
 const ring=rotationRing(c,new T.Vector3(0,1.5,0),2,800,600,.5,'pitch'),point=ring.points[24],hit=ringAngle(ring,point.x,point.y,Math.PI/2);
 assert(hit&&Math.abs(rotationDelta(hit.angle,Math.PI/2))<.001);
