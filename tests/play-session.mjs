@@ -10,17 +10,20 @@ import {createBrumeServer} from '../server/index.mjs';
 import {createPlayAPI} from '../dist/play-api.mjs';
 import {inviteURL,measureDistance,normalizeIntent,publicGeometry,publicActor,canControlHero,PLAY_VERSION} from '../dist/play-protocol.mjs';
 import {perspectiveCamera} from '../dist/navigation.mjs';
+import {configureNewPortal} from '../dist/portals.mjs';
 const dir=mkdtempSync(join(tmpdir(),'brume-play-')),key='brume-test-private-host-key-123456',world={version:4,active:'test',maps:[W.newMap('test','Session',32,24)],round:1,turn:0,log:[]},map=world.maps[0];
 W.prepareBlocks(map);const a=W.newObject('hero',4,4,'a'),b=W.newObject('hero',6,4,'b'),secret=W.newObject('enemy',8,4,'secret'),hidden=W.newObject('npc',9,4,'hidden');a.name='Alice';b.name='Bob';a.showHealth=true;a.hp=16;a.max=20;a.bars=[{name:'Mana',value:3,max:9,color:'#446688'},{name:'Secret',value:10,max:10,visible:false}];a.notes='private';a.sheetId='private-sheet';secret.secret=true;hidden.visible=false;map.objects=[a,b,secret,hidden];map.notes='secret map';map.groups.push({id:'secret-group',name:'Private',visible:false});W.setBlock(map,11,11,0,'oak');map.blockGroups={'11,11,0':'secret-group'};
+const portal=configureNewPortal(W.newObject('portal',4,7,'permission-window')),destination=W.newMap('portal-destination','Destination privée',256,256);W.prepareBlocks(destination);world.maps.push(destination);portal.target=destination.id;portal.spawnX=16;portal.spawnY=16;portal.spawnZ=0;map.objects.push(portal);
+const remoteLight=W.newObject('light',18,18,'remote-light'),remoteSecret=W.newObject('npc',19,19,'remote-secret'),remoteFar=W.newObject('light',200,200,'remote-far');remoteLight.imageId='portal-image';remoteSecret.secret=true;destination.objects.push(remoteLight,remoteSecret,remoteFar);
 let server;const host='1'.repeat(32);
 async function start(){server=createBrumeServer({directory:dir,token:key});await new Promise(r=>server.listen(0,'127.0.0.1',r));return 'http://127.0.0.1:'+server.address().port;}
 async function stop(){if(server){await new Promise(r=>server.close(r));server=null;}}
 try{
  let baseURL=await start(),login=createProjectAPI({baseURL}),owner=await login.login('alice','demo',key),bob=await login.login('bob','demo',key);
- const bundle=await buildCampaignBundle(world,id=>id==='private-sheet'?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRaoAAAAASUVORK5CYII=':null);
+ const bundle=await buildCampaignBundle(world,id=>['private-sheet','portal-image'].includes(id)?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRaoAAAAASUVORK5CYII=':null);
  const project=await createProjectAPI({baseURL,token:owner.token}).create('Test réseau',bundle);
  const mj=createPlayAPI({baseURL,token:owner.token,projectId:project.id}),manage=(action,body={})=>mj(action,{...body,host});
- const sync=(full=false,walkAcks=[])=>manage('sync',{version:PLAY_VERSION,walkAcks,mapId:map.id,...(full?{map}:{}),actors:map.objects.filter(W.character),combat:map.combat||null,current:map.combat?.active?'a':null,round:1});
+ const sync=(full=false,walkAcks=[],extras={})=>manage('sync',{...extras,version:PLAY_VERSION,walkAcks,mapId:map.id,...(full?{map}:{}),actors:map.objects.filter(W.character),combat:map.combat||null,current:map.combat?.active?'a':null,round:1});
  assert((await sync(true)).needMap===false);
  await assert.rejects(createPlayAPI({baseURL,token:bob.token,projectId:project.id})('invite',{host,name:'Wrong'}),/inaccessible|propriétaire/);
  const invite=await manage('invite',{name:'Invité A'}),second=await manage('invite',{name:'Invité B'});
@@ -32,6 +35,18 @@ try{
  let s=await guest('state');assert.equal(s.status,'ready');assert.equal(s.actorId,'a');assert(s.actors.some(o=>o.id==='b'));assert(!s.actors.some(o=>['secret','hidden'].includes(o.id)));assert(!s.map.blocks['11,11']);assert.equal(s.map.notes,'');assert(!JSON.stringify(s).includes('private-sheet'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars.map(b=>b.name),['Mana']);
  assert.equal((await guest('state',{knownMap:s.mapVersion})).map,undefined);
  await assert.rejects(guest('image/private-sheet',{},'GET'),/inaccessible/);
+ assert.deepEqual(s.portalViews,[]);
+ portal.portalConfig.viewAccess='selected';portal.portalConfig.viewActors=[a.id];
+ await sync(true,[],{portalMaps:[destination]});
+ const authorized=await guest('state'),denied=await guest2('state',{knownPortalViews:{[portal.id]:'forged'}});
+ assert.equal(authorized.portalViews.length,1);assert.deepEqual(denied.portalViews,[]);
+ const view=authorized.portalViews[0];assert.equal(view.id,portal.id);assert(view.map.objects.some(o=>o.id===remoteLight.id));assert(!view.map.objects.some(o=>o.id===remoteFar.id));assert(!JSON.stringify(view).includes(remoteSecret.id));assert(!JSON.stringify(view).includes(destination.name));
+ assert(!Object.hasOwn(authorized.map.objects.find(o=>o.id===portal.id).portalConfig,'viewActors'));
+ assert((await guest('image/portal-image',{},'GET')).data);await assert.rejects(guest2('image/portal-image',{},'GET'),/inaccessible/);
+ const cached=await guest('state',{knownMap:authorized.mapVersion,knownPortalViews:{[portal.id]:view.version}});assert.equal(cached.portalViews[0].map,undefined);
+ portal.portalConfig.viewAccess='mj';await sync(true,[],{portalMaps:[]});
+ await assert.rejects(guest('image/portal-image',{},'GET'),/inaccessible/);
+ assert.deepEqual((await guest('state',{knownMap:authorized.mapVersion,knownPortalViews:{[portal.id]:view.version}})).portalViews,[]);
  await manage('settings',{settings:{health:false,bars:false,names:true}});s=await guest('state');assert(!Object.hasOwn(s.actors.find(o=>o.id==='a'),'hp'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars,[]);
  const stream=s.walk.stream,frames=[{seq:1,angle:0,forward:1,side:0},{seq:2,angle:0,forward:1,side:0}];
  assert.equal(normalizeIntent({kind:'walk',stream,frames:Array.from({length:13},(_,i)=>({seq:i+1,angle:0,forward:1,side:0}))}),null);

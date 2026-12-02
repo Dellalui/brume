@@ -1,10 +1,10 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
-import {normalizePortalConfig,resolvePortalDestination} from './portals.mjs';
+import {publicPortalConfig,resolvePortalDestination} from './portals.mjs';
 import {bodyCondition} from './body-condition.mjs';
 import {walletValues} from './character-ledger.mjs';
 // Network requests target the fixed 60 Hz simulation cadence. The host can wake immediately on new input.
-export const PLAY_VERSION=7,PLAY_POLL_MS=16,PLAY_HOST_POLL_MS=10,PLAY_WALK_SEND_MS=17,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_FLIGHT_LINGER_MS=300,PLAY_FLIGHT_TERMINAL_MS=2000,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
+export const PLAY_VERSION=8,PLAY_POLL_MS=16,PLAY_HOST_POLL_MS=10,PLAY_WALK_SEND_MS=17,PLAY_IDLE_POLL_MS=250,PLAY_INTERPOLATION_MAX_MS=40,PLAY_FLIGHT_LINGER_MS=300,PLAY_FLIGHT_TERMINAL_MS=2000,PLAY_WALK_REQUESTS_PER_SECOND=60,PLAY_HOST_TTL=10000,PLAY_WALK_TTL=1500,PLAY_PING_MS=3500;
 export const WALK_HZ=60,WALK_DT=1/WALK_HZ,WALK_PACKET=12,WALK_WINDOW=90;
 export const validWalkStream=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);
 export const playDefaults=Object.freeze({health:true,bars:true,names:true});
@@ -26,22 +26,34 @@ export function publicActor(o,settings,own=false){
  if(!settings.names&&!own)out.name=W.TYPES[o.type]||'Personnage';
  return out;
 }
-export function publicGeometry(map){
+export function publicGeometry(map,{region=null,portalLinks=true}={}){
  const out=copyKeys(map,'id name width height worldType chunks terrainGenerator floor terrain ground fog lighting environment renderSettings blockLighting blockRevision buildRevision forestRevision forestBuildRevision naturalForest levelHeight hideRoofs');
+ // A portal snapshot is bounded in world coordinates. Ordinary active
+ // map publication keeps its existing contract for movement/prediction.
+ if(region){
+  const cellKey=k=>{const [x,y]=k.split(',').map(Number);return region.cell(x,y);};
+  for(const key of ['floor','terrain','ground'])if(out[key])out[key]=Object.fromEntries(Object.entries(out[key]).filter(([k])=>cellKey(k)));
+  if(out.naturalForest)out.naturalForest=Object.fromEntries(Object.entries(out.naturalForest).filter(([k])=>{const [x,y]=k.split(',').map(Number);return region.cell(x*16+8,y*16+8);}));
+  out.chunks=(map.chunks||[]).filter(k=>{const [x,y]=k.split(',').map(Number);return region.cell(x*16+8,y*16+8);});
+  out.fog=(map.fog||[]).filter(cellKey);
+ }
  const groups=(map.groups||[]).filter(g=>g.visible!==false),allowed=new Set(groups.map(g=>g.id)),hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
  out.groups=groups.map(g=>copyKeys(g,'id name color visible'));
- out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)).map(o=>{
+ out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)&&(!region||region.object(o))).map(o=>{
    const pub=copyKeys(o,publicObjectKeys);
    if(o.type==='portal'&&o.portalConfig){
-    pub.portalConfig=normalizePortalConfig(o.portalConfig);
-    if(o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
+    pub.portalConfig=publicPortalConfig(o.portalConfig);
+    if(portalLinks&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
    }
    return pub;
   });
  out.blocks={};out.blockGroups={};out.blockHeights={};
- for(const [column,values]of Object.entries(map.blocks||{}))for(const [z,kind]of Object.entries(values)){
+ for(const [column,values]of Object.entries(map.blocks||{})){
+  if(region){const [x,y]=column.split(',').map(Number);if(!region.cell(x,y))continue;}
+  for(const [z,kind]of Object.entries(values)){
   const id=column+','+z,g=map.blockGroups?.[id];if(hidden.has(g))continue;
   (out.blocks[column]??={})[z]=kind;if(map.blockHeights?.[id]!==undefined)out.blockHeights[id]=map.blockHeights[id];if(allowed.has(g))out.blockGroups[id]=g;
+  }
  }
  out.camera={mode:'first',angle:0,tilt:0,zoom:1,panX:0,panY:0,distance:5};out.notes='';out.extensions=[];out.effects=[];out.fog??=[];out.floor??={};out.editLevel=0;
  return out;
@@ -54,10 +66,10 @@ export function actorVisible(map,observer,target,walls){
  const z0=W.elevation(observer,map)+W.eyeHeight(observer),z1=W.elevation(target,map)+Math.min(W.eyeHeight(target),1.4);
  return W.terrainLineClear(map,a,b,z0,z1)&&!W.sightHit(map,a,b,walls,observer.id,z0,z1);
 }
-export function allowedPoint(map,actor,p,range=64){
+export function allowedPoint(map,actor,p,range=64,walls=null){
  if(!validPoint(p)||!W.activeCell(map,p.x,p.y)||map.fog?.includes(W.cellKey(p.x,p.y)))return false;
  const c=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor);
- return Math.hypot(p.x-c.x,p.y-c.y,p.z-z)<=range&&W.terrainLineClear(map,c,p,z,p.z+.05)&&!W.sightHit(map,c,p,W.obstacles(map,'blocksSight',W.levelOf(actor)),actor.id,z,p.z+.05);
+ return Math.hypot(p.x-c.x,p.y-c.y,p.z-z)<=range&&W.terrainLineClear(map,c,p,z,p.z+.05)&&!W.sightHit(map,c,p,walls||W.obstacles(map,'blocksSight',W.levelOf(actor)),actor.id,z,p.z+.05);
 }
 export function normalizeIntent(input){
  if(!input||typeof input!=='object')return null;

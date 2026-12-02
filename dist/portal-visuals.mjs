@@ -172,7 +172,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
-  const candidates=[],preloads=[],all=[];const universe={maps:opts.portalWorldMaps||[map]};
+  const candidates=[],preloads=[],all=[];const universe={maps:opts.portalWorldMaps||[map]},player=opts.mode!=='mj';
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
   const resident=(x,z)=>portalRegionCoversExit(region,map,x,z);
   for(const {root}of cache.values()){
@@ -182,17 +182,19 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());
-   const approach=c.enabled&&c.automatic&&opts.mode==='mj'&&camera.isPerspectiveCamera&&o.target?portalApproach(eye,o.w||1,o.height||1,c.shape):0;
+   const grant=player?opts.portalViews?.get(o.id):null;
+   const approach=c.enabled&&c.automatic&&(!player&&o.target||grant)&&camera.isPerspectiveCamera?portalApproach(eye,o.w||1,o.height||1,c.shape):0;
    u.proximity.value=approach;
    const projection=camera.isPerspectiveCamera?apertureProjection(surface,camera):null,rect=projection?.rect||null,visible=!!rect||frustum.intersectsObject(surface);
    updatePortalAperture(surface,projection);
    if(visible){visibleCount++;if(c.enabled&&c.animation>0)active=true;}
    // The live geometry on the far side can come from the current region
    // or one bounded secondary scene, including another campaign map.
-   // Guests never get this MJ-only visibility/streaming path.
-   if(!c.enabled||opts.mode!=='mj'||!camera.isPerspectiveCamera||!gpu.isWebGLRenderer||!o.target)continue;
-   const dest=resolvePortalDestination(universe,map,o,W);if(!dest)continue;
-   const dst=portalDestinationFrame(dest,o,W),remote=dest.target!==map||!resident(dst.x,dst.z);
+   // A controlled character only receives an explicitly authorized,
+   // filtered destination snapshot, never the original MJ map.
+   if(!c.enabled||!camera.isPerspectiveCamera||!gpu.isWebGLRenderer||player&&!grant||!player&&!o.target)continue;
+   const dest=player?{target:grant.map}:resolvePortalDestination(universe,map,o,W);if(!dest)continue;
+   const dst=player?grant.frame:portalDestinationFrame(dest,o,W),remote=player||dest.target!==map||!resident(dst.x,dst.z);
    surface.getWorldPosition(center);const dist=Math.max(.001,center.distanceTo(camera.position));
    if(dist>camera.far+Math.hypot(o.w||1,o.height||1))continue;
    const area=rect?rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y):0;
@@ -200,7 +202,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(rect&&c.liveView)interactionWindows.set(o.id,{map:dest.target,remote,ready:false});
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
-   if(remote&&prepareDestination&&c.automatic&&dist<24)preloads.push(candidate);
+   if(!player&&remote&&prepareDestination&&c.automatic&&dist<24)preloads.push(candidate);
    if(!rect||!c.liveView||area<16||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
    closest=Math.min(closest,dist);candidates.push(candidate);
   }
@@ -228,8 +230,8 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    virtual.copy(camera,false);virtual.matrixAutoUpdate=true;portalViewMatrix(c.surface.matrixWorld,target,camera.matrixWorld,matrix);
    matrix.decompose(virtual.position,virtual.quaternion,virtual.scale);virtual.scale.setScalar(1);
    virtual.updateMatrixWorld(true);virtual.projectionMatrix.copy(camera.projectionMatrix);
-   const far=W.hasTallTerrain?.(c.dest.target)?Math.max(camera.far,180+Math.abs(virtual.position.y)+128):camera.far;
-   if(far>camera.far){const n=camera.near,e=virtual.projectionMatrix.elements;e[10]=-(far+n)/(far-n);e[14]=-2*far*n/(far-n);virtual.far=far;}
+   const far=player?Math.min(camera.far,64):W.hasTallTerrain?.(c.dest.target)?Math.max(camera.far,180+Math.abs(virtual.position.y)+128):camera.far;
+   if(far!==camera.far){const n=camera.near,e=virtual.projectionMatrix.elements;e[10]=-(far+n)/(far-n);e[14]=-2*far*n/(far-n);virtual.far=far;}
    virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert();
    return target;
   }

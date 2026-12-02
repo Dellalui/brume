@@ -52,13 +52,25 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const intensity=field('Intensité lumineuse',number('portalIntensity',config.intensity,.1,2,.1));
  const animation=field('Vitesse d’animation',number('portalAnimation',config.animation,0,3,.1));
  const liveView=checkbox('portalLiveView','Vue réelle à travers, si disponible',config.liveView);
+ const access=field('Qui peut voir à travers ?',select('portalViewAccess',[['mj','MJ uniquement (caméra libre)'],['all','Tous les personnages'],['selected','Personnages autorisés']],config.viewAccess));
+ const permissions=node('div'),actorInputs=new Map(),authorized=new Set(config.viewActors);
+ const permissionsHelp=node('p','Autorisation liée au personnage, y compris si le MJ le contrôle. La traversée reste indépendante. Le brouillard et les groupes masqués restent appliqués.');permissionsHelp.className='micro';root.append(permissionsHelp,permissions);
+ const actors=world.maps.flatMap(m=>(m.objects||[]).filter(W.character).map(a=>({a,m})));
+ for(const {a,m} of actors){
+  if(actorInputs.has(a.id))continue;
+  const input=node('input');input.type='checkbox';input.checked=authorized.has(a.id);input.disabled=locked;actorInputs.set(a.id,input);
+  const label=node('label');label.className='check';label.append(input,doc.createTextNode(a.name+' · '+m.name));permissions.append(label);
+ }
+ if(!actorInputs.size)permissions.append(node('p','Aucun personnage dans la campagne.'));
+ const updateAccess=()=>{permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;};
+ access.onchange=updateAccess;liveView.onchange=updateAccess;updateAccess();
  const read=()=>{
   const values=[distortion,intensity,animation].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation][i].min)||n>Number([distortion,intensity,animation][i].max)))throw Error('Paramètres visuels hors limites.');
   if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
   const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
-  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2]})};
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;

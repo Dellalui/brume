@@ -2,12 +2,13 @@ import {readProjectSession} from './project-api.mjs';
 import {createPlayAPI} from './play-api.mjs';
 import {PLAY_VERSION,PLAY_POLL_MS,inviteURL,validPoint} from './play-protocol.mjs';
 import * as W from './world.mjs';
+import {portalHostTargets,portalHostStamp,portalHostActors} from './portal-player-view.mjs';
 const $=id=>document.getElementById(id);
 export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  const button=$('playSessionButton');if(!button||!project||project.role!=='owner'||!readProjectSession(true)?.token)return null;
  const session=readProjectSession(true),api=createPlayAPI({token:session.token,projectId:project.id}),key='brume-play-host:'+project.id;
  let host=sessionStorage.getItem(key);if(!/^[a-f0-9]{32}$/.test(host||'')){host=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(key,host);}
- let running=false,timer=null,flight=null,lastMap=null,lastStamp=null,result=null,queuedPings=[],lastListKey='',busy=false,initialized=false;
+ let running=false,timer=null,flight=null,lastMap=null,lastStamp=null,result=null,queuedPings=[],lastListKey='',busy=false,initialized=false,lastPortalStamp=null,lastPortalActors=null,lastPortalAt=-Infinity;
  const links=new Map(),dialog=$('playSessionDialog'),status=t=>{$('playSessionStatus').textContent=t;};
  const call=(action,body={})=>api(action,{...body,host});
  function render(){
@@ -39,17 +40,26 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
   let failed=false;
   {
    const s=getState(),m=s.map,stamp=s.stamp,full=lastMap!==m||lastStamp!==stamp,pings=queuedPings.splice(0,8);
-   flight=call('sync',{version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:s.actors||m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,effectsVisible:m.effectsVisible!==false,effects:m.effects||[],effectClock:Date.now(),impacts:s.impacts||[],pings});
-   try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;queuedPings.unshift(...pings);}
-    else{initialized=true;lastMap=m;lastStamp=stamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
-   }catch(e){failed=true;lastMap=null;lastStamp=null;onStop();status(e.status===400&&/Version/.test(e.message)?'Version de partie incompatible : mettez Brume à jour, redémarrez le serveur puis rechargez le MJ.':e.message);if(e.status===401||e.status===403||e.status===400&&/Version/.test(e.message)){running=false;}}
+   let portalUpdate={},portalStamp=lastPortalStamp,portalActorsStamp=lastPortalActors;
+   const at=performance.now();
+   if(full||at-lastPortalAt>=250){
+    const targets=portalHostTargets(m,s.maps||[m]);portalStamp=m.id+'|'+portalHostStamp(targets);
+    if(portalStamp!==lastPortalStamp){portalUpdate.portalMaps=targets;}
+    const actors=portalHostActors(targets);portalActorsStamp=JSON.stringify(actors);
+    if(portalStamp!==lastPortalStamp||portalActorsStamp!==lastPortalActors)portalUpdate.portalActors=actors;
+    lastPortalAt=at;
+   }
+   flight=call('sync',{...portalUpdate,version:PLAY_VERSION,paced:true,resetWalks:!initialized,walkAcks:s.walkAcks||[],mapId:m.id,...(full?{map:m}:{}),actors:s.actors||m.objects.filter(W.character),environment:m.environment,lighting:m.lighting,combat:m.combat||null,current:s.current||null,round:s.round,effectsVisible:m.effectsVisible!==false,effects:m.effects||[],effectClock:Date.now(),impacts:s.impacts||[],pings});
+   try{const next=await flight;if(!running)return;if(next.needMap){lastMap=null;lastStamp=null;lastPortalStamp=null;lastPortalActors=null;queuedPings.unshift(...pings);}
+    else{initialized=true;lastMap=m;lastStamp=stamp;lastPortalStamp=portalStamp;lastPortalActors=portalActorsStamp;result=next;onCommands(next.commands,next.invites,next.walkBatches||[]);onPings(next.pings,m.id);render();if(dialog.open&&!busy&&!$('playInviteLink').value)status('Session active · '+(next.invites||[]).filter(g=>g.online).length+' joueur(s) connecté(s).');}
+   }catch(e){failed=true;lastMap=null;lastStamp=null;lastPortalStamp=null;lastPortalActors=null;onStop();status(e.status===400&&/Version/.test(e.message)?'Version de partie incompatible : mettez Brume à jour, redémarrez le serveur puis rechargez le MJ.':e.message);if(e.status===401||e.status===403||e.status===400&&/Version/.test(e.message)){running=false;}}
    finally{flight=null;}
   }
   // The server paces successful sync requests. A hidden MJ tab no longer
   // needs requestAnimationFrame or a throttled interval to simulate walking.
   if(running){if(failed)timer=setTimeout(tick,500);else void tick();}
  }
- function start(){if(running)return;running=true;initialized=false;lastMap=null;lastStamp=null;tick();}
+ function start(){if(running)return;running=true;initialized=false;lastMap=null;lastStamp=null;lastPortalStamp=null;lastPortalActors=null;lastPortalAt=-Infinity;tick();}
  async function stop(){running=false;clearTimeout(timer);onStop();try{await flight;await call('close');}catch{}result=null;lastMap=null;lastStamp=null;status('Session arrêtée. Les invitations sont conservées.');}
  button.hidden=false;$('playAddress').value=location.origin;
  button.onclick=()=>{if(document.pointerLockElement)document.exitPointerLock?.();dialog.showModal();start();lastListKey='';render();};
