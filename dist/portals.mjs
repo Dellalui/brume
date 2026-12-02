@@ -86,12 +86,12 @@ function apertureCrossing(src,o,from,to,shape){
  if(!insidePortal(shape,u,v))return null;
  return {hit,t,side:Math.sign(a.z)};
 }
-export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={}){
+export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,automaticOnly=true,accept=null}={}){
  if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite)||Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-8)return null;
  let best=null,first=Infinity;
  for(const o of portalIndex(map)){
   const c=normalizePortalConfig(o.portalConfig);
-  if(!o.portalConfig||!c.automatic||!portalActive(map,o,publicOnly)||!o.target)continue;
+  if(!o.portalConfig||automaticOnly&&!c.automatic||!portalActive(map,o,publicOnly)||!o.target||accept&&!accept(o))continue;
   const src=portalFrame(map,o,W),cross=apertureCrossing(src,o,from,to,c.shape);
   if(!cross||cross.t>=first)continue;
   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest)continue;
@@ -104,6 +104,27 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={})
   first=cross.t;best={portal:o,target:dest.target,position,entry,hit:cross.hit,t:cross.t,rotation:delta,cos,sin,transformDirection,linked:dest.linked,level:dest.level,dst,src};
  }
  return best;
+}
+// Resolve the same single visible chart as the non-recursive rendered aperture.
+// The callbacks query actual local/destination geometry without switching maps.
+export function portalRayInteraction(world,map,origin,direction,reach,W,{windowFor,query}){
+ const length=Math.hypot(direction.x,direction.y,direction.z);
+ if(!Number.isFinite(reach)||reach<=0||!Number.isFinite(length)||length<1e-8)return null;
+ const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length};
+ const to={x:origin.x+dir.x*reach,y:origin.y+dir.y*reach,z:origin.z+dir.z*reach};
+ const crossing=portalSegmentCrossing(world,map,origin,to,W,{automaticOnly:false,accept:o=>!!windowFor(o.id)});
+ if(!crossing)return null;
+ const traveled=reach*crossing.t,remaining=reach-traveled;
+ const local=query(origin,dir,traveled,{ignorePortalId:crossing.portal.id});
+ if(local&&local.distance<traveled-1e-5)return {...local,map,source:map,throughPortal:false};
+ const win=windowFor(crossing.portal.id);
+ const empty={point:{x:-1,y:-1},id:null,map:crossing.target,source:map,throughPortal:true,portalId:crossing.portal.id,distance:Infinity,blocked:true};
+ if(!win||win.map!==crossing.target||!win.ready||remaining<=1e-5)return empty;
+ const ask=win.remote?win.aimRay:query;
+ if(typeof ask!=='function')return empty;
+ const result=ask(crossing.entry,crossing.transformDirection(dir),remaining,{pickCamera:win.camera,ignorePortals:true});
+ if(!result)return empty;
+ return {...result,map:crossing.target,source:map,throughPortal:true,portalId:crossing.portal.id,distance:traveled+result.distance};
 }
 // Stay on the source side while the destination is cold.
 export function portalWaitingPosition(from,hit){

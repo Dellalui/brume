@@ -111,12 +111,13 @@ export function portalApproach(localEye,width,height,shape){
 }
 export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
- const views=new Map();
+ const views=new Map(),interactionWindows=new Map();
+ const selectionBox=new T.Box3(),selectionHelper=new T.Box3Helper(selectionBox,0xffd681);selectionHelper.material.depthWrite=false;selectionHelper.material.toneMapped=false;
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
- function release(){for(const id of views.keys())forget(id);liveRoots=[];readyCount=0;primaryId=null;}
+ function release(){for(const id of views.keys())forget(id);interactionWindows.clear();liveRoots=[];readyCount=0;primaryId=null;}
  function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null}={}){
-  const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
+  interactionWindows.clear();const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
@@ -214,6 +215,17 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     else if(v.texture.width>pixels||v.texture.height>pixels||w>v.texture.width*1.25||h>v.texture.height*1.25||w<v.texture.width*.50||h<v.texture.height*.50)v.texture.setSize(w,h);
     for(const obj of [...drawPortals,...drawExclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
     if(drawSky)drawSky.position.copy(virtual.position);
+    const selected=opts.portalSelection;
+    if(selected?.map===dest.target){
+     const root=(state?.cache||cache).get(selected.id)?.root;
+     selectionBox.makeEmpty();
+     if(root?.visible)selectionBox.setFromObject(root);
+     else if(selected.block){
+      const b=selected.block,base=W.blockBase(dest.target,b.x,b.y,b.z);
+      if(base!==null){const h=W.blockSize(dest.target,b.x,b.y,base);selectionBox.set(new T.Vector3(b.x,base,b.y),new T.Vector3(b.x+1,base+h,b.y+1));}
+     }
+     if(!selectionBox.isEmpty())drawScene.add(selectionHelper);
+    }
     if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=state?.retained===true&&state.shadowsEnabled===true;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
     gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,virtual);
@@ -222,12 +234,14 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     // Publish only the view rendered from THIS frame's eye. There is no
     // temporal cache of an old camera pose, even when quality is reduced.
     const u=surface.material.uniforms;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);liveRoots.push(root);readyCount++;
+    const pickCamera=v.pickCamera??=new T.PerspectiveCamera();pickCamera.copy(virtual,false);pickCamera.updateMatrixWorld(true);
+    interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?state?.ready===true:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
    }catch{viewFailures++;v.retryAt=now+1000;
    }finally{
-    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
+    selectionHelper.removeFromParent();gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
    }
   }
   return active;
  }
- return {prepare,reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose:release};
+ return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
 }

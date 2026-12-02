@@ -64,3 +64,8 @@ La révision de rendu suit désormais la carte, et non le changement d'espace. U
 ## Orientation spatiale des ouvertures
 
 Le portail dispose d’une orientation Y et d’une inclinaison X (-90 à +90 degrés), modifiables dans l’inspecteur et au moyen de deux anneaux. Une sortie par coordonnées possède également une inclinaison. La même transformation rigide relie la vue, les segments de déplacement et les projectiles ; en vol MJ, l’orientation de la caméra est conservée à travers le passage, roulis compris. Le personnage conserve sa gravité et les règles de placement sur grille. Le shader de bulle et la résidence des mondes restent ceux de la PR #102. L’interaction distante et la présentation des effets traversants nécessitent des tests d’intégration supplémentaires.
+
+
+### Visée et casse à travers une ouverture
+
+La visée de construction et l’inspecteur utilisent le rayon transformé par l’ouverture effectivement rendue. Un obstacle avant le portail gagne ; la distance restante est mesurée après la sortie. Les résultats portent la carte de destination et la casse agit sur cette carte sans changer la carte active. Les groupes verrouillés restent protégés, l’annulation conserve un instantané de la campagne et le cache de la destination est invalidé. La sélection distante dispose d’un inspecteur dédié et d’un contour dans la vue capturée (Alt conserve la sélection locale). Cette première intégration ne fait pas de pose ou de pinceau à distance, ni de récursion dans les ouvertures non rendues. Le rayon physique n’imite pas la réfraction optique décorative transitoire.
