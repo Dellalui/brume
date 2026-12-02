@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import * as W from '../dist/world.mjs';
+import {configureNewPortal,PORTAL_SHAPES} from '../dist/portals.mjs';
+import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection} from '../dist/portal-visuals.mjs';
+const map=W.newMap('m','Map',32,32);W.prepareBlocks(map);
+const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spawnX=18;o.spawnY=18;map.objects.push(o);
+for(const shape of PORTAL_SHAPES){
+ o.portalConfig.shape=shape;const model=createPortalModel(o),surface=model.userData.portalSurface;
+ assert(surface.material.uniforms.shape.value>=0);assert(surface.geometry.attributes.position.array.every(Number.isFinite));
+ assert(model.children[1].geometry.attributes.position.array.every(Number.isFinite));
+ model.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
+}
+o.portalConfig.shape='circle';
+const world=new T.Scene(),root=createPortalModel(o);root.position.set(9.2,0,8.12);root.userData.object=o;root.userData.alpha=1;world.add(root);
+const camera=new T.PerspectiveCamera(60,4/3,.1,100);camera.position.set(9.2,1.5,13);camera.lookAt(9.2,1.5,8.12);camera.updateMatrixWorld(true);
+const src=new T.Matrix4().makeTranslation(0,0,0),dst=new T.Matrix4().makeTranslation(10,0,20),c=new T.Matrix4().makeTranslation(0,0,5);
+const out=new T.Vector3().setFromMatrixPosition(portalViewMatrix(src,dst,c));
+assert(Math.abs(out.x-10)<1e-8&&Math.abs(out.z-15)<1e-8);
+const clipped=camera.clone();clipped.updateMatrixWorld(true);assert(clipPortalProjection(clipped,new T.Matrix4().makeTranslation(9.2,1.5,8.12)));assert(clipped.projectionMatrix.elements.every(Number.isFinite));
+const cache=new Map([[o.id,{root}]]);let now=0,current=null,renders=0,fail=false;
+const gpu={isWebGLRenderer:true,autoClear:false,shadowMap:{autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return current;},setRenderTarget(v){current=v;},render(s,cam){renders++;assert(!root.visible,'recursion excluded');assert(cam!==camera);if(fail)throw Error('preview unavailable');}};
+const render=createPortalRenderer({clock:()=>now}),opts={map,mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
+const surface=root.userData.portalSurface;
+assert(render.prepare(gpu,world,camera,opts,cache,null,W));assert.equal(renders,1);assert.equal(surface.material.uniforms.hasView.value,1);assert(root.visible&&gpu.shadowMap.autoUpdate&&gpu.shadowMap.needsUpdate&&gpu.info.autoReset&&!gpu.autoClear);assert.equal(current,null);
+now=10;render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(renders,1);
+now=60;fail=true;render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(render.stats().portalViewFailures,1);assert(root.visible);assert.equal(current,null);
+now=1100;fail=false;render.prepare(gpu,world,camera,{...opts,mode:'selected'},cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(renders,2,'guest cannot draw destination preview');
+render.prepare(gpu,world,camera,{...opts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cache,null,W);assert.equal(renders,2);
+render.dispose();root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
+console.log('PASS: four 3D portal contours, transformed camera, oblique clipping, bounded render, state restoration, failure fallback and guest protection.');

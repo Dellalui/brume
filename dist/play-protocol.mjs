@@ -1,5 +1,6 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
+import {normalizePortalConfig,resolvePortalDestination} from './portals.mjs';
 import {bodyCondition} from './body-condition.mjs';
 import {walletValues} from './character-ledger.mjs';
 // Network requests target the fixed 60 Hz simulation cadence. The host can wake immediately on new input.
@@ -29,7 +30,14 @@ export function publicGeometry(map){
  const out=copyKeys(map,'id name width height worldType chunks terrainGenerator floor terrain ground fog lighting environment renderSettings blockLighting blockRevision buildRevision forestRevision forestBuildRevision naturalForest levelHeight hideRoofs');
  const groups=(map.groups||[]).filter(g=>g.visible!==false),allowed=new Set(groups.map(g=>g.id)),hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
  out.groups=groups.map(g=>copyKeys(g,'id name color visible'));
- out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)).map(o=>copyKeys(o,publicObjectKeys));
+ out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)).map(o=>{
+   const pub=copyKeys(o,publicObjectKeys);
+   if(o.type==='portal'&&o.portalConfig){
+    pub.portalConfig=normalizePortalConfig(o.portalConfig);
+    if(o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
+   }
+   return pub;
+  });
  out.blocks={};out.blockGroups={};out.blockHeights={};
  for(const [column,values]of Object.entries(map.blocks||{}))for(const [z,kind]of Object.entries(values)){
   const id=column+','+z,g=map.blockGroups?.[id];if(hidden.has(g))continue;

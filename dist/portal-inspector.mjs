@@ -1,0 +1,103 @@
+import {normalizePortalConfig,portalActive,resolvePortalDestination,clearPortalLink,configureNewPortal} from './portals.mjs';
+
+// Native form fields in the existing selection inspector. Nothing is
+// committed before Apply; destination names are DOM text, not HTML.
+export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,notify,remove,visit,uid}){
+ const doc=root.ownerDocument,config=normalizePortalConfig(o.portalConfig),legacy=!o.portalConfig;
+ const node=(tag,text)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
+ const field=(label,input,parent=root)=>{const l=node('label',label);l.append(input);parent.append(l);return input;};
+ const select=(id,options,value)=>{const n=node('select');n.id=id;for(const [v,t] of options){const op=node('option',t);op.value=v;n.append(op);}n.value=value;return n;};
+ const number=(id,value,min,max,step=1)=>{const n=node('input');n.id=id;n.type='number';n.min=min;n.max=max;n.step=step;n.value=value??'';return n;};
+ const checkbox=(id,label,checked)=>{const n=node('input');n.type='checkbox';n.id=id;n.checked=checked;const l=node('label');l.className='check';l.append(n,doc.createTextNode(label));root.append(l);return n;};
+ const button=(id,label,fn,cls='wide')=>{const b=node('button',label);b.type='button';b.id=id;b.className=cls;b.onclick=fn;root.append(b);return b;};
+ root.replaceChildren(node('h3','Portail · destination et apparence'));
+ const enabled=checkbox('portalEnabled','Portail actif',config.enabled);
+ const automatic=checkbox('portalAutomatic','Traversée automatique',legacy?false:config.automatic);
+ const mapInput=field('Monde de destination',select('portalTarget',[['','Aucune destination'],...world.maps.map(m=>[m.id,m.name+(m===map?' (ici)':'')])],o.target||''));
+ const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail']],o.targetPortal?'linked':'coordinates'));
+ const coordinateBox=node('div'),coordinateRow=node('div');coordinateRow.className='row';coordinateBox.append(coordinateRow);
+ const x=field('Arrivée X',number('spawnX','',0,W.INFINITE_MAP_SIZE),coordinateRow),y=field('Arrivée Y',number('spawnY','',0,W.INFINITE_MAP_SIZE),coordinateRow);
+ const z=field('Altitude Z (vide : sol)',number('spawnZ',o.spawnZ,-10000,10000,.1),coordinateBox);
+ const yaw=field('Orientation de la vue de sortie (°)',number('spawnFacing',Math.round((o.spawnFacing??o.facing??0)*180/Math.PI),-36000,36000,.1),coordinateBox);
+ root.append(coordinateBox);
+ const linkBox=node('div'),link=field('Portail d’arrivée',select('portalLinkedTarget',[],' '),linkBox);root.append(linkBox);
+ const note=node('p');note.className='micro';root.append(note);
+ let selectedMap=null;
+ function populate(reset=false){
+  const target=world.maps.find(m=>m.id===mapInput.value);selectedMap=target;
+  const origin=target?W.mapSpawn(target):{x:0,y:0},relative=target&&W.isInfiniteMap(target),off=axis=>relative?-origin[axis]:1;
+  for(const [input,key,axis] of [[x,'spawnX','x'],[y,'spawnY','y']]){
+   const offset=off(axis);input.min=offset;input.max=(target?.[axis==='x'?'width':'height']??W.INFINITE_MAP_SIZE)-1+offset;
+   input.value=(reset?origin[axis]:o[key]??origin[axis])+offset;
+  }
+  z.min=target?W.minBlockHeight(target):-10000;z.max=target?W.maxBlockHeight(target):10000;
+  z.disabled=!target?.blocks||locked;
+  if(reset){z.value='';yaw.value=Math.round((o.facing||0)*180/Math.PI);}
+  link.replaceChildren();const blank=node('option','Choisir un portail');blank.value='';link.append(blank);
+  for(const p of target?.objects||[])if(p.type==='portal'&&!(target===map&&p.id===o.id)){const op=node('option',p.name+(portalActive(target,p)?'':' (inactif)'));op.value=p.id;link.append(op);}
+  if(!reset&&o.targetPortal&&!Array.from(link.options).some(op=>op.value===o.targetPortal)){const missing=node('option','Portail supprimé ou absent');missing.value=o.targetPortal;link.append(missing);}
+  link.value=reset?'':o.targetPortal||'';
+  note.textContent=target?(relative?'X et Y relatifs au point de départ du monde (0, 0).':'X et Y commencent à 1. Les coordonnées désignent une case.'):'Sans destination, le portail ne transporte personne.';
+  toggle();
+ }
+ function toggle(){const linked=destinationMode.value==='linked';coordinateBox.hidden=linked;linkBox.hidden=!linked;link.disabled=locked||!selectedMap;}
+ mapInput.onchange=()=>populate(true);destinationMode.onchange=toggle;populate();
+ const shape=field('Forme',select('portalShape',[['circle','Cercle'],['arch','Arche'],['gate','Porte'],['rift','Faille']],config.shape));
+ const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
+ const distortion=field('Distorsion optique',number('portalDistortion',config.distortion,0,1.5,.05));
+ const intensity=field('Intensité lumineuse',number('portalIntensity',config.intensity,.1,2,.1));
+ const animation=field('Vitesse d’animation',number('portalAnimation',config.animation,0,3,.1));
+ const liveView=checkbox('portalLiveView','Vue réelle à travers, si disponible',config.liveView);
+ const read=()=>{
+  const values=[distortion,intensity,animation].map(n=>n.value.trim()===''?NaN:Number(n.value));
+  if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation][i].min)||n>Number([distortion,intensity,animation][i].max)))throw Error('Paramètres visuels hors limites.');
+  const next={...o,portalConfig:normalizePortalConfig({shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
+  clearPortalLink(next);
+  const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;
+  next.target=target.id;
+  if(destinationMode.value==='linked'){
+   if(!target.objects.some(p=>p.type==='portal'&&p.id===link.value&&!(target===map&&p.id===o.id)))throw Error('Sélectionnez un portail existant.');
+   next.targetPortal=link.value;
+  }else{
+   const origin=W.mapSpawn(target),relative=W.isInfiniteMap(target);
+   if(x.value.trim()===''||y.value.trim()==='')throw Error('Renseignez X et Y.');
+   next.spawnX=Number(x.value)+(relative?origin.x:-1);next.spawnY=Number(y.value)+(relative?origin.y:-1);
+   if(!Number.isInteger(next.spawnX)||!Number.isInteger(next.spawnY)||!W.activeCell(target,next.spawnX,next.spawnY))throw Error('Destination hors carte ou chunk inactif.');
+   if(z.value.trim()!==''&&target.blocks){const altitude=Number(z.value);if(!Number.isFinite(altitude)||altitude<W.minBlockHeight(target)||altitude>W.maxBlockHeight(target))throw Error('Altitude hors limites.');next.spawnZ=altitude;}
+   if(yaw.value.trim()===''||!Number.isFinite(Number(yaw.value)))throw Error('Orientation invalide.');
+   next.spawnFacing=W.mod(Number(yaw.value),360)*Math.PI/180;
+  }
+  return next;
+ };
+ function commit(next){
+  clearPortalLink(o);Object.assign(o,next);o.blocking=false;o.blocksSight=false;o.shadow=false;
+ }
+ button('applyPortal','Appliquer le portail',()=>{try{const next=read();change(()=>commit(next));notify('Portail enregistré.');}catch(e){notify(e.message);}},'primary wide').disabled=locked;
+ const status=node('p');status.className='micro';
+ status.textContent=resolvePortalDestination(world,map,o,W)?'Destination enregistrée et disponible.':'Aucune destination utilisable pour le moment.';
+ root.append(status);
+ button('visitPortal','Voir la destination (caméra MJ)',()=>visit(o)).disabled=!resolvePortalDestination(world,map,o,W);
+ button('reversePortal','Créer / lier le retour',()=>{
+  try{
+   const next=read(),dest=resolvePortalDestination(world,map,next,W);if(!dest)throw Error('Configurez et activez une destination valide.');
+   let p=dest.linked;
+   if(p){if(p.locked||dest.target.groups?.some(g=>g.id===p.group&&g.locked))throw Error('Le portail de retour est verrouillé.');}
+   else{
+    p=configureNewPortal(W.newObject('portal',dest.x,dest.y,uid()));p.name='Retour · '+o.name;p.facing=dest.heading;
+    p.x=dest.x+.5-p.w/2;p.y=dest.y+.5-p.d/2;if(dest.z!==undefined)p.baseZ=dest.z;
+    p.group=dest.target.groups.find(g=>g.id==='decor')?.id||dest.target.groups[0].id;
+    if(W.placementError(dest.target,p))throw Error('Pas assez de place pour créer le retour.');
+   }
+   change(()=>{
+    commit(next);o.targetPortal=p.id;delete o.spawnX;delete o.spawnY;delete o.spawnZ;delete o.spawnFacing;
+    p.portalConfig=normalizePortalConfig(p.portalConfig);p.target=map.id;p.targetPortal=o.id;delete p.spawnX;delete p.spawnY;delete p.spawnZ;delete p.spawnFacing;
+    if(!dest.linked)dest.target.objects.push(p);
+    if(dest.target!==map)dest.target.buildRevision=(dest.target.buildRevision||0)+1;
+   });notify('Liaison aller-retour enregistrée.');
+  }catch(e){notify(e.message);}
+ }).disabled=locked;
+ button('clearPortalDestination','Déconnecter',()=>change(()=>clearPortalLink(o))).disabled=locked;
+ button('removePortal','Supprimer le portail',()=>remove(o),'danger wide').disabled=locked;
+ const help=node('p','Traversée par un personnage hors combat, ou clic en mode Jouer. La vue réelle est limitée aux zones résidentes dans la V1. La téléportation fonctionne même en qualité minimale.');help.className='micro';root.append(help);
+ if(locked)for(const el of root.querySelectorAll('input,select'))el.disabled=true;
+}

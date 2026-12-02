@@ -1,4 +1,5 @@
 import * as W from './world.mjs';
+import {configureNewPortal} from './portals.mjs';
 import {treeConstructionBoxes,boxIntersects} from './tree-construction-collision.mjs';
 import {TREE_PROFILES,generateLeaflessTree,treeForm,normalizeTreeConfig} from './organic-trees.mjs';
 import {packTreeGraph,validTreeGraph,treeExtent,isUnifiedTree} from './unified-trees.mjs';
@@ -94,7 +95,7 @@ export function placement(item,point,world,id=()=>crypto.randomUUID()){
   let o=W.newObject('build_door',center.x-size.w/2,center.y-size.d/2,id());Object.assign(o,{name:DOORS[item.variant],variant:item.variant||'oak',w:size.w,d:size.d,height:size.h,baseZ:z,facing:angle,group:'architecture',open:false,blocksSight:item.variant!=='glass'&&item.variant!=='bars'});return[o];
  }
  if(item.kind==='object'){
-  let o=W.applyProp(W.newObject(item.type,Math.floor(point.x),Math.floor(point.y),id()));o.facing=angle;o.variant=item.variant||o.variant;
+  let o=W.applyProp(W.newObject(item.type,Math.floor(point.x),Math.floor(point.y),id()));if(item.type==='portal'){configureNewPortal(o);o.x=point.x-o.w/2;o.y=point.y-o.d/2;}o.facing=angle;o.variant=item.variant||o.variant;
   if(W.character(o))o.voxelZ=z;else o.baseZ=z;return[o];
  }
  return[];

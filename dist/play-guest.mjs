@@ -21,7 +21,7 @@ const prediction=createWalkPrediction(),videoDefaults=normalizeSettings({}).vide
 let lightKey='',guestHUD=null,remoteImpacts=[],remoteImpactAt=0,lastHudKey='',selfEffectKey='',flightFrames=0;
 const remoteFlights=createLiveFlightPresentation();
 const walkDiagnostics=new URLSearchParams(location.search).has('walkDiagnostics');
-const localVideo=()=>({...videoDefaults,horizon:$('guestHorizon').value,lod:$('guestLevel').value,effects:$('guestEffects').value});
+const localVideo=()=>({...videoDefaults,horizon:$('guestHorizon').value,lod:$('guestLevel').value,effects:$('guestEffects').value,portalQuality:$('guestPortalQuality').value,portalAdaptive:$('guestPortalAdaptive').checked,portalTargetFps:Number($('guestPortalTarget').value)});
 const guestBars=()=>actor?W.displayBars({...actor,showHealth:actor.showHealth&&$('guestHealth').checked,bars:$('guestBars').checked?actor.bars:[]}):[];
 const playerHud=()=>ready&&actor?{id:actor.id,name:actor.name,bars:guestBars(),wallet:actor.wallet||[],body:$('guestHealth').checked?actor.bodyCondition:null}:null;
 function syncGuestHud(){const key=JSON.stringify(playerHud());if(key!==lastHudKey){lastHudKey=key;guestHUD?.schedule();}}
@@ -138,7 +138,7 @@ async function sendWalk(){
 }
 guestHUD=mountCanvasHUD(document,{state:()=>({player:playerHud(),building:false,open:false,category:'',query:'',family:'',propertiesOpen:false,weather:null,selection:null,monitor:null,context:null})},{guest:true,viewportId:'guestViewport',worldId:'guestGame'});
 sendWalk();
-for(const k of ['Move','Ping','Measure'])$('guest'+k).onclick=()=>selectTool(k.toLowerCase());$('guestSettings').onclick=()=>{$('guestOptions').hidden=!$('guestOptions').hidden;clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();};for(const id of ['guestHealth','guestBars','guestHorizon','guestLevel','guestEffects','guestSelfFeedback','guestShake'])$(id).onchange=()=>{syncGuestHud();schedule();};window.addEventListener('resize',schedule);window.addEventListener('pagehide',()=>{stopped=true;clearKeys();guestHUD?.dispose();scene?.dispose();});
+for(const k of ['Move','Ping','Measure'])$('guest'+k).onclick=()=>selectTool(k.toLowerCase());$('guestSettings').onclick=()=>{$('guestOptions').hidden=!$('guestOptions').hidden;clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();};for(const id of ['guestHealth','guestBars','guestHorizon','guestLevel','guestEffects','guestPortalQuality','guestPortalAdaptive','guestPortalTarget','guestSelfFeedback','guestShake'])$(id).onchange=()=>{syncGuestHud();schedule();};window.addEventListener('resize',schedule);window.addEventListener('pagehide',()=>{stopped=true;clearKeys();guestHUD?.dispose();scene?.dispose();});
 if(!server){waiting('Serveur de partie nécessaire','Les invitations fonctionnent sur le serveur Brume SQLite, pas sur GitHub Pages.');}
 else if(!/^[a-f0-9]{64}$/.test(token||'')){waiting('Lien manquant','Utilisez le lien personnel transmis par le maître du jeu.');}
 else{try{sessionStorage.setItem('brume-guest-token',token);history.replaceState(null,'',location.pathname);}catch{}api=createPlayAPI({token});poll();}

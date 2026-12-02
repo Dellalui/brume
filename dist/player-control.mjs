@@ -1,4 +1,5 @@
 import * as W from './world.mjs';
+import {walkThroughPortal} from './portals.mjs';
 // Camera convention matches navigation.cameraAxes and world.bearing.
 export const playerCameraMode=(map,view)=>view==='selected'&&!map.combat?.active?'first':'third';
 export const headingFromCamera=angle=>W.mod(-angle-Math.PI/4,W.TAU);
@@ -6,11 +7,13 @@ export const cameraFromHeading=heading=>W.mod(-heading-Math.PI/4,W.TAU);
 export const explorationRadius=actor=>W.clamp(Number(actor.vision?.far)||64,12,96);
 export function visionStatus(actor,point){const p=W.center(actor),distance=Math.hypot(point.x-p.x,point.y-p.y),range=actor.vision?.range||12;return{distance,range,outside:distance>range+.001}}
 import {boxesNear} from './navigation.mjs';
-export function createPlayerMotion(){return {id:null,vy:0,grounded:false,crouched:false,jumpHeld:false}}
+export function createPlayerMotion(){return {id:null,vy:0,grounded:false,crouched:false,jumpHeld:false,portalCooldown:0}}
 export function walkPlayer(map,actor,angle,forward,side,dt,speed=3.5,state=createPlayerMotion(),input={},collisionIndex=null){
  if(!actor||actor.locked||map.groups?.find(g=>g.id===actor.group)?.locked||map.combat?.active)return false;
  if(state.id!==actor.id){Object.assign(state,createPlayerMotion(),{id:actor.id})}
  dt=Math.min(.05,Math.max(0,dt));const p=W.center(actor),base=actor.voxelZ??W.terrainSurface(actor,map),height=actor.bodyHeight||actor.height||1.8,r=Math.min(.45,Math.max(.23,(actor.w||1)*.28));
+ state.portalCooldown=Math.max(0,(state.portalCooldown||0)-dt);
+ const beforePortal={x:p.x,y:p.y,z:base+height*.5};
  const boxes=boxesNear(map,{x:p.x,y:base,z:p.y},Math.max(2,r+1),actor.id,null,true,collisionIndex);
  let x=p.x,y=p.y,z=base;
  // Horizontal margin only; vertical body span is checked explicitly.
@@ -30,5 +33,5 @@ export function walkPlayer(map,actor,angle,forward,side,dt,speed=3.5,state=creat
  for(let i=0;i<steps;i++){const nz=z+dz/steps;if(free(x,y,nz,h)){z=nz;continue}let lo=0,hi=1;for(let j=0;j<10;j++){const mid=(lo+hi)/2;if(free(x,y,z+dz/steps*mid,h))lo=mid;else hi=mid}z+=dz/steps*lo;state.vy=0;break}
  state.grounded=supported(x,y,z);if(state.grounded&&state.vy<0)state.vy=0;
  const changed=Math.abs(x-p.x)+Math.abs(y-p.y)+Math.abs(z-base)>1e-5;
- actor.x=x-(actor.w||1)/2;actor.y=y-(actor.d||1)/2;actor.voxelZ=z;return changed;
+ actor.x=x-(actor.w||1)/2;actor.y=y-(actor.d||1)/2;actor.voxelZ=z;return (changed&&walkThroughPortal(map,actor,beforePortal,state,W))||changed;
 }

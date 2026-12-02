@@ -6,7 +6,7 @@ import {walkPlayer,headingFromCamera} from './player-control.mjs';
 import {WALK_DT,WALK_PACKET,WALK_WINDOW,validWalkStream} from './play-protocol.mjs';
 export const walkPose=o=>({x:o.x,y:o.y,voxelZ:o.voxelZ,facing:o.facing||0});
 export function putWalkPose(o,p){o.x=p.x;o.y=p.y;o.facing=p.facing;if(p.voxelZ===undefined)delete o.voxelZ;else o.voxelZ=p.voxelZ;return o;}
-export const walkMotion=(s={},id=null)=>({id,vy:Number.isFinite(s?.vy)?W.clamp(s.vy,-18,6.4):0,grounded:s?.grounded===true,crouched:s?.crouched===true,jumpHeld:s?.jumpHeld===true});
+export const walkMotion=(s={},id=null)=>({id,vy:Number.isFinite(s?.vy)?W.clamp(s.vy,-18,6.4):0,grounded:s?.grounded===true,crouched:s?.crouched===true,jumpHeld:s?.jumpHeld===true,portalCooldown:Number.isFinite(s?.portalCooldown)?W.clamp(s.portalCooldown,0,.75):0});
 const samePose=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.voxelZ===b.voxelZ&&a.facing===b.facing;
 export function applyWalkFrame(map,actor,frame,motion,collisionIndex=null){
  const before=walkPose(actor);
@@ -53,6 +53,7 @@ export function createWalkPrediction(){
    if(!needs()){acc=0;break;}
    const frame={seq:++seq,angle:W.mod(controls.angle,W.TAU),forward:controls.forward,side:controls.side,jump:!!controls.jump,crouch:!!controls.crouch,sprint:!!controls.sprint};
    pending.push(frame);changed=applyWalkFrame(map,sim,frame,motion)||changed;
+    if(motion.portalCooldown===.75)previous=walkPose(sim);
   }
   const p=previous||walkPose(sim),q=walkPose(sim),t=W.clamp(acc/WALK_DT,0,1),blend=Math.exp(-dt*20);
   correction.x*=blend;correction.y*=blend;correction.z*=blend;

@@ -1,4 +1,5 @@
 import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
+import {portalLanding,applyPortalLanding,clearPortalLink,normalizePortalConfig} from './portals.mjs';
 import {DEFAULT_PLAYER_VIEW_DISTANCE} from './render-detail.mjs';
 export {minBlockHeight,maxBlockHeight,minFlyHeight,maxFlyHeight,hasTallTerrain} from './vertical-limits.mjs';
 import {treeBlocksVoxel} from './tree-construction-collision.mjs';
@@ -79,7 +80,7 @@ export function illumination(map,p,lights){const key=p.x.toFixed(3)+','+p.y.toFi
 export function sees(map,actor,x,y,lights,ignoreFog=false){if(!activeCell(map,x,y)||(!ignoreFog&&map.fog.includes(cellKey(x,y))))return false;let a=center(actor),p={x:x+.5,y:y+.5},dx=p.x-a.x,dy=p.y-a.y,dist=Math.hypot(dx,dy);if(dist>.01&&dist>(actor.vision?.range||12))return false;let angle=mod(bearing(dx,dy)-(actor.facing||0)+Math.PI,TAU)-Math.PI,cone=(actor.vision?.angle??180)*Math.PI/180;if(dist>1&&Math.abs(angle)>cone/2)return false;let hit=rayHit(a,p,lights.walls,actor.id),litPoint=p;if(hit){let b=collisionBounds(hit.object);if(isSegment(hit.object)||!containsPoint(p,hit.object))return false;litPoint={x:hit.x-dx/Math.max(dist,.01)*.12,y:hit.y-dy/Math.max(dist,.01)*.12}}return dist<1.1||dist<=(actor.vision?.dark||0)||illumination(map,litPoint,lights).level>=.13}
 export function validObject(map,o){if(isUprightTree(o)){const p=center(o);return activeCell(map,p.x,p.y)}let b=bounds(o);if(isSegment(o)){if(Math.min(o.x,o.x2)<0||Math.min(o.y,o.y2)<0||Math.max(o.x,o.x2)>map.width||Math.max(o.y,o.y2)>map.height)return false;let steps=Math.max(1,Math.ceil(Math.hypot(o.x2-o.x,o.y2-o.y)*2));for(let i=0;i<=steps;i++){let x=clamp(o.x+(o.x2-o.x)*i/steps,0,map.width-.001),y=clamp(o.y+(o.y2-o.y)*i/steps,0,map.height-.001);if(!activeCell(map,x,y))return false}return true;}return b.x>=0&&b.y>=0&&b.x+b.w<=map.width&&b.y+b.h<=map.height&&activeCell(map,b.x,b.y)&&activeCell(map,b.x+b.w-.01,b.y+b.h-.01)}
 export function addChunk(map,cx,cy){if(isInfiniteMap(map))return false;if(!Number.isInteger(cx)||!Number.isInteger(cy)||cx<0||cy<0||cx>=MAX_MAP/16||cy>=MAX_MAP/16)return false;let key=`${cx},${cy}`;const present=chunkMembership(map.chunks).has(key);if(present&&map.width>=(cx+1)*CHUNK&&map.height>=(cy+1)*CHUNK)return false;map.width=Math.max(map.width,(cx+1)*CHUNK);map.height=Math.max(map.height,(cy+1)*CHUNK);if(!present)map.chunks.push(key);return true}
-export const TYPES={hero:'Aventurier',enemy:'Ennemi',npc:'PNJ',wall:'Mur',door:'Porte',tree:'Arbre',column:'Colonne',rock:'Rocher',chest:'Coffre',light:'Lumière',image:'Image',portal:'Passage',altar:'Autel'};
+export const TYPES={hero:'Aventurier',enemy:'Ennemi',npc:'PNJ',wall:'Mur',door:'Porte',tree:'Arbre',column:'Colonne',rock:'Rocher',chest:'Coffre',light:'Lumière',image:'Image',portal:'Portail',altar:'Autel'};
 export function newObject(type,x,y,id){let actor=['hero','enemy','npc'].includes(type);return{id,type,name:TYPES[type],x,y,w:1,d:1,height:actor?1.8:type==='tree'?2.7:1,scale:1,facing:0,frameCount:1,frames:{},group:actor?'actors':'decor',color:actor?type==='enemy'?'#c58c76':'#97bca2':null,opacity:1,locked:false,visible:true,blocking:!actor&&!['light','image','portal'].includes(type),blocksSight:!actor&&!['light','image','portal'].includes(type),shadow:true,...(actor?{hp:20,max:20,init:10,vision:{range:12,angle:180,dark:2,renderDistance:DEFAULT_PLAYER_VIEW_DISTANCE}}:{}),...(type==='light'?{light:{radius:6,power:.9,color:'#ffd294'},height:.6}:{}),...(['wall','door'].includes(type)?{x2:x+1,y2:y,height:1.6,group:'architecture',open:false}:{}),...(type==='tree'?{variant:'oak',canopy:1.35,trunkRadius:.13,height:3.2}:{} )}}
 export function newMap(id,name,w=32,h=24){return{id,name,width:w,height:h,chunks:allChunks(w,h),objects:[],floor:{},fog:[],groups:[{id:'actors',name:'Personnages',color:'#98bda3',visible:true,locked:false},{id:'architecture',name:'Architecture',color:'#9da68e',visible:true,locked:false},{id:'decor',name:'Décors',color:'#75946e',visible:true,locked:false}],lighting:{ambient:.32,bounce:true,shadows:true,sunAngle:2.4,sunPower:.45},camera:{angle:0,tilt:.5,zoom:1,panX:0,panY:0},notes:''}}
 // Remove an entire independent map without leaving dangling live portals.
@@ -90,7 +91,7 @@ export function removeMap(world,id){
  world.maps.splice(at,1);
  let disconnected=0;
  for(const m of world.maps)for(const o of m.objects)if(o.type==='portal'&&o.target===id){
-  o.target='';delete o.spawnX;delete o.spawnY;o.spawnLevel=0;disconnected++;
+  clearPortalLink(o);disconnected++;
  }
  if(world.active===id||!world.maps.some(m=>m.id===world.active)){
   world.active=world.maps[Math.min(at,world.maps.length-1)].id;world.turn=0;
@@ -181,7 +182,13 @@ CATEGORIES.splice(2,0,{id:'levels',name:'Architecture et toits',types:['stairs',
 export function walkableAt(map,x,y,level=0){if(!activeCell(map,x,y))return false;if(!level)return true;let p={x:x+.5,y:y+.5};return map.objects.some(o=>levelOf(o)===level&&['platform','balcony'].includes(o.type)&&containsPoint(p,o))}
 export function stairEnds(o){let p=center(o),a=o.facing||0,dx=-Math.sin(a),dy=Math.cos(a),r=(o.d||4)/2+.5;return{bottom:{x:Math.floor(p.x+dx*r),y:Math.floor(p.y+dy*r),level:levelOf(o)},top:{x:Math.floor(p.x-dx*r),y:Math.floor(p.y-dy*r),level:levelOf(o)+(o.rise||1)}}}
 export function landingAt(map,actor,x,y,level=0,radius=4){let walker={...actor,level},cells=[];for(let dx=-radius;dx<=radius;dx++)for(let dy=-radius;dy<=radius;dy++){let xx=Math.floor(x)+dx,yy=Math.floor(y)+dy;let z=map.blocks?V.surfaceNear(map,xx,yy,V.blockHeight(map,xx,yy)):undefined;if(map.blocks&&z===undefined)continue;if(!cellFree(map,xx,yy,{...walker,...(z!==undefined?{voxelZ:z}:{})}))continue;if(map.objects.some(o=>o.id!==actor.id&&character(o)&&levelOf(o)===level&&Math.hypot(center(o).x-(xx+.5),center(o).y-(yy+.5))<.7))continue;cells.push({x:xx,y:yy,level,...(z!==undefined?{z}:{}),d:dx*dx+dy*dy})}cells.sort((a,b)=>a.d-b.d||a.y-b.y||a.x-b.x);return cells[0]||null}
-export function transferActor(world,from,actor,portal){let target=world.maps.find(m=>m.id===portal.target);if(!target)return{error:'La carte de destination est absente.'};let level=portal.spawnLevel||0,x=portal.spawnX??mapSpawn(target).x,y=portal.spawnY??mapSpawn(target).y,landing=landingAt(target,actor,x,y,level);if(!landing)return{error:'Aucune case d’arrivée libre à proximité du passage.'};from.objects=from.objects.filter(o=>o.id!==actor.id);target.objects=target.objects.filter(o=>o.id!==actor.id);Object.assign(actor,{x:landing.x,y:landing.y,level,group:target.groups.find(g=>g.id==='actors')?.id||target.groups[0].id});delete actor.travelZ;if(target.blocks)actor.voxelZ=landing.z??0;else delete actor.voxelZ;target.objects.push(actor);target.editLevel=level;world.active=target.id;return{target,landing,adjusted:landing.x!==x||landing.y!==y}}
+export function transferActor(world,from,actor,portal){
+ const api={center,levelOf,elevation,mapSpawn,activeCell,cellKey,validObject,cellFree,landingAt,character,minBlockHeight,maxBlockHeight};
+ const result=portalLanding(world,from,actor,portal,api);if(result.error)return result;
+ const {target,landing}=result;
+ if(target!==from){from.objects=from.objects.filter(o=>o.id!==actor.id);target.objects=target.objects.filter(o=>o.id!==actor.id);actor.group=target.groups.find(g=>g.id==='actors')?.id||target.groups[0].id;target.objects.push(actor);}
+ applyPortalLanding(actor,result);target.editLevel=landing.level;world.active=target.id;return result;
+}
 export function upgradePresentation(world){if(world.presentationRevision>=1)return;for(let m of world.maps){m.levelHeight??=LEVEL_HEIGHT;m.editLevel??=0;for(let o of m.objects){if(o.type==='light'&&o.name==='Feu de camp'){o.type='campfire';o.height=.5;o.w=o.d=1;}o.level??=0;let old={table:[2,1,.8],chair:[.7,.7,.8],barrel:[.8,.8,1]}[o.type];if(old&&o.w===old[0]&&o.d===old[1]&&o.height===old[2]){let p=PROPS[o.type];o.w=p[1];o.d=p[2];o.height=p[3]}if(o.type==='campfire')o.effect??={kind:'fire',color:'#ffad43',size:1,speed:1,density:1}}}world.presentationRevision=1}
 
 
@@ -224,6 +231,7 @@ export function readSavedWorld(storage){
    for(const o of m.objects){
     if(!record(o)||typeof o.id!=='string'||objectIds.has(o.id)||typeof o.type!=='string'||!Number.isFinite(o.x)||!Number.isFinite(o.y))throw Error('Élément invalide');
     objectIds.add(o.id);o.name=String(o.name||TYPES[o.type]||'Élément');
+    if(o.type==='portal'&&o.portalConfig!==undefined){o.portalConfig=normalizePortalConfig(o.portalConfig);o.blocking=false;o.blocksSight=false;o.shadow=false;if(o.targetPortal!==undefined&&typeof o.targetPortal!=='string')clearPortalLink(o);}
     if(o.bars!==undefined&&(!Array.isArray(o.bars)||o.bars.some(b=>!record(b))))throw Error('Barres invalides');
    }
    for(const key of ['chunks','groups','fog']){if(m[key]===undefined)m[key]=defaults[key];if(!Array.isArray(m[key]))throw Error('Liste de carte invalide')}
