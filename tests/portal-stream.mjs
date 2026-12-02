@@ -31,3 +31,15 @@ assert.notEqual(ra.key,rb.key);assert.equal(createRenderRegion({position:p},a,{c
 const frames=[],events=[],loading=createWorldLoading({requestFrame:f=>frames.push(f),schedule(){},setLoading:(active,m)=>events.push([active,m.id])});
 loading.begin(a);loading.adopt(b);while(frames.length)frames.shift()();assert(loading.beforeRender(b));assert.deepEqual(events,[[true,'a'],[false,'b']]);
 console.log('PASS: bounded two-scene pool, revision/epoch safety, warm handoff and return, independent regions, idle disposal and retry backoff.');
+
+// A manual or cold switch must free the old secondary working set before
+// building its replacement; an actual warm promotion must retain it.
+let freed=0;
+const main=core('manual-primary');main.install(a,main.portalRegion(a,p,80),1,true);
+const manual=createPortalScenePool(main,{clock:()=>0,make(){const spare=core('manual-spare');return {...spare,dispose(){freed++;}};},prepare(core,{map,region,epoch}){core.install(map,region,epoch,true);}});
+const manualOpts={...opts,terrainEpoch:1};
+manual.begin(manualOpts);assert(manual.request({...req,opts:manualOpts}).ready);
+assert.equal(manual.stats().portalSecondaryScenes,1);
+manual.begin({...manualOpts,map:c,terrainEpoch:2});assert.equal(manual.stats().portalSecondaryScenes,0);assert.equal(freed,1);
+manual.dispose();
+console.log('PASS: cold/manual map change releases previous secondary residency.');

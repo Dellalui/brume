@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {createSurfaceLibrary,surfaceDefinition,surfaceHash,SURFACE_ORIGIN_STEP} from '../dist/surface-textures.mjs';
 import {BLOCKS} from '../dist/blocks.mjs';
+import {farFogGLSL} from '../dist/far-manual-fog.mjs';
 const f=Math.fround;
 const origin=a=>Math.floor(a/SURFACE_ORIGIN_STEP)*SURFACE_ORIGIN_STEP;
 function split(world,anchor,scale){
@@ -30,6 +31,9 @@ for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'gra
  assert(s.vertexShader.includes('brumesLocalCenter-brumesAnchorDelta'));
  assert(s.vertexShader.includes('flat varying vec3 brumesSurfaceOrigin'));
  assert(s.fragmentShader.includes('tileOrigin+ivec2(floor(uv))'));
+ const sample=s.fragmentShader.split('vec4 brumesSurfaceSample(')[1].split('vec2 brumesProjectedUv(')[0];
+ assert(sample.includes('vec4 sampleColor=vec4(0.0);'));
+ assert.equal((sample.replace(/\/\/[^\n]*/g,'').match(/\breturn\b/g)||[]).length,1,'single initialized GLSL return');
  assert(s.fragmentShader.includes('brumesQuarterTurn(fract(uv),turn)'));
  assert(m.customProgramCacheKey().includes('brumes-surfaces-v3'));
  if(options.terrain)assert(s.fragmentShader.includes('brumesTileOrigin(brumesSurfaceOrigin.xz,0.7)'));
@@ -37,6 +41,8 @@ for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'gra
  m.dispose();
 }
 lib.dispose();
+assert(farFogGLSL.includes('float fog=0.0;')&&farFogGLSL.includes('if(tacticalFarFogCount<0)')&&farFogGLSL.includes('fog=1.0;break;'));
+assert.equal((farFogGLSL.replace(/\/\/[^\n]*/g,'').match(/\breturn\b/g)||[]).length,1);
 console.log('PASS: world-space texture precision, stable global tile identity, material projections and local shader coordinates.');
 
 import {fixture} from '../test-support/three-fixture.mjs';

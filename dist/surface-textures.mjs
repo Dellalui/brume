@@ -147,16 +147,22 @@ vec4 brumesTileSample(sampler2D image,vec2 uv,ivec2 cell,vec2 dx,vec2 dy){
  return textureGrad(image,brumesQuarterTurn(fract(uv),turn)+offset,brumesQuarterTurn(dx,turn),brumesQuarterTurn(dy,turn));
 }
 vec4 brumesSurfaceSample(sampler2D image,vec2 uv,float natural,ivec2 tileOrigin){
- if(natural<0.5||brumesSurfaceQuality<0.5)return texture2D(image,uv);
- // Neighboring patches share the same samples at each boundary. Rotations
- // therefore never introduce the hard square seams of per-cell UV rotation.
- ivec2 cell=tileOrigin+ivec2(floor(uv));
- vec2 f=fract(uv),w=f*f*(3.0-2.0*f),dx=dFdx(uv),dy=dFdy(uv);
- vec4 a=brumesTileSample(image,uv,cell,dx,dy);
- vec4 b=brumesTileSample(image,uv,cell+ivec2(1,0),dx,dy);
- vec4 c=brumesTileSample(image,uv,cell+ivec2(0,1),dx,dy);
- vec4 d=brumesTileSample(image,uv,cell+ivec2(1,1),dx,dy);
- return mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+ // Explicitly initialized, single return: avoid ANGLE/D3D11's generated
+ // return-temporary X4000 warning without adding a fifth texture sample.
+ vec4 sampleColor=vec4(0.0);
+ if(natural<0.5||brumesSurfaceQuality<0.5){
+  sampleColor=texture2D(image,uv);
+ }else{
+  // Neighboring patches share the same samples at each boundary.
+  ivec2 cell=tileOrigin+ivec2(floor(uv));
+  vec2 f=fract(uv),w=f*f*(3.0-2.0*f),dx=dFdx(uv),dy=dFdy(uv);
+  vec4 a=brumesTileSample(image,uv,cell,dx,dy);
+  vec4 b=brumesTileSample(image,uv,cell+ivec2(1,0),dx,dy);
+  vec4 c=brumesTileSample(image,uv,cell+ivec2(0,1),dx,dy);
+  vec4 d=brumesTileSample(image,uv,cell+ivec2(1,1),dx,dy);
+  sampleColor=mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+ }
+ return sampleColor;
 }
 vec2 brumesProjectedUv(){
  vec3 n=abs(brumesSurfaceNormal);

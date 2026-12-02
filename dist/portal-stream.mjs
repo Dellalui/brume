@@ -1,15 +1,17 @@
 // One additional scene residency, shared GPU, no duplicate campaign.
 // The caller supplies real scene preparation; this module owns lifetime,
 // epoch checks, scheduling and atomic handoff, independently of WebGL.
-export function createPortalScenePool(primary,{make,prepare,clock=()=>performance.now(),idleMs=15000}){
+export function createPortalScenePool(primary,{make,prepare,clock=()=>performance.now(),idleMs=15000,onError=()=>{}}){
  let active=primary,spare=null,requested=null,touched=-Infinity,lastPrepared=-Infinity,preparationKey='',disposed=false,retryMap=null,retryAt=-Infinity;
  const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
  const covers=(s,map,p)=>s?.map===map&&(s.region?.terrainView||s.region)?.cell(p.x,p.z)&&s.revision===revision(map);
  function discard(){spare?.dispose?.();spare=null;requested=null;preparationKey='';lastPrepared=-Infinity;}
  function begin(opts){
   requested=null;
-  const s=spare?.portalSnapshot();
-  if(spare&&(clock()-touched>idleMs||s?.map&&opts.portalWorldMaps&&!opts.portalWorldMaps.includes(s.map)))discard();
+  const s=spare?.portalSnapshot(),current=active.portalSnapshot();
+  // On a manual/cold switch, free the old secondary before allocating
+  // the new foreground geometry. A warm promotion already owns opts.map.
+  if(spare&&(current?.map&&current.map!==opts.map||clock()-touched>idleMs||s?.map&&opts.portalWorldMaps&&!opts.portalWorldMaps.includes(s.map)))discard();
  }
  function request({map,eye,exit,opts,quality}){
   if(disposed||opts.mode!=='mj'||!map||!exit||!eye)return null;
@@ -35,7 +37,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const due=!same||now-lastPrepared>=(old?.ready?250:55);
   if(due){
    try{prepare(spare,{map,eye,region,horizon,epoch,opts});preparationKey=key;lastPrepared=now;}
-   catch(error){discard();retryMap=map;retryAt=now+2000;return null;}
+   catch(error){discard();retryMap=map;retryAt=now+2000;onError(error,map);return null;}
   }
   const s=spare.portalSnapshot();
   return covers(s,map,exit)&&s.epoch===epoch?s:null;
