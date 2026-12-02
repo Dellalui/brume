@@ -26,7 +26,7 @@ assert(Math.abs(fine.uv-coarse.uv)>.0004,'sub-texel detail survives far from ori
 assert.equal(f(131072+.001),f(131072),'old absolute coordinate loses this detail');
 const lib=createSurfaceLibrary({createCanvas:()=>null});
 const shader=()=>({uniforms:{},vertexShader:'#include <worldpos_vertex>',fragmentShader:'#include <map_fragment>'});
-for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'grass',face:'side',projection:'box'},{kind:'birchwood',face:'side',projection:'uv'},{kind:'gold',face:'side',projection:'box'}]){
+for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'grass',face:'side',projection:'box'},{kind:'birchwood',face:'side',projection:'uv'},{kind:'gold',face:'side',projection:'box'},{kind:'grass',projection:'ground',terrain:true,farTexture:true},{kind:'birchwood',projection:'uv',farTexture:true}]){
  const m=new T.MeshStandardMaterial();lib.apply(m,options);const s=shader();m.onBeforeCompile(s);
  assert(s.vertexShader.includes('brumesLocalCenter-brumesAnchorDelta'));
  assert(s.vertexShader.includes('flat varying vec3 brumesSurfaceOrigin'));
@@ -35,6 +35,12 @@ for(const options of [{kind:'grass',projection:'ground',terrain:true},{kind:'gra
  assert(sample.includes('vec4 sampleColor=vec4(0.0);'));
  assert.equal((sample.replace(/\/\/[^\n]*/g,'').match(/\breturn\b/g)||[]).length,1,'single initialized GLSL return');
  assert(s.fragmentShader.includes('brumesQuarterTurn(fract(uv),turn)'));
+ assert.equal(s.fragmentShader.startsWith('#define BRUMES_FAR_TEXTURE'),!!options.farTexture);
+ if(options.farTexture)assert(sample.includes('sampleColor=texture2D(image,uv,2.5);'));
+ if(options.kind==='birchwood'){
+  assert(s.fragmentShader.includes('#define BRUMES_TREE_TEXTURE_LOD'));
+  assert(sample.includes('if(blend>=1.0)')&&sample.includes('if(blend>0.0)'));
+ }
  assert(m.customProgramCacheKey().includes('brumes-surfaces-v3'));
  if(options.terrain)assert(s.fragmentShader.includes('brumesTileOrigin(brumesSurfaceOrigin.xz,0.7)'));
  if(options.projection==='uv')assert(s.fragmentShader.includes('brumesUVAnchor=vec2(0.0)'));

@@ -147,21 +147,35 @@ vec4 brumesTileSample(sampler2D image,vec2 uv,ivec2 cell,vec2 dx,vec2 dy){
  return textureGrad(image,brumesQuarterTurn(fract(uv),turn)+offset,brumesQuarterTurn(dx,turn),brumesQuarterTurn(dy,turn));
 }
 vec4 brumesSurfaceSample(sampler2D image,vec2 uv,float natural,ivec2 tileOrigin){
- // Explicitly initialized, single return: avoid ANGLE/D3D11's generated
- // return-temporary X4000 warning without adding a fifth texture sample.
+ // All shader variants share one initialized result and one return.
  vec4 sampleColor=vec4(0.0);
+#ifdef BRUMES_FAR_TEXTURE
+ sampleColor=texture2D(image,uv,2.5);
+#else
  if(natural<0.5||brumesSurfaceQuality<0.5){
   sampleColor=texture2D(image,uv);
  }else{
   // Neighboring patches share the same samples at each boundary.
   ivec2 cell=tileOrigin+ivec2(floor(uv));
   vec2 f=fract(uv),w=f*f*(3.0-2.0*f),dx=dFdx(uv),dy=dFdy(uv);
-  vec4 a=brumesTileSample(image,uv,cell,dx,dy);
-  vec4 b=brumesTileSample(image,uv,cell+ivec2(1,0),dx,dy);
-  vec4 c=brumesTileSample(image,uv,cell+ivec2(0,1),dx,dy);
-  vec4 d=brumesTileSample(image,uv,cell+ivec2(1,1),dx,dy);
-  sampleColor=mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+#ifdef BRUMES_TREE_TEXTURE_LOD
+  float footprint=max(length(dx),length(dy))*float(textureSize(image,0).x);
+  float blend=smoothstep(brumesTreeTextureFootprint*.5,brumesTreeTextureFootprint,footprint);
+  if(blend>=1.0){
+   sampleColor=textureGrad(image,uv,dx,dy);
+  }else{
+#endif
+   vec4 a=brumesTileSample(image,uv,cell,dx,dy);
+   vec4 b=brumesTileSample(image,uv,cell+ivec2(1,0),dx,dy);
+   vec4 c=brumesTileSample(image,uv,cell+ivec2(0,1),dx,dy);
+   vec4 d=brumesTileSample(image,uv,cell+ivec2(1,1),dx,dy);
+   sampleColor=mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+#ifdef BRUMES_TREE_TEXTURE_LOD
+   if(blend>0.0)sampleColor=mix(sampleColor,textureGrad(image,uv,dx,dy),blend);
+  }
+#endif
  }
+#endif
  return sampleColor;
 }
 vec2 brumesProjectedUv(){
@@ -403,15 +417,10 @@ export function createSurfaceLibrary({createCanvas,onReady=()=>{},anisotropy=4}=
    if(spec.wallCover){vertexDeclarations+='flat varying vec3 brumesWallTint;\n';vertexBody+='\nbrumesWallTint=vec3(0.0);\n#ifdef USE_INSTANCING_COLOR\n brumesWallTint=instanceColor;\n#endif\n';fragmentDeclarations+='flat varying vec3 brumesWallTint;\nuniform sampler2D brumesWallSnow;\nuniform sampler2D brumesWallSand;\n';shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','// wall cover color decoded in map fragment');}
    shader.vertexShader=vertexDeclarations+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+vertexBody);
-   if(spec.treeTextureLOD){
-    fragmentDeclarations='uniform float brumesTreeTextureFootprint;\n'+fragmentDeclarations;
-    fragmentDeclarations=fragmentDeclarations.replace('vec4 a=brumesTileSample(image,uv,cell,dx,dy);',`float footprint=max(length(dx),length(dy))*float(textureSize(image,0).x);
-     float blend=smoothstep(brumesTreeTextureFootprint*.5,brumesTreeTextureFootprint,footprint);
-     if(blend>=1.0)return textureGrad(image,uv,dx,dy);
-     vec4 a=brumesTileSample(image,uv,cell,dx,dy);`)
-     .replace('return mix(mix(a,b,w.x),mix(c,d,w.x),w.y);','vec4 detail=mix(mix(a,b,w.x),mix(c,d,w.x),w.y); if(blend<=0.0)return detail; return mix(detail,textureGrad(image,uv,dx,dy),blend);');
-   }
-   if(spec.farTexture)fragmentDeclarations=fragmentDeclarations.replace('if(natural<0.5||brumesSurfaceQuality<0.5)return texture2D(image,uv);','return texture2D(image,uv,2.5);');
+   // Compile-time variants share the same initialized return path. Avoid
+   // editing GLSL control flow by replacing individual statements.
+   if(spec.treeTextureLOD)fragmentDeclarations='#define BRUMES_TREE_TEXTURE_LOD\nuniform float brumesTreeTextureFootprint;\n'+fragmentDeclarations;
+   if(spec.farTexture)fragmentDeclarations='#define BRUMES_FAR_TEXTURE\n'+fragmentDeclarations;
    shader.fragmentShader=fragmentDeclarations+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',shaderMapBody(spec));
   };
