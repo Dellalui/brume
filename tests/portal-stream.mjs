@@ -71,3 +71,14 @@ retime+=100;resident.begin(fromB);const rebuilt=resident.request({map:a,eye:{},e
 assert(rebuilt.ready&&!rebuilt.retained);assert.equal(rebuilt.epoch,fresh);assert.equal(preparations,2);
 assert(resident.promote(a,p,fresh));resident.dispose();
 console.log('PASS: unchanged map epochs and exact foreground residency survive a warm return; edits invalidate cached geometry.');
+
+const publicMap={...b,id:'filtered-view',objects:[]},guestPrimary=core('guest-primary');
+guestPrimary.install(a,guestPrimary.portalRegion(a,p,80),1,true);
+const guestPool=createPortalScenePool(guestPrimary,{clock:()=>0,make:()=>core('guest-spare'),prepare(core,{map,region,epoch}){core.install(map,region,epoch,true);}});
+const grants=new Map([['p',{map:publicMap}]]),guestOpts={map:a,mode:'selected',terrainEpoch:1,portalViews:grants,portalWorldMaps:[a,b]};
+guestPool.begin(guestOpts);assert.equal(guestPool.request({map:b,eye:{},exit:q,opts:guestOpts,quality:'low'}),null,'raw MJ map is refused');
+assert(guestPool.request({map:publicMap,eye:{},exit:q,opts:guestOpts,quality:'low'}).ready);
+guestPool.begin(guestOpts);assert.equal(guestPool.stats().portalSecondaryScenes,1);
+grants.clear();guestPool.begin(guestOpts);assert.equal(guestPool.stats().portalSecondaryScenes,0,'revoked public context is freed');
+assert.equal(guestPool.request({map:publicMap,eye:{},exit:q,opts:guestOpts,quality:'low'}),null);guestPool.dispose();
+console.log('PASS: authorized player residency and immediate revocation.');

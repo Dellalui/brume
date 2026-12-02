@@ -112,5 +112,15 @@ remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDes
 assert.equal(remoteDraws,2,'never publish an incomplete remote scene');assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,0);assert.equal(remoteRenderer.interactionWindow(pa.id).ready,false);
 assert(!portalRegionCoversExit({cell:(x,z)=>x>=100&&x<132&&z>=100&&z<132},{width:4096,height:4096},130,115));
 assert(portalRegionCoversExit({cell:(x,z)=>x>=80&&x<160&&z>=80&&z<160},{width:4096,height:4096},120,120));
+// A guest grant deliberately carries a separate filtered map, even if the
+// source portal does not expose its remote link in the public map payload.
+const filtered=W.newMap('filtered','Vue du portail',32,32),frame={x:W.center(pb).x,y:1.5,z:W.center(pb).y,heading:pb.facing||0,pitch:0};
+const grant=new Map([[pa.id,{map:filtered,frame}]]),playerOpts={...remoteOpts,mode:'selected',portalViews:grant};
+expectShadows=false;delete pa.target;
+let playerPrepares=0;
+const preparePlayer=({map,eye})=>{playerPrepares++;assert.equal(map,filtered);assert(eye.far<=64);return {map:filtered,scene:sb,cache:new Map([[pb.id,{root:rb}]]),region:{cell:()=>true},ready:true,exclude:[]};};
+remoteRenderer.prepare(remoteGpu,sa,ca,playerOpts,remoteCache,null,W,{prepareDestination:preparePlayer});
+assert.equal(playerPrepares,1);assert.equal(remoteDraws,3);assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,1);
+grant.clear();remoteRenderer.prepare(remoteGpu,sa,ca,playerOpts,remoteCache,null,W,{prepareDestination:preparePlayer});assert.equal(playerPrepares,1);assert.equal(remoteDraws,3);assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,0);
 remoteRenderer.dispose();for(const root of [ra,rb])root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: cross-world capture, target scene state restoration, prewarm independent of view quality and guest privacy.');

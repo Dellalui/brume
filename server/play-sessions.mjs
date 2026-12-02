@@ -121,8 +121,9 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!entry){entry={cache:createPortalPlayerViews(),generation:randomUUID()};r.portalViewCaches.set(g.id,entry);}
   return {generation:entry.generation,views:entry.cache.collect({maps:[r.map,...[...r.portalMaps.values()].map(v=>v.map)]},r.map,actor,{now:now(),settings:config,sourcePortals:r.sourcePortals,walls})};
  }
+ const portalImageCache=new WeakMap();
  function portalImageIds(views){
-  return [...views.values()].flatMap(v=>campaignImageIds(v.map.objects));
+  return [...views.values()].flatMap(v=>{const objects=v.map.objects,old=portalImageCache.get(v.map);if(old?.objects===objects)return old.ids;const ids=campaignImageIds(objects);portalImageCache.set(v.map,{objects,ids});return ids;});
  }
  function state(g,input){
   presence.set(g.id,now());const r=roomFor(g.project),actor=assigned(g,r);
