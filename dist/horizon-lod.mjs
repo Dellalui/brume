@@ -35,7 +35,7 @@ function ancestors(keys,max){
 // The far layer represents only non-resident chunks. Aligned quadtree tiles
 // merge complete virgin areas and split near the detailed boundary. There
 // is never an extra plane underneath the detailed ground or inactive chunks.
-export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
+export function horizonPlan(map,region,radius,edits=new Map(),quality='1',priorityChunks=[]){
  if(!region||radius<=0)return {rects:[],tiles:[],walls:[],chunks:0};
  region=region.terrainView||region;
  const nx=Math.ceil(map.width/CHUNK),ny=Math.ceil(map.height/CHUNK),max=2**Math.ceil(Math.log2(Math.max(nx,ny,1)));
@@ -47,7 +47,7 @@ export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
  // optional distant detail budget, so a seam cannot open at a LOD change.
  const border=new Set();
  for(const k of region.chunks){const [x,y]=k.split(',').map(Number);for(const [dx,dy]of DIRECTIONS){const n=id(x+dx,y+dy);if((generated||edits.has(n))&&!region.chunks.has(n))border.add(n)}}
- const borderNodes=ancestors(border,max),exact=new Set(),excavations=[];
+ const borderNodes=ancestors(border,max),priority=ancestors(new Set(priorityChunks.filter(k=>edits.has(k))),max),exact=new Set(),excavations=[];
  const rects=[],tiles=[];let chunks=0,editRects=0;
  function visit(x,y,s){
   if(x>=right||y>=bottom||x+s<=left||y+s<=top)return;
@@ -56,7 +56,7 @@ export function horizonPlan(map,region,radius,edits=new Map(),quality='1'){
   const inside=x>=left&&y>=top&&x+s<=right&&y+s<=bottom&&x+s<=nx&&y+s<=ny;
   const distance=Math.hypot(Math.max(x*16-ox,ox-(x+s)*16,0),Math.max(y*16-oy,oy-(y+s)*16,0));
   const step=distance<160?2:distance<320?4:distance<640?8:16;
-  const mandatory=borderNodes.has(k),needsEdit=mandatory||edited.has(k)&&distance<320&&editRects<MAX_EDIT_RECTS;
+  const mandatory=borderNodes.has(k),needsEdit=mandatory||priority.has(k)||edited.has(k)&&distance<320&&editRects<MAX_EDIT_RECTS;
   if(s>1&&(!inside||count!==s*s||occupied>0||s>step||needsEdit)){
    const h=s/2;visit(x,y,h);visit(x+h,y,h);visit(x,y+h,h);visit(x+h,y+h,h);return;
   }
@@ -213,10 +213,11 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   }
   return sites;
  }
- function prepare(opts,region,plan,key,radius){
+ function prepare(opts,region,plan,key,radius,surfaceOnly=false){
   if(opts.map.terrainGenerator?.version!==5)return true;
   if(stagedPlan?.plan!==plan||stagedPlan.key!==key)stagedPlan={plan,key,specs:plan.packedSectors||horizonSurfaceSpecs(plan,opts.map.environment?.season,radius,opts.localVideo?.terrainMesh==='greedy')};
   if(!surfaces.prepare(opts.map,key,stagedPlan.specs)){surfaces.advance(1,1.5);return false;}
+  if(surfaceOnly)return true;
   // Keep the current terrain/forest visible until the incoming vegetation
   // plan is ready as well. The scheduler calls this over successive frames.
   if(!plan.vegetationSites&&!plan.rects)return true;

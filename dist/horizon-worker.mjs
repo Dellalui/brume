@@ -5,11 +5,11 @@ import {biomeVegetationCandidates} from './biome-vegetation.mjs';
 let generatorKey='',generator=null,cacheSession=null,sectorSerial=0,previousSectors=new Map();
 self.onmessage=({data})=>{
  try{
-  const {id,map,radius,sectorRadius=radius,quality,terrainMesh,sectorCache}=data,key=JSON.stringify(map.terrainGenerator);
+  const {id,map,radius,sectorRadius=radius,quality,terrainMesh,sectorCache,priorityChunks=[]}=data,key=JSON.stringify(map.terrainGenerator);
   if(key!==generatorKey){generatorKey=key;generator=map.terrainGenerator;}else map.terrainGenerator=generator;
   const region={origin:data.region.origin,chunks:new Set(data.region.chunks)};
   region.cell=(x,y)=>region.chunks.has(Math.floor(x/16)+','+Math.floor(y/16));
-  let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality),transfers=[];
+  let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality,priorityChunks),transfers=[];
   if(plan.generationVersion===5){
    const specs=horizonSurfaceSpecs(plan,map.environment?.season,sectorRadius,terrainMesh==='greedy');
    let reused=0,packedSectors;

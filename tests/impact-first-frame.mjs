@@ -44,6 +44,7 @@ console.log('PASS: first-frame impact visuals, deferred exact-once world edits, 
  let lateHits=0;
  const late=delayed.advance(map,true,10000,()=>lateHits++,{presentFreshLayers:true});
  assert.equal(lateHits,1);assert(late.length>0);assert(late.every(p=>p.age===0));
+ assert.equal(late.filter(p=>Number.isFinite(p.firstVisualDueAt)).length,1,'one submission latency sample per foreground explosion');
  delayed.advance(map,true,10010,()=>lateHits++,{presentFreshLayers:true});assert.equal(lateHits,1);
  const hidden=createThrowQueue();
  assert(hidden.launch(map,true,{x:4,y:8.5,z:.5},{x:8.5,y:8.5,z:.5},{speed:100,range:20},W,0));

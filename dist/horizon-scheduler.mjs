@@ -1,5 +1,6 @@
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {horizonTerrainKey} from './horizon-revisions.mjs';
+import {structuralBuildRevision} from './stream-revisions.mjs';
 // Initial load and teleports have a synchronous fallback. Ordinary edits
 // and movement keep the last coherent horizon until a worker result arrives.
 // Cooperative work: one indivisible chunk may exceed the soft budget, but
@@ -35,6 +36,23 @@ let cacheSessionSerial=0;
 export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false}={}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
  let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0,stageCommits=0;
+ let observed=null,recentChunks=new Set(),foregroundSkipped=false,refreshSubmitted=0,refreshPublished=0,refreshIntermediate=0,refreshPreemptions=0,foregroundYields=0,refreshLatencyMs=0,refreshMaxLatencyMs=0;
+ function observe(opts){
+  const m=opts.map,edit=opts.impactEdit,block=m.blockRevision||0,structural=structuralBuildRevision(m),epoch=opts.terrainEpoch;
+  const context=JSON.stringify([m.width,m.height,m.worldType,m.chunks.length,m.environment?.season,m.terrainGenerator,opts.localVideo?.lod,opts.localVideo?.terrainMesh]);
+  const same=observed?.map===m&&observed.context===context&&observed.chunks===m.chunks&&observed.floor===m.floor&&observed.ground===m.ground&&observed.generator===m.terrainGenerator;
+  const changed=!same||observed.epoch!==epoch||observed.block!==block||observed.structural!==structural;
+  const verified=!!(same&&edit?.impactOnly&&edit.map===m&&edit.from===observed.epoch&&edit.to===epoch&&edit.previousBlockRevision===observed.block&&edit.previousStructuralBuildRevision===observed.structural&&edit.blockRevision===block&&edit.buildRevision===(m.buildRevision||0)&&Array.isArray(edit.changes?.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground);
+  if(observed?.map!==m)recentChunks.clear();
+  if(changed&&!verified){if(pending?.refresh)pending.allowIntermediate=false;if(ready?.refresh)ready.allowIntermediate=false;}
+  if(verified)for(const k of edit.changes.groundColumns){
+   const [x,y]=k.split(',').map(Number);if(!Number.isInteger(x)||!Number.isInteger(y))continue;
+   const c=Math.floor(x/16)+','+Math.floor(y/16);recentChunks.delete(c);recentChunks.add(c);
+  }
+  while(recentChunks.size>128)recentChunks.delete(recentChunks.values().next().value);
+  observed={map:m,epoch,block,structural,context,chunks:m.chunks,floor:m.floor,ground:m.ground,generator:m.terrainGenerator};
+  return !changed;
+ }
  function reset(){current=pending=ready=null;cachedSectors.clear();worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
@@ -64,10 +82,17 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   };
   return worker;
  }
- function select(opts,region,radius,beforePublish=()=>true,preparePending=()=>{}){
+ function select(opts,region,radius,beforePublish=()=>true,preparePending=()=>{},beforeRefresh=beforePublish){
   const m=opts.map;
-  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;return {region,plan:null,terrainKey:null};}
+  if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;observed=null;recentChunks.clear();return {region,plan:null,terrainKey:null};}
   const priorDesired=desired;desired={map:m,origin:region.origin};
+  const stable=observe(opts);
+  // A new visible impact gets a frame without background horizon work.
+  // Never yield twice in a row or postpone a real map/context transition.
+  if(stable&&opts.prioritizeImpact&&!opts.impactEdit&&!foregroundSkipped&&current?.map===m&&current.radius===radius&&current.region.cell(region.origin.x,region.origin.y)){
+   foregroundSkipped=true;foregroundYields++;return {region:current.region,plan:null,terrainKey:current.key,radius:current.renderRadius??radius,foregroundYield:true};
+  }
+  foregroundSkipped=false;
   const key=horizonTerrainKey(opts,region,radius),capture=()=>({map:m,key,region,radius});
   // A distant visual horizon must not hold the initial nearby world hostage.
   // The actual target radius and region stay unchanged. A small coherent
@@ -83,10 +108,25 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   }
   if(current?.map!==m||current.radius!==radius){if(!bootstrap())return {region,plan:null,terrainKey:key};}
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
-  let plan=null,preparing=false;
+  let plan=null,preparing=false,publishedRefresh=false;
+  const displayed=()=>current.renderRadius??radius;
+  const currentTerrainKey=()=>horizonTerrainKey(opts,current.region,displayed());
+  let refreshNeeded=m.terrainGenerator.version===5&&currentTerrainKey()!==current.key;
+  // Do not wait for a huge expanding horizon or another camera window to
+  // finish when its currently visible terrain has been destroyed.
+  if(refreshNeeded&&(pending&&!pending.refresh||ready&&!ready.refresh)){
+   worker?.terminate();worker=null;pending=ready=null;cachedSectors.clear();refreshPreemptions++;
+   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
+  }
   if(ready){
-   if(ready.key!==horizonTerrainKey(opts,ready.region,ready.radius))ready=null;
-   else if((preparing=true,beforePublish(ready.region,ready.plan,ready.key,ready.radius))){
+   const exact=ready.key===horizonTerrainKey(opts,ready.region,ready.radius);
+   // Ordered intermediate refreshes may be shown only across a verified
+   // destructive journal chain. Undo, paint, context and unknown edits
+   // invalidate this exception. A newer target is requested immediately.
+   const intermediate=ready.refresh&&ready.allowIntermediate&&ready.region===current.region&&ready.radius===displayed();
+   if(!exact&&!intermediate)ready=null;
+   else if((preparing=true,(ready.refresh?beforeRefresh:beforePublish)(ready.region,ready.plan,ready.key,ready.radius))){
+    publishedRefresh=!!ready.refresh;if(publishedRefresh){refreshPublished++;if(!exact)refreshIntermediate++;refreshLatencyMs=performance.now()-ready.requestedAt;refreshMaxLatencyMs=Math.max(refreshMaxLatencyMs,refreshLatencyMs);}
     current={map:m,key:ready.key,region:ready.region,radius,...(ready.radius<radius?{renderRadius:ready.radius}:{})};plan=ready.plan;ready=null;stageCommits++;
    }
   }
@@ -103,18 +143,20 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   if(!bootstrapping&&!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
    fallbacks++;if(!bootstrap())return {region,plan:null,terrainKey:key};plan=null;preparing=false;
   }
-  const stageRadius=current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
-  const stageKey=stageRadius===radius?key:horizonTerrainKey(opts,region,stageRadius);
-  if(stageKey!==current.key&&!pending&&!ready){
+  refreshNeeded=m.terrainGenerator.version===5&&currentTerrainKey()!==current.key;
+  const targetRegion=refreshNeeded?current.region:region;
+  const stageRadius=refreshNeeded?displayed():current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
+  const stageKey=refreshNeeded?currentTerrainKey():stageRadius===radius?key:horizonTerrainKey(opts,region,stageRadius);
+  if(stageKey!==current.key&&!pending&&!ready&&!publishedRefresh){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region,key:stageKey,radius:stageRadius,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius:stageRadius,sectorRadius:radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;}
+   pending={id:++serial,region:targetRegion,key:stageKey,radius:stageRadius,generationVersion:m.terrainGenerator.version,refresh:refreshNeeded,allowIntermediate:refreshNeeded,requestedAt:performance.now()};const visual=targetRegion.terrainView||targetRegion;
+   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius:stageRadius,sectorRadius:radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,priorityChunks:[...recentChunks],sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;if(refreshNeeded)refreshSubmitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
-  // Start warming incoming chunks immediately, concurrently with the worker.
-  // Never run both preparation callbacks in the same frame.
-  if(pending&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key,pending.radius);
+  // The resident near terrain is already installed on a same-window
+  // refresh. Do not make its publication wait for a complete prefetch.
+  if(pending&&!pending.refresh&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key,pending.radius);
   return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0,horizonRefreshSubmitted:refreshSubmitted,horizonRefreshPublished:refreshPublished,horizonRefreshIntermediate:refreshIntermediate,horizonRefreshPreemptions:refreshPreemptions,horizonForegroundYields:foregroundYields,horizonRefreshLatencyMs:refreshLatencyMs,horizonRefreshMaxLatencyMs:refreshMaxLatencyMs}),dispose:reset};
 }

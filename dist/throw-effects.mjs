@@ -441,7 +441,12 @@ export function createThrowQueue(namespace='throw'){
      // Dispatch exactly once when the layer starts, not once per frame.
      // Do not replay stale sounds when returning from a suspended tab.
      if(!layer.feedbackSent){layer.feedbackSent=true;if(onFeedback&&elapsed<=.5)onFeedback({id:p.id+':'+layer.id,config:layer.config,position:p.to,level:p.level,phase:'impact',age:elapsed})}
-     if(elapsed>=layer.duration)continue;visible.push({id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed})
+     if(elapsed>=layer.duration)continue;
+     // Measure contact-to-first-submission independently from flight time
+     // and explicit fuse/layer delay. No damage or effect timing changes.
+     const first=presentFreshLayers&&!p.visualStartSent&&layer.config.id!=='debris'&&(layer.config.strength??1)>0;
+     if(first)p.visualStartSent=true;
+     visible.push({id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed,...(first?{firstVisualDueAt:p.impactAt+(fuse+layer.delay)*1000}:{})})
     }
    }
    items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000||presentFreshLayers&&now<(p.visualUntil||0)));
