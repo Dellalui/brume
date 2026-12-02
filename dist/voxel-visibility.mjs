@@ -39,7 +39,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
   mesh.count=n;mesh.material=m.material;mesh.position.copy(m.position);mesh.quaternion.copy(m.quaternion);mesh.scale.copy(m.scale);mesh.matrix.copy(m.matrix);mesh.matrixAutoUpdate=m.matrixAutoUpdate;mesh.layers.mask=m.layers.mask;mesh.renderOrder=m.renderOrder;mesh.receiveShadow=m.receiveShadow;mesh.onBeforeRender=m.onBeforeRender;mesh.onAfterRender=m.onAfterRender;
   active.push(e);m.visible=false;if(n)m.parent.add(mesh);return true;
  }
- function begin(camera,roots,enabled=true){
+ function begin(camera,roots,enabled=true,{skipManagedPacked=false}={}){
   restore();trim();for(const k in stats)stats[k]=0;
   for(const [m,e]of cache)if(!m.parent||m.geometry!==e.geometry){disposeEntry(e);cache.delete(m);}
   if(!enabled||!camera?.isPerspectiveCamera){misses=wait=0;previousPose=previousProjection=null;return;}
@@ -53,6 +53,7 @@ export function createVoxelVisibility({clock=()=>performance.now(),budgetMs=5,de
    let visited=0;
    for(const root of roots){if(!root.visible)continue;root.updateWorldMatrix(true,false);
     for(const m of root.children){if(++visited%32===0&&expired()){stats.voxelVisibilityBudgetStops++;return;}if(!m.visible||!m.layers.test(camera.layers)||!m.isMesh||m.count===0)continue;
+     if(skipManagedPacked&&m.userData.packedViewManaged&&!m.castShadow)continue;
      if(!m.userData.voxelForest&&!m.userData.packedVoxelSector&&!m.userData.terrainOccluders)continue;
      const bound=m.isInstancedMesh?m.boundingSphere:m.geometry.boundingSphere;if(!bound)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);if(!frustum.intersectsSphere(sphere))continue;

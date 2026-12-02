@@ -200,5 +200,5 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
    stats.terrainOcclusionMs=clock()-start;
   }
  }
- return {begin,restore,hiddenBox:box=>proofReady&&raster.hiddenBox(box),stats:()=>({...stats})};
+ return {begin,restore,hasProof:()=>proofReady,hiddenBox:box=>proofReady&&raster.hiddenBox(box),stats:()=>({...stats})};
 }

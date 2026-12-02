@@ -62,9 +62,9 @@ export function packedVisiblePrefix(ranges,eye,full){
 }
 export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=()=>{},cluster=true,deferFar=false,preflight=null,workerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('voxel-sector-worker.mjs'),{type:'module'})}={}){
  const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0,backfaceTriangles=0,mirrorBackfaceTriangles=0;
- const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0,deferredFaces=0,deferredGroups=0,stageSectors=0,occludedSectors=0,occludedTriangles=0,materialized=0;
+ const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0,deferredFaces=0,deferredGroups=0,stageSectors=0,occludedSectors=0,occludedTriangles=0,materialized=0,frustumGroups=0,frustumTriangles=0;
  const frustum=new T.Frustum(),wideFrustum=new T.Frustum(),proj=new T.Matrix4(),pv=new T.Matrix4(),frameHidden=[];let deferView=false;
- function setView(camera,enabled){deferView=!!(deferFar&&enabled&&camera?.isPerspectiveCamera);if(!deferView)return;camera.updateMatrixWorld();frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));proj.copy(camera.projectionMatrix);proj.elements[0]*=.70;proj.elements[5]*=.70;wideFrustum.setFromProjectionMatrix(pv.multiplyMatrices(proj,camera.matrixWorldInverse));}
+ function setView(camera,enabled){parent.updateWorldMatrix(true,false);deferView=!!(deferFar&&enabled&&camera?.isPerspectiveCamera&&parent.matrixWorld.elements.every((v,i)=>v===(i%5===0?1:0)));if(!deferView)return;camera.updateMatrixWorld();frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));proj.copy(camera.projectionMatrix);proj.elements[0]*=.70;proj.elements[5]*=.70;wideFrustum.setFromProjectionMatrix(pv.multiplyMatrices(proj,camera.matrixWorldInverse));}
  function groupBounds(p,f){const b=f.bounds||[0,0,0,p.size,p.height/2,p.size];return new T.Box3(new T.Vector3(p.x+b[0],p.z/2+b[1],p.y+b[2]),new T.Vector3(p.x+b[3],p.z/2+b[4],p.y+b[5]));}
  function restoreHidden(){for(const m of frameHidden)m.visible=true;frameHidden.length=0;}
  function recount(){faces=bytes=batches=voxels=collisionBytes=deferredFaces=deferredGroups=0;for(const s of sectors.values()){faces+=s.faces;bytes+=s.bytes;batches+=s.meshes.length;voxels+=s.voxels;collisionBytes+=(s.collision?.offsets.byteLength||0)+(s.collision?.runs.byteLength||0);deferredGroups+=s.waiting.length;for(const w of s.waiting)deferredFaces+=w.f.data.length/4;}}
@@ -116,7 +116,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
  function makeMesh(p,f,casts){
   const g=packedSectorGeometry(p,f.data,f),m=new T.Mesh(g,material(f.kind,f.face));
     m.position.set(p.x,p.z/2,p.y);m.receiveShadow=true;m.castShadow=casts;m.customDepthMaterial=depth;m.customDistanceMaterial=distance;if(isVoxelFoliage(f.kind))leafShadows.attach(m);
-    m.userData.biomeVegetation=true;m.userData.packedVoxelSector=true;m.userData.biomeVegetationPart='packed';m.raycast=()=>{};
+    m.userData.biomeVegetation=true;m.userData.packedVoxelSector=true;m.userData.biomeVegetationPart='packed';m.userData.packedViewManaged=deferFar;m.userData.packedWorldBox=groupBounds(p,f);m.raycast=()=>{};
     m.onBeforeRender=function(renderer,scene,camera,geometry,material,group){
      const full=geometry.attributes.voxelFace.count;geometry.instanceCount=full;
      if(!this.castShadow&&camera.isPerspectiveCamera&&material.side===T.FrontSide&&!material.transparent&&!material.wireframe){
@@ -174,27 +174,42 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   setResidentVoxelCollision(map,sectors,[...sectors.values()].some(s=>s.collision)?sectors:null);setResidentTreeCollision(map,sectors,[...sectors.values()].some(s=>s.projectileTrees?.length)?sectors:null);return true;
  }
  function reveal(terrainHidden){
-  restoreHidden();occludedSectors=occludedTriangles=materialized=0;
+  restoreHidden();occludedSectors=occludedTriangles=materialized=frustumGroups=frustumTriangles=0;
   let margin=4;
+  function hide(m,off){
+   if(!m.visible)return;
+   m.visible=false;frameHidden.push(m);const n=forestDrawTriangles(m,m.geometry);
+   if(off){frustumGroups++;frustumTriangles+=n;}else occludedTriangles+=n;
+  }
   for(const s of sectors.values()){
-   const test=deferView&&!s.casts,hidden=test&&frustum.intersectsBox(s.bounds)&&terrainHidden?.(s.bounds);
-   if(hidden){occludedSectors++;for(const m of s.meshes)if(m.visible){m.visible=false;frameHidden.push(m);occludedTriangles+=forestDrawTriangles(m,m.geometry);}continue;}
+   const test=deferView&&!s.casts,off=test&&!frustum.intersectsBox(s.bounds),hidden=test&&!off&&terrainHidden?.(s.bounds);
+   if(hidden){occludedSectors++;for(const m of s.meshes)hide(m,false);continue;}
+   // One tight box for a whole sector, then exact group AABBs where the
+   // sector intersects the view. Three's default spheres are often much
+   // larger than these elongated batches. Casters and reflections retain
+   // the original path; no hidden decision survives the frame.
+   if(test){
+    for(const m of s.meshes){
+     if(off||!frustum.intersectsBox(m.userData.packedWorldBox))hide(m,true);
+     else if(terrainHidden?.(m.userData.packedWorldBox))hide(m,false);
+    }
+   }
    if(!s.waiting.length)continue;
+   if(off&&(!margin||!wideFrustum.intersectsBox(s.bounds)))continue;
    const kept=[];
    for(const w of s.waiting){
-    const visible=!test||frustum.intersectsBox(w.box),predicted=test&&!visible&&margin>0&&wideFrustum.intersectsBox(w.box);
+    const visible=!test||!off&&frustum.intersectsBox(w.box),predicted=test&&!visible&&margin>0&&wideFrustum.intersectsBox(w.box);
     if((visible||predicted)&&!(test&&terrainHidden?.(w.box))){
-     // A newly visible sector is instantiated before drawing, not several
-     // frames after the camera turn. Only speculative work is budgeted.
      const m=makeMesh(s.anchor,w.f,s.casts);if(predicted){margin--;preflight?.warm([m]);}
      parent.add(m);s.meshes.push(m);batches++;deferredGroups--;deferredFaces-=w.f.data.length/4;materialized++;
+     if(!visible)hide(m,true);
     }else kept.push(w);
    }
    s.waiting=kept;
   }
  }
  function stats(){
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedVoxelFrustumGroups:frustumGroups,packedVoxelFrustumTriangles:frustumTriangles,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
- return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){clearReady();},setView,beginFrame(camera,height,profile,terrainHidden){restoreRanges();setView(camera,deferView);reveal(terrainHidden);activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreHidden();restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
+ return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){clearReady();},setView,viewManaged:()=>deferView,beginFrame(camera,height,profile,terrainHidden){restoreRanges();setView(camera,deferView);reveal(terrainHidden);activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreHidden();restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
 }
