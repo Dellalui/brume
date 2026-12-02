@@ -39,7 +39,19 @@ for(const id of ['lamp','rotated']){
 for(const [x,y,z]of [[79,39,3],[80,39,3],[80,40,3],[96,45,2]]){
  remove({voxels:[x+','+y+','+z],objects:[],ground:0,groundColumns:[]},()=>assert(W.setBlock(map,x,y,z,null)));
 }
-const after=r.stats();assert.equal(after.occlusionIndexBuilds,initial.occlusionIndexBuilds);assert.equal(after.occlusionRemovalUpdates,initial.occlusionRemovalUpdates+6);assert(after.reliefSectorHits>initial.reliefSectorHits);assert.equal(after.terrainBuilds,initial.terrainBuilds);assert.equal(r.debug().groundBatch,ground);if(remote)assert(r.debug().reliefGroup.children.includes(remote));assert.equal(worker.messages.length,0,'manual removal never waits for the impact geometry worker');
+// Multiple input events can arrive before the browser renders. Merge pure
+// removal journals and compare the next published geometry to a fresh scene.
+const beforeBurst=r.stats();
+for(const [x,y,z]of [[20,28,2],[21,28,2],[22,28,2]]){
+ const token=r.beginRemovalEdit(map,opts.terrainEpoch);assert(token);
+ assert(W.setBlock(map,x,y,z,null));map.buildRevision++;opts.terrainEpoch++;
+ assert(r.finishRemovalEdit(map,opts.terrainEpoch,token,{voxels:[x+','+y+','+z],objects:[],ground:0,groundColumns:[]}));
+}
+opts.lights=W.buildLights(map);r.render(opts);parity();
+assert.equal(r.stats().manualJournalMerged,beforeBurst.manualJournalMerged+2);
+assert.equal(r.stats().occlusionIndexBuilds,beforeBurst.occlusionIndexBuilds);
+assert.equal(worker.messages.length,0);
+const after=r.stats();assert.equal(after.occlusionIndexBuilds,initial.occlusionIndexBuilds);assert.equal(after.occlusionRemovalUpdates,initial.occlusionRemovalUpdates+9);assert(after.reliefSectorHits>initial.reliefSectorHits);assert.equal(after.terrainBuilds,initial.terrainBuilds);assert.equal(r.debug().groundBatch,ground);if(remote)assert(r.debug().reliefGroup.children.includes(remote));assert.equal(worker.messages.length,0,'manual removal never waits for the impact geometry worker');
 remove({voxels:[],objects:[],ground:1,groundColumns:['100,50']},()=>assert(excavate(map,100,50,-1)));
 assert.equal(W.groundAt(map,100,50),-1);
 assert.equal(r.stats().occlusionIndexBuilds,initial.occlusionIndexBuilds);

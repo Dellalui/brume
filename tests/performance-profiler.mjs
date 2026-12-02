@@ -81,3 +81,5 @@ throttled.setEnabled(true);assert(throttled.begin(100));throttled.end();qs.at(-1
 throttled.poll();assert.equal(throttled.stats().gpuPollMs,40);assert.equal(throttled.stats().gpuPollSlow,1);assert.equal(throttled.begin(101),false);
 for(let i=0;i<8;i++){throttled.poll();assert.equal(throttled.begin(102+i),false);}
 assert.equal(throttled.stats().gpuPollSkipped,8);throttled.poll();assert(throttled.begin(110));throttled.end();throttled.dispose();
+
+const queued=createPerformanceTrace({observe:null});queued.configure(true);queued.record(0,4);queued.record(767,5,{}, {},10);assert.equal(queued.frames().at(-1).interval,767);queued.breakFrame();queued.record(2000,3,{}, {},11);assert.equal(queued.frames().at(-1).interval,null);

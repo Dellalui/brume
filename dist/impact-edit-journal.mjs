@@ -20,3 +20,23 @@ export function finishImpactJournal(map,epoch,token,changes){
  }else if(map.objects!==token.objects)return null;
  return {map,from:token.epoch,to:epoch,impactOnly:true,removedTreesOnly,previousObjects:token.objects,changes,previousBlockRevision:token.blockRevision,previousBuildRevision:token.buildRevision,previousStructuralBuildRevision:token.structural,blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0};
 }
+
+// Manual destruction shares the semantic proof used by impact caches, but
+// relief meshes must still publish synchronously. Coalesce only exact
+// removal journals with no reconstructed voxels and disjoint operation keys.
+export function finishManualRemovalJournal(map,epoch,token,changes){
+ if(!changes)return null;
+ const normalized={...changes,addedVoxels:changes.addedVoxels||[],treesCut:[],treesRemoved:[]};
+ const edit=finishImpactJournal(map,epoch,token,normalized);
+ return edit?{...edit,manualRemoval:true}:null;
+}
+export function mergeManualRemovalJournals(previous,next){
+ if(!previous||!next||!previous.manualRemoval||!next.manualRemoval||previous.map!==next.map||previous.to!==next.from||
+    previous.blockRevision!==next.previousBlockRevision||previous.buildRevision!==next.previousBuildRevision||
+    previous.changes.addedVoxels?.length||next.changes.addedVoxels?.length)return null;
+ const a=previous.changes,b=next.changes,unique=(x,y)=>new Set([...x,...y]).size===x.length+y.length;
+ if(!unique(a.voxels,b.voxels)||!unique(a.objects,b.objects)||!unique(a.groundColumns,b.groundColumns))return null;
+ return {...next,from:previous.from,previousObjects:previous.previousObjects,previousBlockRevision:previous.previousBlockRevision,previousBuildRevision:previous.previousBuildRevision,
+  previousStructuralBuildRevision:previous.previousStructuralBuildRevision,removedTreesOnly:previous.removedTreesOnly&&next.removedTreesOnly,
+  changes:{voxels:[...a.voxels,...b.voxels],objects:[...a.objects,...b.objects],ground:a.ground+b.ground,groundColumns:[...a.groundColumns,...b.groundColumns],addedVoxels:[],treesCut:[],treesRemoved:[]}};
+}
