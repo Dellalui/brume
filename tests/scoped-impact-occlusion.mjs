@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {normalizeGeneration} from '../dist/terrain-generator.mjs';
+import {createChunkOcclusionCache} from '../dist/block-occlusion.mjs';
+import {beginImpactJournal,finishImpactJournal} from '../dist/impact-edit-journal.mjs';
+const map=W.newMap('scoped-impact','Scoped impact',256,256);W.prepareBlocks(map);map.ground={};map.objects=[];
+map.terrainGenerator=normalizeGeneration({version:5,treeMode:'blocks',vegetation:0});
+W.setBlock(map,3,3,0,'stone');W.setBlock(map,80,80,0,'stone');
+const region={chunks:new Set(['0,0'])},cache=createChunkOcclusionCache();cache.collect(map,{region,epoch:0});
+const token=cache.beginRemoval(map,0),journal=beginImpactJournal(map,0);assert(token);
+assert(W.digGround(map,80,80,.5));const z=W.groundAt(map,80,80);assert(W.setBlock(map,80,80,z,'dirt',.5));assert(W.setBlock(map,3,3,0,null));map.buildRevision=(map.buildRevision||0)+1;
+const changes={objects:[],voxels:['3,3,0'],ground:1,groundColumns:['80,80'],addedVoxels:['80,80,'+z],treesCut:[],treesRemoved:[]};
+assert(finishImpactJournal(map,1,journal,changes));assert(cache.finishRemoval(map,1,token,changes,()=>{},true));
+const actual=cache.collect(map,{region,epoch:1});assert.deepEqual(actual,createChunkOcclusionCache().collect(map,{region,epoch:1}));assert.equal(cache.stats().occlusionIndexBuilds,1);
+const other={chunks:new Set(['5,5'])};assert.deepEqual(cache.collect(map,{region:other,epoch:1}),createChunkOcclusionCache().collect(map,{region:other,epoch:1}));
+console.log('PASS: verified distant lateral excavation cannot grow or invalidate an unrelated resident occlusion index.');

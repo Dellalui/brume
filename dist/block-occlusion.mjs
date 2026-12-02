@@ -182,9 +182,10 @@ export function createChunkOcclusionCache(){
  function finishRemoval(map,epoch,token,changes,onDirty,impactOnly=false){
   if(!token||token.state!==state||token.map!==map||!changes)return false;
   const s=state,excavation=changes.excavation,added=changes.addedVoxels||[],voxelPlacement=changes.voxelPlacement===true;
-  // Out-of-window appends must not expand the scoped index. The next
-  // collect rebuilds the exact resident window if an edit crosses it.
-  if(s.scope&&added.some(id=>{const [x,y]=id.split(',').map(Number);return !s.scope.has(sector(x,y));}))return false;
+  // Manual edits retain their strict proof. A verified impact may also
+  // touch distant columns: validate the entire journal, but reconcile only
+  // resident columns. A subsequent streaming window indexes its own data.
+  if(s.scope&&(!impactOnly||excavation||voxelPlacement)&&added.some(id=>{const [x,y]=id.split(',').map(Number);return !s.scope.has(sector(x,y));}))return false;
   if(voxelPlacement&&(excavation||changes.ground!==0||changes.voxels.length||changes.objects.length||changes.groundColumns?.length||!added.length||new Set(added).size!==added.length))return false;
   // Only the exact single-column manual journal admits mixed changes.
   if(excavation){
@@ -207,7 +208,7 @@ export function createChunkOcclusionCache(){
    // blasts may add a half voxel and remove/replace it in the same frame.
    // Reconcile the exact final state of the affected columns, including
    // implicit interval replacements performed by setBlock.
-   const columns=new Set([...changes.voxels,...added].map(id=>id.split(',').slice(0,2).join(','))),oldColumns=new Map(),scanned=new Set();
+   const columns=new Set([...changes.voxels,...added].map(id=>id.split(',').slice(0,2).join(',')).filter(col=>{const [x,y]=col.split(',').map(Number);return !s.scope||s.scope.has(sector(x,y));})),oldColumns=new Map(),scanned=new Set();
    for(const col of columns){const [x,y]=col.split(',').map(Number),sk=sector(x,y);if(!scanned.has(sk)){scanned.add(sk);for(const b of s.groups.get(sk)?.boxes||[])if(b.voxel)append(oldColumns,b.min[0]+','+b.min[1],b);}}
    const final=prepareBlockOcclusion(map,{slice:s.slice,mode:s.mode,columns:[...columns].map(k=>[k,map.blocks[k]||{}]),objects:[]}).boxes,old=new Map();
    for(const col of columns)for(const box of oldColumns.get(col)||[])old.set(box.id,box);
