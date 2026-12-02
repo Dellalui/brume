@@ -93,7 +93,7 @@ async function localCluster(directory,bins){
  const options='-h 127.0.0.1 -p '+port+(process.platform==='win32'?'':' -c unix_socket_directories=');
  await run(bins.pg_ctl,['-D',cluster,'-l',log,'-o',options,'-w','-t','60','start']);
  return {config:{host:'127.0.0.1',port,user:'brume',password,database:'postgres',ssl:false},
-  stop:()=>run(bins.pg_ctl,['-D',cluster,'-m','fast','-w','-t','60','stop'])};
+  stop:async()=>{await run(bins.pg_ctl,['-D',cluster,'-m','fast','-w','-t','60','stop']);const stopped=await run(bins.pg_ctl,['-D',cluster,'status'],{accept:[0,3]});if(stopped.code!==3)throw Error('Le cluster PostgreSQL est encore actif.');}};
 }
 export async function startPostgres({mode,directory,connectionString,allowInstall=true}){
  if(!['postgres-local','postgres-external'].includes(mode))throw Error('Mode PostgreSQL inconnu.');
@@ -110,7 +110,7 @@ export async function startPostgres({mode,directory,connectionString,allowInstal
  }
  try{
   if(local)instance=await localCluster(base,binaries);
-  pool=new Pool({...local?instance.config:{connectionString:external},max:4,connectionTimeoutMillis:5000,idleTimeoutMillis:30000,application_name:'Brume'});
+  pool=new Pool({...(local?instance.config:{connectionString:external}),max:4,connectionTimeoutMillis:5000,query_timeout:15000,idleTimeoutMillis:30000,application_name:'Brume'});
   pool.on('error',()=>console.error('Brume : connexion PostgreSQL inactive interrompue.'));
   try{await pool.query('SELECT 1');}catch{throw Error('Connexion PostgreSQL impossible. Verifiez serveur, identifiants, base et TLS.');}
   return {pool,close};

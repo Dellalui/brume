@@ -2,6 +2,14 @@
 
 Cette etape ajoute un runtime PostgreSQL et un test de connexion independants. Elle ne modifie pas le moteur de stockage des campagnes, le catalogue, les invitations ou les sauvegardes SQLite. Ne pas utiliser cette branche comme preuve que les sauvegardes sont deja migrees.
 
+## Lanceurs Windows (double-clic)
+
+- `lancer-demo.cmd` : lance Brume en `--demo --offline`, sur 127.0.0.1:8081, code admin, sans mise a jour Git. La demo du jeu reste sur SQLite.
+- `initialiser-postgresql.cmd` : initialise PostgreSQL local par defaut. Pour une instance distante, definir DATABASE_URL puis executer `initialiser-postgresql.cmd --external`.
+- `initialiser-postgresql-demo.cmd` : initialise un cluster PostgreSQL de test dans `data/demo-admin/postgresql/`, ignore les variables de connexion et de dossier de production et verifie le redemarrage. Aucun serveur distant n'est autorise dans ce mode.
+
+Les batchs d'initialisation affichent le resultat et gardent la fenetre ouverte (sauf CI). Ils renvoient un code non nul en cas d'echec. Ajouter `--offline` pour utiliser les dependances deja installees sans telechargement. PostgreSQL est arrete en fin de verification : il ne remplace pas encore le moteur de stockage de Brume.
+
 ## Local, sans installation systeme
 
 Depuis le dossier Brume, avec Node 24 et npm, sous un compte non-root :
@@ -22,9 +30,12 @@ La base et le compte doivent exister. TLS avec verification du certificat par de
 
 ## Verification
 
-    node tests/postgres-config.mjs
+Chaque initialisation execute une connexion, une ecriture et une lecture sur une table temporaire, un COMMIT et un ROLLBACK verifies. La connexion est detruite ensuite, ce qui supprime la table de test. Le mode demo arrete et redemarre aussi le meme cluster, sans reinstaller les dependances, puis recommence les controles. Il ne teste pas encore la persistance des campagnes.
 
-Les tests de configuration sont sans dependance. Les deux commandes d'initialisation sont les tests d'integration manuels (Windows et Linux, connexion distante). Le runtime natif utilise des binaires distribues par @embedded-postgres; les versions directes sont fixees, le verrou npm est genere dans le dossier local. Il reste a valider l'installation native sur les plateformes cibles, le redemarrage et la reprise apres interruption.
+    node tests/postgres-config.mjs
+    node tests/postgres-init.mjs
+
+Les tests de configuration et les tests simules de verification sont sans dependance. Une connexion externe doit autoriser les tables temporaires. Les deux commandes d'initialisation sont les tests d'integration manuels (Windows et Linux, connexion distante). Le runtime natif utilise des binaires distribues par @embedded-postgres; les versions directes sont fixees, le verrou npm est genere dans le dossier local. Il reste a valider l'installation native sur les plateformes cibles, le redemarrage et la reprise apres interruption.
 
 ## Etape suivante
 
