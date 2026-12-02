@@ -485,12 +485,13 @@ function switchMap(id,arrival=null,{allowCold=false}={}){
  if(arrival&&!seamless&&!allowCold)return false;
  if(!seamless)clearNavigationInput();
  world.active=id;if(arrival)applyFlyPortalCamera(map().camera,arrival);
+ terrainEpoch=destinationEpoch;
  if(seamless){
   worldLoading.adopt(target);
   // A chart change edits no terrain. Adopt the resident map's epoch and
   // preserve the sparse save/undo snapshots of both worlds.
-  terrainEpoch=destinationEpoch;dirty=true;lights=null;visibilityKey='';lightCache.clear();cancelPath();route=[];routeFor=null;clearTimeout(previewTimer);
- }else{terrainEpoch=destinationEpoch;worldLoading.begin(map());}
+  dirty=true;lights=null;visibilityKey='';lightCache.clear();cancelPath();route=[];routeFor=null;clearTimeout(previewTimer);
+ }else worldLoading.begin(map());
  zoneStart=zoneEnd=null;drawBrush=null;$('#zoneInfo').textContent='Aucune zone sélectionnée.';selection=map().objects.find(W.character)?.id||null;lastActor=selection;viewMode='mj';$('#viewMode').value='mj';document.body.classList.remove('preview');
  if(!seamless){invalidate();save();}else queueSave();
  refresh();if(!seamless)paint();else schedule();
