@@ -51,6 +51,8 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    for(const update of input.portalActors){const target=room.portalMaps.get(update?.mapId);if(!target)continue;
     if(!Array.isArray(update.actors)||update.actors.length>5000||update.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages de portails invalides');
     target.map.objects=target.staticObjects.concat(update.actors);
+    if(update.environment&&typeof update.environment==='object')target.map.environment=update.environment;
+    if(update.lighting&&typeof update.lighting==='object')target.map.lighting=update.lighting;
    }
   }
   if(!Array.isArray(input.actors)||input.actors.length>5000||input.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages live invalides');
@@ -133,7 +135,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   const {generation,views}=portalViews(g,r,actor,config,walls),known=input.knownPortalViews||{},portalSnapshots=[];
   for(const [id,v] of views){const version=generation+':'+v.version;
    const same=input.knownMap===r.mapVersion&&Object.hasOwn(known,id)&&known[id]===version;
-   portalSnapshots.push({id,version,frame:v.frame,actorVersion:v.actorVersion,actors:v.actors,...(same?{}:{map:{...v.map,objects:v.objects}})});
+   portalSnapshots.push({id,version,frame:v.frame,actorVersion:v.actorVersion,actors:v.actors,environment:v.map.environment,lighting:v.map.lighting,...(same?{}:{map:{...v.map,objects:v.objects}})});
   }
   const images=new Set([...r.geometryImages,...campaignImageIds(actors),...portalImageIds(views)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));

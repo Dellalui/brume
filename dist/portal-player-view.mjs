@@ -29,6 +29,7 @@ function makeProjection(source,o,dest,frame,actor,settings){
  const target=dest.target,region=regionFor(frame),map=publicGeometry(target,{region,portalLinks:false});
  map.id='portal-view:'+JSON.stringify([source.id,o.id,actor.id]);
  map.name='Vue du portail';map.editLevel=dest.level;map.showUpper=false;map.effectsVisible=false;
+ map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
  // Static objects in manual fog are omitted. Physical terrain uses the
  // same manual fog shader as normal player exploration.
  const objects=map.objects.filter(o=>!fogged(target,W.center(o)));
@@ -58,7 +59,7 @@ export function createPortalPlayerViews(){
   selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
   const result=new Map();
   for(const {o,dest,frame} of selected.slice(0,PORTAL_PLAYER_LIMIT)){
-   const target=dest.target,settingsKey=JSON.stringify(settings),key=JSON.stringify([revision(target),epochFor(target),frame,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.environment,target.lighting,target.blockLighting,target.renderSettings,settingsKey]);
+   const target=dest.target,settingsKey=JSON.stringify(settings),key=JSON.stringify([revision(target),epochFor(target),frame,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
    let entry=entries.get(o.id);
    if(!entry||entry.target!==target||entry.key!==key){
     const projection=makeProjection(source,o,dest,frame,actor,settings);
@@ -67,6 +68,8 @@ export function createPortalPlayerViews(){
    }
    if(now-entry.at>=250||target!==source&&entry.actorObjects!==target.objects){
     entry.actorObjects=target.objects;
+    // Lighting/weather are presentation updates, not a new resident map.
+    entry.map.environment=target.environment?structuredClone(target.environment):undefined;entry.map.lighting=target.lighting?structuredClone(target.lighting):undefined;
     const actors=remoteActors(target,frame,dest.level,actor,settings),actorKey=JSON.stringify(actors);
     if(actorKey!==entry.actorKey){
      const oldIds=entry.actors.map(o=>o.id).join('|'),newIds=actors.map(o=>o.id).join('|');
@@ -94,8 +97,8 @@ export function portalHostTargets(source,maps){
  return maps.filter(m=>ids.has(m.id)).slice(0,8);
 }
 export function portalHostStamp(maps){
- return JSON.stringify(maps.map(m=>[m.id,revision(m),m.environment,m.lighting,m.blockLighting,m.renderSettings,m.fog,m.groups?.map(g=>[g.id,g.visible])]));
+ return JSON.stringify(maps.map(m=>[m.id,revision(m),m.blockLighting,m.renderSettings,m.fog,m.groups?.map(g=>[g.id,g.visible])]));
 }
 export function portalHostActors(maps){
- return maps.map(m=>({mapId:m.id,actors:m.objects.filter(W.character)}));
+ return maps.map(m=>({mapId:m.id,actors:m.objects.filter(W.character),environment:m.environment,lighting:m.lighting}));
 }

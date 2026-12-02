@@ -48,10 +48,12 @@ export function publicGeometry(map,{region=null,portalLinks=true}={}){
    return pub;
   });
  out.blocks={};out.blockGroups={};out.blockHeights={};
- for(const [column,values]of Object.entries(map.blocks||{}))for(const [z,kind]of Object.entries(values)){
+ for(const [column,values]of Object.entries(map.blocks||{})){
   if(region){const [x,y]=column.split(',').map(Number);if(!region.cell(x,y))continue;}
+  for(const [z,kind]of Object.entries(values)){
   const id=column+','+z,g=map.blockGroups?.[id];if(hidden.has(g))continue;
   (out.blocks[column]??={})[z]=kind;if(map.blockHeights?.[id]!==undefined)out.blockHeights[id]=map.blockHeights[id];if(allowed.has(g))out.blockGroups[id]=g;
+  }
  }
  out.camera={mode:'first',angle:0,tilt:0,zoom:1,panX:0,panY:0,distance:5};out.notes='';out.extensions=[];out.effects=[];out.fog??=[];out.floor??={};out.editLevel=0;
  return out;

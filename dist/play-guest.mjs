@@ -64,7 +64,7 @@ function acceptPortalViews(next){
    entry={map:packet.map,objects:packet.map.objects.slice(),frame,version,actorVersion:-1,loadedAt:-Infinity};
    portalViews.set(id,entry);changed.push(id);
   }
-  seen.add(id);entry.frame=frame;
+  seen.add(id);entry.frame=frame;if(packet.environment)entry.map.environment=packet.environment;if(packet.lighting)entry.map.lighting=packet.lighting;
   if(entry.actorVersion!==actorVersion){
    const old=entry.actorIds||'',ids=(actors||[]).map(o=>o.id).join('|');
    entry.actorIds=ids;entry.actorVersion=actorVersion;
