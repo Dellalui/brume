@@ -23,10 +23,18 @@ export function advanceChunkPreparation(job,prepare,clock=()=>performance.now(),
  }
  return job.cursor===job.ids.length;
 }
+// The radius is a display limit, not a command to publish every distant
+// surface at once. Keep intermediate windows coherent and bound the added
+// area of each stage. The last stage is exactly the requested horizon.
+export function nextHorizonStage(current,target){
+ if(current>=target)return target;
+ const step=current<1024?256:512;
+ return Math.min(target,Math.floor(current/step+1)*step);
+}
 let cacheSessionSerial=0;
 export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false}={}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
- let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0;
+ let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0,stageCommits=0;
  function reset(){current=pending=ready=null;cachedSectors.clear();worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
@@ -77,9 +85,9 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null,preparing=false;
   if(ready){
-   if(ready.key!==horizonTerrainKey(opts,ready.region,radius))ready=null;
-   else if((preparing=true,beforePublish(ready.region,ready.plan,ready.key))){
-    current={map:m,key:ready.key,region:ready.region,radius};plan=ready.plan;ready=null;
+   if(ready.key!==horizonTerrainKey(opts,ready.region,ready.radius))ready=null;
+   else if((preparing=true,beforePublish(ready.region,ready.plan,ready.key,ready.radius))){
+    current={map:m,key:ready.key,region:ready.region,radius,...(ready.radius<radius?{renderRadius:ready.radius}:{})};plan=ready.plan;ready=null;stageCommits++;
    }
   }
   // V5 staging can take several frames. Do not discard all the prepared
@@ -95,16 +103,18 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   if(!bootstrapping&&!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
    fallbacks++;if(!bootstrap())return {region,plan:null,terrainKey:key};plan=null;preparing=false;
   }
-  if(key!==current.key&&!pending&&!ready){
+  const stageRadius=current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
+  const stageKey=stageRadius===radius?key:horizonTerrainKey(opts,region,stageRadius);
+  if(stageKey!==current.key&&!pending&&!ready){
    const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region,key,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;}
+   pending={id:++serial,region,key:stageKey,radius:stageRadius,generationVersion:m.terrainGenerator.version};const visual=region.terrainView||region;
+   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius:stageRadius,sectorRadius:radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
   // Start warming incoming chunks immediately, concurrently with the worker.
   // Never run both preparation callbacks in the same frame.
-  if(pending&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key);
+  if(pending&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key,pending.radius);
   return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius)}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0}),dispose:reset};
 }

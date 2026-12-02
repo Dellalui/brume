@@ -24,11 +24,12 @@ export function createSurfacePreflight(gpu){
     if(mesh.parent)throw Error('Only unpublished surface meshes can be preflighted');
     const g=mesh.geometry;
     for(const a of [...Object.values(g.attributes),g.index,mesh.instanceMatrix,mesh.instanceColor])if(a?.array)arrays.add(a.array);
-    states.push({mesh,material:mesh.material,count:mesh.count,visible:mesh.visible,frustumCulled:mesh.frustumCulled,layers:mesh.layers.mask});
+    states.push({mesh,material:mesh.material,count:mesh.count,visible:mesh.visible,frustumCulled:mesh.frustumCulled,layers:mesh.layers.mask,instanceCount:g.isInstancedBufferGeometry?g.instanceCount:null,before:mesh.onBeforeRender,after:mesh.onAfterRender});
     if(!ranges.has(g))ranges.set(g,{...g.drawRange});
     // Attribute uploads still use the complete arrays; execute just one
     // triangle and one instance to avoid drawing the whole sector twice.
-    g.setDrawRange(0,3);if(mesh.isInstancedMesh)mesh.count=Math.min(1,mesh.count);
+    g.setDrawRange(0,3);if(mesh.isInstancedMesh)mesh.count=Math.min(1,mesh.count);if(g.isInstancedBufferGeometry)g.instanceCount=Math.min(1,g.instanceCount);
+    mesh.onBeforeRender=mesh.onAfterRender=()=>{};
     mesh.material=material;mesh.visible=true;mesh.frustumCulled=false;mesh.layers.set(0);scene.add(mesh);
    }
    changedTarget=true;gpu.setRenderTarget(target);gpu.render(scene,camera);
@@ -36,8 +37,8 @@ export function createSurfacePreflight(gpu){
    sectors++;bytes+=size;frameSectors++;frameBytes+=size;return true;
   }catch(error){failures++;disabled=true;return false}
   finally{
-   for(const {mesh,material,count,visible,frustumCulled,layers}of states){
-    scene.remove(mesh);mesh.material=material;if(mesh.isInstancedMesh)mesh.count=count;mesh.visible=visible;mesh.frustumCulled=frustumCulled;mesh.layers.mask=layers;
+   for(const {mesh,material,count,visible,frustumCulled,layers,instanceCount,before,after}of states){
+    scene.remove(mesh);mesh.material=material;if(mesh.isInstancedMesh)mesh.count=count;if(instanceCount!==null)mesh.geometry.instanceCount=instanceCount;mesh.onBeforeRender=before;mesh.onAfterRender=after;mesh.visible=visible;mesh.frustumCulled=frustumCulled;mesh.layers.mask=layers;
    }
    for(const [g,r]of ranges)g.setDrawRange(r.start,r.count);
    if(changedTarget)try{gpu.setRenderTarget(previous,face,mip)}catch{disabled=true;failures++}

@@ -214,5 +214,5 @@ export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMat
    return {meshes,owned,dry,season,ground:groundMeshes,parts:plans};
   },attach:e=>{for(const m of e.meshes)parent.add(m)},detach:e=>{for(const m of e.meshes)parent.remove(m)},dispose:e=>{for(const m of e.meshes)m.dispose?.();for(const g of e.owned)g.dispose()}
  });
- return {...cache,stats:()=>({...cache.stats(),surfaceChunkPacks:chunkPacks,surfaceChunkPackHits:chunkPackHits,surfacePartialInstances:partialInstances,surfacePartialBytes:partialBytes}),dispose(){cache.clear();plane.dispose()}};
+ return {...cache,occluderMeshes:()=>{const out=[];for(const e of cache.entries().values())for(const m of e.value.meshes)if(m.userData.terrainOccluders?.length)out.push(m);return out;},stats:()=>({...cache.stats(),surfaceChunkPacks:chunkPacks,surfaceChunkPackHits:chunkPackHits,surfacePartialInstances:partialInstances,surfacePartialBytes:partialBytes}),dispose(){cache.clear();plane.dispose()}};
 }

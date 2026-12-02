@@ -10,7 +10,7 @@ export function horizonTerrainKey(opts,region,radius){
  const m=opts.map,v=region.terrainView||region;
  const context=JSON.stringify([m.width,m.height,m.worldType,m.chunks.length,m.environment?.season,opts.localVideo?.lod,opts.localVideo?.terrainMesh==='greedy',radius,m.terrainGenerator,v.key||region.key,v.origin.x,v.origin.y]);
  const structural=structuralBuildRevision(m),block=m.blockRevision||0,epoch=opts.terrainEpoch,stamp=JSON.stringify([epoch,block,structural,context]);
- const old=cache.get(region);
+ let stages=cache.get(region);if(!stages){stages=new Map();cache.set(region,stages);}const old=stages.get(radius);
  if(old?.map===m&&old.stamp===stamp&&old.ground===m.ground&&old.floor===m.floor&&old.chunks===m.chunks)return old.key;
  const relevant=(x,y,ground)=>Math.abs(x-v.origin.x)<=radius+16&&Math.abs(y-v.origin.y)<=radius+16&&(!v.cell(x,y)||ground&&dirs.some(([dx,dy])=>!v.cell(x+dx,y+dy)));
  const edit=opts.impactEdit;
@@ -24,7 +24,7 @@ export function horizonTerrainKey(opts,region,radius){
  }
  entries.sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
  const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,opts.localVideo?.terrainMesh==='greedy',m.terrainGenerator,entries]);
- cache.set(region,{map:m,stamp,context,epoch,block,structural,ground:m.ground,floor:m.floor,chunks:m.chunks,key});return key;
+ stages.delete(radius);stages.set(radius,{map:m,stamp,context,epoch,block,structural,ground:m.ground,floor:m.floor,chunks:m.chunks,key});while(stages.size>8)stages.delete(stages.keys().next().value);return key;
 }
 // Revision-aware exact content signatures: moving the camera does not
 // serialize every growth graph again. Structural edits invalidate the memo.

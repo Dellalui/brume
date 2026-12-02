@@ -13,6 +13,28 @@ const terrain=m=>m.isInstancedMesh&&(m.userData.horizonGround||m.userData.horizo
 const packed=m=>m.userData.packedVoxelSector&&m.geometry?.isInstancedBufferGeometry&&m.geometry.attributes.voxelFace;
 const versionOf=m=>m.isInstancedMesh?m.instanceMatrix.version:packed(m)?.version;
 const countOf=m=>m.isInstancedMesh?m.count:packed(m)?.count;
+// Snapshot only ordinary depth-writing object nodes, with a hard admission
+// limit. Moving actors or changed meshes/materials invalidate queries; a
+// scene with a few static objects no longer disables terrain visibility.
+export function createOcclusionObjectStamp(limit=512){
+ const ids=new WeakMap();let serial=0;const id=o=>{if(!o)return 0;if(!ids.has(o))ids.set(o,++serial);return ids.get(o);};
+ return root=>{
+  const state=[];let visited=0;
+  function visit(o){
+   if(!o.visible)return true;if(++visited>limit)return false;
+   state.push(id(o),o.layers?.mask,o.matrixAutoUpdate===false?o.matrix.elements.slice():[...o.position.toArray(),...o.quaternion.toArray(),...o.scale.toArray()]);
+   const mats=(Array.isArray(o.material)?o.material:[o.material]).filter(m=>m?.visible&&m.depthWrite);
+   if(mats.length){
+    if(o.isSkinnedMesh||o.morphTargetInfluences?.length||mats.some(m=>m.isShaderMaterial||m.isRawShaderMaterial||m.displacementMap))return false;
+    const g=o.geometry;
+    state.push(id(g),g?.drawRange?.start,g?.drawRange?.count,g?Object.values(g.attributes).map(a=>[id(a),a.version,a.count]):null,g?.index?[id(g.index),g.index.version]:null,o.count,o.instanceMatrix?.version,o.renderOrder,
+     mats.map(m=>[id(m),m.version,m.side,m.depthTest,m.depthFunc,m.colorWrite,m.transparent,m.opacity,m.alphaTest,m.alphaHash,m.polygonOffset,m.polygonOffsetFactor,m.polygonOffsetUnits,id(m.map),m.map?.version,id(m.alphaMap),m.alphaMap?.version,m.rotation]));
+   }
+   for(const child of o.children)if(!visit(child))return false;return true;
+  }
+  return visit(root)?JSON.stringify(state):null;
+ };
+}
 const same=(a,b)=>!!a&&a.length===b.length&&b.every((x,i)=>x===a[i]);
 // Hardware queries enclose existing opaque draws, not extra proxy passes.
 // A zero sample count is valid only for the identical camera and scene.
