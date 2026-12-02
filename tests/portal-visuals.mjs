@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {configureNewPortal,PORTAL_SHAPES} from '../dist/portals.mjs';
-import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection} from '../dist/portal-visuals.mjs';
+import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach} from '../dist/portal-visuals.mjs';
 const map=W.newMap('m','Map',32,32);W.prepareBlocks(map);
 const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spawnX=18;o.spawnY=18;map.objects.push(o);
 for(const shape of PORTAL_SHAPES){
@@ -23,15 +23,16 @@ const gpu={isWebGLRenderer:true,autoClear:false,shadowMap:{autoUpdate:true,needs
 const render=createPortalRenderer({clock:()=>now}),opts={map,mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
 const surface=root.userData.portalSurface;
 assert(render.prepare(gpu,world,camera,opts,cache,null,W));assert.equal(renders,1);assert.equal(surface.material.uniforms.hasView.value,1);assert(root.visible&&gpu.shadowMap.autoUpdate&&gpu.shadowMap.needsUpdate&&gpu.info.autoReset&&!gpu.autoClear);assert.equal(current,null);
-now=10;render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(renders,1);
+now=10;camera.position.x+=.1;camera.updateMatrixWorld(true);
+const before=surface.material.uniforms.captureViewProjection.value.elements.slice();
+render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(renders,2);assert.notDeepEqual(surface.material.uniforms.captureViewProjection.value.elements,before,'every moving frame uses its own projection');
 now=60;fail=true;render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(render.stats().portalViewFailures,1);assert(root.visible);assert.equal(current,null);
-now=1100;fail=false;render.prepare(gpu,world,camera,{...opts,mode:'selected'},cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(renders,2,'guest cannot draw destination preview');
-render.prepare(gpu,world,camera,{...opts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cache,null,W);assert.equal(renders,2);
+now=1100;fail=false;render.prepare(gpu,world,camera,{...opts,mode:'selected'},cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(renders,3,'guest cannot draw destination preview');
+render.prepare(gpu,world,camera,{...opts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cache,null,W);assert.equal(renders,3);
 render.dispose();root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: four 3D portal contours, transformed camera, oblique clipping, bounded render, state restoration, failure fallback and guest protection.');
 
-// Two linked, simultaneously visible portals must each retain a distinct
-// destination texture. One extra world draw per capture interval, not per portal.
+// Both visible openings get a current-frame crop with independent targets.
 const pairMap=W.newMap('pair','Pair',32,32);W.prepareBlocks(pairMap);
 const a=configureNewPortal(W.newObject('portal',8,8,'a')),b=configureNewPortal(W.newObject('portal',12,8,'b'));
 a.target=b.target=pairMap.id;a.targetPortal=b.id;b.targetPortal=a.id;pairMap.objects.push(a,b);
@@ -42,15 +43,41 @@ let pairTime=0,pairDraws=0,target=null;
 const pairGpu={isWebGLRenderer:true,autoClear:false,shadowMap:{autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return target;},setRenderTarget(v){target=v;},render(s,cam){pairDraws++;assert(cam!==pairCamera);for(const {root}of pairCache.values())assert(!root.visible);}};
 const pairRender=createPortalRenderer({clock:()=>pairTime}),pairOpts={map:pairMap,mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
 const u=id=>pairCache.get(id).root.userData.portalSurface.material.uniforms;
-pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);assert.equal(pairDraws,1);assert.equal(pairRender.stats().portalViewsReady,1);
-pairTime=55;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
-assert.equal(pairDraws,2);assert.equal(pairRender.stats().portalViewsReady,2);assert.equal(u('a').hasView.value,1);assert.equal(u('b').hasView.value,1);assert.notEqual(u('a').destination.value,u('b').destination.value);
-const stable=u('a').captureViewProjection.value.elements.slice();
-pairCamera.position.x+=.1;pairCamera.updateMatrixWorld(true);pairTime=60;
 pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
-assert.equal(pairDraws,2);assert.deepEqual(u('a').captureViewProjection.value.elements,stable);
-pairTime=115;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W,{priority:true});assert.equal(pairDraws,2);assert.equal(pairRender.stats().portalViewsReady,2);
-pairTime=120;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);assert.equal(pairDraws,3);
-pairRender.prepare(pairGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},pairCache,null,W);assert.equal(pairRender.stats().portalViewsReady,0);assert.equal(u('a').hasView.value,0);assert.equal(u('b').hasView.value,0);
+assert.equal(pairDraws,2);assert.equal(pairRender.stats().portalViewsReady,2);
+assert.equal(u('a').hasView.value,1);assert.equal(u('b').hasView.value,1);assert.notEqual(u('a').destination.value,u('b').destination.value);
+const stable=u('a').captureViewProjection.value.elements.slice();
+const crop=u('a').captureRect.value;assert(crop.z<1&&crop.w<1);
+pairCamera.position.x+=.1;pairCamera.updateMatrixWorld(true);pairTime=10;
+pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
+assert.equal(pairDraws,4);assert.notDeepEqual(u('a').captureViewProjection.value.elements,stable);
+assert.equal(pairRender.stats().portalFrameRenders,2);assert(pairRender.stats().portalViewPixels<2*640*480);
+pairTime=20;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W,{priority:true});
+assert.equal(pairDraws,6);assert.equal(pairRender.stats().portalViewsReady,2,'impacts do not freeze an opening');
+const center=W.center(a);
+pairCamera.position.set(center.x,1.5,center.y+.02);pairCamera.lookAt(center.x,1.5,center.y);pairCamera.updateMatrixWorld(true);
+const nearSurface=pairCache.get(a.id).root.userData.portalSurface;nearSurface.updateWorldMatrix(true,false);
+const rect=portalScreenRect(nearSurface,pairCamera);assert(rect&&rect.w>.99&&rect.h>.99,'aperture survives the ordinary near plane');
+pairTime=30;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
+assert.equal(u('a').hasView.value,1);assert(u('a').proximity.value>.95);
+assert(!pairCache.get(a.id).root.userData.portalRim.visible);
+assert.equal(portalApproach({x:0,y:0,z:.02},2.4,3,'circle'),1);
+assert.equal(portalApproach({x:0,y:0,z:2},2.4,3,'circle'),0);
+assert.equal(portalApproach({x:3,y:0,z:.02},2.4,3,'circle'),0);
+const beforeManual=pairDraws;
+pairRender.prepare(pairGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},pairCache,null,W);
+assert.equal(pairDraws,beforeManual);assert.equal(pairRender.stats().portalViewsReady,0);assert.equal(u('a').hasView.value,0);assert.equal(u('b').hasView.value,0);
+// The cropped projection must sample exactly the same ray as the original.
+const projectionCamera=new T.PerspectiveCamera(60,4/3,.1,100);projectionCamera.updateMatrixWorld(true);
+const point=new T.Vector3(.2,.3,-4),ndc=point.clone().project(projectionCamera),region={x:.25,y:.2,w:.5,h:.6};
+cropPortalProjection(projectionCamera,region);const projected=point.clone().project(projectionCamera);
+assert(Math.abs(projected.x-(((ndc.x*.5+.5-region.x)/region.w)*2-1))<1e-8);
+assert(Math.abs(projected.y-(((ndc.y*.5+.5-region.y)/region.h)*2-1))<1e-8);
+// Sustained CPU overload lowers the effective tier without disabling the
+// primary aperture, including the adaptive minimal floor.
+pairCamera.position.set(11.2,1.5,16);pairCamera.lookAt(11.2,1.5,8.12);pairCamera.updateMatrixWorld(true);
+const autoOpts={...pairOpts,localVideo:{portalQuality:'high',portalAdaptive:true,portalTargetFps:50}};
+for(let i=0;i<80;i++){pairTime+=50;pairRender.prepare(pairGpu,pairScene,pairCamera,autoOpts,pairCache,null,W,{previousCpu:45});}
+assert.equal(pairRender.stats().portalQuality,'minimal');assert.equal(pairRender.stats().portalViewsReady,1);assert.equal(pairRender.stats().portalFrameRenders,1);assert(pairRender.stats().portalViewPixels<=128*128);
 pairRender.dispose();for(const {root}of pairCache.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
-console.log('PASS: independent cached views for a pair, bounded cadence, capture-time projection and impact priority.');
+console.log('PASS: current-frame cropped views, distinct targets, near-plane passage, continuous projection, impact priority, manual minimal.');

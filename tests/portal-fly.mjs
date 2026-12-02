@@ -16,6 +16,10 @@ assert(Math.hypot(exit.position.x-expected.x,exit.position.y-expected.y,exit.pos
 const forward=cameraAxes(angle,0).forward.applyMatrix4(new T.Matrix4().makeRotationY(a.facing-b.facing+Math.PI));
 assert(forward.distanceTo(cameraAxes(exit.angle,0).forward)<1e-8);
 assert(portalCameraPathClear(m,exit.entry,exit.position));
+const tiny=flyPortalCrossing(world,m,{x:src.x,y:src.y,z:src.z+.02},{x:src.x,y:src.y,z:src.z-.02},angle,W);
+assert(tiny);assert(Math.abs(Math.hypot(tiny.position.x-dst.x,tiny.position.z-dst.z)-.02)<1e-7,'no forced 34 cm displacement');
+const exactPlane=flyPortalCrossing(world,m,{x:src.x,y:src.y,z:src.z+.02},{x:src.x,y:src.y,z:src.z},angle,W);
+assert(exactPlane);assert(Math.hypot(exactPlane.position.x-dst.x,exactPlane.position.z-dst.z)<.00002,'only numerical bias at the exact plane');
 assert.equal(actor.x,4);assert.equal(actor.y,4);assert.equal(world.active,'m');
 const reverse=flyPortalCrossing(world,m,{x:dst.x+.4,y:dst.y,z:dst.z},{x:dst.x-.5,y:dst.y,z:dst.z},0,W);
 assert(reverse&&reverse.linked===a);

@@ -3,8 +3,8 @@ export const PORTAL_SHAPES=Object.freeze(['circle','arch','gate','rift']);
 export const PORTAL_QUALITIES=Object.freeze(['minimal','low','balanced','high','ultra']);
 export const PORTAL_QUALITY_OPTIONS=Object.freeze([['minimal','Minimal (surface seule)'],['low','Basse'],['balanced','Equilibree'],['high','Haute'],['ultra','Ultra']]);
 export const PORTAL_PROFILES=Object.freeze({
- minimal:{pixels:0,interval:Infinity,detail:0},low:{pixels:256,interval:125,detail:1},
- balanced:{pixels:384,interval:83,detail:2},high:{pixels:640,interval:50,detail:3},ultra:{pixels:896,interval:33,detail:4}
+ minimal:{pixels:0,detail:0},low:{pixels:256,detail:1},
+ balanced:{pixels:384,detail:2},high:{pixels:640,detail:3},ultra:{pixels:896,detail:4}
 });
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function normalizePortalConfig(raw={}){
@@ -62,40 +62,40 @@ export function portalDestinationFrame(dest,source,W){
  const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
  return {x:dest.x+.5,y:base+(source.height||1)/2,z:dest.y+.5,heading:dest.heading};
 }
-export function flyPortalCrossing(world,map,from,to,angle,W){
- if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z,angle].every(Number.isFinite)||Math.hypot(to.x-from.x,to.z-from.z)<1e-7)return null;
+// Rigid transform shared by the virtual perspective, free flight and shots.
+// Only a microscopic normal bias resolves the exact-on-plane numerical case.
+export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={}){
+ if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite)||Math.hypot(to.x-from.x,to.z-from.z)<1e-8)return null;
  let best=null,first=Infinity;
  for(const o of portalIndex(map)){
   const c=normalizePortalConfig(o.portalConfig);
-  if(!o.portalConfig||!c.automatic||!portalActive(map,o)||!o.target)continue;
+  if(!o.portalConfig||!c.automatic||!portalActive(map,o,publicOnly)||!o.target)continue;
   const src=portalFrame(map,o,W),a=src.heading,nx=Math.sin(a),nz=-Math.cos(a);
   const d0=(from.x-src.x)*nx+(from.z-src.z)*nz,d1=(to.x-src.x)*nx+(to.z-src.z)*nz;
-  if(d0*d1>0||Math.abs(d0-d1)<1e-7)continue;
+  if(Math.abs(d0)<1e-8||d0*d1>0||Math.abs(d0-d1)<1e-8)continue;
   const t=d0/(d0-d1);if(t<0||t>1||t>=first)continue;
   const hit={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
   const u=((hit.x-src.x)*Math.cos(a)+(hit.z-src.z)*Math.sin(a))/Math.max(.1,(o.w||1)/2),v=(hit.y-src.y)/Math.max(.1,(o.height||1)/2);
   if(!insidePortal(c.shape,u,v))continue;
-  const dest=resolvePortalDestination(world,map,o,W);if(!dest)continue;
-  const dst=portalDestinationFrame(dest,o,W);
-  let position,entry,exitAngle;
-  if(dest.linked){
-   // Same rigid half-turn as the virtual camera in portalViewMatrix.
-   const delta=a-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta),side=Math.sign(d0)||-Math.sign(d1);
-   const ex=Math.sin(dst.heading)*side,ez=-Math.cos(dst.heading)*side;
-   const transform=p=>({x:dst.x+(p.x-src.x)*cos+(p.z-src.z)*sin,y:dst.y+p.y-src.y,z:dst.z-(p.x-src.x)*sin+(p.z-src.z)*cos});
-   entry=transform(hit);entry.x+=ex*.24;entry.z+=ez*.24;
-   position=transform(to);
-   const clearance=(position.x-dst.x)*ex+(position.z-dst.z)*ez;
-   const push=Math.max(0,.34-clearance);position.x+=ex*push;position.z+=ez*push;
-   exitAngle=((angle+delta)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
-  }else{
-   // A coordinate destination is an exact cell, not a second physical gate.
-   position={x:dst.x,y:dst.y+hit.y-src.y,z:dst.z};entry={...position};
-   exitAngle=((-dst.heading-Math.PI/4)%(2*Math.PI)+2*Math.PI)%(2*Math.PI);
-  }
-  first=t;best={portal:o,target:dest.target,position,entry,angle:exitAngle,linked:dest.linked};
+  const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest)continue;
+  const dst=portalDestinationFrame(dest,o,W),delta=a-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta),side=Math.sign(d0);
+  const ex=Math.sin(dst.heading)*side,ez=-Math.cos(dst.heading)*side;
+  const transform=q=>({x:dst.x+(q.x-src.x)*cos+(q.z-src.z)*sin,y:dst.y+q.y-src.y,z:dst.z-(q.x-src.x)*sin+(q.z-src.z)*cos});
+  const bias=q=>{const clearance=(q.x-dst.x)*ex+(q.z-dst.z)*ez;if(clearance<1e-5){q.x+=ex*(1e-5-clearance);q.z+=ez*(1e-5-clearance);}return q;};
+  const entry=bias(transform(hit)),position=bias(transform(to));
+  first=t;best={portal:o,target:dest.target,position,entry,hit,t,rotation:delta,cos,sin,linked:dest.linked,level:dest.level,dst,src};
  }
  return best;
+}
+export function flyPortalCrossing(world,map,from,to,angle,W){
+ if(!Number.isFinite(angle))return null;
+ const exit=portalSegmentCrossing(world,map,from,to,W);if(!exit)return null;
+ if(!exit.linked){
+  // Explicit coordinates retain their documented exact-cell arrival.
+  exit.position={x:exit.dst.x,y:exit.dst.y+exit.hit.y-exit.src.y,z:exit.dst.z};exit.entry={...exit.position};
+ }
+ const a=exit.linked?angle+exit.rotation:-exit.dst.heading-Math.PI/4;
+ return {...exit,angle:((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI)};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
  const dest=resolvePortalDestination(world,from,portal,W,options);if(!dest)return {error:'Portail inactif ou destination indisponible.'};
@@ -124,15 +124,15 @@ export function portalPose(map,actor,W){const p=W.center(actor);return {x:p.x,y:
 // The same aperture equation drives rendering and collision. Coordinates
 // are normalized to the half-width and half-height of the vertical plane.
 export function insidePortal(shape,x,y){
- if(shape==='gate')return Math.max(Math.abs(x),Math.abs(y))<.91;
- if(shape==='arch')return Math.abs(x)<.90&&y>-.94&&(y<0||x*x+y*y<.84);
- return x*x+y*y<.84;
+ if(shape==='gate')return Math.max(Math.abs(x),Math.abs(y))<1;
+ if(shape==='arch')return Math.abs(x)<1&&y>-1&&(y<0||x*x+y*y<1);
+ return x*x+y*y<1;
 }
 const portalIndexes=new WeakMap();
 function portalIndex(map){
  const old=portalIndexes.get(map),rev=map.buildRevision||0;
- if(old?.objects===map.objects&&old.rev===rev)return old.portals;
- const portals=map.objects.filter(o=>o.type==='portal');portalIndexes.set(map,{objects:map.objects,rev,portals});return portals;
+ if(old?.objects===map.objects&&old.rev===rev&&old.length===map.objects?.length)return old.portals;
+ const portals=(map.objects||[]).filter(o=>o.type==='portal');portalIndexes.set(map,{objects:map.objects,rev,length:map.objects?.length,portals});return portals;
 }
 // Swept plane crossing, not a radius trigger. Standing still in an exit
 // never activates it. Hidden, unconfigured and legacy click-only passages

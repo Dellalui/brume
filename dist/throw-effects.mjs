@@ -3,6 +3,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
+import {portalSegmentCrossing} from './portals.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {impactVisualRadius,MAX_VISUAL_SCALE} from './vfx-dimensions.mjs';
 import {normalizeTerrainProfile,terrainStyle,excavationDepth,debrisMotion} from './impact-terrain-style.mjs';
@@ -377,14 +378,38 @@ export function flightTrail(from,to,t,out=[],{linear=false,length=5}={}){
 export function chargeEvent(id,position,level,radius,duration,age){return {id,position:{...position},tail:{...position},level,phase:'charge',age:Math.max(0,age),config:{id:'charge',color:'#eec681',radius:Math.max(1,Math.min(MAX_RADIUS,radius)),visualScale:1,strength:1,duration,widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false}};}
 export function createThrowQueue(namespace='throw'){
  let items=[],serial=0;
- const pointAt=(p,d)=>({x:p.from.x+p.direction.x*d,y:p.from.y+p.direction.y*d,z:p.from.z+p.direction.z*d});
- const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level);
+ const pointAt=(p,d)=>{const local=d-(p.segmentStart||0);return {x:p.from.x+p.direction.x*local,y:p.from.y+p.direction.y*local,z:p.from.z+p.direction.z*local};};
+ const toScene=p=>({x:p.x,y:p.z,z:p.y}),toMap=p=>({x:p.x,y:p.z,z:p.y});
+ function advanceRay(p,now,world){
+  const wanted=Math.max(p.travel,(now-p.started)*p.config.speed/1000);
+  // A finite path budget counts distance travelled, not distance between
+  // portal endpoints. The unlimited variant recalculates its map boundary.
+  let hops=0;
+  while(p.travel+1e-8<Math.min(p.maximum,wanted)){
+   const next=Math.min(p.maximum,wanted),from=pointAt(p,p.travel),to=pointAt(p,next),step=next-p.travel;
+   const crossing=portalSegmentCrossing(world,p.map,toScene(from),toScene(to),p.W);
+   const end=crossing?toMap(crossing.hit):to;
+   const hit=traceProjectile(p.map,from,end,p.W);
+   if(hit&&validImpact(p.map,hit.point,p.W)){
+    p.travel+=step*(crossing?.t??1)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;return;
+   }
+   if(!crossing){p.travel=next;break;}
+   if(++hops>16||++p.portalHops>64){p.missed=true;return;}
+   p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
+   p.from=toMap(crossing.entry);
+   const d=p.direction;p.direction={x:d.x*crossing.cos+d.y*crossing.sin,y:-d.x*crossing.sin+d.y*crossing.cos,z:d.z};
+   if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
+   p.to=pointAt(p,p.maximum);
+  }
+  if(p.travel>=p.maximum)p.missed=true;
+ }
+ const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level,p.map);
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
    const length=Math.hypot(direction.x,direction.y,direction.z);if(length<1e-8)return false;
    const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length},config=throwConfig(item),maximum=shotDistance(map,from,dir,config.range);
-   const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},direction:dir,W,maximum,travel:0,config,layers:impactLayers(config),started:now,impactAt:null};
+   const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},direction:dir,W,maximum,travel:0,segmentStart:0,portalHops:0,config,layers:impactLayers(config),started:now,impactAt:null};
    p.to=pointAt(p,maximum);p.duration=maximum/config.speed*1000;items.push(p);return true;
   },
   // Retain the explicit A-to-B recipe API for scripted effects and callers.
@@ -402,32 +427,28 @@ export function createThrowQueue(namespace='throw'){
    const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,debrisStyle:cfg.groundStyle,color:debrisMotion(cfg.groundStyle).color,strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
    items.push({id:namespace+'-'+(++serial),map,to:{...point},level,config,layers:[{id:'fragments',delay:0,duration:config.duration,config,feedbackSent:true}],impactAt:now,started:now,duration:0,visualOnly:true});return true;
   },
-  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null,presentFreshLayers=false}={}){
+  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null,presentFreshLayers=false,world=null}={}){
    if(!enabled){items=[];return []}
-   items=items.filter(p=>p.map===map);
+   const universe=world||{maps:[map]};items=items.filter(p=>universe.maps.includes(p.map));
    const visible=[];
    for(const p of items){
     if(p.impactAt===null&&p.direction){
-     const next=Math.min(p.maximum,Math.max(p.travel,(now-p.started)*p.config.speed/1000));
-     if(next>p.travel){
-      const hit=traceProjectile(map,pointAt(p,p.travel),pointAt(p,next),p.W);
-      if(hit&&validImpact(map,hit.point,p.W)){p.travel+=(next-p.travel)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now}
-      else p.travel=next;
-     }
-     if(p.impactAt===null&&p.travel>=p.maximum){p.missed=true;}
-     if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.travel>0){const tail=pointAt(p,Math.max(0,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id,config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
+     advanceRay(p,now,universe);
+     if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.map===map&&p.travel>p.segmentStart){const tail=pointAt(p,Math.max(p.segmentStart,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id+(p.portalHops?':portal'+p.portalHops:''),config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
      if(p.missed)continue;
-    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;if(onFlightEnd){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
+    }else if(p.impactAt===null&&now>=p.started+p.duration){p.impactAt=p.started+p.duration;if(onFlightEnd&&p.map===map){const span=Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))/Math.max(.001,throwDistance(p.from,p.to));onFlightEnd({id:p.id,config:p.config,position:p.to,tail:flightPosition(p.from,p.to,1-span),phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}}
     if(p.impactAt===null){
-     const linear=!!p.direction,t=linear?p.travel/p.maximum:(now-p.started)/p.duration,tailT=linear?t-p.config.trailLength/p.maximum:t-p.config.trailLength/Math.max(.001,throwDistance(p.from,p.to));
-     const flight={id:p.id,config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0,level:p.level,flightSample:++p.flightSample};
+     if(p.map!==map)continue;
+     const linear=!!p.direction,span=linear?Math.max(.001,p.maximum-(p.segmentStart||0)):Math.max(.001,throwDistance(p.from,p.to)),t=linear?(p.travel-(p.segmentStart||0))/span:(now-p.started)/p.duration,tailT=t-p.config.trailLength/span;
+     const flight={id:p.id+(p.portalHops?':portal'+p.portalHops:''),config:p.config,position:flightPosition(p.from,p.to,t,{},linear),tail:flightPosition(p.from,p.to,tailT,{},linear),phase:'flight',age:0,level:p.level,flightSample:++p.flightSample};
      if(deferTrails){flight.flightFrom=p.from;flight.flightTo=p.to;flight.flightProgress=t;flight.flightLinear=linear}
      else flight.trail=flightTrail(p.from,p.to,t,[],{linear,length:p.config.trailLength});
      visible.push(flight);continue;
     }
     const fuse=p.visualOnly?0:p.config.impactDelay,elapsed=(now-p.impactAt)/1000;
-    if(elapsed<fuse){visible.push(chargeEvent(p.id+':charge',p.to,p.level,p.config.radius,fuse,elapsed));continue;}
+    if(elapsed<fuse){if(p.map===map)visible.push(chargeEvent(p.id+':charge',p.to,p.level,p.config.radius,fuse,elapsed));continue;}
     if(!p.visualOnly&&!p.notified){p.notified=true;notify(p,onImpact);}
+    if(p.map!==map)continue;
     const age=elapsed-fuse;
     for(const layer of p.layers){
      let elapsed=age-layer.delay;if(elapsed<0)continue;
