@@ -98,3 +98,31 @@ remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,localVideo:{portalQuality:
 remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,mode:'selected'},remoteCache,null,W,{prepareDestination});assert.equal(prepares,2,'no guest access to remote geometry');
 remoteRenderer.dispose();for(const root of [ra,rb])root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: cross-world capture, target scene state restoration, prewarm independent of view quality and guest privacy.');
+
+// Near a ready inter-world opening, defer the texture and draw the two
+// actual scenes on one stencil framebuffer; a rejected pass must still
+// have the projected fallback available in the same frame.
+const m1=W.newMap('stencil-source','Source',32,32),m2=W.newMap('stencil-target','Target',32,32);W.prepareBlocks(m1);W.prepareBlocks(m2);
+const p1=configureNewPortal(W.newObject('portal',8,8,'stencil-a')),p2=configureNewPortal(W.newObject('portal',12,12,'stencil-b'));p1.target=m2.id;p1.targetPortal=p2.id;m1.objects.push(p1);m2.objects.push(p2);
+const s1=new T.Scene(),s2=new T.Scene();s1.background=new T.Color(0x224466);s2.background=new T.Color(0x664422);
+const roots=[createPortalModel(p1),createPortalModel(p2)];
+for(const [m,o,root,s]of [[m1,p1,roots[0],s1],[m2,p2,roots[1],s2]]){const p=W.center(o);root.position.set(p.x,W.elevation(o,m),p.y);root.userData.object=o;s.add(root);}
+const opaque=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial()),glass=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial({transparent:true,opacity:.5})),remote=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());s1.add(opaque,glass);s2.add(remote);
+const eye=new T.PerspectiveCamera(60,4/3,.1,100),c1=W.center(p1);eye.position.set(c1.x,W.elevation(p1,m1)+p1.height/2,c1.y+.03);eye.lookAt(c1.x,eye.position.y,c1.y);eye.updateMatrixWorld(true);
+const cache1=new Map([[p1.id,{root:roots[0]}]]),cache2=new Map([[p2.id,{root:roots[1]}]]);
+let rt=null,nativeCalls=[],failNative=false;
+const ng={isWebGLRenderer:true,autoClear:true,autoClearColor:true,autoClearDepth:true,autoClearStencil:true,capabilities:{},shadowMap:{enabled:true,autoUpdate:true,needsUpdate:false},info:{autoReset:true},getContext(){return {getContextAttributes:()=>({stencil:true})};},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return rt;},setRenderTarget(v){rt=v;},render(s,cam){
+ nativeCalls.push({scene:s,rt});
+ if(s===s1&&!rt){assert(!roots[0].userData.portalSurface.visible);if(this.autoClear){assert(opaque.material.visible&&!glass.material.visible);}else{assert(!opaque.material.visible&&glass.material.visible);assert.equal(s1.background,null);}}
+ if(s===s2&&!rt){assert.equal(s2.background,null);assert(!roots[1].visible);assert(remote.material.stencilWrite);assert.equal(remote.material.stencilFunc,T.EqualStencilFunc);assert(!this.shadowMap.enabled);if(failNative)throw Error('native pass failed');}
+}};
+const nr=createPortalRenderer({clock:()=>0}),nopts={map:m1,portalWorldMaps:[m1,m2],mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
+const ready=()=>({map:m2,scene:s2,cache:cache2,region:{cell:()=>true},exclude:[],ready:true});
+nr.prepare(ng,s1,eye,nopts,cache1,null,W,{prepareDestination:ready});
+assert.equal(nativeCalls.length,0,'native capture is deferred, not rendered twice');
+assert.equal(roots[0].userData.portalSurface.material.uniforms.rayMask.value,1);
+assert(nr.renderNative(ng,s1,eye));assert.equal(nr.stats().portalStencilRenders,1);assert.equal(nr.stats().portalViewPixels,0);assert.equal(nativeCalls.length,6);assert(nativeCalls.every(c=>c.rt===null));
+assert(opaque.material.visible&&glass.material.visible&&remote.material.visible&&!remote.material.stencilWrite&&roots[1].visible&&roots[0].userData.portalSurface.visible);assert(s1.background&&s2.background&&ng.autoClear&&ng.shadowMap.enabled);
+nativeCalls=[];failNative=true;nr.prepare(ng,s1,eye,nopts,cache1,null,W,{prepareDestination:ready});assert(!nr.renderNative(ng,s1,eye));assert(opaque.material.visible&&glass.material.visible&&!remote.material.stencilWrite&&roots[1].visible);nr.ensureTextures();assert.equal(nr.stats().portalStencilFallbacks,1);assert.equal(nr.stats().portalFrameRenders,1);assert(roots[0].userData.portalSurface.material.uniforms.hasView.value);
+nr.dispose();for(const scene of [s1,s2])scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
+console.log('PASS: native cross-world stencil pass, near-plane rays, bounded fallback and render-state restoration.');

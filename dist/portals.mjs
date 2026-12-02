@@ -87,6 +87,13 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={})
  }
  return best;
 }
+// Stay on the source side while the destination is cold.
+export function portalWaitingPosition(from,hit){
+ const length=Math.hypot(hit.x-from.x,hit.y-from.y,hit.z-from.z);
+ if(length<=.0001)return {...from};
+ const t=1-.0001/length;
+ return {x:from.x+(hit.x-from.x)*t,y:from.y+(hit.y-from.y)*t,z:from.z+(hit.z-from.z)*t};
+}
 export function flyPortalCrossing(world,map,from,to,angle,W){
  if(!Number.isFinite(angle))return null;
  const exit=portalSegmentCrossing(world,map,from,to,W);if(!exit)return null;
