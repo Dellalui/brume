@@ -11,8 +11,13 @@ export function terrainCacheRevision(directory){
   if(seen.has(name))return;
   const source=readFileSync(join(root,name),'utf8');seen.set(name,source);
   if(/\bimport\s*\(/.test(source))throw Error('dynamic import');
+  let comment=false;
   for(const line of source.split(/\r?\n/)){
-   const s=line.trim();if(/^export\s*\{/.test(s)&&!s.includes('}'))throw Error('multiline re-export');
+   // Vendor documentation contains literal import examples. Only skip
+   // block comments that begin at the start of a trimmed source line.
+   let s=line.trim();
+   if(comment||s.startsWith('/*')){const end=s.indexOf('*/');if(end<0){comment=true;continue;}comment=false;s=s.slice(end+2).trim();}
+   if(/^export\s*\{/.test(s)&&!s.includes('}'))throw Error('multiline re-export');
    if(!/^import\b/.test(s)&&!/^export\s*(?:\*|\{).*\bfrom\b/.test(s))continue;
    const match=s.match(/(?:^import\s+|\bfrom\s*)['"]([^'"]+)['"]\s*;?\s*(?:\/\/.*)?$/);
    if(!match||!match[1].startsWith('.'))throw Error('unsupported module reference');
