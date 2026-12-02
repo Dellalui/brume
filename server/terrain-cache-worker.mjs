@@ -1,17 +1,14 @@
 import {parentPort,workerData} from 'node:worker_threads';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {readFileSync,readdirSync,mkdirSync} from 'node:fs';
+import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildNaturalChunk} from '../dist/chunk-worker-data.mjs';
 import {CHUNK_CACHE_FORMAT,encodeChunkResult} from '../dist/chunk-cache-protocol.mjs';
-// Exact engine version fingerprint. Invalidate conservatively after any
-// runtime module update, even if the public generation version is unchanged.
-const dist=fileURLToPath(new URL('../dist/',import.meta.url)),hash=createHash('sha256');
-for(const name of readdirSync(dist).filter(x=>x.endsWith('.mjs')).sort()){hash.update(name+'\0');hash.update(readFileSync(join(dist,name)));}
-hash.update(readFileSync(join(dist,'vendor','fast-noise-lite.mjs')));
-const revision=hash.digest('hex'),MAX_BYTES=128*1024*1024,MAX_ENTRIES=2048;
+import {terrainCacheRevision} from './terrain-cache-revision.mjs';
+// A UI, renderer or effect-only release must not flush terrain derivations.
+const dist=fileURLToPath(new URL('../dist/',import.meta.url)),{revision}=terrainCacheRevision(dist),MAX_BYTES=128*1024*1024,MAX_ENTRIES=2048;
 mkdirSync(workerData.directory,{recursive:true,mode:0o700});
 const db=new DatabaseSync(join(workerData.directory,'terrain-cache.sqlite'));
 // This database is disposable derived data, not the campaign. Do not

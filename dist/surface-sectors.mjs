@@ -4,6 +4,7 @@ import {naturalWaterMesh,mergeNaturalWaterRects} from './natural-water.mjs';
 import {naturalWaterOccupancy,clipNaturalWaterRects} from './natural-water-occupancy.mjs';
 import {acceleratePlanePicking} from './instance-picking.mjs';
 import {createSectorPublication} from './sector-publication.mjs';
+import {finishPlan} from './cooperative-plan.mjs';
 import {mergeTerrainRects,mergeTerrainWalls,terrainOccluderPlates} from './terrain-mesh-optimization.mjs';
 import {wallCoverColor} from './terrain-wall-cover.mjs';
 export const NEAR_SURFACE_SIZE=64,FAR_SURFACE_SIZE=128;
@@ -16,17 +17,21 @@ const ordered=bins=>[...bins.values()].sort((a,b)=>a.ox-b.ox||a.oy-b.oy);
 // the original clipping and edge-depth checks on every invalidated window.
 const dryChunks=new WeakMap();
 function dryChunk(entry){let dry=dryChunks.get(entry);if(dry===undefined){dry=!entry.rects.some(r=>Number.isFinite(r.water));dryChunks.set(entry,dry);}return dry;}
-export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=naturalWaterOccupancy(map)){
- const bins=new Map(),season=map.environment?.season;
+export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=naturalWaterOccupancy(map)){return finishPlan(nearSurfaceSpecSteps(map,entries,region,cache,waterMask));}
+// Identical plans, but a background caller can stop between spatial bins.
+export function* nearSurfaceSpecSteps(map,entries,region,cache=null,waterMask=naturalWaterOccupancy(map)){
+ const bins=new Map(),season=map.environment?.season,result=[];let visited=0;
  for(const [id,e]of entries){
+  if(++visited%16===0)yield;
   if(!e)continue;const [cx,cy]=id.split(',').map(Number),b=binFor(bins,cx*16,cy*16,NEAR_SURFACE_SIZE);
   const pickOnly=!!region?.terrainView&&!region.terrainView.chunks.has(id);
   (b.chunks??=[]).push({id,entry:e,pickOnly});
  }
- return ordered(bins).map(b=>{
+ for(const b of ordered(bins)){
+  yield;
   const dry=b.chunks.every(c=>c.pickOnly||dryChunk(c.entry)),old=cache?.get(b.key);
   const sameChunks=old&&old.dry===dry&&old.season===season&&old.chunks.length===b.chunks.length&&b.chunks.every((c,i)=>c.id===old.chunks[i].id&&c.entry===old.chunks[i].entry&&c.pickOnly===old.chunks[i].pickOnly);
-  if(dry&&sameChunks){cache.delete(b.key);cache.set(b.key,old);return old;}
+  if(dry&&sameChunks){cache.delete(b.key);cache.set(b.key,old);result.push(old);continue;}
   for(const {id,entry:e,pickOnly}of b.chunks){
    const edge=[];
    if(!pickOnly&&!dryChunk(e)){const [cx,cy]=id.split(',').map(Number);for(let i=-1;i<16;i++)for(const k of [(cx*16-1)+','+(cy*16+i),(cx*16+i)+','+(cy*16-1)])if(map.ground?.[k]!==undefined)edge.push([k,map.ground[k]]);}
@@ -37,7 +42,7 @@ export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=natural
   // Wet sectors can reuse the exact plan too, but only when the mask and
   // all bathymetry edge dependencies match the previous chunk descriptors.
   const edgeKey=dry?'':JSON.stringify([b.tokens.map(t=>t[3]),edge]);
-  if(!dry&&sameChunks&&old.edgeKey===edgeKey&&old.maskKey===waterMask.key){cache.delete(b.key);cache.set(b.key,old);return old;}
+  if(!dry&&sameChunks&&old.edgeKey===edgeKey&&old.maskKey===waterMask.key){cache.delete(b.key);cache.set(b.key,old);result.push(old);continue;}
   for(const {entry:e,pickOnly}of b.chunks)(pickOnly?b.pickRects:b.rects).push(...e.rects);
   const waterRects=dry?b.rects:clipNaturalWaterRects(b.rects,waterMask);
   const cut=waterRects!==b.rects?waterRects.filter(r=>Number.isFinite(r.water)).map(r=>[r.x,r.y,r.w,r.d,r.water,r.waterPolygon||null]):null;
@@ -45,17 +50,19 @@ export function nearSurfaceSpecs(map,entries,region,cache=null,waterMask=natural
   b.signature=JSON.stringify([season,b.tokens.sort((a,c)=>a[0].localeCompare(c[0])),edge,cut]);delete b.tokens;
   b.dry=dry;b.season=season;b.edgeKey=edgeKey;b.maskKey=dry?'':waterMask.key;
   if(cache){cache.delete(b.key);cache.set(b.key,b);while(cache.size>32)cache.delete(cache.keys().next().value);}
-  return b;
- });
+  result.push(b);
+ }
+ return result;
 }
 export function createNearSurfacePlanner(){
  let owner=null;const cache=new Map();let planHits=0;
- return {specs(map,entries,region,mask=naturalWaterOccupancy(map)){
+ function* steps(map,entries,region,mask=naturalWaterOccupancy(map)){
   if(owner!==map){cache.clear();owner=map;}
-  const previous=new Set(cache.values()),specs=nearSurfaceSpecs(map,entries,region,cache,mask);
+  const previous=new Set(cache.values()),specs=yield* nearSurfaceSpecSteps(map,entries,region,cache,mask);
   for(const s of specs)if(previous.has(s))planHits++;
   return specs;
- },stats:()=>({nearSurfacePlanHits:planHits}),clear(){owner=null;cache.clear();}};
+ }
+ return {steps,specs:(...args)=>finishPlan(steps(...args)),stats:()=>({nearSurfacePlanHits:planHits}),clear(){owner=null;cache.clear();}};
 }
 export const surfaceSetKey=specs=>specs.map(s=>s.key+':'+s.signature).join(';');
 export function horizonSurfaceSpecs(plan,season,radius=512,greedy=false){
