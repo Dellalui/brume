@@ -15,7 +15,9 @@ export function normalizePortalConfig(raw={}){
   distortion:Number.isFinite(raw.distortion)?clamp(raw.distortion,0,1.5):.72,
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
-  liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch)};
+  liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
+  viewAccess:['all','selected'].includes(raw.viewAccess)?raw.viewAccess:'mj',
+  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256)};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -27,6 +29,17 @@ export function configureNewPortal(o){
 export function portalActive(map,o,publicOnly=false){
  return o?.type==='portal'&&normalizePortalConfig(o.portalConfig).enabled&&o.visible!==false&&
   !map.groups?.some(g=>g.id===o.group&&g.visible===false)&&(!publicOnly||!o.secret);
+}
+// Looking through and crossing are independent permissions. A player
+// cannot inherit the GM camera's unrestricted view by taking control.
+export function portalViewAllowed(map,portal,actor){
+ if(!actor||!portalActive(map,portal,true)||actor.secret||actor.visible===false||map.groups?.some(g=>g.id===actor.group&&g.visible===false))return false;
+ const c=normalizePortalConfig(portal.portalConfig);
+ return c.liveView&&(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.includes(actor.id));
+}
+export function publicPortalConfig(raw){
+ const {viewAccess,viewActors,...config}=normalizePortalConfig(raw);
+ return config;
 }
 export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}={}){
  if(!portalActive(from,portal,publicOnly)||!portal.target)return null;

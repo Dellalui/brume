@@ -1,6 +1,6 @@
 // Private live play is separate from project editing and campaign storage.
 import * as W from './world.mjs';
-import {normalizePortalConfig,resolvePortalDestination} from './portals.mjs';
+import {publicPortalConfig,resolvePortalDestination} from './portals.mjs';
 import {bodyCondition} from './body-condition.mjs';
 import {walletValues} from './character-ledger.mjs';
 // Network requests target the fixed 60 Hz simulation cadence. The host can wake immediately on new input.
@@ -26,20 +26,30 @@ export function publicActor(o,settings,own=false){
  if(!settings.names&&!own)out.name=W.TYPES[o.type]||'Personnage';
  return out;
 }
-export function publicGeometry(map){
+export function publicGeometry(map,{region=null,portalLinks=true}={}){
  const out=copyKeys(map,'id name width height worldType chunks terrainGenerator floor terrain ground fog lighting environment renderSettings blockLighting blockRevision buildRevision forestRevision forestBuildRevision naturalForest levelHeight hideRoofs');
+ // A portal snapshot is bounded in world coordinates. Ordinary active
+ // map publication keeps its existing contract for movement/prediction.
+ if(region){
+  const cellKey=k=>{const [x,y]=k.split(',').map(Number);return region.cell(x,y);};
+  for(const key of ['floor','terrain','ground'])if(out[key])out[key]=Object.fromEntries(Object.entries(out[key]).filter(([k])=>cellKey(k)));
+  if(out.naturalForest)out.naturalForest=Object.fromEntries(Object.entries(out.naturalForest).filter(([k])=>{const [x,y]=k.split(',').map(Number);return region.cell(x*16+8,y*16+8);}));
+  out.chunks=(map.chunks||[]).filter(k=>{const [x,y]=k.split(',').map(Number);return region.cell(x*16+8,y*16+8);});
+  out.fog=(map.fog||[]).filter(cellKey);
+ }
  const groups=(map.groups||[]).filter(g=>g.visible!==false),allowed=new Set(groups.map(g=>g.id)),hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
  out.groups=groups.map(g=>copyKeys(g,'id name color visible'));
- out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)).map(o=>{
+ out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)&&(!region||region.object(o))).map(o=>{
    const pub=copyKeys(o,publicObjectKeys);
    if(o.type==='portal'&&o.portalConfig){
-    pub.portalConfig=normalizePortalConfig(o.portalConfig);
-    if(o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
+    pub.portalConfig=publicPortalConfig(o.portalConfig);
+    if(portalLinks&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
    }
    return pub;
   });
  out.blocks={};out.blockGroups={};out.blockHeights={};
  for(const [column,values]of Object.entries(map.blocks||{}))for(const [z,kind]of Object.entries(values)){
+  if(region){const [x,y]=column.split(',').map(Number);if(!region.cell(x,y))continue;}
   const id=column+','+z,g=map.blockGroups?.[id];if(hidden.has(g))continue;
   (out.blocks[column]??={})[z]=kind;if(map.blockHeights?.[id]!==undefined)out.blockHeights[id]=map.blockHeights[id];if(allowed.has(g))out.blockGroups[id]=g;
  }

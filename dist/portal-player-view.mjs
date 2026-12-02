@@ -1,0 +1,95 @@
+// Shared local/online player projection. Never render the unrestricted
+// destination scene in a controlled-character camera.
+import * as W from './world.mjs';
+import {portalViewAllowed,portalActive,normalizePortalConfig,resolvePortalDestination,portalFrame,portalDestinationFrame} from './portals.mjs';
+import {publicGeometry,publicActor,actorVisible,allowedPoint,playSettings} from './play-protocol.mjs';
+
+export const PORTAL_PLAYER_DISTANCE=32,PORTAL_PLAYER_FAR=64,PORTAL_PLAYER_LIMIT=2;
+const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.width,m.height].join(':');
+const fogged=(m,p)=>m.fog?.includes(W.cellKey(p.x,p.y));
+function regionFor(frame){
+ const cell=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-frame.x)<=PORTAL_PLAYER_FAR+16&&Math.abs(y-frame.z)<=PORTAL_PLAYER_FAR+16;
+ return {cell,object:o=>{const p=W.center(o);return cell(p.x,p.y);}};
+}
+function permittedNear(source,actor,o){
+ if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
+ const p=W.center(o),a=W.center(actor);
+ if(Math.hypot(p.x-a.x,p.y-a.y)>PORTAL_PLAYER_DISTANCE||fogged(source,p))return false;
+ const frame=portalFrame(source,o,W);
+ return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},PORTAL_PLAYER_DISTANCE);
+}
+function remoteActors(target,frame,level,actor,settings){
+ // An observer at the destination plane, not the source character's
+ // coordinates, determines which characters are included in publication.
+ const eye={id:'__portal_eye__',type:'hero',x:frame.x-.5,y:frame.z-.5,w:1,d:1,travelZ:frame.y-1,level,vision:{eye:1,range:actor.vision?.range||12,far:Math.min(PORTAL_PLAYER_FAR,actor.vision?.far??64)}};
+ const walls=W.obstacles(target,'blocksSight',level);
+ return target.objects.filter(o=>W.character(o)&&actorVisible(target,eye,o,walls)).map(o=>publicActor(o,settings,false));
+}
+function makeProjection(source,o,dest,frame,actor,settings){
+ const target=dest.target,region=regionFor(frame),map=publicGeometry(target,{region,portalLinks:false});
+ map.id='portal-view:'+JSON.stringify([source.id,o.id,actor.id]);
+ map.name='Vue du portail';map.editLevel=dest.level;map.showUpper=false;map.effectsVisible=false;
+ // Static objects in manual fog are omitted. Physical terrain uses the
+ // same manual fog shader as normal player exploration.
+ const objects=map.objects.filter(o=>!fogged(target,W.center(o)));
+ map.objects=objects;
+ return {map,objects};
+}
+// One cache per local observer / guest. The caller supplies stable map
+// revisions, and the dynamic actor list is sampled at a separate cadence.
+// A permission revocation never depends on the cadence or cache version.
+export function createPortalPlayerViews(){
+ let serial=0,entries=new Map(),sourceMap=null,viewer=null,sourceObjects=null,sourceRevision='',portals=[];
+ function clear(){entries.clear();sourceMap=null;viewer=null;sourceObjects=null;portals=[];}
+ function collect(world,source,actor,{now=Date.now(),epochFor=()=>0,settings=playSettings({})}={}){
+  if(!actor||!source){clear();return new Map();}
+  if(sourceMap!==source||viewer!==actor.id){clear();sourceMap=source;viewer=actor.id;}
+  const rev=revision(source);
+  if(sourceObjects!==source.objects||sourceRevision!==rev){sourceObjects=source.objects;sourceRevision=rev;portals=source.objects.filter(o=>o.type==='portal');}
+  const a=W.center(actor),selected=[];
+  for(const o of portals){
+   if(!permittedNear(source,actor,o))continue;
+   const dest=resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
+   const frame=portalDestinationFrame(dest,o,W);
+   if(fogged(dest.target,{x:frame.x,y:frame.z}))continue;
+   selected.push({o,dest,frame,distance:Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)});
+  }
+  selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
+  const result=new Map();
+  for(const {o,dest,frame} of selected.slice(0,PORTAL_PLAYER_LIMIT)){
+   const target=dest.target,settingsKey=JSON.stringify(settings),key=JSON.stringify([revision(target),epochFor(target),frame,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.environment,target.lighting,target.blockLighting,target.renderSettings,settingsKey]);
+   let entry=entries.get(o.id);
+   if(!entry||entry.target!==target||entry.key!==key){
+    const projection=makeProjection(source,o,dest,frame,actor,settings);
+    entry={...projection,target,key,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
+    entries.set(o.id,entry);
+   }
+   if(now-entry.at>=250){
+    const actors=remoteActors(target,frame,dest.level,actor,settings),actorKey=JSON.stringify(actors);
+    if(actorKey!==entry.actorKey){
+     const oldIds=entry.actors.map(o=>o.id).join('|'),newIds=actors.map(o=>o.id).join('|');
+     entry.actorKey=actorKey;entry.actors=actors;entry.actorVersion++;
+     entry.map.objects=entry.objects.concat(actors);entry.map.portalViewActorVersion=oldIds!==newIds?entry.actorVersion:entry.map.portalViewActorVersion||0;
+    }
+    entry.at=now;
+   }
+   result.set(o.id,{map:entry.map,frame:entry.frame,version:entry.version,actorVersion:entry.actorVersion,actors:entry.actors,objects:entry.objects});
+  }
+  for(const id of entries.keys())if(!result.has(id))entries.delete(id);
+  return result;
+ }
+ return {collect,clear};
+}
+// Only targets referenced by a view-enabled public aperture are synced
+// to the authenticated session server, never the entire campaign.
+export function portalHostTargets(source,maps){
+ const ids=new Set();
+ for(const o of source.objects||[]){
+  const c=normalizePortalConfig(o.portalConfig);
+  if(portalActive(source,o,true)&&c.liveView&&c.viewAccess!=='mj'&&o.target!==source.id&&o.target)ids.add(o.target);
+ }
+ return maps.filter(m=>ids.has(m.id)).slice(0,8);
+}
+export function portalHostStamp(maps){
+ return JSON.stringify(maps.map(m=>[m.id,revision(m),m.environment,m.lighting,m.fog,m.groups?.map(g=>[g.id,g.visible]),m.objects.filter(W.character).map(o=>[o.id,o.x,o.y,o.voxelZ,o.travelZ,o.facing,o.secret,o.visible,o.hp,o.effect,o.aura])]));
+}

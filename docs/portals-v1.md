@@ -84,3 +84,8 @@ La projection de l’ouverture utilise la matrice modèle-vue relative à la cam
 ### Redressement de la caméra MJ après franchissement
 
 La première image conserve la transformation rigide exacte de l'ouverture, puis la caméra MJ rétablit progressivement la verticale du monde de destination (180–480 ms selon le roulis). Le redressement ne change ni la direction du regard ni la position, fonctionne sans touche enfoncée et ne modifie pas les portails, les projectiles ou les personnages. Le rendu revient à son régime normal dès la fin de la transition. Les anciennes sauvegardes contenant un roulis résiduel sont également redressées lors du premier affichage MJ.
+
+
+### Vue autorisée par personnage
+
+Le MJ choisit dans les propriétés de chaque portail : MJ uniquement (par défaut), tous les personnages, ou personnages sélectionnés. La permission suit l’identité du personnage, y compris si le MJ en prend le contrôle. Elle ne modifie pas les conditions de traversée. Une vue autorisée utilise une projection publique bornée autour de la sortie et un seul contexte secondaire par image ; les groupes cachés, secrets, objets dans le brouillard et données privées des personnages sont filtrés. La visibilité source est contrôlée par une ligne de vue et une portée de 32 cases ; la capture est limitée à 64 unités. Les mondes procéduraux conservent les paramètres de génération nécessaires au rendu, comme la carte publique normale : ce n’est pas un mécanisme anti-reconstruction du terrain naturel. Les effets distants transitoires ne sont pas inclus dans cette première publication joueur.

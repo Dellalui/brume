@@ -34,10 +34,12 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const s=spare?.portalSnapshot(),current=active.portalSnapshot();
   // On a manual/cold switch, free the old secondary before allocating
   // the new foreground geometry. A warm promotion already owns opts.map.
-  if(spare&&(current?.map&&current.map!==opts.map||clock()-touched>idleMs||s?.map&&opts.portalWorldMaps&&!opts.portalWorldMaps.includes(s.map)))discard();
+  const allowed=opts.mode==='mj'?opts.portalWorldMaps:[...(opts.portalViews?.values()||[])].map(v=>v.map);
+  if(spare&&(current?.map&&current.map!==opts.map||clock()-touched>idleMs||s?.map&&allowed&&!allowed.includes(s.map)))discard();
  }
  function request({map,eye,exit,opts,quality}){
-  if(disposed||opts.mode!=='mj'||!map||!exit||!eye)return null;
+  const player=opts.mode!=='mj';
+  if(disposed||!map||!exit||!eye||player&&![...(opts.portalViews?.values()||[])].some(v=>v.map===map))return null;
   if(requested&&requested.map!==map)return null;
   const now=clock();touched=now;
   if(retryMap===map&&now<retryAt)return null;
@@ -56,8 +58,8 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const far=Math.max(16,Math.min(map.renderSettings?.far??80,32));
   const region=spare.portalRegion(map,exit,far);
   const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
-  const horizon=Math.max(map.width,map.height)<=64?0:desiredHorizon;
-  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.environment,map.lighting,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
+  const horizon=Math.max(map.width,map.height)<=64?0:player?64:desiredHorizon;
+  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.portalViewActorVersion||0,map.environment,map.lighting,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?s:null;
   }
