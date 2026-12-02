@@ -7,6 +7,7 @@ export const PORTAL_PROFILES=Object.freeze({
  balanced:{pixels:384,detail:2},high:{pixels:640,detail:3},ultra:{pixels:896,detail:4}
 });
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+export const portalPitch=value=>Number.isFinite(value)?clamp(value,-Math.PI/2,Math.PI/2):0;
 export function normalizePortalConfig(raw={}){
  raw=raw&&typeof raw==='object'?raw:{};
  return {shape:PORTAL_SHAPES.includes(raw.shape)?raw.shape:'circle',enabled:raw.enabled!==false,automatic:raw.automatic!==false,
@@ -14,7 +15,7 @@ export function normalizePortalConfig(raw={}){
   distortion:Number.isFinite(raw.distortion)?clamp(raw.distortion,0,1.5):.72,
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
-  liveView:raw.liveView!==false};
+  liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch)};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -30,7 +31,7 @@ export function portalActive(map,o,publicOnly=false){
 export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}={}){
  if(!portalActive(from,portal,publicOnly)||!portal.target)return null;
  const target=world.maps.find(m=>m.id===portal.target);if(!target)return null;
- let x,y,z,heading,linked=null,level=portal.spawnLevel||0;
+ let x,y,z,heading,pitch=0,linked=null,level=portal.spawnLevel||0;
  if(portal.targetPortal){
   linked=target.objects.find(o=>o.id===portal.targetPortal);
   if(target===from&&linked?.id===portal.id||!portalActive(target,linked,publicOnly))return null;
@@ -38,52 +39,68 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
   // Return on the outward side of the linked opening, not inside its plane.
   x=Math.floor(c.x+Math.sin(a)*exit);y=Math.floor(c.y-Math.cos(a)*exit);
   z=target.blocks?W.elevation(linked,target):undefined;
-  heading=a;level=W.levelOf(linked);
+  heading=a;pitch=portalPitch(linked.portalConfig?.pitch);level=W.levelOf(linked);
  }else{
   const origin=W.mapSpawn(target);
   x=portal.spawnX??origin.x;y=portal.spawnY??origin.y;
   z=Number.isFinite(portal.spawnZ)&&target.blocks?portal.spawnZ:undefined;
-  heading=Number.isFinite(portal.spawnFacing)?portal.spawnFacing:(portal.facing||0);
+  heading=Number.isFinite(portal.spawnFacing)?portal.spawnFacing:(portal.facing||0);pitch=portalPitch(portal.portalConfig?.exitPitch);
  }
  if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=target.width||y>=target.height)return null;
  if((portal.portalConfig||portal.targetPortal||Number.isFinite(portal.spawnZ))&&!W.activeCell(target,x,y))return null;
  if(publicOnly&&(target.fog?.includes(W.cellKey(x,y))||linked&&target.fog?.includes(W.cellKey(W.center(linked).x,W.center(linked).y))))return null;
  if(z!==undefined&&(!Number.isFinite(z)||z<W.minBlockHeight(target)||z>W.maxBlockHeight(target)))return null;
- return {target,x,y,z,level,heading,linked};
+ return {target,x,y,z,level,heading,pitch,linked};
 }
 // Camera-space frame shared by the rendered window and free-flight transit.
 // The map's second horizontal coordinate is Three's Z; Y is altitude.
 export function portalFrame(map,o,W){
  const p=W.center(o);
- return {x:p.x,y:W.elevation(o,map)+(o.height||1)/2,z:p.y,heading:o.facing||0};
+ return {x:p.x,y:W.elevation(o,map)+(o.height||1)/2,z:p.y,heading:o.facing||0,pitch:portalPitch(o.portalConfig?.pitch)};
 }
 export function portalDestinationFrame(dest,source,W){
  if(dest.linked)return portalFrame(dest.target,dest.linked,W);
  const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
- return {x:dest.x+.5,y:base+(source.height||1)/2,z:dest.y+.5,heading:dest.heading};
+ return {x:dest.x+.5,y:base+(source.height||1)/2,z:dest.y+.5,heading:dest.heading,pitch:portalPitch(dest.pitch)};
 }
-// Rigid transform shared by the virtual perspective, free flight and shots.
-// Only a microscopic normal bias resolves the exact-on-plane numerical case.
+// Same basis as Three's R_y(-heading) R_x(pitch).
+export function portalBasis(frame){
+ const a=frame.heading||0,p=portalPitch(frame.pitch),c=Math.cos(a),s=Math.sin(a),cp=Math.cos(p),sp=Math.sin(p);
+ return {right:{x:c,y:0,z:s},up:{x:-s*sp,y:cp,z:c*sp},back:{x:-s*cp,y:-sp,z:c*cp}};
+}
+const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
+const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
+function localVector(v,b){return {x:dot(v,b.right),y:dot(v,b.up),z:dot(v,b.back)};}
+function worldVector(v,b){return {x:v.x*b.right.x+v.y*b.up.x+v.z*b.back.x,y:v.x*b.right.y+v.y*b.up.y+v.z*b.back.y,z:v.x*b.right.z+v.y*b.up.z+v.z*b.back.z};}
+export function portalTransformDirection(v,source,destination){
+ const q=localVector(v,portalBasis(source));
+ return worldVector({x:-q.x,y:q.y,z:-q.z},portalBasis(destination));
+}
+function apertureCrossing(src,o,from,to,shape){
+ const basis=portalBasis(src),a=localVector(sub(from,src),basis),b=localVector(sub(to,src),basis);
+ if(Math.abs(a.z)<1e-8||a.z*b.z>0||Math.abs(a.z-b.z)<1e-8)return null;
+ const t=a.z/(a.z-b.z);if(t<0||t>1)return null;
+ const hit={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
+ const u=(a.x+(b.x-a.x)*t)/Math.max(.1,(o.w||1)/2),v=(a.y+(b.y-a.y)*t)/Math.max(.1,(o.height||1)/2);
+ if(!insidePortal(shape,u,v))return null;
+ return {hit,t,side:Math.sign(a.z)};
+}
 export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={}){
- if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite)||Math.hypot(to.x-from.x,to.z-from.z)<1e-8)return null;
+ if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite)||Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-8)return null;
  let best=null,first=Infinity;
  for(const o of portalIndex(map)){
   const c=normalizePortalConfig(o.portalConfig);
   if(!o.portalConfig||!c.automatic||!portalActive(map,o,publicOnly)||!o.target)continue;
-  const src=portalFrame(map,o,W),a=src.heading,nx=Math.sin(a),nz=-Math.cos(a);
-  const d0=(from.x-src.x)*nx+(from.z-src.z)*nz,d1=(to.x-src.x)*nx+(to.z-src.z)*nz;
-  if(Math.abs(d0)<1e-8||d0*d1>0||Math.abs(d0-d1)<1e-8)continue;
-  const t=d0/(d0-d1);if(t<0||t>1||t>=first)continue;
-  const hit={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
-  const u=((hit.x-src.x)*Math.cos(a)+(hit.z-src.z)*Math.sin(a))/Math.max(.1,(o.w||1)/2),v=(hit.y-src.y)/Math.max(.1,(o.height||1)/2);
-  if(!insidePortal(c.shape,u,v))continue;
+  const src=portalFrame(map,o,W),cross=apertureCrossing(src,o,from,to,c.shape);
+  if(!cross||cross.t>=first)continue;
   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest)continue;
-  const dst=portalDestinationFrame(dest,o,W),delta=a-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta),side=Math.sign(d0);
-  const ex=Math.sin(dst.heading)*side,ez=-Math.cos(dst.heading)*side;
-  const transform=q=>({x:dst.x+(q.x-src.x)*cos+(q.z-src.z)*sin,y:dst.y+q.y-src.y,z:dst.z-(q.x-src.x)*sin+(q.z-src.z)*cos});
-  const bias=q=>{const clearance=(q.x-dst.x)*ex+(q.z-dst.z)*ez;if(clearance<1e-5){q.x+=ex*(1e-5-clearance);q.z+=ez*(1e-5-clearance);}return q;};
-  const entry=bias(transform(hit)),position=bias(transform(to));
-  first=t;best={portal:o,target:dest.target,position,entry,hit,t,rotation:delta,cos,sin,linked:dest.linked,level:dest.level,dst,src};
+  const dst=portalDestinationFrame(dest,o,W),delta=src.heading-dst.heading+Math.PI,cos=Math.cos(delta),sin=Math.sin(delta);
+  const back=portalBasis(dst).back,normal={x:back.x*-cross.side,y:back.y*-cross.side,z:back.z*-cross.side};
+  const transformDirection=v=>portalTransformDirection(v,src,dst);
+  const transform=q=>{const v=transformDirection(sub(q,src));return {x:dst.x+v.x,y:dst.y+v.y,z:dst.z+v.z};};
+  const bias=q=>{const clearance=dot(sub(q,dst),normal);if(clearance<1e-5){const d=1e-5-clearance;q.x+=normal.x*d;q.y+=normal.y*d;q.z+=normal.z*d;}return q;};
+  const entry=bias(transform(cross.hit)),position=bias(transform(to));
+  first=cross.t;best={portal:o,target:dest.target,position,entry,hit:cross.hit,t:cross.t,rotation:delta,cos,sin,transformDirection,linked:dest.linked,level:dest.level,dst,src};
  }
  return best;
 }
@@ -102,13 +119,21 @@ export function portalHandoffWait(previous,source,exit,now){
  const startedAt=previous?.source===source&&previous.id===id&&previous.target===target?previous.startedAt:now;
  return {source,id,target,startedAt,expired:now-startedAt>=2000};
 }
-export function flyPortalCrossing(world,map,from,to,angle,W){
+export function flyPortalCrossing(world,map,from,to,angle,W,{tilt=0,roll=0}={}){
  if(!Number.isFinite(angle))return null;
  const exit=portalSegmentCrossing(world,map,from,to,W);if(!exit)return null;
- // An explicit coordinate also defines a virtual exit plane. Apply the
- // same isometry as a linked gate; no camera snap at the threshold.
- const a=angle+exit.rotation;
- return {...exit,angle:((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI)};
+ const wrap=a=>((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+ tilt=clamp(Number.isFinite(tilt)?tilt:0,-1,1);roll=Number.isFinite(roll)?roll:0;
+ if(!exit.src.pitch&&!exit.dst.pitch)return {...exit,angle:wrap(angle+exit.rotation),tilt,roll};
+ // Transform both camera basis vectors; a floor/wall seam changes roll.
+ const yaw=angle+Math.PI/4,s=Math.sin(yaw),c=Math.cos(yaw),cp=Math.sqrt(Math.max(0,1-tilt*tilt));
+ const forward={x:-s*cp,y:-tilt,z:-c*cp},right={x:c,y:0,z:-s},up={x:-s*tilt,y:cp,z:-c*tilt};
+ const cr=Math.cos(roll),sr=Math.sin(roll),r={x:right.x*cr+up.x*sr,y:right.y*cr+up.y*sr,z:right.z*cr+up.z*sr};
+ const f=exit.transformDirection(forward),rr=exit.transformDirection(r),horizontal=Math.hypot(f.x,f.z);
+ const nextYaw=horizontal>1e-8?Math.atan2(-f.x,-f.z):Math.atan2(-rr.z,rr.x);
+ const nextTilt=clamp(-f.y,-1,1),sn=Math.sin(nextYaw),cs=Math.cos(nextYaw),pc=Math.sqrt(Math.max(0,1-nextTilt*nextTilt));
+ const nr={x:cs,y:0,z:-sn},nu={x:-sn*nextTilt,y:pc,z:-cs*nextTilt};
+ return {...exit,angle:wrap(nextYaw-Math.PI/4),tilt:nextTilt,roll:Math.atan2(dot(rr,nu),dot(rr,nr))};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
  const dest=resolvePortalDestination(world,from,portal,W,options);if(!dest)return {error:'Portail inactif ou destination indisponible.'};
@@ -152,16 +177,13 @@ function portalIndex(map){
 // do not automatically transport actors.
 export function crossedPortal(map,actor,from,W,{otherMap=false}={}){
  if(!from||map.combat?.active||!actor||actor.locked)return null;
- const to=portalPose(map,actor,W);if(Math.hypot(to.x-from.x,to.y-from.y)<1e-6)return null;
+ const to=portalPose(map,actor,W);if(Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-6)return null;
  let winner=null,first=Infinity;
  for(const o of portalIndex(map)){
   if(!o.portalConfig||!portalActive(map,o,true)||!normalizePortalConfig(o.portalConfig).automatic||!o.target||(otherMap?o.target===map.id:o.target!==map.id)||W.levelOf(actor)!==W.levelOf(o))continue;
-  const p=W.center(o),a=o.facing||0,nx=Math.sin(a),ny=-Math.cos(a),d0=(from.x-p.x)*nx+(from.y-p.y)*ny,d1=(to.x-p.x)*nx+(to.y-p.y)*ny;
-  if(d0*d1>0||Math.abs(d0-d1)<1e-7||Math.abs(d0)<1e-7)continue;
-  const t=d0/(d0-d1);if(t<0||t>1||t>=first)continue;
-  const x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t,z=from.z+(to.z-from.z)*t;
-  const halfW=Math.max(.1,(o.w||1)/2),halfH=Math.max(.1,(o.height||1)/2),u=((x-p.x)*Math.cos(a)+(y-p.y)*Math.sin(a))/halfW,v=(z-W.elevation(o,map)-halfH)/halfH;
-  if(!insidePortal(normalizePortalConfig(o.portalConfig).shape,u,v))continue;
+  const p=W.center(o),cross=apertureCrossing(portalFrame(map,o,W),o,{x:from.x,y:from.z,z:from.y},{x:to.x,y:to.z,z:to.y},normalizePortalConfig(o.portalConfig).shape);
+  if(!cross||cross.t>=first)continue;
+  const t=cross.t;
   if(map.fog?.includes(W.cellKey(p.x,p.y)))continue;
   first=t;winner=o;
  }
