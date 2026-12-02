@@ -90,9 +90,17 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={})
 // Stay on the source side while the destination is cold.
 export function portalWaitingPosition(from,hit){
  const length=Math.hypot(hit.x-from.x,hit.y-from.y,hit.z-from.z);
- if(length<=.0001)return {...from};
- const t=1-.0001/length;
+ // Leave enough clearance to avoid pinning the virtual eye against the exit plane.
+ if(length<=.01)return {...from};
+ const t=1-.01/length;
  return {x:from.x+(hit.x-from.x)*t,y:from.y+(hit.y-from.y)*t,z:from.z+(hit.z-from.z)*t};
+}
+// Waiting is scoped to the current source, portal and target. A cold
+// destination eventually uses the normal world-loading path.
+export function portalHandoffWait(previous,source,exit,now){
+ const id=exit.portal.id,target=exit.target;
+ const startedAt=previous?.source===source&&previous.id===id&&previous.target===target?previous.startedAt:now;
+ return {source,id,target,startedAt,expired:now-startedAt>=2000};
 }
 export function flyPortalCrossing(world,map,from,to,angle,W){
  if(!Number.isFinite(angle))return null;

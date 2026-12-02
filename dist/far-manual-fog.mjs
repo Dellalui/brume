@@ -16,21 +16,27 @@ uniform sampler2D tacticalFarFog;
 uniform int tacticalFarFogCount;
 uniform int tacticalFarFogWidth;
 float tacticalManualFog(vec2 cell){
+ // Keep fail-closed overflow behaviour and the exact binary search, but
+ // avoid multiple return paths in ANGLE's generated pixel executable.
+ float fog=0.0;
  if(tacticalMode>1.5 && (any(lessThan(cell,vec2(0.0))) || any(greaterThanEqual(cell,tacticalSize)))){
-  if(tacticalFarFogCount<0)return 1.0;
-  if(tacticalFarFogCount==0)return 0.0;
-  vec2 wanted=cell+tacticalOrigin;
-  int lo=0,hi=tacticalFarFogCount;
-  for(int i=0;i<24;i++){
-   if(lo>=hi)break;
-   int mid=lo+(hi-lo)/2;
-   vec2 p=texelFetch(tacticalFarFog,ivec2(mid%tacticalFarFogWidth,mid/tacticalFarFogWidth),0).rg;
-   if(all(equal(p,wanted)))return 1.0;
-   if(p.y<wanted.y||(p.y==wanted.y&&p.x<wanted.x))lo=mid+1;else hi=mid;
+  if(tacticalFarFogCount<0){
+   fog=1.0;
+  }else if(tacticalFarFogCount>0){
+   vec2 wanted=cell+tacticalOrigin;
+   int lo=0,hi=tacticalFarFogCount;
+   for(int i=0;i<24;i++){
+    if(lo>=hi)break;
+    int mid=lo+(hi-lo)/2;
+    vec2 p=texelFetch(tacticalFarFog,ivec2(mid%tacticalFarFogWidth,mid/tacticalFarFogWidth),0).rg;
+    if(all(equal(p,wanted))){fog=1.0;break;}
+    if(p.y<wanted.y||(p.y==wanted.y&&p.x<wanted.x))lo=mid+1;else hi=mid;
+   }
   }
-  return 0.0;
+ }else{
+  fog=texture2D(tacticalSight,(cell+0.5)/tacticalSize).g;
  }
- return texture2D(tacticalSight,(cell+0.5)/tacticalSize).g;
+ return fog;
 }
 `;
 export function createFarFogLookup(maxTextureSize){

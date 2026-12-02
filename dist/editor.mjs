@@ -49,7 +49,7 @@ import {rebuildConnections,updateConnections} from './connected-blocks.mjs';
 import {createBlockFormMenu} from './block-form-menu.mjs';
 import * as BT from './block-tools.mjs';
 import * as W from './world.mjs';
-import {configureNewPortal,resolvePortalDestination,disconnectPortal,crossedPortal,flyPortalCrossing,portalWaitingPosition,PORTAL_QUALITY_OPTIONS} from './portals.mjs';
+import {configureNewPortal,resolvePortalDestination,disconnectPortal,crossedPortal,flyPortalCrossing,portalWaitingPosition,portalHandoffWait,PORTAL_QUALITY_OPTIONS} from './portals.mjs';
 import {mountPortalInspector} from './portal-inspector.mjs';
 import {createPathSync,collisionObject} from './path-sync.mjs';
 import {movementTarget,stepAltitude} from './movement-target.mjs';
@@ -471,14 +471,14 @@ async function importSheet(file,o){if(!file)return;if(!['image/png','image/webp'
 let sheetApplying=false;
 async function applySpriteSheet(o){if(sheetApplying)return;let im=images.get(o.sheetId);if(!im){toast('Chargez d’abord une image source.');return}let conf;try{conf=sheetDraft(o);spriteRects(im.width,im.height,conf)}catch(e){toast(e.message);return}sheetApplying=true;$('#applySheet').disabled=true;let sourceMode=o.appearanceSource,sourceId=o.sheetId;try{let rects=spriteRects(im.width,im.height,conf),ids=[],limit=Math.min(768,Math.floor(Math.sqrt(16000000/rects.length)));for(let i=0;i<rects.length;i++){let r=rects[i],c=document.createElement('canvas'),scale=Math.min(1,limit/Math.max(r.w,r.h));c.width=Math.max(1,Math.round(r.w*scale));c.height=Math.max(1,Math.round(r.h*scale));c.getContext('2d').drawImage(im,r.x,r.y,r.w,r.h,0,0,c.width,c.height);let id=uid();await storeImage(id,c.toDataURL('image/png'));ids.push(id);await loadImage(id);if(i%8===0)await new Promise(resolve=>setTimeout(resolve,0))}if(!world.maps.some(m=>m.objects.includes(o))||o.sheetId!==sourceId||o.appearanceSource!==sourceMode)throw Error('La sélection source a changé. Relancez le découpage.');change(()=>{o.frameSets??={};o.frameSets[o.frameCount||1]={...o.frames};o.frames=Object.fromEntries(ids.map((id,i)=>[i,id]));o.frameCount=ids.length;o.imageId=ids[0];o.spriteConfigs??={};o.spriteConfigs[sourceMode]=conf;imageEdit={id:o.id,slot:ids.length===1?'base':'direction',frame:1};portraitAngle=0});toast(`${ids.length} direction(s) appliquée(s).`)}catch(e){toast('Découpage annulé : '+e.message)}finally{sheetApplying=false;if($('#applySheet'))$('#applySheet').disabled=false}}
 function openMaps(){renderMaps();const project=globalThis.brumesProject;$('#campaignStorageMode').textContent=(project?project.name+' · ':'')+(globalThis.brumesWorldStorage?.kind==='server'?'Stockage serveur SQLite':'Stockage navigateur autonome');$('#campaignImportServer').hidden=!!project||globalThis.brumesWorldStorage?.kind!=='server';$('#mapsDialog').showModal()}
-function switchMap(id,arrival=null){
+function switchMap(id,arrival=null,{allowCold=false}={}){
  const target=world.maps.find(m=>m.id===id);if(!target)return false;
  flushPendingThrownImpacts();if(!arrival)throwQueue.clear();
  clearBlockActivations();inspectedVoxel=null;creativeZone=creativeZoneA=creativeZoneB=null;stopMovement();cancelAim();
  const seamless=!!arrival&&scene.promotePortalDestination?.(target,arrival.position,terrainEpoch+1);
- // A portal handoff is transactional: a stale/cold preview must not switch
- // the world or release input. Manual map changes keep their loading cover.
- if(arrival&&!seamless)return false;
+ // Never consume the crossing during the warm wait. Once that bounded
+ // wait expires, use the normal loading cover at the transformed pose.
+ if(arrival&&!seamless&&!allowCold)return false;
  if(!seamless)clearNavigationInput();
  world.active=id;if(arrival)applyFlyPortalCamera(map().camera,arrival);
  if(seamless){
@@ -488,8 +488,9 @@ function switchMap(id,arrival=null){
   terrainEpoch++;resetSparseHistory(world);dirty=true;lights=null;visibilityKey='';lightCache.clear();cancelPath();route=[];routeFor=null;clearTimeout(previewTimer);
  }else worldLoading.begin(map());
  zoneStart=zoneEnd=null;drawBrush=null;$('#zoneInfo').textContent='Aucune zone sélectionnée.';selection=map().objects.find(W.character)?.id||null;lastActor=selection;viewMode='mj';$('#viewMode').value='mj';document.body.classList.remove('preview');
- if(!seamless)invalidate();save();refresh();if(!seamless)paint();else schedule();
- return seamless;
+ if(!seamless){invalidate();save();}else queueSave();
+ refresh();if(!seamless)paint();else schedule();
+ return true;
 }
 let pendingMapDeletion=null;
 function askRemoveMap(){
@@ -576,7 +577,7 @@ $('#keyboardLayout').onchange=()=>{clearNavigationInput();preferences.set('contr
 $('#captureCamera').onclick=()=>{canvas.focus({preventScroll:true});if(canvas.requestPointerLock){try{let p=canvas.requestPointerLock();p?.catch?.(()=>toast('Capture de souris refusée : utilisez le clic droit maintenu.'))}catch{toast('Capture de souris indisponible : utilisez le clic droit maintenu.')}}else toast('Utilisez le clic droit maintenu pour regarder.')};
 function lookCamera(dx,dy){queueSave(viewMode==='mj'&&map().camera.mode==='fly');let c=map().camera;const controls=preferences.get().controls,speed=.0025*controls.sensitivity;c.angle=W.mod(c.angle-dx*speed,W.TAU);let pitch=Math.asin(W.clamp(c.tilt,-.995,.995));c.tilt=Math.sin(W.clamp(pitch+dy*speed*(controls.invertY?-1:1),c.mode!=='third'?-1.48:.08,c.mode!=='third'?1.48:1.28));if(c.mode==='first'&&actor()){actor().facing=headingFromCamera(c.angle);dirty=true}schedule()}
 document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas&&['fly','third','first'].includes(map().camera.mode)){lookCamera(e.movementX,e.movementY);if(creativeActive())creativeAimDirty=true}});
-document.addEventListener('pointerlockchange',()=>{let locked=document.pointerLockElement===canvas;$('#cameraReticle').hidden=!locked;$('#captureCamera').textContent=locked?'Échap : libérer la souris':'Contrôler la caméra';heldArrows.clear();flyKeys.clear();pressedActions.clear();stopCreativeStroke();if(creativeReady){creativeAimDirty=locked;renderCreative();schedule()}});
+document.addEventListener('pointerlockchange',()=>{let locked=document.pointerLockElement===canvas;$('#cameraReticle').hidden=!locked;$('#captureCamera').textContent=locked?'Échap : libérer la souris':'Contrôler la caméra';heldArrows.clear();flyKeys.clear();pressedActions.clear();pendingFlyPortal=null;stopCreativeStroke();if(creativeReady){creativeAimDirty=locked;renderCreative();schedule()}});
 function recenterPlayer(o=actor()){if(!o)return;if(map().camera.mode==='first')return;if(map().camera.mode==='third'){map().camera.scout={x:0,y:0,z:0};return}let c=map().camera,p=W.center(o),distance=10,pitch=Math.asin(W.clamp(c.tilt,.35,.85));c.tilt=Math.sin(pitch);c.fly={x:p.x+(Math.cos(c.angle)+Math.sin(c.angle))/Math.SQRT2*Math.cos(pitch)*distance,y:W.elevation(o,map())+1+Math.sin(pitch)*distance,z:p.y+(Math.cos(c.angle)-Math.sin(c.angle))/Math.SQRT2*Math.cos(pitch)*distance};c.anchor={...c.fly};}
 function limitPlayerCamera(previous=null){let c=map().camera;if(viewMode==='mj'){const m=map();if(W.isInfiniteMap(m)&&c.fly){c.fly.x=W.clamp(c.fly.x,.5,m.width-.5);c.fly.z=W.clamp(c.fly.z,.5,m.height-.5);}if(previous&&c.mode==='fly'&&c.fly&&scene.clipFlyMovement)Object.assign(c.fly,scene.clipFlyMovement(m,previous,c.fly));return;}if(c.mode==='third'){let p=c.scout;if(p){let n=Math.hypot(p.x,p.z);if(n>6){p.x*=6/n;p.z*=6/n}p.y=W.clamp(p.y,-1,3)}return}if(!c.anchor)recenterPlayer();if(!c.fly||!c.anchor)return;let dx=c.fly.x-c.anchor.x,dz=c.fly.z-c.anchor.z,len=Math.hypot(dx,dz),max=6;if(len>max){c.fly.x=c.anchor.x+dx/len*max;c.fly.z=c.anchor.z+dz/len*max}c.fly.y=W.clamp(c.fly.y,c.anchor.y-3,c.anchor.y+5)}
 function chooseCamera(){if(viewMode!=='mj'){map().camera.mode=playerCameraMode(map(),viewMode);$('#cameraMode').value=map().camera.mode;map().camera.followId=actor()?.id;map().camera.distance||=5;map().camera.scout={x:0,y:0,z:0};schedule();save();return}if(document.pointerLockElement===canvas)document.exitPointerLock?.();stopMovement();heldArrows.clear();flyKeys.clear();map().camera.mode='fly';map().camera.followId=null;map().camera.tilt=.6;recenterPlayer();$('#cameraMode').value='fly';$('#hint').textContent='Clic : déplacer le personnage · Clic droit maintenu : regarder · Maj + clic molette : décaler · Déplacement du personnage : recentrer.';canvas.focus({preventScroll:true});schedule();save()}
@@ -588,7 +589,8 @@ function tryFlyPortal(previous,p,c,time){
  if(viewMode!=='mj'||c.mode!=='fly'||!previous)return false;
  const source=map(),exit=flyPortalCrossing(world,source,previous,p,c.angle,W);
  if(!exit){pendingFlyPortal=null;return false;}
- const hold=()=>{Object.assign(p,portalWaitingPosition(previous,exit.hit));pendingFlyPortal={source,id:exit.portal.id};schedule();
+ const wait=portalHandoffWait(pendingFlyPortal,source,exit,time);
+ const hold=()=>{Object.assign(p,portalWaitingPosition(previous,exit.hit));pendingFlyPortal=wait;schedule();
   if(time-flyPortalNoticeAt>1600){flyPortalNoticeAt=time;toast('Préparation de la destination du portail…');}
   return 'waiting';
  };
@@ -602,11 +604,11 @@ function tryFlyPortal(previous,p,c,time){
   return 'blocked';
  }
  const arrival={...exit,position,tilt:c.tilt};
- if(exit.target!==source&&!scene.canPromotePortalDestination?.(exit.target,position,terrainEpoch+1))return hold();
+ if(exit.target!==source&&!scene.canPromotePortalDestination?.(exit.target,position,terrainEpoch+1)&&!wait.expired)return hold();
  stopCreativeStroke();closeContext();drawBrush=null;creativeAimDirty=true;
  if(exit.target!==source){
-  const seamless=switchMap(exit.target.id,arrival);
-  if(!seamless)return hold();
+  const switched=switchMap(exit.target.id,arrival,{allowCold:wait.expired});
+  if(!switched)return hold();
   pendingFlyPortal=null;
   if(flyKeys.size&&!flyFrame)flyFrame=requestAnimationFrame(flyTick);
   return 'switched';
@@ -745,7 +747,7 @@ function keyDown(e){
 function keyUp(e){
  const code=e.code||e.key.toLowerCase(),action=pressedActions.get(code);pressedActions.delete(code);
  if(action&&![...pressedActions.values()].includes(action))flyKeys.delete(action);
- if(action&&!flyKeys.size){flyTime=0;queueSave(viewMode==='mj'&&map().camera.mode==='fly')}
+ if(action&&!flyKeys.size){flyTime=0;pendingFlyPortal=null;queueSave(viewMode==='mj'&&map().camera.mode==='fly')}
 }
 function editingTarget(target){return !!target&&(['INPUT','SELECT','TEXTAREA','BUTTON'].includes(target.tagName)||target.isContentEditable)}
 function clearNavigationInput(){stopCreativeStroke();heldArrows.clear();flyKeys.clear();pressedActions.clear();flyTime=0;pendingFlyPortal=null;}
