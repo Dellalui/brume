@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {createPackedVoxelLayer} from '../dist/voxel-sector-renderer.mjs';
+const parent=new T.Group(),map={},camera=new T.PerspectiveCamera(50,1,.1,1000),layer=createPackedVoxelLayer(parent,null,()=>null,{workerFactory:()=>null,deferFar:true});
+const blocks=[{x:0,y:-80,z:0,height:1,material:'stone'},{x:0,y:80,z:0,height:1,material:'stone'}];
+camera.position.set(.5,.5,0);camera.lookAt(.5,.5,-1);layer.setView(camera,true);assert(layer.prepare(map,'x',[],blocks,false,true));assert(layer.commit(map,'x'));
+assert(layer.stats().packedVoxelDeferredFaces>0);const faces=layer.stats().packedVoxelFaces;assert(layer.stats().residentTriangles<faces*2);assert(parent.children.every(m=>m.position.z<0));
+layer.beginFrame(camera,720,true,()=>true);assert(layer.stats().packedVoxelOccludedSectors>0);assert(parent.children.every(m=>!m.visible));layer.endFrame();assert(parent.children.every(m=>m.visible));
+camera.lookAt(.5,.5,1);layer.setView(camera,true);layer.beginFrame(camera,720,true,()=>false);layer.endFrame();assert(parent.children.some(m=>m.position.z>=0),'newly visible sector materializes before drawing');
+assert.equal(layer.stats().packedVoxelFaces,faces);layer.setView(camera,false);layer.beginFrame(camera,720,true);layer.endFrame();assert.equal(layer.stats().packedVoxelDeferredFaces,0);assert.equal(layer.stats().residentTriangles,faces*2);
+layer.dispose();assert.equal(parent.children.length,0);
+console.log('PASS: deferred voxel descriptors, immediate reveal, conservative sector hide and reflection fallback.');

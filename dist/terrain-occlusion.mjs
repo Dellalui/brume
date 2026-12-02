@@ -90,7 +90,7 @@ export function createTerrainDepth(columns=64,rows=36){
 // Frame-local visibility only. No change to world data, raycast, collision
 // or shadow-map contents. During a shadow update, retain every caster.
 export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,plateBudgetMs=1.5,maxCandidates=8192}={}){
- const raster=createTerrainDepth(),sphere=new T.Sphere(),eye=new T.Vector3(),hidden=[],plates=[];
+ const raster=createTerrainDepth(),sphere=new T.Sphere(),box=new T.Box3(),eye=new T.Vector3(),hidden=[],plates=[];let proofReady=false;
  // Negative-result backoff: if expensive software depth proves no hidden
  // meshes, drawing normally is both faster on the CPU and pixel-identical.
  // Never cache a positive visibility decision across frames.
@@ -112,8 +112,8 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
  }
  const stats={terrainOcclusionPlates:0,terrainOcclusionCovered:0,terrainOcclusionTested:0,terrainOcclusionCulled:0,terrainOcclusionTriangles:0,terrainOcclusionMs:0,terrainOcclusionSkipped:0,terrainOcclusionCandidates:0,terrainOcclusionBudgetStops:0,terrainOcclusionMotionSkipped:0,terrainOcclusionShadowSkipped:0,terrainOcclusionYieldSkipped:0};
  function restore(){for(const mesh of hidden)mesh.visible=true;hidden.length=0;}
- function begin(camera,roots,enabled,shadows,context=null){
-  restore();for(const key in stats)stats[key]=0;
+ function begin(camera,roots,enabled,shadows,context=null,occluders=null){
+  proofReady=false;restore();for(const key in stats)stats[key]=0;
   if(!enabled||!camera.isPerspectiveCamera){resetProbe();resetBenefit();lastContext=null;return;}
   if(context!==lastContext){resetProbe();resetBenefit();lastContext=context;}
   const trial=benefit[shadows?1:0];
@@ -134,17 +134,23 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
    probed=true;rememberProbe(camera,roots);
    eye.setFromMatrixPosition(camera.matrixWorld);raster.begin(camera);plates.length=0;
    let visited=0;
-   gather:for(const root of roots)if(root.visible&&root.position.lengthSq()===0&&root.quaternion.x===0&&root.quaternion.y===0&&root.quaternion.z===0&&root.quaternion.w===1&&root.scale.x===1&&root.scale.y===1&&root.scale.z===1)for(const m of root.children){
-    if(++visited%32===0&&clock()-start>=plateBudgetMs){stats.terrainOcclusionBudgetStops++;break gather;}
-    if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)continue;
+   function collect(m){
+    if(++visited%32===0&&clock()-start>=plateBudgetMs)return false;
+    if(!m.visible||!m.layers.test(camera.layers)||!m.userData.terrainOccluders)return true;
     for(const p of m.userData.terrainOccluders){
-     if(plates.length>=maxCandidates||++visited%32===0&&clock()-start>=plateBudgetMs){stats.terrainOcclusionBudgetStops++;break gather;}
+     if(plates.length>=maxCandidates||++visited%32===0&&clock()-start>=plateBudgetMs)return false;
      if(p.top!==undefined&&eye.y<=p.top+.02)continue;
      const x=(p.points[0]+p.points[6])*.5,y=(p.points[1]+p.points[7])*.5,z=(p.points[2]+p.points[8])*.5;
      const score=p.area/Math.max(1,(x-eye.x)**2+(y-eye.y)**2+(z-eye.z)**2);
      plates.push({p,score});
     }
+    return true;
    }
+   function aligned(root){return root?.visible&&root.position.lengthSq()===0&&root.quaternion.x===0&&root.quaternion.y===0&&root.quaternion.z===0&&root.quaternion.w===1&&root.scale.x===1&&root.scale.y===1&&root.scale.z===1;}
+   // The surface publisher already knows which meshes contain plates.
+   // Do not walk thousands of tree meshes before finding nearby terrain.
+   if(occluders){for(const m of occluders)if(aligned(m.parent)&&!collect(m)){stats.terrainOcclusionBudgetStops++;break;}}
+   else gather:for(const root of roots)if(aligned(root))for(const m of root.children)if(!collect(m)){stats.terrainOcclusionBudgetStops++;break gather;}
    // Only a bounded number of the largest apparent actual faces can
    // contribute to the proof. Missing occluders never hide anything.
    stats.terrainOcclusionCandidates=plates.length;
@@ -156,6 +162,7 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
    }
    stats.terrainOcclusionCovered=raster.covered();
    if(!raster.covered()||clock()-start>=budgetMs)return;
+   raster.seal();proofReady=true;
    visited=0;
    outer:for(const root of roots){
     if(!root.visible)continue;
@@ -168,7 +175,7 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
      if(!bound)continue;
      m.updateWorldMatrix(false,false);sphere.copy(bound).applyMatrix4(m.matrixWorld);
      stats.terrainOcclusionTested++;
-     if(raster.hidden(sphere)){
+     if(u.packedVoxelSector&&m.geometry.boundingBox?raster.hiddenBox(box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld)):raster.hidden(sphere)){
       m.visible=false;hidden.push(m);stats.terrainOcclusionCulled++;stats.terrainOcclusionTriangles+=forestDrawTriangles(m,m.geometry);
      }
      // Fail open under load. This experimental CPU pass must not become
@@ -176,7 +183,7 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
      if(stats.terrainOcclusionTested%32===0&&clock()-start>budgetMs)break outer;
     }
    }
-  }catch(error){restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
+  }catch(error){proofReady=false;restore();stats.terrainOcclusionCulled=stats.terrainOcclusionTriangles=0;}
   finally{
    if(probed){
     if(stats.terrainOcclusionTriangles>0){trial.misses=trial.wait=0;}else if(++trial.misses>=12)trial.wait=Math.min(120,30*(trial.misses-11));
@@ -193,5 +200,5 @@ export function createTerrainOcclusion({clock=()=>performance.now(),budgetMs=3,p
    stats.terrainOcclusionMs=clock()-start;
   }
  }
- return {begin,restore,stats:()=>({...stats})};
+ return {begin,restore,hiddenBox:box=>proofReady&&raster.hiddenBox(box),stats:()=>({...stats})};
 }
