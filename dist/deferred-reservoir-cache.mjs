@@ -1,0 +1,79 @@
+// Optional visual-only background solver for generated, source-free water.
+// Solid collision stays live; no derived lava can exist in the admitted state.
+// One in-flight snapshot, latest requested revision only, exact sync fallback.
+export function createDeferredReservoirCache({solve,generated,isLiquid,workerFactory,notify=()=>{},deferTask=(fn,ms)=>setTimeout(fn,ms),cancelTask=id=>clearTimeout(id),timeoutMs=10000}){
+ let state=null,worker=null,active=null,scheduled=null,failed=false,serial=0,submitted=0,completed=0,dropped=0,fallbacks=0,published=0;
+ const structural=m=>(m.buildRevision||0)-(m.forestBuildRevision||0);
+ const context=(m,mode)=>JSON.stringify([mode,m.width,m.height,m.worldType,m.chunks.length,m.groups?.map(g=>[g.id,g.visible]),m.terrainGenerator,m.environment?.season]);
+ const capture=(m,mode)=>({map:m,mode,context:context(m,mode),block:m.blockRevision||0,structural:structural(m),blocks:m.blocks,ground:m.ground,floor:m.floor,chunks:m.chunks,generator:m.terrainGenerator,objects:m.objects});
+ const sameContext=(a,b)=>a&&a.map===b.map&&a.context===b.context&&a.blocks===b.blocks&&a.ground===b.ground&&a.floor===b.floor&&a.chunks===b.chunks&&a.generator===b.generator;
+ const same=(a,b)=>sameContext(a,b)&&a.block===b.block&&a.structural===b.structural;
+ const onlyReservoir=result=>!!result&&Array.isArray(result.cells)&&Array.isArray(result.irregular)&&!result.irregular.length&&result.cells.every(b=>b.kind==='water'&&b.naturalSpill===true&&!b.source&&!b.object);
+ const noSources=m=>{
+  for(const column of Object.values(m.blocks||{}))for(const material of Object.values(column))if(isLiquid(material))return false;
+  return !(m.objects||[]).some(o=>o.type==='block'&&isLiquid(o.material));
+ };
+ function validEdit(old,next,edit){
+  const c=edit?.changes;
+  return sameContext(old,next)&&edit?.impactOnly&&!edit.manualRemoval&&edit.map===next.map&&edit.previousBlockRevision===old.block&&edit.previousStructuralBuildRevision===old.structural&&edit.blockRevision===next.block&&edit.buildRevision===(next.map.buildRevision||0)&&edit.previousObjects===old.objects&&edit.removedTreesOnly&&Array.isArray(c?.groundColumns)&&Array.isArray(c?.voxels)&&Array.isArray(c?.addedVoxels)&&Array.isArray(c?.objects)&&!c.naturalTreePromotions&&c.addedVoxels.every(id=>{
+   const [x,y,z]=id.split(',');return !isLiquid(next.map.blocks?.[x+','+y]?.[z]);
+  });
+ }
+ function fail(){
+  if(failed)return;failed=true;fallbacks++;
+  if(scheduled!==null){cancelTask(scheduled);scheduled=null;}
+  if(active){cancelTask(active.timeout);active=null;}
+  worker?.terminate();worker=null;
+  if(state?.pending)notify();
+ }
+ function ensure(){
+  if(failed)return false;
+  if(worker)return true;
+  try{worker=workerFactory?.()||null;}catch{fail();return false;}
+  if(!worker){failed=true;return false;}
+  worker.onmessage=({data})=>{
+   if(!active||data.id!==active.id)return;
+   const job=active;cancelTask(job.timeout);active=null;
+   if(data.error||!onlyReservoir(data.result)){fail();return;}
+   completed++;
+   if(state===job.target&&same(state,capture(state.map,state.mode))&&state.pending){
+    state.result=data.result;state.pending=false;published++;
+   }else dropped++;
+   notify();pump();
+  };
+  worker.onerror=fail;worker.onmessageerror=fail;return true;
+ }
+ function pump(){
+  if(failed||active||scheduled!==null||!state?.pending)return;
+  // Do not serialize a full map on the impact's render callback.
+  scheduled=deferTask(()=>{
+   scheduled=null;
+   if(failed||active||!state?.pending||!same(state,capture(state.map,state.mode)))return;
+   const target=state,id=++serial;
+   active={id,target,timeout:deferTask(fail,timeoutMs)};
+   try{worker.postMessage({id,map:target.map,mode:target.mode});submitted++;}catch{fail();}
+  },0);
+ }
+ function get(map,W,mode,edit=null,defer=false){
+  const next=capture(map,mode);
+  if(same(state,next)){
+   if(!state.pending)return state.result;
+   if(defer&&!failed){pump();return state.result;}
+  }
+  if(defer&&!failed&&generated(map)&&validEdit(state,next,edit)&&(state.pending||state.result.cells.length>512||edit.changes.groundColumns.length>128)){
+   // First admission checks every explicit source, including hidden/blocked
+   // sources. Subsequent verified removals cannot introduce a new source.
+   const safe=state.safe??(onlyReservoir(state.result)&&noSources(map));
+   if(safe&&ensure()){
+    state={...next,result:state.result,safe:true,pending:true};
+    pump();return state.result;
+   }
+  }
+  const result=solve(map,W,mode,edit);
+  state={...next,result,safe:undefined,pending:false};
+  return result;
+ }
+ get.waterOnly=map=>!!state?.safe&&state.mode==='mj'&&same(state,capture(map,'mj'));
+ get.stats=()=>({liquidWorkerSubmitted:submitted,liquidWorkerCompleted:completed,liquidWorkerDropped:dropped,liquidWorkerPublished:published,liquidWorkerFallbacks:fallbacks,liquidWorkerPending:Number(!!state?.pending)});
+ return get;
+}

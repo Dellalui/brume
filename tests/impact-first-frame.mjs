@@ -36,3 +36,15 @@ visuals.update(Array.from({length:6},(_,i)=>impact('multi'+i)),2,camera,'high');
 assert.equal(bursts,MAX_IMPACT_BURSTS,'concurrent secondary particle allocation is bounded');
 visuals.dispose();
 console.log('PASS: first-frame impact visuals, deferred exact-once world edits, screen-coverage and particle budgets.');
+
+ // A foreground stall longer than the effect's life still presents its
+ // initial frame once. Hidden-tab networking keeps the wall-time policy.
+ const delayed=createThrowQueue();
+ assert(delayed.launch(map,true,{x:4,y:8.5,z:.5},{x:8.5,y:8.5,z:.5},{speed:100,range:20},W,0));
+ let lateHits=0;
+ const late=delayed.advance(map,true,10000,()=>lateHits++,{presentFreshLayers:true});
+ assert.equal(lateHits,1);assert(late.length>0);assert(late.every(p=>p.age===0));
+ delayed.advance(map,true,10010,()=>lateHits++,{presentFreshLayers:true});assert.equal(lateHits,1);
+ const hidden=createThrowQueue();
+ assert(hidden.launch(map,true,{x:4,y:8.5,z:.5},{x:8.5,y:8.5,z:.5},{speed:100,range:20},W,0));
+ assert.equal(hidden.advance(map,true,10000,()=>{},{}).length,0);

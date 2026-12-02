@@ -97,8 +97,8 @@ export function createReliefStream(){
   const liquidIds=[];
   if(liquids){let i=0;for(const b of liquids.cells){if(includeLiquid(b))liquidIds.push(i);i++}for(const b of liquids.irregular||[]){if(includeLiquid(b))liquidIds.push(i);i++}}
   const occlusionKey=JSON.stringify([sectorIds,objects.map(o=>o.id)]);
-  const reliefKey=JSON.stringify([visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>hasGeneratedTerrain(map)?e:e[0]),liquidIds]);
-  return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,earthTokens,earthWalls,earthBySector:hasGeneratedTerrain(map)?earthBySector:null,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey};
+  const solidKeys=[visibleColumns.length===columns.length?'all':visibleColumns.map(e=>e[0]),visibleObjects.map(o=>o.id),earth.map(e=>hasGeneratedTerrain(map)?e:e[0])],solidReliefKey=JSON.stringify(solidKeys),reliefKey=JSON.stringify([...solidKeys,liquidIds]);
+  return scope={region,windowKey,liquids,columns,objects,visibleColumns,visibleObjects,earth,earthTokens,earthWalls,earthBySector:hasGeneratedTerrain(map)?earthBySector:null,includeLiquid,liquidKey:JSON.stringify(liquidIds),occlusionKey,reliefKey,solidReliefKey};
  };
  // Only populate the live cache when its edit revision and references match.
  // The usual stream path invalidates touched chunks and their neighbors.

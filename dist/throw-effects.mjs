@@ -402,7 +402,7 @@ export function createThrowQueue(namespace='throw'){
    const cfg=throwConfig(item),config={id:'debris',radius:cfg.radius,visualScale:1,debrisStyle:cfg.groundStyle,color:debrisMotion(cfg.groundStyle).color,strength:1,duration:1.9,debrisCount:Math.min(96,Math.ceil(count)),widthScale:1,heightScale:1,lift:0,soundEnabled:false,shakeEnabled:false};
    items.push({id:namespace+'-'+(++serial),map,to:{...point},level,config,layers:[{id:'fragments',delay:0,duration:config.duration,config,feedbackSent:true}],impactAt:now,started:now,duration:0,visualOnly:true});return true;
   },
-  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null}={}){
+  advance(map,enabled,now,onImpact,{deferTrails=false,onFeedback=null,onFlightEnd=null,presentFreshLayers=false}={}){
    if(!enabled){items=[];return []}
    items=items.filter(p=>p.map===map);
    const visible=[];
@@ -430,14 +430,21 @@ export function createThrowQueue(namespace='throw'){
     if(!p.visualOnly&&!p.notified){p.notified=true;notify(p,onImpact);}
     const age=elapsed-fuse;
     for(const layer of p.layers){
-     const elapsed=age-layer.delay;if(elapsed<0)continue;
+     let elapsed=age-layer.delay;if(elapsed<0)continue;
+     // Preserve the first visible frame when a foreground CPU stall spans
+     // a layer's start. Hidden-tab sync uses wall time and never replays it.
+     if(layer.presentationOffset===undefined){
+      layer.presentationOffset=presentFreshLayers?elapsed:0;
+      if(presentFreshLayers)p.visualUntil=Math.max(p.visualUntil||0,now+layer.duration*1000);
+     }
+     if(presentFreshLayers)elapsed-=layer.presentationOffset;
      // Dispatch exactly once when the layer starts, not once per frame.
      // Do not replay stale sounds when returning from a suspended tab.
      if(!layer.feedbackSent){layer.feedbackSent=true;if(onFeedback&&elapsed<=.5)onFeedback({id:p.id+':'+layer.id,config:layer.config,position:p.to,level:p.level,phase:'impact',age:elapsed})}
      if(elapsed>=layer.duration)continue;visible.push({id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed})
     }
    }
-   items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000));
+   items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000||presentFreshLayers&&now<(p.visualUntil||0)));
    return visible;
   },
   clear(){items=[]},get size(){return items.length}
