@@ -122,9 +122,10 @@ export function portalRayInteraction(world,map,origin,direction,reach,W,{windowF
  if(!win||win.map!==crossing.target||!win.ready||remaining<=1e-5)return empty;
  const ask=win.remote?win.aimRay:query;
  if(typeof ask!=='function')return empty;
- const result=ask(crossing.entry,crossing.transformDirection(dir),remaining,{pickCamera:win.camera,ignorePortals:true});
+ const transformedDirection=crossing.transformDirection(dir);
+ const result=ask(crossing.entry,transformedDirection,remaining,{pickCamera:win.camera,ignorePortals:true});
  if(!result)return empty;
- return {...result,map:crossing.target,source:map,throughPortal:true,portalId:crossing.portal.id,distance:traveled+result.distance};
+ return {...result,map:crossing.target,source:map,throughPortal:true,portalId:crossing.portal.id,direction:{x:transformedDirection.x,y:transformedDirection.z,z:transformedDirection.y},distance:traveled+result.distance};
 }
 // Stay on the source side while the destination is cold.
 export function portalWaitingPosition(from,hit){

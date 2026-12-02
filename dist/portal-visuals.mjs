@@ -145,6 +145,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(dist>camera.far+Math.hypot(o.w||1,o.height||1))continue;
    const area=rect?rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y):0;
    const candidate={root,surface,o,dst,dest,remote,rect,area,approach,dist};
+   if(rect&&c.liveView)interactionWindows.set(o.id,{map:dest.target,remote,ready:false});
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
    if(remote&&prepareDestination&&c.automatic&&dist<24)preloads.push(candidate);
@@ -167,7 +168,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   primaryId=chosen[0]?.o.id??null;
   // Compute one destination's camera transform before any GPU capture.
   // Keep the closest impending traversal warm ahead of distant windows.
-  const warm=preloads.find(c=>c.o.id===opts.portalCrossingId)||preloads.sort((a,b)=>a.dist-b.dist)[0]||chosen.find(c=>c.remote);
+  const warm=preloads.find(c=>c.o.id===opts.portalCrossingId)||chosen.find(c=>c.remote)||preloads.sort((a,b)=>a.dist-b.dist)[0];
   let warmState=null;
   function transformed(c){
    const target=new T.Matrix4();rotation.setFromEuler(new T.Euler(c.dst.pitch||0,-c.dst.heading,0,'YXZ'));
@@ -181,7 +182,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const before=clock();transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality});preloadMs=clock()-before;
    active=true;
   }
-  if(!chosen.length){if(views.size)release();return active;}
+  if(!chosen.length){for(const id of views.keys())forget(id);return active;}
   active=true;
   const keep=new Set(chosen.map(c=>c.o.id));for(const id of views.keys())if(!keep.has(id))forget(id);
   const ratioByQuality={minimal:.32,low:.48,balanced:.65,high:.82,ultra:1};
@@ -215,11 +216,13 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     else if(v.texture.width>pixels||v.texture.height>pixels||w>v.texture.width*1.25||h>v.texture.height*1.25||w<v.texture.width*.50||h<v.texture.height*.50)v.texture.setSize(w,h);
     for(const obj of [...drawPortals,...drawExclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
     if(drawSky)drawSky.position.copy(virtual.position);
-    const selected=opts.portalSelection;
+    const selected=opts.portalBrush?.map===dest.target?opts.portalBrush:opts.portalSelection;
     if(selected?.map===dest.target){
      const root=(state?.cache||cache).get(selected.id)?.root;
      selectionBox.makeEmpty();
-     if(root?.visible)selectionBox.setFromObject(root);
+     selectionHelper.material.color.set(selected.valid===false?0xff6464:selected.valid===true?0x9be5ad:0xffd681);
+     if(selected.bounds){const b=selected.bounds;selectionBox.set(new T.Vector3(b.x,b.z,b.y),new T.Vector3(b.x+b.w,b.z+b.h,b.y+b.d));}
+     else if(root?.visible)selectionBox.setFromObject(root);
      else if(selected.block){
       const b=selected.block,base=W.blockBase(dest.target,b.x,b.y,b.z);
       if(base!==null){const h=W.blockSize(dest.target,b.x,b.y,base);selectionBox.set(new T.Vector3(b.x,base,b.y),new T.Vector3(b.x+1,base+h,b.y+1));}
