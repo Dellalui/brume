@@ -8,7 +8,7 @@ Cette etape ajoute un runtime PostgreSQL et un test de connexion independants. E
 - `initialiser-postgresql.cmd` : initialise PostgreSQL local par defaut. Pour une instance distante, definir DATABASE_URL puis executer `initialiser-postgresql.cmd --external`.
 - `initialiser-postgresql-demo.cmd` : initialise un cluster PostgreSQL de test dans `data/demo-admin/postgresql/`, ignore les variables de connexion et de dossier de production et verifie le redemarrage. Aucun serveur distant n'est autorise dans ce mode.
 
-Les batchs d'initialisation affichent le resultat et gardent la fenetre ouverte (sauf CI). Ils renvoient un code non nul en cas d'echec. Ajouter `--offline` pour utiliser les dependances deja installees sans telechargement. PostgreSQL est arrete en fin de verification : il ne remplace pas encore le moteur de stockage de Brume.
+Les batchs d'initialisation affichent les cinq etapes de chaque passage, les messages reseau npm et les scripts d'installation, les sorties de initdb/pg_ctl et un message toutes les cinq secondes pendant une commande longue. Aucun pourcentage de telechargement n'est invente. Ils affichent le resultat et gardent la fenetre ouverte (sauf CI). Ils renvoient un code non nul en cas d'echec. Ajouter `--offline` pour utiliser les dependances deja installees sans telechargement. PostgreSQL est arrete en fin de verification : il ne remplace pas encore le moteur de stockage de Brume.
 
 ## Local, sans installation systeme
 

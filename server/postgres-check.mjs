@@ -10,11 +10,13 @@ export function parseInitArgs(args,{root=process.cwd(),env=process.env}={}){
 
 // One connection, one temporary table; no permanent objects or campaign data.
 // Closing this connection also discards a transaction left open by an error.
-export async function verifyPostgres(pool){
+export async function verifyPostgres(pool,{log=()=>{}}={}){
+ log('  > Ouverture de la connexion de verification');
  const client=await pool.connect();
  try{
   const version=(await client.query('SHOW server_version')).rows[0]?.server_version;
   if(!version)throw Error('Version PostgreSQL non recue.');
+  log('  > Creation de la table temporaire, ecriture et COMMIT');
   await client.query('BEGIN');
   await client.query('CREATE TEMP TABLE brume_init_probe (value text NOT NULL) ON COMMIT PRESERVE ROWS');
   await client.query('INSERT INTO pg_temp.brume_init_probe(value) VALUES ($1)',['brume-ok']);
@@ -22,10 +24,13 @@ export async function verifyPostgres(pool){
   const read=async()=> (await client.query('SELECT value FROM pg_temp.brume_init_probe')).rows;
   const check=rows=>{if(rows.length!==1||rows[0].value!=='brume-ok')throw Error('Verification de transaction PostgreSQL incorrecte.');};
   check(await read());
+  log('  OK - ecriture et lecture apres COMMIT');
+  log('  > Modification temporaire et ROLLBACK');
   await client.query('BEGIN');
   await client.query('UPDATE pg_temp.brume_init_probe SET value=$1',['rollback']);
   await client.query('ROLLBACK');
   check(await read());
+  log('  OK - ROLLBACK verifie');
   return version;
  }finally{client.release(true);}
 }
@@ -36,12 +41,13 @@ export async function runInitialization(options,{start,verify=verifyPostgres,log
   try{
    runtime=await start(config);
    log('OK - connexion PostgreSQL');
-   const version=await verify(runtime.pool);
+   log('[4/5] Verification des transactions SQL...');
+   const version=await verify(runtime.pool,{log});
    log('OK - lecture, ecriture, COMMIT et ROLLBACK (PostgreSQL '+version+')');
    return version;
   }catch(error){failed=true;throw error;}
   finally{
-   if(runtime)try{await runtime.close();log('OK - connexion fermee'+(config.mode==='postgres-local'?' et instance locale arretee':''));}
+   if(runtime)try{log('[5/5] Fermeture de la connexion et nettoyage...');await runtime.close();log('OK - connexion fermee'+(config.mode==='postgres-local'?' et instance locale arretee':''));}
    catch(error){if(failed)throw Error('Verification echouee et fermeture PostgreSQL impossible. Consultez le journal local.');throw error;}
   }
  }

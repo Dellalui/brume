@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {run} from '../server/postgres-runtime.mjs';
+let out='',err='';const logs=[];
+const opts={label:'test',heartbeatMs:15,stdout:{write:d=>{out+=d;}},stderr:{write:d=>{err+=d;}},log:s=>logs.push(s)};
+const child=await run(process.execPath,['-e',"console.log('stdout-visible');console.error('stderr-visible');setTimeout(()=>{},100)"],opts);
+assert.equal(child.code,0);assert(out.includes('stdout-visible'));assert(err.includes('stderr-visible'));assert(logs.some(s=>s.includes('en cours')));assert(logs.some(s=>s.startsWith('  OK')));
+await assert.rejects(run(process.execPath,['-e','process.exit(7)'],opts),/code 7/);
+await assert.rejects(run(process.execPath+'-absent',[],opts));
+assert.equal((await run(process.execPath,['-e','process.exit(3)'],{accept:[0,3]})).code,3);
+console.log('Progression PostgreSQL : sorties directes, attente, erreurs OK');
