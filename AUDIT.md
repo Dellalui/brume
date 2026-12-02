@@ -7,20 +7,21 @@ Ce document est l'index permanent des audits. Chaque audit est un instantané da
 | Date (Europe/Paris) | Révision auditée | Rapport | Validation connue |
 | --- | --- | --- | --- |
 | 2026-11-30 | [`7fc0b8b`](https://github.com/Dellalui/brume/commit/7fc0b8b0cec6bdcf37a315bc7da709fc45c64b38) | [Audit initial complet](docs/audits/2026-11-30.md) | [174/174 programmes, WebGL et Pages OK](https://github.com/Dellalui/brume/actions/runs/46430291531) |
+| 2026-12-02 | [`be44ff9`](https://github.com/Dellalui/brume/commit/be44ff9e2df6ae64a49a54ecb57b7185d702a6c0) | [Audit de performance à qualité constante](docs/audits/2026-12-02.md) | [191/191, WebGL et Pages OK](https://github.com/Dellalui/brume/actions/runs/46711378126), performance matérielle non mesurée |
 
-## Suivi initial des priorités
+## Suivi des priorités
 
 Ces états décrivent le dernier audit, pas nécessairement le code futur. Un constat passe à « corrigé et vérifié » uniquement avec un commit et une preuve.
 
-| ID | Priorité | Sujet | État au 30/11/2026 |
+| ID | Priorité | Sujet | Dernier état documenté |
 | --- | --- | --- | --- |
 | A-001 | P0 | Export/import complet et récupération des campagnes | En cours : [mode serveur et JSON portable](docs/server-storage.md), validation réelle et limites restantes |
 | A-002 | P1 | Quotas, erreurs IndexedDB, écritures concurrentes | En cours : conflits de révision serveur, quotas/erreurs mode autonome à traiter |
 | A-003 | P1 | Cohérence du déploiement et contrôles navigateur avant main | Ouvert |
-| A-004 | P1 | Coût géométrique de la forêt à 64–128 chunks | À mesurer |
-| A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | À mesurer |
+| A-004 | P1 | Coût géométrique de la forêt à 64–128 chunks | Mode voxel fixe confirmé au 02/12; mesure actuelle nécessaire |
+| A-005 | P1 | Pics CPU/GPU, publication des secteurs et impact d'une édition | Réévaluation post-V10; publication voxel et wet path encore synchrones |
 | A-006 | P1 | Cohérence terrain, visée, collisions et persistance | À renforcer |
-| A-007 | P1 | Mémoire longue durée et coûts cachés des caches | À mesurer |
+| A-007 | P1 | Mémoire longue durée et coûts cachés des caches | Budgets locaux présents; comptabilité globale et plateau à mesurer |
 | A-008 | P2 | Qualité visuelle du feuillage et ombres | À mesurer |
 | A-009 | P2 | Modularisation editor/scene et contrats de révision | Ouvert |
 | A-010 | P2 | Robustesse du chargement et accessibilité de l'interface | Ouvert |
@@ -28,7 +29,12 @@ Ces états décrivent le dernier audit, pas nécessairement le code futur. Un co
 | A-012 | P1 | Sécurité des données importées, dépendances et pipeline | Ouvert |
 | A-013 | P2 | Versionnement, licences, livraison reproductible | Ouvert |
 | A-014 | P2 | Lisibilité des capacités VTT et frontières MJ/joueur | Ouvert |
-| A-015 | P2 | Banc de performance reproductible et non-régression | Ouvert |
+| A-015 | P1 | Banc de performance reproductible et non-régression | Ouvert; priorité de l'audit du 02/12 |
+| A-016 | P1 | Invalidation des ombres par état exact | À mesurer |
+| A-017 | P1 | Eau, reflets et résidence des cibles | À mesurer |
+| A-018 | P1 | Coût GPU des volumes VFX et du ciel | À mesurer |
+| A-019 | P2 | Travail répété CPU et réseau/visibilité serveur | À mesurer |
+| A-020 | P2 | Coordination et transferts des workers | À mesurer |
 
 P0 : protection des données ou blocage majeur à traiter avant de nouveaux travaux risqués. P1 : risque important pour la fiabilité, la sécurité ou l'expérience. P2 : amélioration planifiée. P3 : entretien non urgent. La priorité n'est pas une preuve d'exploitabilité ou de panne.
 

@@ -4,7 +4,7 @@
 
 Les Brumes (Brume) rapproche la liberté d'exploration d'un RPG de la maîtrise narrative et tactique d'un VTT. Le maître du jeu (MJ) crée ou importe son univers, le fait vivre avec des règles et des événements personnalisables, et garde le contrôle de la partie. Le projet s'adresse à tous les rôlistes, avec un mélange voxel et rendu naturel et une priorité à la fluidité sur PC modestes. La gratuité, l'open source et l'auto-hébergement constituent la direction de distribution ; la licence propre au projet et le mode multijoueur restent à finaliser.
 
-[**Ouvrir Les Brumes**](https://dellalui.github.io/brume/) · [Historique des audits techniques](AUDIT.md) · [Dernier audit : 30 novembre 2026](docs/audits/2026-11-30.md)
+[**Ouvrir Les Brumes**](https://dellalui.github.io/brume/) · [Historique des audits techniques](AUDIT.md) · [Dernier audit : 2 décembre 2026](docs/audits/2026-12-02.md)
 
 ## Identité et raison d'être
 
@@ -189,6 +189,7 @@ Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnell
 - [Feuille de route et tâches](ROADMAP.md)
 - [Audits, priorités et règles de suivi](AUDIT.md)
 - [30/11/2026 : audit technique initial](docs/audits/2026-11-30.md)
+- [02/12/2026 : audit de performance à qualité constante](docs/audits/2026-12-02.md)
 - [Modes de monde](docs/world-modes.md)
 - [Streaming des chunks](docs/chunk-streaming.md)
 - [Rendu du feuillage](docs/foliage-rendering.md)
