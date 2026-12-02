@@ -17,5 +17,5 @@ opts.impactEdit={map:m,impactOnly:true,from:1,to:2,previousBlockRevision:1,previ
 assert.equal(horizonTerrainKey(opts,r,1024),a);
 assert.equal(horizonTerrainKey(opts,{...r,chunkAligned:false},1024),a);
 assert.equal(horizonKeyStats().horizonSurfaceIndexPatches,after.horizonSurfaceIndexPatches+1);
-const oldKey=horizonTerrainKey(opts,r,1024);m.floor['1100,1100']='blue';opts.terrainEpoch++;opts.impactEdit=null;assert.notEqual(horizonTerrainKey(opts,r,1024),oldKey);
+const oldKey=horizonTerrainKey(opts,r,1024);m.floor['1200,1200']='blue';opts.terrainEpoch++;opts.impactEdit=null;assert.notEqual(horizonTerrainKey(opts,r,1024),oldKey);
 console.log('PASS: spatial exact horizon index, fast and reference cell predicates, repeated movement without dictionary rescans, journal patch and paint invalidation.');

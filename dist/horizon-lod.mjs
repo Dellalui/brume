@@ -180,7 +180,7 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   const slice=opts.blockSlice??W.maxBlockHeight(map),regionKey=JSON.stringify([regionTokens(region.key),region.origin.x,region.origin.y,radius,slice]),stamp=JSON.stringify([map.blockRevision||0,map.buildRevision||0,visibility]),cached=packedInputs.get(regionKey);
   if(cached?.stamp===stamp&&cached.source===map.blocks&&cached.chunks===map.chunks&&cached.width===map.width&&cached.height===map.height&&cached.worldType===map.worldType){cached.epoch=opts.terrainEpoch;packedInputs.delete(regionKey);packedInputs.set(regionKey,cached);naturalVegetation.setPackedBlocks(cached);return;}
   const edit=opts.impactEdit;
-  const sameScope=cached?.source===map.blocks&&cached.chunks===map.chunks&&cached.visibility===visibility&&cached.width===map.width&&cached.height===map.height&&cached.worldType===map.worldType;
+  const sameScope=!!cached&&cached.source===map.blocks&&cached.chunks===map.chunks&&cached.visibility===visibility&&cached.width===map.width&&cached.height===map.height&&cached.worldType===map.worldType;
   // The semantic impact journal lists every changed explicit voxel.
   // A change in the detailed window cannot alter the far voxel input.
   const irrelevant=k=>{const [x,y]=k.split(',').map(Number);return Number.isInteger(x)&&Number.isInteger(y)&&(region.cell(x,y)||Math.abs(x+.5-region.origin.x)>radius||Math.abs(y+.5-region.origin.y)>radius);};
