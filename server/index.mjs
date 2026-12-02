@@ -6,6 +6,8 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {createSQLiteStorage,StorageError} from './storage.mjs';
 import {createProjectService} from './projects.mjs';
 import {createPlayService} from './play-sessions.mjs';
+import {createTerrainChunkService} from './terrain-cache-service.mjs';
+import {CHUNK_CACHE_FORMAT,CHUNK_REQUEST_MAX,validateChunkRequest} from '../dist/chunk-cache-protocol.mjs';
 import {PLAY_HOST_POLL_MS} from '../dist/play-protocol.mjs';
 import {assertSafeJSON,MAX_CAMPAIGN_BYTES} from '../dist/campaign-transfer.mjs';
 const root=fileURLToPath(new URL('../dist/',import.meta.url));
@@ -17,22 +19,30 @@ function authenticate(req,token){
  if(req.headers['sec-fetch-site']==='cross-site')throw new StorageError(403,'Origine interdite');
  if(req.headers.origin){let origin;try{origin=new URL(req.headers.origin);}catch{throw new StorageError(403,'Origine interdite');}if(origin.host!==req.headers.host||!['http:','https:'].includes(origin.protocol))throw new StorageError(403,'Origine interdite');}
 }
-async function body(req){
+async function body(req,maxBytes=MAX_CAMPAIGN_BYTES){
+ const sizeError=()=>new StorageError(413,maxBytes===MAX_CAMPAIGN_BYTES?'Requête supérieure à 128 Mio':'Requête chunk trop grande');
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw new StorageError(415,'JSON requis');
- if(Number(req.headers['content-length'])>MAX_CAMPAIGN_BYTES)throw new StorageError(413,'Requête supérieure à 128 Mio');
- let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>MAX_CAMPAIGN_BYTES)throw new StorageError(413,'Requête supérieure à 128 Mio');chunks.push(chunk);}
+ if(Number(req.headers['content-length'])>maxBytes)throw sizeError();
+ let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>maxBytes)throw sizeError();chunks.push(chunk);}
  return assertSafeJSON(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 // Deliberately weak test code, permitted only in an explicitly selected,
 // loopback-only demo instance with its own data directory.
 export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
  if(demoAdmin?token!=='admin':typeof token!=='string'||token.length<24)throw Error(demoAdmin?'Code de démonstration invalide':'Clé serveur de 24 caractères minimum');
- const store=createSQLiteStorage(directory),projects=createProjectService(directory),play=createPlayService(directory,projects),publicRoot=realpathSync(dist);
+ const store=createSQLiteStorage(directory),projects=createProjectService(directory),play=createPlayService(directory,projects),terrain=createTerrainChunkService(directory),publicRoot=realpathSync(dist);
  const server=createServer({requestTimeout:120000,headersTimeout:30000,maxHeaderSize:16384},async(req,res)=>{
   try{
    if(demoAdmin&&(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host||'')||Object.keys(req.headers).some(k=>k==='forwarded'||k.startsWith('x-forwarded-'))))throw new StorageError(403,'Mode admin de test réservé au localhost, sans proxy');
    const url=new URL(req.url,'http://localhost'),path=url.pathname,method=req.method;
-   async function storageRoute(route,getStore,allowImport){
+   async function storageRoute(route,getStore,allowImport,scope){
+    if(route==='terrain-chunk'&&method==='POST'){
+     getStore(); // same project authorization as all existing storage routes
+     if(req.headers['x-brume-chunk-format']!==String(CHUNK_CACHE_FORMAT))throw new StorageError(400,'Format chunk incompatible');
+     const input=validateChunkRequest(await body(req,CHUNK_REQUEST_MAX));getStore();
+     const {bytes,hit}=await terrain.compute(scope,input);getStore();if(res.destroyed)return;
+     res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':bytes.byteLength,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Brume-Chunk-Cache':hit?'hit':'miss'});return res.end(bytes);
+    }
     if(route==='world'&&method==='GET')return json(res,200,getStore().load());
     if(route==='world'&&method==='PUT'){const input=await body(req);return json(res,200,getStore().save(input));}
     if(route==='camera'&&method==='PATCH'){const input=await body(req);return json(res,200,getStore().camera(input));}
@@ -41,7 +51,7 @@ export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
     if(route.startsWith('image/')){const id=decodeURIComponent(route.slice(6));if(method==='GET')return json(res,200,{data:getStore().getImage(id)});if(method==='PUT'){const input=await body(req);return json(res,200,getStore().saveImage(id,input.data));}}
     return json(res,404,{error:'Route inconnue'});
    }
-   if(path.startsWith('/api/storage/')){authenticate(req,token);return await storageRoute(path.slice('/api/storage/'.length),()=>store,true);}
+   if(path.startsWith('/api/storage/')){authenticate(req,token);return await storageRoute(path.slice('/api/storage/'.length),()=>store,true,'legacy');}
    if(path.startsWith('/api/guest/')){
     const action=path.slice('/api/guest/'.length),auth=req.headers.authorization||'',guestToken=auth.startsWith('Bearer ')?auth.slice(7):'';
     authenticate(req,guestToken);
@@ -61,7 +71,7 @@ export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
     if(!action&&method==='GET')return json(res,200,projects.get(s.profile,id));
     if(action==='share'&&!rest.length&&method==='POST'){const input=await body(req);return json(res,200,projects.share(session().profile,id,input.target,input.enabled));}
     if(action==='play'&&rest.length===1&&method==='POST'){const input=await body(req);if(rest[0]==='sync'&&input.paced===true)await play.waitForSync(id,input,s.token,PLAY_HOST_POLL_MS);const current=session();return json(res,200,play.manage(current.profile,id,rest[0],input,current.token));}
-    if(action==='storage')return await storageRoute(rest.join('/'),()=>projects.storage(session().profile,id),false);
+    if(action==='storage')return await storageRoute(rest.join('/'),()=>projects.storage(session().profile,id),false,'project:'+id);
     return json(res,404,{error:'Route inconnue'});
    }
    if(!['GET','HEAD'].includes(method))return json(res,405,{error:'Méthode interdite'});
@@ -75,7 +85,7 @@ export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
    const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
   }catch(error){const status=error.status||((error instanceof SyntaxError||error.message&&/invalide|interdite|inconnu|complexe|manquante|nécessaire|absente|prise en charge|trop grande/i.test(error.message))?400:500);if(status===500)console.error('Stockage Brume :',error.message);if(!res.headersSent)json(res,status,{error:status===500?'Erreur de stockage serveur':error.message});else res.destroy();}
  });
- server.on('close',()=>{play.close();projects.close();store.close();});
+ server.on('close',()=>{terrain.close();play.close();projects.close();store.close();});
  return server;
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){

@@ -40,6 +40,6 @@ export async function startServerStorage(readLocal){
  let storage=createWorkerWorldStorage(undefined,{factory,fallbackFactory:()=>createRemoteWorldStorage(api)}),world;
  try{world=await storage.load();}catch(error){storage.dispose();storage=createRemoteWorldStorage(api);world=await storage.load();}
  if(!world)throw Error('Campagne serveur absente');
- storage.kind='server';
+ storage.kind='server';storage.chunkServer={token,baseURL:location.origin};
  return {storage,images:api.images,loaded:validateWorld(world)};
 }

@@ -18,7 +18,7 @@ import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {generatedHorizonPlan} from './generated-horizon.mjs';
 import {naturalWaterMesh} from './natural-water.mjs';
 import {isLiquid} from './liquid-flow.mjs';
-import {horizonTerrainKey,horizonProxyKeySteps,residentForestAppend,createProxyObjectSignatures} from './horizon-revisions.mjs';
+import {horizonTerrainKey,horizonProxyKeySteps,residentForestAppend,createProxyObjectSignatures,createExactSignatureTokens,createHorizonVisibilityToken} from './horizon-revisions.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
 const DIRECTIONS=[[1,0],[-1,0],[0,1],[0,-1]];
 const CHUNK=16,MAX_BOXES=8192,MAX_TREES=1200,MAX_EDIT_RECTS=12000;
@@ -172,12 +172,12 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  const naturalVegetation=createBiomeVegetation(group,setupBiomeMaterial,{onReady:foliageOptions.onReady||(()=>{})}),foliage=createHorizonFoliage(group,{preflight,...foliageOptions}),material=new T.MeshStandardMaterial({roughness:1}),geometries={box:boxGeometry.clone(),crown:crownGeometry.clone(),wood:woodGeometry.clone()};
  const wallGeometries=new Map(DIRECTIONS.map(([dx,dy])=>[id(dx,dy),earthWallGeometry(dx,dy)]));
  const surfaces=createSurfaceSectors(group,{floorMaterial:smoothMaterial,wallMaterial,waterMaterial,wallGeometries,far:true,preflight});let stagedPlan=null;
- const vegetationSignature=createVegetationDependencyKey(),rawPlanSites=new WeakMap();
+ const vegetationSignature=createVegetationDependencyKey(),rawPlanSites=new WeakMap(),terrainTokens=createExactSignatureTokens(),regionTokens=createExactSignatureTokens(),visibilityToken=createHorizonVisibilityToken();
  let packedInputMap=null,packedInputSerial=0;const packedInputs=new Map();
- function setPackedInput(opts,region,radius){
+ function setPackedInput(opts,region,radius,visibility){
   const map=opts.map;if(packedInputMap!==map){packedInputs.clear();packedInputMap=map;}
   if(!usesBlockTrees(map)){packedInputs.clear();naturalVegetation.setPackedBlocks(null);return;}
-  const slice=opts.blockSlice??W.maxBlockHeight(map),regionKey=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,slice]),stamp=JSON.stringify([map.blockRevision||0,map.buildRevision||0,map.fog,map.groups.map(g=>[g.id,g.visible])]),cached=packedInputs.get(regionKey);
+  const slice=opts.blockSlice??W.maxBlockHeight(map),regionKey=JSON.stringify([regionTokens(region.key),region.origin.x,region.origin.y,radius,slice]),stamp=JSON.stringify([map.blockRevision||0,map.buildRevision||0,visibility]),cached=packedInputs.get(regionKey);
   if(cached?.stamp===stamp&&cached.source===map.blocks){packedInputs.delete(regionKey);packedInputs.set(regionKey,cached);naturalVegetation.setPackedBlocks(cached);return;}
   const fog=new Set(map.fog||[]),hidden=new Set(map.groups.filter(g=>g.visible===false).map(g=>g.id)),blocks=[];
   for(const [k,c]of Object.entries(map.blocks||{})){
@@ -211,14 +211,14 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   // Keep the current terrain/forest visible until the incoming vegetation
   // plan is ready as well. The scheduler calls this over successive frames.
   if(!plan.vegetationSites&&!plan.rects)return true;
-  const sites=sitesForPlan(opts.map,region,radius,plan);setPackedInput(opts,region,radius);
-  if(!naturalVegetation.prepare(opts.map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(opts.map,key,sites,region.origin,radius),false,sites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))return false;
-  return prepareProxies(opts,region,radius,key);
+  const sites=sitesForPlan(opts.map,region,radius,plan),token=terrainTokens(key),visibility=visibilityToken(opts.map);setPackedInput(opts,region,radius,visibility);
+  if(!naturalVegetation.prepare(opts.map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(opts.map,token,sites,region.origin,radius),false,sites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))return false;
+  return prepareProxies(opts,region,radius,token,visibility);
  }
  const objectSignatures=createProxyObjectSignatures(),proxyBatches=new Map();
  let proxyBatchReuses=0,proxyBatchBuilds=0,proxyInstanceWrites=0,stagedProxy=null,proxyPlanSlices=0,proxyPlanCommits=0,proxyPlanFallbacks=0,proxyPlanDiscards=0,proxyPlanMs=0;
- function proxyStamps(opts,region,radius,signature){const map=opts.map;
-  const stableStamp=JSON.stringify([region.key,region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,opts.localVideo?.forestLOD,map.renderSettings?.far,map.fog,map.groups.map(g=>[g.id,g.visible]),signature]);
+ function proxyStamps(opts,region,radius,signature,visibility){const map=opts.map;
+  const stableStamp=JSON.stringify([regionTokens(region.key),region.origin.x,region.origin.y,radius,opts.terrainEpoch,map.blockRevision,structuralBuildRevision(map),map.editLevel,map.transitionLevel,opts.blockSlice,opts.localVideo?.lod,opts.localVideo?.forestLOD,map.renderSettings?.far,visibility,signature]);
   return {stableStamp,stamp:JSON.stringify([stableStamp,map.buildRevision,map.objects.length])};
  }
  function* proxyInputs(opts,region,radius,signature,localEdit=opts.impactEdit||null,computedKey=null){
@@ -232,8 +232,8 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  }
  function discardProxyPlan(){if(stagedProxy){proxyPlanDiscards++;stagedProxy=null;}}
  function validProxyPlan(opts,stamp){return stagedProxy?.map===opts.map&&stagedProxy.stamp===stamp&&stagedProxy.objects===opts.map.objects&&stagedProxy.blocks===opts.map.blocks;}
- function prepareProxies(opts,region,radius,signature){
-  const {stamp}=proxyStamps(opts,region,radius,signature),map=opts.map;
+ function prepareProxies(opts,region,radius,signature,visibility){
+  const {stamp}=proxyStamps(opts,region,radius,signature,visibility),map=opts.map;
   if(proxyState?.stamp===stamp&&proxyState.objects===map.objects&&proxyState.blocks===map.blocks)return true;
   if(!validProxyPlan(opts,stamp)){discardProxyPlan();stagedProxy={map,stamp,objects:map.objects,blocks:map.blocks,iterator:proxyInputs(opts,region,radius,signature),done:false};}
   const before=stagedProxy.slices||0,done=advancePlan(stagedProxy);proxyPlanSlices+=(stagedProxy.slices||0)-before;proxyPlanMs=stagedProxy.lastMs||0;return done;
@@ -247,13 +247,13 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  function clearProxies(clearFoliage=true){
   if(clearFoliage){foliage.clear();fullProxies.clear();}for(const {mesh}of proxyBatches.values()){group.remove(mesh);mesh.dispose();}proxyBatches.clear();counts.horizonInstances=0;proxyState=null;
  }
- function clear(){packedInputs.clear();packedInputMap=null;discardProxyPlan();clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
+ function clear(){packedInputs.clear();packedInputMap=null;terrainTokens.clear();regionTokens.clear();discardProxyPlan();clearTerrain();clearProxies();woodCache=new WeakMap();state=null;}
  function update(opts,region,radius,edits,camera,preparedPlan=null,preparedKey=null,localEdit=null){
   const map=opts.map,profile=opts.profileCapture===true;vegetationMs=proxyMs=vegetationCandidateMs=0;
   if(!radius||!region){if(!state&&!stagedPlan)return false;clear();return true;}
   if(state&&state.map!==map)clear();
   const signature=preparedKey??horizonTerrainKey(opts,region,radius);
-  const terrainChanged=!state||state.signature!==signature;
+  const terrainChanged=!state||state.signature!==signature,token=terrainTokens(signature),visibility=visibilityToken(map);
   let changed=false;
   const dummy=new T.Object3D(),white=new T.Color('#ffffff'),season=seasonColor('#ffffff',map.environment?.season);
   if(terrainChanged){
@@ -290,19 +290,19 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
   Object.assign(counts,{horizonChunks:plan.chunks,horizonTiles:plan.tiles.length,horizonPlanes:plan.rects.length,horizonWalls:plan.walls.length,horizonSmoothTriangles:0,horizonSeamTriangles:0});
   }
   }
-  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&state.vegetationSites){setPackedInput(opts,region,radius);if(naturalVegetation.rebuild(map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(map,signature,state.vegetationSites,region.origin,radius),false,state.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))changed=true;}if(profile)vegetationMs=performance.now()-vegStart+vegetationCandidateMs;
+  const vegStart=profile?performance.now():0;if(map.terrainGenerator?.version===5&&state.vegetationSites){setPackedInput(opts,region,radius,visibility);if(naturalVegetation.rebuild(map,[],region.origin,radius,HORIZON_FOREST_SITE_LIMIT,vegetationSignature(map,token,state.vegetationSites,region.origin,radius),false,state.vegetationSites,true,normalizeForestLOD(opts.localVideo?.forestLOD),opts.localVideo?.forestClusters))changed=true;}if(profile)vegetationMs=performance.now()-vegStart+vegetationCandidateMs;
   const proxyStart=profile?performance.now():0;
-  const {stableStamp,stamp:proxyStamp}=proxyStamps(opts,region,radius,signature);
+  const {stableStamp,stamp:proxyStamp}=proxyStamps(opts,region,radius,token,visibility);
   const proxySnapshot=key=>({stamp:proxyStamp,stableStamp,key,objects:map.objects,blocks:map.blocks,length:map.objects.length,forestRevision:map.forestBuildRevision||0,buildRevision:map.buildRevision||0});
   if(!proxyState||proxyState.stamp!==proxyStamp||proxyState.objects!==map.objects||proxyState.blocks!==map.blocks){
    if(residentForestAppend(proxyState,map,region,stableStamp)){proxyState=proxySnapshot(proxyState.key);proxyForestReuses++;}
    else{
    let prepared=null;
    if(validProxyPlan(opts,proxyStamp)&&stagedProxy.done){prepared=stagedProxy.result;stagedProxy=null;proxyPlanCommits++;}
-   const key=prepared?.key??(finishPlan(horizonProxyKeySteps(opts,region,radius,signature,objectSignatures,localEdit))+'|'+opts.localVideo?.lod+'|'+opts.localVideo?.forestLOD);
+   const key=prepared?.key??(finishPlan(horizonProxyKeySteps(opts,region,radius,token,objectSignatures,localEdit))+'|'+opts.localVideo?.lod+'|'+opts.localVideo?.forestLOD);
    if(!proxyState||proxyState.key!==key){
    changed=true;proxyRebuilds++;
-   if(!prepared){proxyPlanFallbacks++;prepared=finishPlan(proxyInputs(opts,region,radius,signature,localEdit,key));}
+   if(!prepared){proxyPlanFallbacks++;prepared=finishPlan(proxyInputs(opts,region,radius,token,localEdit,key));}
    const {bins,shapes,foliageTrees,fullTrees,foliagePlan}=prepared;
    if(usesBlockTrees(map)||normalizeForestLOD(opts.localVideo?.forestLOD)==='max'){foliage.clear();fullProxies.rebuild(fullTrees);}else{fullProxies.clear();foliage.rebuild(foliageTrees,opts,region,foliagePlan);}
   for(const [k,b]of proxyBatches)if(!bins.has(k)){group.remove(b.mesh);b.mesh.dispose();proxyBatches.delete(k);}
