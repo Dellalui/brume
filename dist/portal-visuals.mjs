@@ -25,65 +25,32 @@ export const portalFragment=`
   if(shape>.5&&shape<1.5)return p.y<0.?max(abs(p.x),abs(p.y)):length(p);
   return length(p);
  }
- float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
- float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
- vec3 linearize(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
  void main(){
-  vec2 p=vUv*2.-1.;float r=aperture(p),a=length(p)>.00001?atan(p.y,p.x):0.;
-  float aa=max(fwidth(r),.001),t=elapsed;
-  float ragged=shape>2.5?.036*sin(a*13.+sin(a*7.+t*.4)*2.):.009*sin(a*9.+t*.6);
-  float edge=.90909+ragged;
-  if(r>1.05)discard;
+  vec2 p=vUv*2.-1.;
+  float r=aperture(p);
+  float edge=.90909;
+  if(shape>2.5)edge+=.025*sin(13.*atan(p.y,p.x+.00001));
+  float aa=max(fwidth(r),.001);
   float inner=1.-smoothstep(edge-aa,edge+aa,r);
-  float band=(r-edge)/.023;
-  float rim=exp(-band*band);
-  float halo=exp(-abs(r-edge)*15.);
-  float n=noise(vec2(a*4.+t*.15,r*9.-t*.72));
-  float fine=.5,filament=0.;
-  float flow=pow(.5+.5*sin(r*30.-t*2.7+n*5.),4.);
-  if(detail>.5)fine=noise(vec2(a*13.-t*.45,r*29.-t*1.6));
-  if(detail>1.5)filament=pow(.5+.5*sin(a*17.+r*13.-t*.8+n*4.),10.);
-  if(detail>2.5)fine=mix(fine,noise(vec2(a*23.+t*.3,r*39.-t*2.1)),.27);
-  if(detail>3.5)filament+=.25*pow(.5+.5*sin(a*31.-r*27.-t*1.2),12.);
-  vec3 cold=mix(tint*.24,vec3(.11,.18,.28),.45);
-  vec3 hot=mix(tint,vec3(1.,.98,.91),.68);
-  vec3 field=mix(cold,hot,clamp(.24+.32*n+.21*flow+.12*filament,0.,1.));
-  float center=pow(max(0.,1.-r),2.);
-  field=mix(field,hot,center*.62);
+  if(inner<.005)discard;
+  float dome=sqrt(max(0.,1.-dot(p,p)/(edge*edge)));
+  float fresnel=pow(1.-dome,3.);
+  float sheen=.5+.5*sin(elapsed+2.*p.x-p.y);
+  vec3 pearl=mix(tint,vec3(1.),.78);
+  vec3 col=mix(tint*.16,pearl,.12+(.42+.08*sheen)*fresnel);
   if(hasView>.5&&enabled>.5&&vCaptureClip.w>.00001){
-   // Project the plane using the source camera that produced this cached
-   // view. This is resolution-independent and prevents texture swimming
-   // between refreshes, including in the water compositor.
-   vec2 uv=vCaptureClip.xy/vCaptureClip.w*.5+.5;
-   vec2 radial=p/max(length(p),.001);
-   float band2=(r-.78)/.21;
-   float lens=exp(-band2*band2)*(.003+.007*n)*distortion*(1.-proximity);
-   vec2 delta=radial*lens*vec2(1./max(.1,captureAspect),1.);
-   delta+=vec2(-radial.y,radial.x)*lens*.16*sin(a*5.+t);
-   vec2 sourceUV=(uv+delta-captureRect.xy)/max(captureRect.zw,vec2(.0001));
-   vec3 through=texture2D(destination,clamp(sourceUV,vec2(.001),vec2(.999))).rgb;
-   // At the threshold the opening is an unobstructed view, not a screen
-   // covered with fog or a flash. The edge reforms naturally on exit.
-   field=mix(through,hot,clamp((halo*.10+fine*.008*intensity)*(1.-proximity),0.,.20));
+   vec2 uv=(vCaptureClip.xy/vCaptureClip.w*.5+.5-captureRect.xy)/captureRect.zw;
+   // Refraction grows on approach and relaxes to the exact view at crossing.
+   float pulse=4.*proximity*(1.-proximity);
+   vec2 refraction=p*dome*.10*pulse*distortion;
+   vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
+   col=mix(through,pearl,clamp(fresnel*(.20+.50*pulse)*intensity*(1.-proximity),0.,.85));
   }
-  // "active" is reserved by GLSL ES, even when used as a local variable.
-  float portalPower=mix(.16,1.,enabled);
-  float edgePower=1.-proximity;
-  vec3 col=field*inner*portalPower+hot*(rim*.72+halo*.17)*(0.65+.35*fine)*intensity*portalPower*edgePower;
-  float alpha=max(inner,halo*.34*edgePower)*opacity;
-  if(hasView<.5)alpha*=1.-proximity*.85;
-  if(alpha<.005)discard;
-  gl_FragColor=vec4(col,alpha);
+  gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity*(1.-(1.-hasView)*proximity*.85));
   #include <colorspace_fragment>
  }
 `;
 const shapes={circle:0,arch:1,gate:2,rift:3};
-function contour(shape,t){
- const x=Math.cos(t),y=Math.sin(t);
- if(shape==='gate')return [x/Math.max(Math.abs(x),Math.abs(y))*.94,y/Math.max(Math.abs(x),Math.abs(y))*.94];
- if(shape==='arch'&&y<0)return [x/Math.max(Math.abs(x),Math.abs(y))*.94,y/Math.max(Math.abs(x),Math.abs(y))*.94];
- const r=shape==='rift'?.94+.023*Math.sin(t*13+Math.sin(t*7)*2):.94;return [x*r,y*r];
-}
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=Math.max(.2,o.w||1),h=Math.max(.1,o.height||1),d=Math.max(.06,Math.min(.5,o.d||.24)),group=new T.Group();
  group.name='Portail · faille lumineuse';
@@ -91,13 +58,8 @@ export function createPortalModel(o){
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(new T.PlaneGeometry(w*1.10,h*1.10),material);surface.position.y=h/2;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
- const path=new T.CurvePath(),pts=[];
- for(let i=0;i<64;i++){const [x,y]=contour(c.shape,i/64*Math.PI*2);pts.push(new T.Vector3(x*w*.55,y*h*.55+h/2,0));}
- for(let i=0;i<pts.length;i++)path.add(new T.LineCurve3(pts[i],pts[(i+1)%pts.length]));
- const rim=new T.Mesh(new T.TubeGeometry(path,64,Math.max(.018,Math.min(w,h)*.014,d*.20),5,true),new T.MeshBasicMaterial({color:new T.Color(c.color).lerp(new T.Color('#ffffff'),.58),toneMapped:false}));
- rim.name='Bordure spatiale';rim.userData.ownedGeometry=true;rim.userData.noShadow=true;
- group.add(surface,rim);
- group.userData.portalSurface=surface;group.userData.portalRim=rim;
+ group.add(surface);
+ group.userData.portalSurface=surface;
  return group;
 }
 export function portalViewMatrix(source,destination,cameraWorld,out=new T.Matrix4()){
@@ -165,14 +127,11 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
    u.hasView.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
-   const rim=root.userData.portalRim;
-   if(rim){rim.visible=true;rim.material.transparent=true;rim.material.depthWrite=false;rim.material.opacity=root.userData.alpha??1;}
    if(!root.visible||!o)continue;
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());
    const approach=c.enabled&&c.automatic&&opts.mode==='mj'&&camera.isPerspectiveCamera&&o.target?portalApproach(eye,o.w||1,o.height||1,c.shape):0;
    u.proximity.value=approach;
-   if(rim){rim.material.opacity=(root.userData.alpha??1)*(1-approach);rim.visible=rim.material.opacity>.005;}
    const rect=camera.isPerspectiveCamera?portalScreenRect(surface,camera):null,visible=!!rect||frustum.intersectsObject(surface);
    if(visible){visibleCount++;if(c.enabled&&c.animation>0)active=true;}
    // The live geometry on the far side can come from the current region

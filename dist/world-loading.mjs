@@ -1,11 +1,11 @@
 // Present the canvas loading cover before starting expensive scene preparation.
 export function createWorldLoading({requestFrame,schedule,setLoading}){
  let target=null,canRender=false,visible=false,serial=0;
- function begin(map){
+ function begin(map,portal=false){
   if(target===map)return false;
   target=map;canRender=false;visible=true;
   const ticket=++serial;
-  setLoading(true,map);
+  setLoading(true,map,portal);
   // A direct render from an input handler may run before the browser paints.
   // Two native refresh callbacks leave a presentation opportunity in between.
   requestFrame(()=>{

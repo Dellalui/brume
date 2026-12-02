@@ -8,7 +8,7 @@ const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spaw
 for(const shape of PORTAL_SHAPES){
  o.portalConfig.shape=shape;const model=createPortalModel(o),surface=model.userData.portalSurface;
  assert(surface.material.uniforms.shape.value>=0);assert(surface.geometry.attributes.position.array.every(Number.isFinite));
- assert(model.children[1].geometry.attributes.position.array.every(Number.isFinite));
+ assert.deepEqual(model.children,[surface]);
  model.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 }
 o.portalConfig.shape='circle';
@@ -59,8 +59,7 @@ pairCamera.position.set(center.x,1.5,center.y+.02);pairCamera.lookAt(center.x,1.
 const nearSurface=pairCache.get(a.id).root.userData.portalSurface;nearSurface.updateWorldMatrix(true,false);
 const rect=portalScreenRect(nearSurface,pairCamera);assert(rect&&rect.w>.99&&rect.h>.99,'aperture survives the ordinary near plane');
 pairTime=30;pairRender.prepare(pairGpu,pairScene,pairCamera,pairOpts,pairCache,null,W);
-assert.equal(u('a').hasView.value,1);assert(u('a').proximity.value>.95);
-assert(!pairCache.get(a.id).root.userData.portalRim.visible);
+assert.equal(u('a').hasView.value,1);assert.equal(u('a').proximity.value,1);
 assert.equal(portalApproach({x:0,y:0,z:.02},2.4,3,'circle'),1);
 assert.equal(portalApproach({x:0,y:0,z:2},2.4,3,'circle'),0);
 assert.equal(portalApproach({x:3,y:0,z:.02},2.4,3,'circle'),0);
