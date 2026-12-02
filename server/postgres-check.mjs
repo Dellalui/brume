@@ -44,18 +44,23 @@ export async function runInitialization(options,{start,verify=verifyPostgres,log
    log('[4/5] Verification des transactions SQL...');
    const version=await verify(runtime.pool,{log});
    log('OK - lecture, ecriture, COMMIT et ROLLBACK (PostgreSQL '+version+')');
-   return version;
+   return {version,reusedExisting:runtime.reusedExisting===true};
   }catch(error){failed=true;throw error;}
   finally{
-   if(runtime)try{log('[5/5] Fermeture de la connexion et nettoyage...');await runtime.close();log('OK - connexion fermee'+(config.mode==='postgres-local'?' et instance locale arretee':''));}
+   if(runtime)try{log('[5/5] Fermeture de la connexion et nettoyage...');await runtime.close();log('OK - connexion fermee'+(runtime.reusedExisting?' ; instance deja active conservee':config.mode==='postgres-local'?' et instance locale arretee':''));}
    catch(error){if(failed)throw Error('Verification echouee et fermeture PostgreSQL impossible. Consultez le journal local.');throw error;}
   }
  }
- const version=await attempt(options);
+ const first=await attempt(options);
  if(options.demo){
-  log('Verification du redemarrage du cluster de demo...');
-  await attempt({...options,allowInstall:false});
-  log('OK - redemarrage du cluster existant sans reinstallation');
+  if(first.reusedExisting){
+   log('INFO - redemarrage non teste : cluster de demo deja actif, conserve par securite.');
+  }else{
+   log('Verification du redemarrage du cluster de demo...');
+   const second=await attempt({...options,allowInstall:false});
+   if(second.reusedExisting)log('INFO - redemarrage non confirme : instance demarree par un autre processus.');
+   else log('OK - redemarrage du cluster existant sans reinstallation');
+  }
  }
- return version;
+ return first.version;
 }

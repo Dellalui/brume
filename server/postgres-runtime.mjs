@@ -6,6 +6,7 @@ import {randomBytes} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {join,resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {attachActiveCluster,verifyLocalIdentity} from './postgres-local.mjs';
 
 const PG_VERSION='8.23.1', BIN_VERSION='18.7.0-beta.19', MAJOR='18';
 export function binaryPackage(platform=process.platform,arch=process.arch){
@@ -103,14 +104,19 @@ async function localCluster(directory,bins){
  }else if(readFileSync(version,'utf8').trim()!==MAJOR)throw Error('Version majeure du cluster PostgreSQL incompatible. Migration explicite requise.');
  else console.log('  OK - cluster existant, conserve sans reinitialisation.');
  const status=await run(bins.pg_ctl,['-D',cluster,'status'],{accept:[0,3]});
- if(status.code===0)throw Error('Cluster PostgreSQL local deja actif. Arretez l instance precedente avant de relancer Brume.');
+ if(status.code===0){
+  const existing=attachActiveCluster(cluster,password);
+  console.log('  OK - cluster deja actif (PID '+existing.pid+', port '+existing.config.port+').');
+  console.log('  Reutilisation sans reinitialisation ni arret du processus existant.');
+  return existing;
+ }
  const port=await freePort();
  // pg_ctl performs a real graceful fast shutdown, including on Windows.
  // Never bind a local cluster on all interfaces.
  const options='-h 127.0.0.1 -p '+port+(process.platform==='win32'?'':' -c unix_socket_directories=');
  console.log('  Demarrage sur 127.0.0.1:'+port+' (journal : '+log+')');
  await run(bins.pg_ctl,['-D',cluster,'-l',log,'-o',options,'-w','-t','60','start'],{label:'Demarrage de PostgreSQL'});
- return {config:{host:'127.0.0.1',port,user:'brume',password,database:'postgres',ssl:false},
+ return {cluster,reusedExisting:false,config:{host:'127.0.0.1',port,user:'brume',password,database:'postgres',ssl:false},
   stop:async()=>{await run(bins.pg_ctl,['-D',cluster,'-m','fast','-w','-t','60','stop'],{label:'Arret de PostgreSQL'});const stopped=await run(bins.pg_ctl,['-D',cluster,'status'],{accept:[0,3]});if(stopped.code!==3)throw Error('Le cluster PostgreSQL est encore actif.');}};
 }
 export async function startPostgres({mode,directory,connectionString,allowInstall=true}){
@@ -133,6 +139,10 @@ export async function startPostgres({mode,directory,connectionString,allowInstal
   pool=new Pool({...(local?instance.config:{connectionString:external}),max:4,connectionTimeoutMillis:5000,query_timeout:15000,idleTimeoutMillis:30000,application_name:'Brume'});
   pool.on('error',()=>console.error('Brume : connexion PostgreSQL inactive interrompue.'));
   try{await pool.query('SELECT 1');}catch{throw Error('Connexion PostgreSQL impossible. Verifiez serveur, identifiants, base et TLS.');}
-  return {pool,close};
+  if(instance){
+   await verifyLocalIdentity(pool,instance);
+   console.log('  OK - identite du cluster local confirmee.');
+  }
+  return {pool,close,reusedExisting:instance?.reusedExisting===true};
  }catch(error){try{await close();}catch{console.error('Brume : arret PostgreSQL a verifier.');}throw error;}
 }
