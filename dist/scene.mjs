@@ -414,7 +414,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    const [cx,cy]=sector.split(',').map(Number),meshes=[];
    for(const {dir,cells,signature}of earthDirections(all,opts.map,opts.terrainEpoch)){
     const key=sector+'|'+Number(cut)+'|'+dir;if(earthBatches.get(key)?.signature===signature||preparedEarthMeshes.matches(key,signature))continue;
-    const mesh=makeEarthMesh(cx*16,cy*16,dir,cells);if(preparedEarthMeshes.put(key,signature,mesh)){meshes.push(mesh);earthMeshesPrepared++;}
+    const mesh=makeEarthMesh(cx*16,cy*16,dir,cells);mesh.userData.earthPrepared=true;if(preparedEarthMeshes.put(key,signature,mesh)){meshes.push(mesh);earthMeshesPrepared++;}
    }
    if(meshes.length)surfacePreflight.warm(meshes);
   }
@@ -431,7 +431,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
     if(entry?.signature===signature)continue;
     if(entry){removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade)}
     let mesh=preparedEarthMeshes.take(key,signature);
-    if(mesh)earthMeshesReused++;else mesh=makeEarthMesh(ox,oy,dir,cells);reliefGroup.add(mesh);
+    if(mesh){if(mesh.userData.earthPrepared)earthMeshesReused++;}else mesh=makeEarthMesh(ox,oy,dir,cells);reliefGroup.add(mesh);
     const fade=addBlockFade(mesh,'dirt');earthBatches.set(key,{signature,mesh,fade});markReliefShadow(mesh);
    }
   }
@@ -439,7 +439,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
    // Only park ordinary meshes: cut overlays share instance attributes.
    // Detach first, and invalidate shadows exactly as on normal removal.
    if(map&&!entry.fade&&key.split('|')[1]==='0'){
-    if(localShadowPass&&entry.mesh.castShadow)markReliefShadow(entry.mesh);reliefGroup.remove(entry.mesh);if(preparedEarthMeshes.put(key,entry.signature,entry.mesh))earthMeshesParked++;
+    if(localShadowPass&&entry.mesh.castShadow)markReliefShadow(entry.mesh);reliefGroup.remove(entry.mesh);entry.mesh.userData.earthPrepared=false;if(preparedEarthMeshes.put(key,entry.signature,entry.mesh))earthMeshesParked++;
    }else{removeReliefMesh(entry.mesh);if(entry.fade)removeReliefMesh(entry.fade);}
    earthBatches.delete(key);if(!localShadowPass)shadowDirty=true;
   }

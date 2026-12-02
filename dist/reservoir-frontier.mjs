@@ -53,7 +53,7 @@ export function updateReservoirFrontier(map,W,previous=null,changed=null,geometr
   if(Array.isArray(changed)&&changed.every(canonical)){mode='journal';for(const k of changed)dirty.add(k);}
   else{
    mode='diff';
-   for(const k of Object.keys(ground)){diffReads++;if(!canonical(k)){valid=false;break;}if(!values.has(k)||!Object.is(values.get(k),ground[k]))dirty.add(k);}
+   for(const k of Object.keys(ground)){diffReads++;if(!values.has(k)){if(!canonical(k)){valid=false;break;}dirty.add(k);}else if(!Object.is(values.get(k),ground[k]))dirty.add(k);}
    if(valid)for(const k of values.keys()){diffReads++;if(!Object.hasOwn(ground,k))dirty.add(k);}
   }
   if(valid){for(const k of dirty){if(Object.hasOwn(ground,k))values.set(k,ground[k]);else values.delete(k);}

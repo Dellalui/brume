@@ -431,10 +431,12 @@ function outsideRemovalDependencies(c,map,W,edit){
 export function createLiquidCache(){
  const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0,frontierBuilds=0,frontierPatches=0,frontierChecks=0,frontierDiffScans=0,frontierDiffReads=0,frontierDiffChanges=0;
  const get=(map,W,mode,edit=null)=>{
-  const geometry=reservoirGeometryKey(map),key=JSON.stringify([mode,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),geometry]);
+  // The chunk list is append-only or replaced (chunk-index contract).
+  // Avoid serializing the complete finite map's chunk list on every frame.
+  const key=JSON.stringify([mode,map.width,map.height,map.worldType,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
   let c=cache.get(map);
   if(c?.key===key&&c.generator===map.terrainGenerator&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
-  const sameGeometry=c?.geometry===geometry&&c.generator===map.terrainGenerator;
+  const geometry=reservoirGeometryKey(map),sameGeometry=c?.geometry===geometry&&c.generator===map.terrainGenerator;
   const dry=sameGeometry&&c.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&!c.result.cells.length&&!c.result.irregular.length;
   const verified=edit?.map===map&&edit.previousBlockRevision===c?.blockRevision&&(edit.impactOnly&&Number.isFinite(edit.previousStructuralBuildRevision)?edit.previousStructuralBuildRevision===c?.structuralRevision:edit.previousBuildRevision===c?.buildRevision)&&edit.blockRevision===(map.blockRevision||0)&&edit.buildRevision===(map.buildRevision||0);
   // Non-liquid additions cannot open a dry reservoir; removals can.
