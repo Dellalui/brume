@@ -29,6 +29,6 @@ export function createRenderRegion(camera,map){
  // Unclipped conservative search bounds for persistent object bins. The
  // precise region.object predicate remains the final authority.
  const objectBounds=small?{x0:0,y0:0,x1:map.width,y1:map.height}:{x0:Math.min(origin.x-reach,left*CHUNK),y0:Math.min(origin.y-reach,top*CHUNK),x1:Math.max(origin.x+reach,(right+1)*CHUNK),y1:Math.max(origin.y+reach,(bottom+1)*CHUNK)};
- const region={objectBounds,prefetch:prefetch.slice(0,24).map(p=>p.id),key:small?'whole-map':[...chunks].sort().join(';'),contains,cell,object,origin,chunks,resident:chunks.size,residentLimit:chunks.size,bounds:small?{x0:0,y0:0,x1:map.width,y1:map.height}:{x0:Math.max(0,origin.x-reach-16),y0:Math.max(0,origin.y-reach-16),x1:Math.min(map.width,origin.x+reach+16),y1:Math.min(map.height,origin.y+reach+16)}};
+ const region={chunkAligned:true,objectBounds,prefetch:prefetch.slice(0,24).map(p=>p.id),key:small?'whole-map':[...chunks].sort().join(';'),contains,cell,object,origin,chunks,resident:chunks.size,residentLimit:chunks.size,bounds:small?{x0:0,y0:0,x1:map.width,y1:map.height}:{x0:Math.max(0,origin.x-reach-16),y0:Math.max(0,origin.y-reach-16),x1:Math.min(map.width,origin.x+reach+16),y1:Math.min(map.height,origin.y+reach+16)}};
  regionCache.set(map,{key:cacheKey,scope,region});return region;
 }

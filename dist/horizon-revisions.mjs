@@ -1,9 +1,10 @@
 import {structuralBuildRevision} from './stream-revisions.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {finishPlan} from './cooperative-plan.mjs';
+import {horizonSurfaceEditTokens,retainHorizonSurfaceIndex,horizonSurfaceIndexStats} from './horizon-surface-index.mjs';
 const cache=new WeakMap(),dirs=[[1,0],[-1,0],[0,1],[0,-1]];
 let terrainJournalHits=0,terrainKeyScans=0;
-export const horizonKeyStats=()=>({horizonTerrainJournalHits:terrainJournalHits,horizonTerrainKeyScans:terrainKeyScans});
+export const horizonKeyStats=()=>({horizonTerrainJournalHits:terrainJournalHits,horizonTerrainKeyScans:terrainKeyScans,...horizonSurfaceIndexStats()});
 // The terrain plan depends on sparse surface changes, not on block/object
 // revisions. Only edits in the far region or touching its near seam matter.
 export function horizonTerrainKey(opts,region,radius){
@@ -15,14 +16,9 @@ export function horizonTerrainKey(opts,region,radius){
  const relevant=(x,y,ground)=>Math.abs(x-v.origin.x)<=radius+16&&Math.abs(y-v.origin.y)<=radius+16&&(!v.cell(x,y)||ground&&dirs.some(([dx,dy])=>!v.cell(x+dx,y+dy)));
  const edit=opts.impactEdit;
  if(old?.map===m&&old.context===context&&old.ground===m.ground&&old.floor===m.floor&&old.chunks===m.chunks&&edit?.impactOnly&&edit.map===m&&edit.from===old.epoch&&edit.to===epoch&&edit.previousStructuralBuildRevision===old.structural&&edit.previousBlockRevision===old.block&&edit.blockRevision===block&&edit.buildRevision===(m.buildRevision||0)&&Array.isArray(edit.changes.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground&&edit.changes.groundColumns.every(k=>{const [x,y]=k.split(',').map(Number);return Number.isInteger(x)&&Number.isInteger(y)&&!relevant(x,y,true);})){
-  Object.assign(old,{stamp,epoch,block,structural});terrainJournalHits++;return old.key;
+  retainHorizonSurfaceIndex(opts,structural,block);Object.assign(old,{stamp,epoch,block,structural});terrainJournalHits++;return old.key;
  }
- terrainKeyScans++;const entries=[];
- for(const [label,dict]of [['height',m.ground],['paint',m.floor]])for(const [k,value]of Object.entries(dict||{})){
-  const [x,y]=k.split(',').map(Number);
-  if(relevant(x,y,label==='height'))entries.push([label,k,value]);
- }
- entries.sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1]));
+ terrainKeyScans++;const entries=horizonSurfaceEditTokens(opts,v,radius,structural,block);
  const key=JSON.stringify([v.key||region.key,v.origin.x,v.origin.y,radius,m.width,m.height,m.worldType,m.chunks,m.environment?.season,opts.localVideo?.lod,opts.localVideo?.terrainMesh==='greedy',m.terrainGenerator,entries]);
  stages.delete(radius);stages.set(radius,{map:m,stamp,context,epoch,block,structural,ground:m.ground,floor:m.floor,chunks:m.chunks,key});while(stages.size>8)stages.delete(stages.keys().next().value);return key;
 }
