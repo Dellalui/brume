@@ -11,12 +11,12 @@ function regionFor(frame){
  const cell=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-frame.x)<=PORTAL_PLAYER_FAR+16&&Math.abs(y-frame.z)<=PORTAL_PLAYER_FAR+16;
  return {cell,object:o=>{const p=W.center(o);return cell(p.x,p.y);}};
 }
-function permittedNear(source,actor,o){
+function permittedNear(source,actor,o,walls){
  if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
  const p=W.center(o),a=W.center(actor);
  if(Math.hypot(p.x-a.x,p.y-a.y)>PORTAL_PLAYER_DISTANCE||fogged(source,p))return false;
  const frame=portalFrame(source,o,W);
- return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},PORTAL_PLAYER_DISTANCE);
+ return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},PORTAL_PLAYER_DISTANCE,walls);
 }
 function remoteActors(target,frame,level,actor,settings){
  // An observer at the destination plane, not the source character's
@@ -41,14 +41,15 @@ function makeProjection(source,o,dest,frame,actor,settings){
 export function createPortalPlayerViews(){
  let serial=0,entries=new Map(),sourceMap=null,viewer=null,sourceObjects=null,sourceRevision='',portals=[];
  function clear(){entries.clear();sourceMap=null;viewer=null;sourceObjects=null;portals=[];}
- function collect(world,source,actor,{now=Date.now(),epochFor=()=>0,settings=playSettings({})}={}){
+ function collect(world,source,actor,{now=Date.now(),epochFor=()=>0,settings=playSettings({}),sourcePortals=null,walls=null}={}){
   if(!actor||!source){clear();return new Map();}
   if(sourceMap!==source||viewer!==actor.id){clear();sourceMap=source;viewer=actor.id;}
   const rev=revision(source);
-  if(sourceObjects!==source.objects||sourceRevision!==rev){sourceObjects=source.objects;sourceRevision=rev;portals=source.objects.filter(o=>o.type==='portal');}
+  if(sourcePortals)portals=sourcePortals;
+  else if(sourceObjects!==source.objects||sourceRevision!==rev){sourceObjects=source.objects;sourceRevision=rev;portals=source.objects.filter(o=>o.type==='portal');}
   const a=W.center(actor),selected=[];
   for(const o of portals){
-   if(!permittedNear(source,actor,o))continue;
+   if(!permittedNear(source,actor,o,walls))continue;
    const dest=resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
    const frame=portalDestinationFrame(dest,o,W);
    if(fogged(dest.target,{x:frame.x,y:frame.z}))continue;
@@ -64,7 +65,8 @@ export function createPortalPlayerViews(){
     entry={...projection,target,key,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
     entries.set(o.id,entry);
    }
-   if(now-entry.at>=250){
+   if(now-entry.at>=250||target!==source&&entry.actorObjects!==target.objects){
+    entry.actorObjects=target.objects;
     const actors=remoteActors(target,frame,dest.level,actor,settings),actorKey=JSON.stringify(actors);
     if(actorKey!==entry.actorKey){
      const oldIds=entry.actors.map(o=>o.id).join('|'),newIds=actors.map(o=>o.id).join('|');
@@ -85,11 +87,15 @@ export function createPortalPlayerViews(){
 export function portalHostTargets(source,maps){
  const ids=new Set();
  for(const o of source.objects||[]){
+  if(o.type!=='portal')continue;
   const c=normalizePortalConfig(o.portalConfig);
-  if(portalActive(source,o,true)&&c.liveView&&c.viewAccess!=='mj'&&o.target!==source.id&&o.target)ids.add(o.target);
+  if(portalActive(source,o,true)&&c.liveView&&(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.length)&&o.target!==source.id&&o.target)ids.add(o.target);
  }
  return maps.filter(m=>ids.has(m.id)).slice(0,8);
 }
 export function portalHostStamp(maps){
- return JSON.stringify(maps.map(m=>[m.id,revision(m),m.environment,m.lighting,m.fog,m.groups?.map(g=>[g.id,g.visible]),m.objects.filter(W.character).map(o=>[o.id,o.x,o.y,o.voxelZ,o.travelZ,o.facing,o.secret,o.visible,o.hp,o.effect,o.aura])]));
+ return JSON.stringify(maps.map(m=>[m.id,revision(m),m.environment,m.lighting,m.blockLighting,m.renderSettings,m.fog,m.groups?.map(g=>[g.id,g.visible])]));
+}
+export function portalHostActors(maps){
+ return maps.map(m=>({mapId:m.id,actors:m.objects.filter(W.character)}));
 }

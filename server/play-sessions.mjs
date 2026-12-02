@@ -6,6 +6,7 @@ import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
 import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
+import {createPortalPlayerViews,portalHostTargets} from '../dist/portal-player-view.mjs';
 import {createLiveSightIndex} from './live-sight-index.mjs';
 import {packLiveEffects,createLiveImpactFeed,visibleLiveEffects} from '../dist/play-presentation.mjs';
 const fail=(status,message)=>{throw new StorageError(status,message)};
@@ -36,10 +37,22 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(!room){if(!input.map)return {needMap:true};room={id,host:input.host,authToken,at:now(),commands:new Map(),walks:new Map(),pings:[],serial:0,inputSerial:0,deliveredInputSerial:0,map:null,geometry:null,mapVersion:null};rooms.set(id,room);}
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
-   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();}
-   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.sight=createLiveSightIndex(room.staticObjects);room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
+   if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();room.portalMaps=new Map();room.portalViewCaches=new Map();}
+   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.sourcePortals=room.staticObjects.filter(o=>o.type==='portal');room.sight=createLiveSightIndex(room.staticObjects);room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
+  room.portalMaps??=new Map();room.portalViewCaches??=new Map();
+  if(Object.hasOwn(input,'portalMaps')){
+   if(!Array.isArray(input.portalMaps)||input.portalMaps.length>8||input.portalMaps.some(m=>!m||typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog)))fail(400,'Destinations de portails invalides');
+   room.portalMaps=new Map(portalHostTargets(room.map,input.portalMaps).map(m=>[m.id,{map:m,staticObjects:m.objects.filter(o=>!W.character(o))}]));
+  }
+  if(Object.hasOwn(input,'portalActors')){
+   if(!Array.isArray(input.portalActors)||input.portalActors.length>8)fail(400,'Personnages de portails invalides');
+   for(const update of input.portalActors){const target=room.portalMaps.get(update?.mapId);if(!target)continue;
+    if(!Array.isArray(update.actors)||update.actors.length>5000||update.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages de portails invalides');
+    target.map.objects=target.staticObjects.concat(update.actors);
+   }
+  }
   if(!Array.isArray(input.actors)||input.actors.length>5000||input.actors.some(o=>!o||!W.character(o)||typeof o.id!=='string'||![o.x,o.y].every(Number.isFinite)))fail(400,'Personnages live invalides');
   const map=room.map;map.objects=room.staticObjects.concat(input.actors);room.sight.update(input.actors,map.objects);
   map.combat=input.combat?.active?{active:true,ids:Array.isArray(input.combat.ids)?input.combat.ids.filter(id=>typeof id==='string').slice(0,5000):[]}:null;
@@ -83,14 +96,14 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    return {id:guestId,token,invites:list(id)};
   }
   const guest=typeof input.id==='string'&&byId.get(id,input.id);if(!guest)fail(404,'Invitation inconnue');
-  if(action==='revoke'){db.prepare('DELETE FROM invites WHERE project=? AND id=?').run(id,guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};}
-  if(action==='rotate'){const token=randomBytes(32).toString('hex');db.prepare('UPDATE invites SET token_hash=? WHERE id=?').run(hash(token),guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {id:guest.id,token,invites:list(id)};}
+  if(action==='revoke'){db.prepare('DELETE FROM invites WHERE project=? AND id=?').run(id,guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.portalViewCaches?.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};}
+  if(action==='rotate'){const token=randomBytes(32).toString('hex');db.prepare('UPDATE invites SET token_hash=? WHERE id=?').run(hash(token),guest.id);presence.delete(guest.id);rates.delete(guest.id);imageAccess.delete(guest.id);r.portalViewCaches?.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {id:guest.id,token,invites:list(id)};}
   if(action==='assign'){
    if(input.actorId!==null){const o=r.map?.objects.find(o=>o.id===input.actorId);if(!o||o.type!=='hero'||o.secret||o.visible===false||r.map.groups.some(g=>g.id===o.group&&g.visible===false))fail(400,'Choisissez un personnage joueur visible de la carte active');
     if(rows.all(id).some(a=>a.id!==guest.id&&a.map_id===r.map.id&&a.actor_id===o.id))fail(409,'Personnage déjà attribué');
    }
    db.prepare('UPDATE invites SET map_id=?,actor_id=? WHERE id=?').run(input.actorId===null?null:r.map.id,input.actorId,guest.id);
-   imageAccess.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};
+   imageAccess.delete(guest.id);r.portalViewCaches?.delete(guest.id);r.walks.delete(guest.id);for(const [key,c]of r.commands)if(c.guestId===guest.id)r.commands.delete(key);return {invites:list(id)};
   }
   fail(404,'Commande MJ inconnue');
  }
@@ -103,17 +116,30 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
  }
  function sightWalls(r,level){return r.sight?.matches(r.map.objects)?r.sight.walls(level):W.obstacles(r.map,'blocksSight',level);}
  function sightActors(r){return r.sight?.matches(r.map.objects)?r.sight.actors():r.map.objects.filter(W.character);}
+ function portalViews(g,r,actor,config,walls){
+  let entry=r.portalViewCaches.get(g.id);
+  if(!entry){entry={cache:createPortalPlayerViews(),generation:randomUUID()};r.portalViewCaches.set(g.id,entry);}
+  return {generation:entry.generation,views:entry.cache.collect({maps:[r.map,...[...r.portalMaps.values()].map(v=>v.map)]},r.map,actor,{now:now(),settings:config,sourcePortals:r.sourcePortals,walls})};
+ }
+ function portalImageIds(views){
+  return [...views.values()].flatMap(v=>campaignImageIds(v.map.objects));
+ }
  function state(g,input){
   presence.set(g.id,now());const r=roomFor(g.project),actor=assigned(g,r);
-  if(!actor){imageAccess.delete(g.id);return {version:PLAY_VERSION,status:r?'waiting':'offline',name:g.name};}
+  if(!actor){imageAccess.delete(g.id);r?.portalViewCaches?.delete(g.id);return {version:PLAY_VERSION,status:r?'waiting':'offline',name:g.name};}
   const map=r.map,config=settings(g.project),walls=sightWalls(r,W.levelOf(actor)),actors=[];
   for(const o of sightActors(r))if(actorVisible(map,actor,o,walls))actors.push(publicActor(o,config,o.id===actor.id));
-  const images=new Set([...r.geometryImages,...campaignImageIds(actors)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
+  const {generation,views}=portalViews(g,r,actor,config,walls),known=input.knownPortalViews||{},portalSnapshots=[];
+  for(const [id,v] of views){const version=generation+':'+v.version;
+   const same=input.knownMap===r.mapVersion&&Object.hasOwn(known,id)&&known[id]===version;
+   portalSnapshots.push({id,version,frame:v.frame,actorVersion:v.actorVersion,actors:v.actors,...(same?{}:{map:{...v.map,objects:v.objects}})});
+  }
+  const images=new Set([...r.geometryImages,...campaignImageIds(actors),...portalImageIds(views)]);imageAccess.set(g.id,{mapVersion:r.mapVersion,actorId:actor.id,ids:images,at:now()});
   const pings=r.pings.filter(p=>now()-p.at<PLAY_PING_MS&&allowedPoint(map,actor,p,96)).map(p=>({...p,age:now()-p.at}));
   const combat=!!map.combat?.active,visibleIds=new Set(actors.map(o=>o.id)),current=visibleIds.has(r.current)?r.current:null;
   const canMove=canControlHero(map,actor,r.current),w=canMove&&!combat?walkStream(g,r,actor):null;
   const effectClock=now(),live=visibleLiveEffects(map,actor,r,effectClock,walls);
-  return {version:PLAY_VERSION,status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),actors,environment:map.environment,lighting:map.lighting,effectsVisible:r.effectsVisible!==false,effectClock,...live,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
+  return {version:PLAY_VERSION,status:'ready',name:g.name,actorId:actor.id,walk:w?{stream:w.stream,ack:w.ack,accepted:w.accepted,motion:w.motion}:null,mapVersion:r.mapVersion,...(input.knownMap!==r.mapVersion?{map:r.geometry}:{}),portalViews:portalSnapshots,actors,environment:map.environment,lighting:map.lighting,effectsVisible:r.effectsVisible!==false,effectClock,...live,settings:config,combat:{active:combat,current,round:r.round,ids:combat?map.combat.ids.filter(id=>visibleIds.has(id)):[]},canMove,pings,online:list(g.project).filter(x=>x.online).length};
  }
  function action(g,input){
   const r=roomFor(g.project),actor=assigned(g,r);if(!actor)fail(403,'Attendez l’attribution d’un personnage par le MJ');
@@ -151,7 +177,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   // general read access after a character disappears or an assignment changes.
   if(!r.geometryImages.has(id)){
    const walls=sightWalls(r,W.levelOf(actor)),objects=sightActors(r).filter(o=>actorVisible(r.map,actor,o,walls)).map(o=>publicActor(o,settings(g.project),o.id===actor.id));
-   if(!campaignImageIds(objects).includes(id))fail(404,'Image inaccessible');
+   if(!campaignImageIds(objects).includes(id)&&!portalImageIds(portalViews(g,r,actor,settings(g.project),walls).views).includes(id))fail(404,'Image inaccessible');
   }
   const projectOwner=r.owner;return projects.storage(projectOwner,g.project).getImage(id);
  }
