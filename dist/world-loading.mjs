@@ -19,6 +19,11 @@ export function createWorldLoading({requestFrame,schedule,setLoading}){
  }
  return {
   begin,
+  adopt(map){
+   // A portal has already prepared the destination scene. Cancel stale
+   // loading callbacks and retain input/visibility on this exact handoff.
+   ++serial;target=map;canRender=true;visible=false;setLoading(false,map);
+  },
   beforeRender(map){begin(map);return canRender},
   afterRender(map,ready){
    if(map!==target||!canRender||!visible||!ready)return false;

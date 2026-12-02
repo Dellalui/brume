@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {createPortalScenePool} from '../dist/portal-stream.mjs';
+import {createRenderRegion} from '../dist/render-region.mjs';
+import {createWorldLoading} from '../dist/world-loading.mjs';
+const a={id:'a',width:4096,height:4096,objects:[],buildRevision:1,renderSettings:{far:80}},b={id:'b',width:4096,height:4096,objects:[],buildRevision:2,renderSettings:{far:80}},c={...b,id:'c'};
+const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
+let now=0,made=0,prepared=0,disposals=0,ready=true,fail=false;
+function core(name){
+ let s=null,visible=name==='primary';const cache=new WeakMap();
+ return {name,portalRegion:(m,p,far)=>createRenderRegion({position:p},m,{cache,farOverride:far}),portalSnapshot:()=>s,
+ install(m,region,epoch,ok){s={map:m,region,epoch,revision:revision(m),ready:ok};},setPortalActive(on){visible=on;},get visible(){return visible;},dispose(){disposals++;}};
+}
+const first=core('primary'),p={x:1000,y:8,z:1000},q={x:3000,y:8,z:3000};
+first.install(a,first.portalRegion(a,p,80),5,true);
+const pool=createPortalScenePool(first,{clock:()=>now,make(){made++;return core('spare');},prepare(core,{map,region,epoch,horizon}){if(fail)throw Error('cold worker');prepared++;assert(region.chunks.size<100);assert(horizon<=128);core.install(map,region,epoch,ready);}});
+const opts={map:a,mode:'mj',terrainEpoch:5,portalWorldMaps:[a,b,c],localVideo:{horizon:'128'}},req={map:b,eye:{},exit:q,opts,quality:'high'};
+pool.begin(opts);ready=false;let state=pool.request(req);assert(state&&!state.ready);assert.equal(state.epoch,6);assert(state.region.cell(q.x,q.z));assert(!state.region.cell(p.x,p.z));assert.equal(made,1);assert(!pool.promote(b,q,6));
+assert.equal(pool.request({...req,map:c}),null,'only one secondary destination per frame');
+now=80;ready=true;pool.begin(opts);state=pool.request(req);assert(state.ready);assert.equal(prepared,2);assert(!pool.promote(b,q,5));assert(pool.promote(b,q,6));assert.equal(pool.active.name,'spare');assert(pool.active.visible&&!first.visible);
+const opts2={...opts,map:b,terrainEpoch:6};pool.begin(opts2);state=pool.request({map:a,eye:{},exit:p,opts:opts2,quality:'low'});assert(state.ready&&state.epoch===7);assert.equal(made,1,'reuse the previous scene for return');
+a.buildRevision++;assert(!pool.promote(a,p,7),'stale geometry cannot bypass loading');
+now=160;pool.begin(opts2);state=pool.request({map:a,eye:{},exit:p,opts:opts2,quality:'low'});assert(state.ready);assert(pool.promote(a,p,7));assert.equal(pool.active.name,'primary');assert(first.visible);
+now+=16000;pool.begin({...opts,map:a,terrainEpoch:7});assert.equal(pool.stats().portalSecondaryScenes,0);assert.equal(disposals,1);
+fail=true;const bad={...req,opts:{...opts,terrainEpoch:7}};assert.equal(pool.request(bad),null);const count=made;now+=100;pool.begin(opts);assert.equal(pool.request(bad),null);assert.equal(made,count,'failed context has bounded retry cadence');
+pool.dispose();assert.equal(disposals,3);
+// Independent residency caches must not oscillate when previewing another
+// area of the same infinite map.
+const cacheA=new WeakMap(),cacheB=new WeakMap();
+const ra=createRenderRegion({position:p},a,{cache:cacheA,farOverride:32}),rb=createRenderRegion({position:q},a,{cache:cacheB,farOverride:32});
+assert.notEqual(ra.key,rb.key);assert.equal(createRenderRegion({position:p},a,{cache:cacheA,farOverride:32}),ra);
+const frames=[],events=[],loading=createWorldLoading({requestFrame:f=>frames.push(f),schedule(){},setLoading:(active,m)=>events.push([active,m.id])});
+loading.begin(a);loading.adopt(b);while(frames.length)frames.shift()();assert(loading.beforeRender(b));assert.deepEqual(events,[[true,'a'],[false,'b']]);
+console.log('PASS: bounded two-scene pool, revision/epoch safety, warm handoff and return, independent regions, idle disposal and retry backoff.');

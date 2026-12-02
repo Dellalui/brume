@@ -153,14 +153,14 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
  function release(){for(const id of views.keys())forget(id);liveRoots=[];readyCount=0;primaryId=null;}
- function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null}={}){
+ function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null}={}){
   const now=clock(),map=opts.map;costMs=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
-  const candidates=[],all=[];
+  const candidates=[],preloads=[],all=[];const universe={maps:opts.portalWorldMaps||[map]};
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
-  const resident=(x,z)=>!region||Math.max(map.width,map.height)<=64||region.cell(x,z);
+  const resident=(x,z)=>!region||Math.max(map.width,map.height)<=64||(region.terrainView||region).cell(x,z);
   for(const {root}of cache.values()){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
@@ -173,18 +173,23 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const approach=c.enabled&&c.automatic&&opts.mode==='mj'&&camera.isPerspectiveCamera&&o.target?portalApproach(eye,o.w||1,o.height||1,c.shape):0;
    u.proximity.value=approach;
    if(rim){rim.material.opacity=(root.userData.alpha??1)*(1-approach);rim.visible=rim.material.opacity>.005;}
-   const rect=camera.isPerspectiveCamera?portalScreenRect(surface,camera):null;
-   if(!rect&&!frustum.intersectsObject(surface))continue;
-   visibleCount++;if(c.enabled&&c.animation>0)active=true;
-   // Only resident MJ geometry is available in this pass. A destination
-   // can be visible even when the transformed eye lies outside residency.
-   if(!rect||!c.enabled||!c.liveView||opts.mode!=='mj'||!gpu.isWebGLRenderer||!o.target||o.target!==map.id)continue;
-   const dest=resolvePortalDestination({maps:[map]},map,o,W);if(!dest)continue;
-   const dst=portalDestinationFrame(dest,o,W);if(!resident(dst.x,dst.z))continue;
-   const area=rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y);
-   if(area<16||Math.abs(eye.z)<1e-6)continue;
-   surface.getWorldPosition(center);const dist=Math.max(.001,center.distanceTo(camera.position));if(dist>camera.far+Math.hypot(o.w||1,o.height||1))continue;closest=Math.min(closest,dist);
-   candidates.push({root,surface,o,dst,rect,area,approach,dist});
+   const rect=camera.isPerspectiveCamera?portalScreenRect(surface,camera):null,visible=!!rect||frustum.intersectsObject(surface);
+   if(visible){visibleCount++;if(c.enabled&&c.animation>0)active=true;}
+   // The live geometry on the far side can come from the current region
+   // or one bounded secondary scene, including another campaign map.
+   // Guests never get this MJ-only visibility/streaming path.
+   if(!c.enabled||opts.mode!=='mj'||!camera.isPerspectiveCamera||!gpu.isWebGLRenderer||!o.target)continue;
+   const dest=resolvePortalDestination(universe,map,o,W);if(!dest)continue;
+   const dst=portalDestinationFrame(dest,o,W),remote=dest.target!==map||!resident(dst.x,dst.z);
+   surface.getWorldPosition(center);const dist=Math.max(.001,center.distanceTo(camera.position));
+   if(dist>camera.far+Math.hypot(o.w||1,o.height||1))continue;
+   const area=rect?rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y):0;
+   const candidate={root,surface,o,dst,dest,remote,rect,area,approach,dist};
+   // Preload before the eye reaches the plane, including when the opening
+   // is just offscreen or its optical surface is disabled by the user.
+   if(remote&&prepareDestination&&c.automatic&&dist<24)preloads.push(candidate);
+   if(!rect||!c.liveView||area<16||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
+   closest=Math.min(closest,dist);candidates.push(candidate);
   }
   quality=adaptive.select(opts.localVideo,now,previousCpu,visibleCount>0);
   const settings=opts.localVideo||{},profile=PORTAL_PROFILES[quality];
@@ -200,16 +205,35 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const limit=settings.portalAdaptive!==false&&['low','minimal'].includes(quality)?1:quality==='ultra'?3:2;
   const chosen=pixels&&screen.x>0&&screen.y>0?candidates.slice(0,limit):[];
   primaryId=chosen[0]?.o.id??null;
+  // Compute one destination's camera transform before any GPU capture.
+  // Keep the closest impending traversal warm ahead of distant windows.
+  const warm=preloads.sort((a,b)=>a.dist-b.dist)[0]||chosen.find(c=>c.remote);
+  let warmState=null;
+  function transformed(c){
+   const target=new T.Matrix4();rotation.setFromAxisAngle(T.Object3D.DEFAULT_UP,-c.dst.heading);
+   target.compose(center.set(c.dst.x,c.dst.y,c.dst.z),rotation,scale);
+   virtual.copy(camera,false);virtual.matrixAutoUpdate=true;portalViewMatrix(c.surface.matrixWorld,target,camera.matrixWorld,matrix);
+   matrix.decompose(virtual.position,virtual.quaternion,virtual.scale);virtual.scale.setScalar(1);
+   virtual.updateMatrixWorld(true);virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+   return target;
+  }
+  if(warm&&prepareDestination){
+   transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality});
+   active=true;
+  }
   if(!chosen.length){if(views.size)release();return active;}
   active=true;
   const keep=new Set(chosen.map(c=>c.o.id));for(const id of views.keys())if(!keep.has(id))forget(id);
   const ratioByQuality={minimal:.32,low:.48,balanced:.65,high:.82,ultra:1};
   const ratio=ratioByQuality[quality]*(priority&&settings.portalAdaptive!==false?.72:1);
-  for(const {root,surface,o,dst,rect}of chosen){
-   const source=surface.matrixWorld,target=new T.Matrix4();
-   rotation.setFromAxisAngle(T.Object3D.DEFAULT_UP,-dst.heading);target.compose(center.set(dst.x,dst.y,dst.z),rotation,scale);
-   virtual.copy(camera,false);virtual.matrixAutoUpdate=true;portalViewMatrix(source,target,camera.matrixWorld,matrix);matrix.decompose(virtual.position,virtual.quaternion,virtual.scale);virtual.scale.setScalar(1);
-   virtual.updateMatrixWorld(true);virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  for(const candidate of chosen){
+   const {root,surface,o,dst,dest,remote,rect}=candidate;
+   const state=remote?warmState:null;
+   if(remote&&(!state||state.map!==dest.target||!(state.region?.terrainView||state.region)?.cell(dst.x,dst.z)))continue;
+   const drawScene=state?.scene||world,drawSky=state?.sky||sky;
+   const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
+   const drawExclude=state?.exclude||exclude;
+   const target=transformed(candidate);
    if(!clipPortalProjection(virtual,target))continue;
    cropPortalProjection(virtual,rect);
    let v=views.get(o.id);if(!v){v={texture:null,retryAt:-Infinity};views.set(o.id,v);}
@@ -220,15 +244,15 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const rw=screen.x*rect.w,rh=screen.y*rect.h,renderScale=Math.min(ratio,pixels/Math.max(rw,rh));
    const bucket=x=>Math.max(16,Math.min(pixels,Math.ceil(x/32)*32));
    const w=bucket(rw*renderScale),h=bucket(rh*renderScale);
-   const before=clock(),hidden=[],prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0,auto=gpu.autoClear,shadow=gpu.shadowMap,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate,infoAuto=gpu.info?.autoReset,skyPosition=sky?.position.clone();
+   const before=clock(),hidden=[],prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0,auto=gpu.autoClear,shadow=gpu.shadowMap,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate,shadowEnabled=shadow?.enabled,infoAuto=gpu.info?.autoReset,skyPosition=drawSky?.position.clone();
    try{
     if(!v.texture){v.texture=new T.WebGLRenderTarget(w,h,{depthBuffer:true,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});v.texture.texture.generateMipmaps=false;v.texture.texture.name='Portal opening '+o.id;}
     else if(v.texture.width>pixels||v.texture.height>pixels||w>v.texture.width*1.25||h>v.texture.height*1.25||w<v.texture.width*.50||h<v.texture.height*.50)v.texture.setSize(w,h);
-    for(const obj of [...all,...exclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
-    if(sky)sky.position.copy(virtual.position);
-    if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;}if(gpu.info)gpu.info.autoReset=false;
+    for(const obj of [...drawPortals,...drawExclude])if(obj?.visible){obj.visible=false;hidden.push(obj);}
+    if(drawSky)drawSky.position.copy(virtual.position);
+    if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=false;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
-    gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(world,virtual);
+    gpu.autoClear=true;gpu.setRenderTarget(v.texture);gpu.render(drawScene,virtual);
     drawCalls+=Math.max(0,(gpu.info?.render?.calls||0)-callsBefore);triangles+=Math.max(0,(gpu.info?.render?.triangles||0)-trianglesBefore);
     viewRenders++;frameRenders++;viewPixels+=v.texture.width*v.texture.height;
     // Publish only the view rendered from THIS frame's eye. There is no
@@ -236,7 +260,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     const u=surface.material.uniforms;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);liveRoots.push(root);readyCount++;
    }catch{viewFailures++;v.retryAt=now+1000;
    }finally{
-    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;if(sky&&skyPosition)sky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
+    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
    }
   }
   return active;

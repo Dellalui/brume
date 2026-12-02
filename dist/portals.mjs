@@ -90,11 +90,9 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false}={})
 export function flyPortalCrossing(world,map,from,to,angle,W){
  if(!Number.isFinite(angle))return null;
  const exit=portalSegmentCrossing(world,map,from,to,W);if(!exit)return null;
- if(!exit.linked){
-  // Explicit coordinates retain their documented exact-cell arrival.
-  exit.position={x:exit.dst.x,y:exit.dst.y+exit.hit.y-exit.src.y,z:exit.dst.z};exit.entry={...exit.position};
- }
- const a=exit.linked?angle+exit.rotation:-exit.dst.heading-Math.PI/4;
+ // An explicit coordinate also defines a virtual exit plane. Apply the
+ // same isometry as a linked gate; no camera snap at the threshold.
+ const a=angle+exit.rotation;
  return {...exit,angle:((a%(2*Math.PI))+2*Math.PI)%(2*Math.PI)};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){

@@ -1,4 +1,6 @@
-# Portails V1
+# Portails (V1 à V2)
+
+Les sections initiales décrivent les réglages et l'historique V1/V1.2 ; la section V2 en fin de page remplace leurs restrictions de résidence et de franchissement MJ.
 
 ## Utilisation
 
@@ -32,3 +34,16 @@ La bordure est un volume 3D fixe dans le monde, avec une surface de lumière tur
 tests/portals.mjs, tests/portal-visuals.mjs et tests/portal-fly.mjs. Le correctif V1.1 retire le mot GLSL réservé active et vérifie la présence des pixels de l'ouverture en GLES 3.2 ; les vues utilisent la projection mémorisée à la capture. Le rendu WebGL et la navigation réelle dans le navigateur doivent encore être validés. Aucun changement dans les effets nucléaire et trou noir.
 
 La projection recadrée est équivalente à une vue spatiale pour une ouverture plane, mais n'est pas un moteur stencil récursif : les destinations non résidentes et les autres cartes restent en surface procédurale. Les paramètres de qualité réduisent le coût des pixels, pas nécessairement celui des objets et triangles. La fréquence réelle dépend des performances de la machine. Nouveaux tests : tests/portal-projectiles.mjs et régressions de projection et de seuil dans tests/portal-visuals.mjs et tests/portal-fly.mjs.
+
+
+## V2 : espaces résidents et rotation directe
+
+Le passage MJ est traité comme un changement de repère local : le segment de mouvement est divisé au plan de l'ouverture. La collision est vérifiée d'abord jusqu'au plan source, puis uniquement sur la partie restante transformée dans l'espace cible. Aucun déplacement intermédiaire n'est effectué dans la distance séparant les deux portes. Une destination par coordonnées définit également un plan virtuel, et non un centre où recaler l'œil. Une collision après le plan peut raccourcir la partie restante ; une sortie entièrement obstruée est refusée.
+
+Une seule scène secondaire peut préparer un autre monde ou une région distante de la même carte. Elle réutilise le pipeline réel de terrain, relief, objets, végétation et horizon avec le même WebGLRenderer. Sa zone détaillée est limitée à 32 cases de rayon (plus les marges normales des secteurs) et son horizon à 64–128 cases selon la qualité, sans copie de la campagne ni deuxième contexte WebGL. La préparation commence à proximité d'un portail actif ou lorsqu'une ouverture prioritaire demande une vue réelle. La géométrie est rafraîchie indépendamment du rendu à chaque image. La vue réelle utilise la projection transformée courante et les maillages de cette scène. Les ombres dynamiques, les effets optiques secondaires et la récursion ne sont pas rendus dans cette scène secondaire.
+
+Si la scène cible est prête, contient la zone d'arrivée et correspond exactement à la révision/époque attendue, les deux contextes sont échangés : la caméra conserve ses touches de mouvement et son verrouillage souris, sans couverture de chargement. L'ancien contexte est réutilisable pour le retour, puis libéré après 15 s d'inactivité (au prochain rendu). En cas de chargement froid, de révision obsolète ou d'erreur, le chargement normal reste le repli sûr. Les horizons V5 peuvent grandir par étapes après le passage. Le premier préchargement peut encore occasionner un pic CPU ; il faut mesurer le comportement en jeu.
+
+En sélectionnant un portail dans l'inspecteur de construction (souris libre), un anneau vert apparaît autour de son axe vertical. Glisser sur l'anneau modifie son orientation en direct ; Maj quantifie à 15 degrés. Le champ Orientation du portail permet aussi une valeur exacte. La rotation est une seule opération d'historique et de sauvegarde. Les portails restent verticaux : pas de roulis ou d'inclinaison arbitraire dans cette version.
+
+La continuité de déplacement et le préchargement sont actuellement réservés à la caméra MJ. La marche des personnages et le protocole invité restent sur les règles de traversée existantes. Il ne s'agit pas d'une géométrie stencil récursive complète : le rendu est une projection recadrée de géométrie résidente avec clipping. Les tests de la scène partagée et les performances réelles en navigateur sont à valider.

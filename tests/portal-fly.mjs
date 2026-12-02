@@ -3,7 +3,7 @@ import * as W from '../dist/world.mjs';
 import * as T from '../dist/vendor/three.module.min.js';
 import {configureNewPortal,flyPortalCrossing,portalFrame,portalDestinationFrame,resolvePortalDestination} from '../dist/portals.mjs';
 import {portalViewMatrix} from '../dist/portal-visuals.mjs';
-import {portalCameraPathClear,cameraAxes} from '../dist/navigation.mjs';
+import {portalCameraPathClear,clipPortalCameraPath,cameraAxes} from '../dist/navigation.mjs';
 const m=W.newMap('m','Source',48,48),other=W.newMap('other','Destination',48,48),world={maps:[m,other],active:m.id};
 W.prepareBlocks(m);W.prepareBlocks(other);
 const a=configureNewPortal(W.newObject('portal',8,8,'a')),b=configureNewPortal(W.newObject('portal',24,24,'b')),actor=W.newObject('hero',4,4,'hero');
@@ -29,7 +29,14 @@ a.portalConfig.enabled=false;assert.equal(flyPortalCrossing(world,m,from,to,angl
 a.target=other.id;a.targetPortal='other-b';const remote=configureNewPortal(W.newObject('portal',20,20,'other-b'));other.objects.push(remote);
 const cross=flyPortalCrossing(world,m,from,to,angle,W);assert(cross&&cross.target===other);assert(portalCameraPathClear(other,cross.entry,cross.position));assert.equal(world.active,'m');
 delete a.targetPortal;a.spawnX=10;a.spawnY=11;a.spawnZ=0;a.spawnFacing=Math.PI/2;
-const exact=flyPortalCrossing(world,m,from,to,angle,W);assert(exact&&exact.target===other);assert.equal(exact.position.x,10.5);assert.equal(exact.position.z,11.5);assert(portalCameraPathClear(other,exact.entry,exact.position));
-W.setBlock(other,10,11,1,'stone');assert(!portalCameraPathClear(other,exact.entry,exact.position));
+const exact=flyPortalCrossing(world,m,from,to,angle,W);assert(exact&&exact.target===other);const coordinateDest=portalDestinationFrame(resolvePortalDestination(world,m,a,W),a,W);
+const expectedExact=new T.Vector3().setFromMatrixPosition(portalViewMatrix(frame(src),frame(coordinateDest),new T.Matrix4().makeTranslation(to.x,to.y,to.z)));
+assert(expectedExact.distanceTo(new T.Vector3(exact.position.x,exact.position.y,exact.position.z))<1e-8,'coordinate plane also preserves the unspent movement');
+assert(portalCameraPathClear(other,exact.entry,exact.position));
+W.setBlock(other,10,11,1,'stone');assert(!portalCameraPathClear(other,exact.entry,exact.position));assert.equal(clipPortalCameraPath(other,exact.entry,exact.position),null);
+W.setBlock(other,10,11,1,null);
+const freeStart={x:5.5,y:1.5,z:5.5},freeEnd={x:7.5,y:1.5,z:5.5};W.setBlock(other,7,5,1,'stone');
+const clipped=clipPortalCameraPath(other,freeStart,freeEnd);assert(clipped&&clipped.x>freeStart.x&&clipped.x<6.82);assert(portalCameraPathClear(other,freeStart,clipped));
+
 assert(!portalCameraPathClear(other,{x:-1,y:2,z:10},{x:-1,y:2,z:10}));
 console.log('PASS: MJ fly crossing, reverse direction, exact coordinate and cross-world exits, shared camera transform, collision rejection, no actor mutation.');

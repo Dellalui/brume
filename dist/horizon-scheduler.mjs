@@ -106,7 +106,11 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
    }
    return false;
   }
-  if(current?.map!==m||current.radius!==radius){if(!bootstrap())return {region,plan:null,terrainKey:key};}
+  if(current?.map===m&&radius>current.radius&&progressive&&m.terrainGenerator.version===5&&current.region.cell(region.origin.x,region.origin.y)){
+   // A portal handoff may expand a prepared local horizon. Preserve the
+   // published mesh and grow through the normal staged worker path.
+   current={...current,radius,renderRadius:current.renderRadius??current.radius};
+  }else if(current?.map!==m||current.radius!==radius){if(!bootstrap())return {region,plan:null,terrainKey:key};}
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null,preparing=false,publishedRefresh=false;
   const displayed=()=>current.renderRadius??radius;

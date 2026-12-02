@@ -19,6 +19,8 @@ assert(loading.afterRender(c,true));
 assert(loading.begin(a),'return to visited world still presents cover');
 frames.shift()();frames.shift()();assert(loading.beforeRender(a));assert(loading.afterRender(a,true));
 assert.deepEqual(events,[[true,a.name],[false,a.name],[true,b.name],[true,c.name],[false,c.name],[true,a.name],[false,a.name]]);
+// A prepared handoff must not show a cover or let a stale request win.
+assert(loading.begin(b));loading.adopt(c);assert(loading.beforeRender(c));assert(!loading.afterRender(c,true));while(frames.length)frames.shift()();assert(loading.beforeRender(c));assert.deepEqual(events.slice(-2),[[true,b.name],[false,c.name]]);
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8'),{document}=parseHTML(html),overlay=document.getElementById('worldLoading');
 assert.equal(overlay.parentElement.id,'viewport');assert.equal(document.querySelector('#viewport > #map').tagName,'CANVAS');
 assert(!document.getElementById('app').contains(document.getElementById('worldLoadingAnnouncement')),'announcement remains accessible while app is inert');
@@ -27,7 +29,7 @@ assert(css.includes('#worldLoading{position:absolute;inset:0;'));
 const editor=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 assert(editor.includes('if(!worldLoading.beforeRender(map()))return;'));
 assert(editor.includes('worldLoading.afterRender(map(),scene.worldReady(map()))'));
-assert(editor.includes('world.active=id;worldLoading.begin(map())'));
+assert(editor.includes('worldLoading.adopt(target)'));assert(editor.includes('else worldLoading.begin(map())'));
 assert(editor.includes('world.active=m.id;worldLoading.begin(map())'));
-assert(editor.includes('worldLoading.begin(map());heldArrows.clear()'));
+assert(editor.includes('worldLoading.begin(map());invalidate();'));
 console.log('PASS: canvas-contained loading cover, native paint gate, repeated world switches, stale completion rejection and real scene readiness.');

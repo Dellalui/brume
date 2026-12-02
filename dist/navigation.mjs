@@ -144,6 +144,21 @@ export function portalCameraPathClear(map,from,to){
  const boxes=boxesNear(map,a,Math.max(3,a.distanceTo(b)+2),null);
  return clearPoint(a,boxes,radius)&&clearPoint(b,boxes,radius)&&boxes.every(box=>cameraBoxEntry(a,b,box,radius)===Infinity);
 }
+// Consume only the unspent movement on the destination side. A solid
+// there stops the residual segment, not the entire traversal.
+export function clipPortalCameraPath(map,from,to){
+ if(!portalCameraPathClear(map,from,from))return null;
+ const a=new T.Vector3(from.x,from.y,from.z),b=new T.Vector3(to.x,to.y,to.z),radius=.19;
+ const length=a.distanceTo(b);if(length<1e-8)return {...from};
+ const boxes=boxesNear(map,a,Math.max(3,length+2),null);let fraction=1;
+ for(const box of boxes){const t=cameraBoxEntry(a,b,box,radius);if(Number.isFinite(t))fraction=Math.min(fraction,Math.max(0,t-.0001/length));}
+ const at=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+ let end=at(fraction);
+ if(portalCameraPathClear(map,from,end))return end;
+ // World/chunk boundaries may also truncate the local residual movement.
+ let lo=0,hi=fraction;for(let i=0;i<12;i++){const mid=(lo+hi)/2;if(portalCameraPathClear(map,from,at(mid)))lo=mid;else hi=mid;}
+ return at(lo);
+}
 export function sweepCameraMotion(map,from,to,liquids=null){
  const a=new T.Vector3(from.x,from.y,from.z),b=new T.Vector3(to.x,to.y,to.z);
  if(![...a.toArray(),...b.toArray()].every(Number.isFinite))return {...from};

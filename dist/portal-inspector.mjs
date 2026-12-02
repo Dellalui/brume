@@ -18,7 +18,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const coordinateBox=node('div'),coordinateRow=node('div');coordinateRow.className='row';coordinateBox.append(coordinateRow);
  const x=field('Arrivée X',number('spawnX','',0,W.INFINITE_MAP_SIZE),coordinateRow),y=field('Arrivée Y',number('spawnY','',0,W.INFINITE_MAP_SIZE),coordinateRow);
  const z=field('Altitude Z (vide : sol)',number('spawnZ',o.spawnZ,-10000,10000,.1),coordinateBox);
- const yaw=field('Orientation de la vue de sortie (°)',number('spawnFacing',Math.round((o.spawnFacing??o.facing??0)*180/Math.PI),-36000,36000,.1),coordinateBox);
+ const yaw=field('Orientation du plan d’arrivée (°)',number('spawnFacing',Math.round((o.spawnFacing??o.facing??0)*180/Math.PI),-36000,36000,.1),coordinateBox);
  root.append(coordinateBox);
  const linkBox=node('div'),link=field('Portail d’arrivée',select('portalLinkedTarget',[],' '),linkBox);root.append(linkBox);
  const note=node('p');note.className='micro';root.append(note);
@@ -42,6 +42,8 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  }
  function toggle(){const linked=destinationMode.value==='linked';coordinateBox.hidden=linked;linkBox.hidden=!linked;link.disabled=locked||!selectedMap;}
  mapInput.onchange=()=>populate(true);destinationMode.onchange=toggle;populate();
+ const rotation=field('Orientation du portail (°)',number('portalYaw',Math.round((o.facing||0)*180/Math.PI*10)/10,-36000,36000,.1));
+ const rotationHelp=node('p','Anneau vert dans la vue 3D : faire glisser pour tourner le portail autour de l’axe vertical. Maj : pas de 15°.');rotationHelp.className='micro';root.append(rotationHelp);
  const shape=field('Forme',select('portalShape',[['circle','Cercle'],['arch','Arche'],['gate','Porte'],['rift','Faille']],config.shape));
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
  const distortion=field('Distorsion optique',number('portalDistortion',config.distortion,0,1.5,.05));
@@ -51,7 +53,9 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const read=()=>{
   const values=[distortion,intensity,animation].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation][i].min)||n>Number([distortion,intensity,animation][i].max)))throw Error('Paramètres visuels hors limites.');
-  const next={...o,portalConfig:normalizePortalConfig({shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
+  if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,distortion:values[0],intensity:values[1],animation:values[2]})};
+  const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;
   next.target=target.id;
@@ -98,6 +102,6 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  }).disabled=locked;
  button('clearPortalDestination','Déconnecter',()=>change(()=>clearPortalLink(o))).disabled=locked;
  button('removePortal','Supprimer le portail',()=>remove(o),'danger wide').disabled=locked;
- const help=node('p','Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle est limitée aux zones résidentes. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
+ const help=node('p','Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle charge aussi une zone de destination dans un autre monde. Un espace secondaire prioritaire est conservé pour le franchissement. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
  if(locked)for(const el of root.querySelectorAll('input,select'))el.disabled=true;
 }

@@ -2,8 +2,8 @@
 // working set around the camera. Three's actual frustum still culls the
 // resident meshes; player perception remains authoritative in the shaders.
 const regionCache=new WeakMap(),CHUNK=16,HYSTERESIS=4;
-export function createRenderRegion(camera,map){
- const small=Math.max(map.width,map.height)<=64,far=map.renderSettings?.far??80,scope=[map.width,map.height,far].join('|'),old=regionCache.get(map);
+export function createRenderRegion(camera,map,{cache=regionCache,farOverride=null}={}){
+ const small=Math.max(map.width,map.height)<=64,far=farOverride??map.renderSettings?.far??80,scope=[map.width,map.height,far].join('|'),old=cache.get(map);
  const snapped={x:Math.floor(camera.position.x/CHUNK)*CHUNK+8,y:Math.floor(camera.position.z/CHUNK)*CHUNK+8};
  const previous=old?.scope===scope?old.region.origin:null;
  const origin=previous&&Math.abs(camera.position.x-previous.x)<=8+HYSTERESIS&&Math.abs(camera.position.z-previous.y)<=8+HYSTERESIS?previous:snapped;
@@ -30,5 +30,5 @@ export function createRenderRegion(camera,map){
  // precise region.object predicate remains the final authority.
  const objectBounds=small?{x0:0,y0:0,x1:map.width,y1:map.height}:{x0:Math.min(origin.x-reach,left*CHUNK),y0:Math.min(origin.y-reach,top*CHUNK),x1:Math.max(origin.x+reach,(right+1)*CHUNK),y1:Math.max(origin.y+reach,(bottom+1)*CHUNK)};
  const region={chunkAligned:true,objectBounds,prefetch:prefetch.slice(0,24).map(p=>p.id),key:small?'whole-map':[...chunks].sort().join(';'),contains,cell,object,origin,chunks,resident:chunks.size,residentLimit:chunks.size,bounds:small?{x0:0,y0:0,x1:map.width,y1:map.height}:{x0:Math.max(0,origin.x-reach-16),y0:Math.max(0,origin.y-reach-16),x1:Math.min(map.width,origin.x+reach+16),y1:Math.min(map.height,origin.y+reach+16)}};
- regionCache.set(map,{key:cacheKey,scope,region});return region;
+ cache.set(map,{key:cacheKey,scope,region});return region;
 }

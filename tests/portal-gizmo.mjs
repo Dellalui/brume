@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.min.js';
+import {rotationRing,ringAngle,rotationDelta,snapPortalAngle} from '../dist/portal-gizmo.mjs';
+const center=new T.Vector3(0,1.5,0),camera=new T.PerspectiveCamera(60,4/3,.05,100);
+camera.position.set(6,7,10);camera.lookAt(center);camera.updateMatrixWorld(true);
+const ring=rotationRing(camera,center,2,800,600);assert(ring&&!ring.dial);
+const p=ring.points[24],hit=ringAngle(ring,p.x,p.y,Math.PI/2);assert(hit&&hit.distance<.001);assert(Math.abs(rotationDelta(hit.angle,Math.PI/2))<.001);
+assert(Math.abs(rotationDelta(2*Math.PI-.03,.02)-.05)<1e-8);assert(Math.abs(snapPortalAngle(.3,true)-Math.PI/12)<1e-8);
+camera.position.set(0,1.5,7);camera.lookAt(center);camera.updateMatrixWorld(true);
+const flat=rotationRing(camera,center,2,800,600);assert(flat?.dial);const dialPoint=flat.points[48],dialHit=ringAngle(flat,dialPoint.x,dialPoint.y);assert(Math.abs(rotationDelta(dialHit.angle,Math.PI))<.001);
+console.log('PASS: projected world-axis ring, edge-on screen dial, angle wrapping and 15 degree snapping.');
