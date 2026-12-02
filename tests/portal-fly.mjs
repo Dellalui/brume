@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import * as T from '../dist/vendor/three.module.min.js';
-import {configureNewPortal,flyPortalCrossing,portalFrame,portalDestinationFrame,resolvePortalDestination} from '../dist/portals.mjs';
+import {configureNewPortal,flyPortalCrossing,portalWaitingPosition,portalFrame,portalDestinationFrame,resolvePortalDestination} from '../dist/portals.mjs';
 import {portalViewMatrix} from '../dist/portal-visuals.mjs';
 import {portalCameraPathClear,clipPortalCameraPath,cameraAxes} from '../dist/navigation.mjs';
 const m=W.newMap('m','Source',48,48),other=W.newMap('other','Destination',48,48),world={maps:[m,other],active:m.id};
@@ -17,7 +17,11 @@ const forward=cameraAxes(angle,0).forward.applyMatrix4(new T.Matrix4().makeRotat
 assert(forward.distanceTo(cameraAxes(exit.angle,0).forward)<1e-8);
 assert(portalCameraPathClear(m,exit.entry,exit.position));
 const tiny=flyPortalCrossing(world,m,{x:src.x,y:src.y,z:src.z+.02},{x:src.x,y:src.y,z:src.z-.02},angle,W);
-assert(tiny);assert(Math.abs(Math.hypot(tiny.position.x-dst.x,tiny.position.z-dst.z)-.02)<1e-7,'no forced 34 cm displacement');
+assert(tiny);
+const waiting=portalWaitingPosition({x:src.x,y:src.y,z:src.z+.02},tiny.hit);
+assert(waiting.z>src.z&&waiting.z<src.z+.02);
+assert(flyPortalCrossing(world,m,waiting,{...waiting,z:src.z-.02},angle,W),'cold handoff cannot lose crossing');
+assert(Math.abs(Math.hypot(tiny.position.x-dst.x,tiny.position.z-dst.z)-.02)<1e-7,'no forced 34 cm displacement');
 const exactPlane=flyPortalCrossing(world,m,{x:src.x,y:src.y,z:src.z+.02},{x:src.x,y:src.y,z:src.z},angle,W);
 assert(exactPlane);assert(Math.hypot(exactPlane.position.x-dst.x,exactPlane.position.z-dst.z)<.00002,'only numerical bias at the exact plane');
 assert.equal(actor.x,4);assert.equal(actor.y,4);assert.equal(world.active,'m');

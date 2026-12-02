@@ -26,7 +26,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const horizon=Math.max(map.width,map.height)<=64?0:Math.min(desiredHorizon,['minimal','low'].includes(quality)?64:128);
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.environment,map.lighting,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
-   const s=spare.portalSnapshot();return covers(s,map,exit)?s:null;
+   const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?s:null;
   }
   requested={map,key};
   const old=spare.portalSnapshot(),same=old?.map===map&&old.epoch===epoch&&preparationKey===key;
@@ -40,6 +40,10 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const s=spare.portalSnapshot();
   return covers(s,map,exit)&&s.epoch===epoch?s:null;
  }
+ function canPromote(map,position,epoch){
+  if(disposed)return false;
+  return [active.portalSnapshot(),spare?.portalSnapshot()].some(s=>covers(s,map,position)&&s.ready&&s.epoch===epoch);
+ }
  function promote(map,position,epoch){
   if(disposed)return false;
   const current=active.portalSnapshot();
@@ -49,5 +53,5 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   active.setPortalActive(false);const previous=active;active=spare;spare=previous;
   active.setPortalActive(true,true);touched=clock();preparationKey='';lastPrepared=-Infinity;requested=null;return true;
  }
- return {get active(){return active;},begin,request,promote,stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
+ return {get active(){return active;},begin,request,canPromote,promote,stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
 }

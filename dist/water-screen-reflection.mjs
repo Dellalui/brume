@@ -326,7 +326,7 @@ export function createScreenWaterPass(water){
  function releaseMirror(i){mirrorCache[i]=null;mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
  function releaseMirrors(){releaseMirror(0);releaseMirror(1);uniforms.mirrorPlanes.value.set(0,0);}
  function release(){releaseProjection();releaseMirrors();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
- function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,prepareMirror=null,afterMirror=null,mirrorCacheKey=null,mirrorRefreshMs=0,foregroundEffects=[],needSceneDepth=false}={}){
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,prepareMirror=null,afterMirror=null,mirrorCacheKey=null,mirrorRefreshMs=0,foregroundEffects=[],needSceneDepth=false,renderNativePortal=null,preparePortalFallback=null}={}){
   worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);mirrorReuses=0;status=SCREEN_WATER_STATUS.off;transmissionComposite=0;
   mode=normalizeWaterDecor(mode);const immersed=!!medium&&medium.density>0;
   let transmissionOnly=!immersed&&(mode==='off'||ocean.oceanReflection.value<=0);
@@ -337,7 +337,7 @@ export function createScreenWaterPass(water){
   // Use the same single opaque-background capture as the reflection path,
   // but omit every reflection pass. Unsupported GPUs get stable opaque
   // water rather than the broken stacked transparency.
-  const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;ocean.oceanSceneReady.value=0;configureNaturalWaterRendering(water,'opaque',immersed);gpu.render(world,main);worldRenders=1;return false;};
+  const fallback=(reason,allowNative=false)=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;ocean.oceanSceneReady.value=0;configureNaturalWaterRendering(water,'opaque',immersed);if(!allowNative||!renderNativePortal?.()){preparePortalFallback?.();gpu.render(world,main);}worldRenders=1;return false;};
   if(!gpu?.isWebGLRenderer)return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.renderer);
   if(!main?.isPerspectiveCamera&&!(transmissionOnly&&main?.isOrthographicCamera))return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.camera);
   if(transmissionOnly&&typeof gpu.copyFramebufferToTexture!=='function')return fallback(transmissionStatus);
@@ -373,13 +373,15 @@ export function createScreenWaterPass(water){
   planeMask=(levels[0]!==null?1:0)|(levels[1]!==null?2:0);
   if(visiblePlanes>2)genericWater=1;
   if(!immersed&&!waterVisible&&!planeMask&&!genericWater){
-   if(!needSceneDepth)return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.noWater);
+   if(!needSceneDepth)return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.noWater,true);
    // A visible gravitational lens needs the same color/depth pair even
    // over dry terrain. Reuse the existing single world render/composite.
    transmissionOnly=true;transmissionStatus=mode==='off'?SCREEN_WATER_STATUS.off:SCREEN_WATER_STATUS.noWater;
   }
   if(!immersed&&!transmissionOnly&&!planeMask&&!genericWater){transmissionOnly=true;transmissionStatus=SCREEN_WATER_STATUS.noWater;}
   if(transmissionOnly&&typeof gpu.copyFramebufferToTexture!=='function')return fallback(transmissionStatus);
+  // The screen-space water/depth path still uses the compatible projected view.
+  preparePortalFallback?.();
   const quality=transmissionOnly?'soft':mode;
   const profile=WATER_REFLECTION_PROFILES[quality],technique=normalizeWaterReflectionMethod(method),project=!transmissionOnly&&!immersed&&technique==='sspr',planar=!transmissionOnly&&!immersed&&technique==='planar';
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0;
