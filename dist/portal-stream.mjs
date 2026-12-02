@@ -1,13 +1,35 @@
 // One additional scene residency, shared GPU, no duplicate campaign.
 // The caller supplies real scene preparation; this module owns lifetime,
 // epoch checks, scheduling and atomic handoff, independently of WebGL.
+const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
+
+// Terrain epochs describe a map's content, not the player's chart. Keep
+// each map's epoch when switching between already resident scenes. The
+// active map continues to increment its own epoch on every real edit.
+export function createPortalEpochs(){
+ const epochs=new WeakMap();
+ function remember(map,epoch){epochs.set(map,{epoch,revision:revision(map)});}
+ function forMap(map,active,activeEpoch){
+  remember(active,activeEpoch);
+  if(map===active)return activeEpoch;
+  const old=epochs.get(map),rev=revision(map);
+  if(old?.revision===rev)return old.epoch;
+  const epoch=Math.max(activeEpoch+1,(old?.epoch??-1)+1);
+  epochs.set(map,{epoch,revision:rev});return epoch;
+ }
+ return {remember,forMap};
+}
+// Match presentation inputs without including the transient camera,
+// portal resolution, or foreground/preview region radius.
+const viewKey=(m,o)=>JSON.stringify([m.renderSettings,m.environment,m.lighting,m.blockLighting,m.showUpper,m.hideRoofs,o.mode,o.building,o.showGrid,o.localVideo?.horizon,o.localVideo?.lod,o.localVideo?.forestLOD,o.localVideo?.forestClusters,o.localVideo?.terrainMesh,o.localVideo?.blockMesh,o.localVideo?.waterDecor,o.localVideo?.shadowDistance]);
+
 export function createPortalScenePool(primary,{make,prepare,clock=()=>performance.now(),idleMs=15000,onError=()=>{}}){
  let active=primary,spare=null,requested=null,touched=-Infinity,lastPrepared=-Infinity,preparationKey='',disposed=false,retryMap=null,retryAt=-Infinity;
- const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
+ let retained=null,foreground=null,retainedHits=0,prepareCalls=0,prepareMs=0;
  const covers=(s,map,p)=>s?.map===map&&(s.region?.terrainView||s.region)?.cell(p.x,p.z)&&s.revision===revision(map);
- function discard(){spare?.dispose?.();spare=null;requested=null;preparationKey='';lastPrepared=-Infinity;}
+ function discard(){spare?.dispose?.();spare=null;retained=null;requested=null;preparationKey='';lastPrepared=-Infinity;}
  function begin(opts){
-  requested=null;
+  requested=null;prepareMs=0;foreground={map:opts.map,epoch:opts.terrainEpoch,key:viewKey(opts.map,opts)};
   const s=spare?.portalSnapshot(),current=active.portalSnapshot();
   // On a manual/cold switch, free the old secondary before allocating
   // the new foreground geometry. A warm promotion already owns opts.map.
@@ -19,7 +41,15 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const now=clock();touched=now;
   if(retryMap===map&&now<retryAt)return null;
   if(!spare){try{spare=make();}catch{spare=null;}if(!spare||spare.error){discard();retryMap=map;retryAt=now+2000;return null;}}
-  const epoch=opts.terrainEpoch+(map===opts.map?0:1);
+  const epoch=opts.portalTerrainEpoch?.(map)??(opts.terrainEpoch+(map===opts.map?0:1));
+  const parked=spare.portalSnapshot();
+  // Returning through a nearby portal must not shrink or rebuild the
+  // world just left. Reuse its exact already-uploaded foreground region
+  // and horizon as long as both content and presentation still match.
+  if(retained?.core===spare&&retained.map===map&&retained.epoch===epoch&&retained.key===viewKey(map,opts)&&parked?.ready&&covers(parked,map,exit)&&parked.epoch===epoch){
+   requested={map,key:'retained'};retainedHits++;return {...parked,retained:true};
+  }
+  retained=null;
   // A bounded near window centered on the destination, never the entire
   // second map or a far-away transformed eye outside its playable bounds.
   const far=Math.max(16,Math.min(map.renderSettings?.far??80,32));
@@ -36,8 +66,10 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // the current transformed eye every frame, even between prep slices.
   const due=!same||now-lastPrepared>=(old?.ready?250:55);
   if(due){
-   try{prepare(spare,{map,eye,region,horizon,epoch,opts});preparationKey=key;lastPrepared=now;}
+   const before=clock();prepareCalls++;
+   try{prepare(spare,{map,eye,region,horizon,epoch,opts});preparationKey=key;lastPrepared=clock();}
    catch(error){discard();retryMap=map;retryAt=now+2000;onError(error,map);return null;}
+   finally{prepareMs+=clock()-before;}
   }
   const s=spare.portalSnapshot();
   return covers(s,map,exit)&&s.epoch===epoch?s:null;
@@ -53,7 +85,8 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const next=spare?.portalSnapshot();
   if(!covers(next,map,position)||!next.ready||next.epoch!==epoch)return false;
   active.setPortalActive(false);const previous=active;active=spare;spare=previous;
+  retained=current?.ready&&foreground?.map===current.map&&foreground.epoch===current.epoch?{core:previous,map:current.map,epoch:current.epoch,key:foreground.key}:null;
   active.setPortalActive(true,true);touched=clock();preparationKey='';lastPrepared=-Infinity;requested=null;return true;
  }
- return {get active(){return active;},begin,request,canPromote,promote,stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
+ return {get active(){return active;},begin,request,canPromote,promote,stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0,portalRetainedHits:retainedHits,portalPrepareCalls:prepareCalls,portalPrepareMs:prepareMs}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
 }

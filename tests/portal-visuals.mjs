@@ -79,6 +79,14 @@ pairCamera.position.set(11.2,1.5,16);pairCamera.lookAt(11.2,1.5,8.12);pairCamera
 const autoOpts={...pairOpts,localVideo:{portalQuality:'high',portalAdaptive:true,portalTargetFps:50}};
 for(let i=0;i<80;i++){pairTime+=50;pairRender.prepare(pairGpu,pairScene,pairCamera,autoOpts,pairCache,null,W,{previousCpu:45});}
 assert.equal(pairRender.stats().portalQuality,'minimal');assert.equal(pairRender.stats().portalViewsReady,1);assert.equal(pairRender.stats().portalFrameRenders,1);assert(pairRender.stats().portalViewPixels<=128*128);
+// One expensive first aperture must stop additional automatic captures.
+let budgetTime=0,budgetDraws=0;
+const budgetGpu={...pairGpu,render(){budgetDraws++;budgetTime+=8;}};
+const budgetRender=createPortalRenderer({clock:()=>budgetTime});
+budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);
+assert.equal(budgetDraws,1);assert.equal(budgetRender.stats().portalBudgetStops,1);
+assert.equal(budgetRender.stats().portalViewsReady,1);
+budgetRender.dispose();
 pairRender.dispose();for(const {root}of pairCache.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: current-frame cropped views, distinct targets, near-plane passage, continuous projection, impact priority, manual minimal.');
 
@@ -89,12 +97,17 @@ const pa=configureNewPortal(W.newObject('portal',8,8,'pa')),pb=configureNewPorta
 const sa=new T.Scene(),sb=new T.Scene(),ra=createPortalModel(pa),rb=createPortalModel(pb);
 for(const [m,o,root,s]of [[ma,pa,ra,sa],[mb,pb,rb,sb]]){const p=W.center(o);root.position.set(p.x,W.elevation(o,m),p.y);root.userData.object=o;root.userData.alpha=1;s.add(root);}
 const ca=new T.PerspectiveCamera(60,4/3,.05,100);const cp=W.center(pa);ca.position.set(cp.x,1.5,cp.y+6);ca.lookAt(cp.x,1.5,cp.y);ca.updateMatrixWorld(true);
-let remoteTarget=null,remoteDraws=0,prepares=0;
-const remoteGpu={isWebGLRenderer:true,autoClear:false,shadowMap:{enabled:true,autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return remoteTarget;},setRenderTarget(v){remoteTarget=v;},render(s,cam){assert.equal(s,sb);assert(ra.visible&&!rb.visible);assert(!this.shadowMap.enabled);assert(cam!==ca);remoteDraws++;}};
+let remoteTarget=null,remoteDraws=0,prepares=0,expectShadows=false;
+const remoteGpu={isWebGLRenderer:true,autoClear:false,shadowMap:{enabled:true,autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return remoteTarget;},setRenderTarget(v){remoteTarget=v;},render(s,cam){assert.equal(s,sb);assert(ra.visible&&!rb.visible);assert.equal(this.shadowMap.enabled,expectShadows);assert(cam!==ca);remoteDraws++;}};
 const remoteCache=new Map([[pa.id,{root:ra}]]),remoteRenderer=createPortalRenderer({clock:()=>0}),remoteOpts={map:ma,portalWorldMaps:[ma,mb],mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
 const prepareDestination=({map,eye,exit})=>{assert.equal(map,mb);assert(eye.isPerspectiveCamera);assert.equal(exit.x,W.center(pb).x);prepares++;return {map:mb,scene:sb,cache:new Map([[pb.id,{root:rb}]]),region:{cell:()=>true},exclude:[]};};
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination});assert.equal(remoteDraws,1);assert.equal(prepares,1);assert(ra.userData.portalSurface.material.uniforms.hasView.value===1);assert(rb.visible&&remoteGpu.shadowMap.enabled&&remoteGpu.shadowMap.autoUpdate&&remoteGpu.shadowMap.needsUpdate);
 remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},remoteCache,null,W,{prepareDestination});assert.equal(remoteDraws,1);assert.equal(prepares,2,'preload remains enabled for seamless movement in manual minimal');
 remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,mode:'selected'},remoteCache,null,W,{prepareDestination});assert.equal(prepares,2,'no guest access to remote geometry');
+// A previously drawn foreground keeps its own baked shadow variant;
+ // shadow updates still remain disabled in a portal render.
+expectShadows=true;
+remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:args=>({...prepareDestination(args),retained:true,shadowsEnabled:true})});
+assert.equal(remoteDraws,2);assert(remoteGpu.shadowMap.enabled&&remoteGpu.shadowMap.autoUpdate&&remoteGpu.shadowMap.needsUpdate);
 remoteRenderer.dispose();for(const root of [ra,rb])root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: cross-world capture, target scene state restoration, prewarm independent of view quality and guest privacy.');

@@ -98,7 +98,7 @@ function sceneRenderer(canvas,{sharedGpu=null,managedGpu=false,detached=false,cr
  const effectsLayer=new T.Group();effectsLayer.name='Calque des effets';scene.add(effectsLayer);const fxFactory=createEffects(createCanvas,{shared:true}),fxCache=new Map(),vfxQualityController=createVfxQualityController();let frameVfxQuality='balanced',vfxAdaptive=false,lastVfxFrameMs=0;const thrownVisuals=createThrowVisuals(fxFactory),cameraShake=createCameraShake();let feedbackMap=null,feedbackLevel=null,lastShakeMagnitude=0,lastBlastFlash=0;scene.add(thrownVisuals.group);fxFactory.mount(scene);let animations=false,activeMapId=null,maskKey='',maskWasTransition=false;const cache=new Map(),portalRenderer=createPortalRenderer(),textures=createSpriteTextureCache(),tokenTextures=new Map(),floorGeo=new T.PlaneGeometry(1,1),floorMaterial=new T.MeshStandardMaterial({roughness:1}),floorMatrix=new T.Matrix4(),dummy=new T.Object3D();floorGeo.rotateX(-Math.PI/2);const terrainGeo=floorGeo.clone(),terrainChunks=new Map(),terrainGroup=new T.Group();terrainGroup.name='Terrain par secteurs';scene.add(terrainGroup);
  const spriteResidency=createSpriteResidency(textures,im=>textureFor(im),gpu);
  const proxyGeometry=shadowVolumeGeometry(),contactTexture=contactShadowTexture();
- const ghostExtras=new Map(),assetLibrary=createAssetLibrary(()=>last.onAssetReady?.());let renderRegion=null,cameraKey='',cameraMap=null,portalWarmUntil=0,portalWarmRegion=null,portalWarmHorizon=0,portalSceneMap=null,portalSceneEpoch=-1,portalSceneRevision='';const regionCache=new WeakMap(),portalGizmo=createPortalRotationGizmo();
+ const ghostExtras=new Map(),assetLibrary=createAssetLibrary(()=>last.onAssetReady?.());let renderRegion=null,cameraKey='',cameraMap=null,portalWarmUntil=0,portalWarmRegion=null,portalWarmHorizon=0,portalSceneMap=null,portalSceneEpoch=-1,portalSceneRevision='',portalSceneShadows=false;const regionCache=new WeakMap(),portalGizmo=createPortalRotationGizmo();
  const carriedPoint=new T.PointLight('#ffda9e',0,5,2),carriedSpot=new T.SpotLight('#ffda9e',0,5,Math.PI/6,.35,2);scene.add(carriedPoint,carriedSpot,carriedSpot.target);carriedPoint.castShadow=false;carriedSpot.castShadow=false;
  const frameObjects=createFrameObjectIndex({character:W.character,hasBlockForm,isLiquid});
  const groupById=new Map(),objectById=frameObjects.byId,fogSet=new Set();let localLights=[],lightWindow=null,lightSelection=null,lightFocus=null;const spatialLights=createSpatialLights(gpu.capabilities?.maxTextureSize||2048),emitterShadows=createEmitterShadowMaterials();
@@ -992,7 +992,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // never the main canvas, audio, HUD, optical effects, or nested portals.
  if(preview){
   const time=performance.now()/1000;fogUniforms.cloudTime.value=time;environment.update(map,camera,time,hasGeneratedTerrain(map)?horizonDistance:0);
-  portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);
+  portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);portalSceneShadows=false;
   if(!usesBlockTrees(map)||map.terrainGenerator?.version!==5||naturalVegetation.readyFor(map)&&(!horizonDistance||!renderRegion||horizon.readyFor(map)))initialReadyMap=map;
   return;
  }
@@ -1045,7 +1045,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // Publish readiness only after a real render of the matching near and
  // far forests. It stays latched during ordinary background streaming.
  if(!usesBlockTrees(map)||map.terrainGenerator?.version!==5||naturalVegetation.readyFor(map)&&(!horizonDistance||!renderRegion||horizon.readyFor(map)))initialReadyMap=map;
- portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);
+ portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);portalSceneShadows=shadowsEnabled;
  }
  function pick(x,y,types,frontmost=false,maxDistance=Infinity,query=null){return withPickRange(maxDistance,()=>pickAt(x,y,types,frontmost,maxDistance,query))}
  function pickAt(x,y,types,frontmost,maxDistance,query){if(!camera)return null;
@@ -1057,7 +1057,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  return{render,pick,world,aimAt,screen,projectPoint,interactionRay,
   portalRotationHit:(x,y)=>portalGizmo.hit(x,y),portalRotationAngle:(x,y,preferred)=>portalGizmo.angle(x,y,preferred),
   portalRegion:(map,position,far)=>createRenderRegion({position},map,{cache:regionCache,farOverride:far}),
-  portalSnapshot:()=>({map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,ready:!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap)),region:renderRegion,scene,cache,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,environment.weather]}),
+  portalSnapshot:()=>({map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,shadowsEnabled:portalSceneShadows,ready:!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap)),region:renderRegion,scene,cache,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,environment.weather]}),
   setPortalActive(on,warm=false){portalGizmo.clear();if(on){canvas.parentElement?.append(overlayCanvas);cameraKey='';voxelSortActive=null;shadowDirty=true;lightKey='';portalWarmUntil=warm?performance.now()+900:0;portalWarmRegion=warm?renderRegion:null;portalWarmHorizon=warm?(last.portalHorizon??horizonRadius(last.map,last,camera)):0;}else{overlayCanvas.remove?.();portalWarmUntil=0;portalWarmRegion=null;cameraShake.clear();}},
  hudBufferBytes:()=>sampleHudBuffers(profileMemory.profileResidentBufferBytes,profileHeapAt),worldReady:map=>initialReadyMap===map,forestStreamingReady:map=>initialReadyMap===map&&!naturalVegetation.pending()&&!horizon.pending()&&naturalVegetation.readyFor(map)&&(!renderRegion||!horizonRadius(map,last,camera)||horizon.readyFor(map))&&!horizonScheduler.stats().horizonWorkerBusy&&!horizonScheduler.stats().horizonWorkerReady,canPromoteNaturalSite:(map,x,y)=>last.map!==map||!renderRegion||renderRegion.cell(x,y),resetFeedback:()=>cameraShake.reset(),beginImpactEdit:(map,epoch)=>({journal:beginImpactJournal(map,epoch),occlusion:chunkOcclusion.beginRemoval(map,epoch)}),beginPlacementEdit:chunkOcclusion.beginRemoval,finishPlacementEdit:(map,epoch,token,added)=>{
   // Do not merge a placement into an unfinished impact publication.
