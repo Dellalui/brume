@@ -178,8 +178,9 @@ const frameMeter=createFrameMeter();let latestProfileStats=null;
  function updateFrameMeter(){const el=$('#performanceHud');if(!el||document.hidden)return;const s=frameMeter.read(performance.now());const fps=s.idle?'Repos':s.fps===null?'— FPS':Math.round(s.fps)+' FPS';setText(el.querySelector('strong'),fps);if(!el.hidden){const memory=formatMemoryHud(performance.memory?.usedJSHeapSize,scene.hudBufferBytes());setText(el.querySelector('#performanceRam'),memory.heap);setText(el.querySelector('#performanceBuffers'),memory.buffers);}setData(el,'rate',s.idle?'idle':s.fps===null?'idle':s.fps>=50?'good':s.fps>=25?'medium':'slow');const k=n=>n>=1000?(n/1000).toFixed(n>=10000?0:1)+'k':String(n);setText(el.querySelector('small'),s.cpu===null?'En attente de rendu':s.cpu.toFixed(1)+' ms CPU · '+(s.worst==null?'—':Math.round(s.worst))+' ms max · 1 % bas '+(s.low1==null?'—':s.low1.toFixed(1))+' FPS · '+k(s.triangles)+' tri.'+(s.peakPhaseMs>=4? ' · '+s.peakPhase+' '+s.peakPhaseMs.toFixed(1)+' ms':''));const stats=latestProfileStats||scene.stats?.()||{};const reflectStatus=screenWaterStatusLabel(stats.waterSSRStatus,renderVideo().waterReflectionMethod);const small=el.querySelector('small');if(s.cpu!==null&&renderVideo().waterDecor!=='off')setText(small,small.textContent+' · '+reflectStatus);setAttr(el,'title','RAM JS : tas JavaScript utilisé, disponible selon le navigateur. Buffers : allocations des tableaux de géométrie de la scène, sans double comptage des buffers partagés. Ces valeurs ne représentent ni la RAM totale du processus ni la VRAM réelle et ne doivent pas être additionnées. Reflets : '+reflectStatus+' ; '+(stats.waterSSPRSamples||0)+' pixels source SSPR ; '+(stats.waterMirrorPasses||0)+' vues miroir ; '+(stats.waterSSRWorldRenders||0)+' rendu principal. Images réellement rendues par seconde ; CPU moyen, hors temps GPU ; '+s.calls+' appels de dessin. Tampon : '+(stats.bufferWidth||0)+' × '+(stats.bufferHeight||0)+' ; redimensionnements : '+(stats.bufferResizes||0)+' ; ombres locales : '+(stats.pointShadows||0)+' ; passes d’ombres : '+(stats.shadowUpdates||0)+' ; prétransferts GPU estimés : '+(stats.surfacePreflightSectors||0)+' lots / '+Math.round((stats.surfacePreflightEstimatedBytes||0)/1024)+' Kio ; échecs prétransfert : '+(stats.surfacePreflightFailures||0)+' ; workers chunks : '+(stats.chunkWorkers||0)+' actifs / '+(stats.chunkWorkerLimit||0)+' autorisés, concurrence max : '+(stats.chunkWorkerPeak||0)+' ; chunks calculés : '+(stats.chunkWorkerCompleted||0)+' ; installés : '+(stats.chunkWorkerApplied||0)+' ; erreurs : '+(stats.chunkWorkerFailures||0)+' ; secteurs construits : '+(stats.terrainBuilds||0)+' ; secteurs en cache : '+(stats.terrainChunks||0)+' ; sol : '+(stats.groundCells||0)+' cases / '+(stats.groundPlanes||0)+' rectangles ; transferts textures : '+(stats.spriteUploads||0)+' ; relief : '+(stats.reliefBuilds||0)+' ; occlusion : '+(stats.occlusionBuilds||0)+' ; liquides : '+(stats.liquidBuilds||0)+' ; pic CPU : '+(s.cpuPeak?.toFixed(1)||'—')+' ms ; étape la plus lente : '+(s.peakPhase||'—')+' '+(s.peakPhaseMs?.toFixed(1)||'—')+' ms ; p95 : '+(s.p95?.toFixed(1)||'—')+' ms ; p99 : '+(s.p99?.toFixed(1)||'—')+' ms. Repos : rendu à la demande. 1 % bas : inverse du temps moyen des images les plus lentes.')}
  setInterval(()=>{updateFrameMeter();performancePanel.draw()},400);
  const blockForestNextPromotion=new WeakMap(),forestMotion=new WeakMap();
- const worldLoading=createWorldLoading({requestFrame:callback=>requestAnimationFrame(callback),schedule,setLoading(loading,m){
+ const worldLoading=createWorldLoading({requestFrame:callback=>requestAnimationFrame(callback),schedule,setLoading(loading,m,portal=false){
   const el=$('#worldLoading');if(!el)return;
+  el.classList.toggle('portal-loading',loading&&portal);
   if(loading){if(document.pointerLockElement===canvas)document.exitPointerLock?.();clearNavigationInput();}
   document.body.dataset.worldLoading=String(loading);el.hidden=!loading;$('#app').inert=loading;
   setText($('#worldLoadingName'),m.name||'');setText($('#worldLoadingAnnouncement'),loading?'Préparation du monde : '+(m.name||''):'Monde prêt : '+(m.name||''));
@@ -486,14 +487,14 @@ function switchMap(id,arrival=null,{allowCold=false}={}){
  if(!seamless)clearNavigationInput();
  world.active=id;if(arrival)applyFlyPortalCamera(map().camera,arrival);
  terrainEpoch=destinationEpoch;
- if(seamless){
-  worldLoading.adopt(target);
-  // A chart change edits no terrain. Adopt the resident map's epoch and
-  // preserve the sparse save/undo snapshots of both worlds.
+ if(seamless)worldLoading.adopt(target);
+ else worldLoading.begin(target,!!arrival);
+ if(arrival){
+  // Moving the camera between charts leaves both terrain revisions intact.
   dirty=true;lights=null;visibilityKey='';lightCache.clear();cancelPath();route=[];routeFor=null;clearTimeout(previewTimer);
- }else worldLoading.begin(map());
+ }
  zoneStart=zoneEnd=null;drawBrush=null;$('#zoneInfo').textContent='Aucune zone sélectionnée.';selection=map().objects.find(W.character)?.id||null;lastActor=selection;viewMode='mj';$('#viewMode').value='mj';document.body.classList.remove('preview');
- if(!seamless){invalidate();save();}else queueSave();
+ if(arrival)queueSave();else{invalidate();save();}
  refresh();if(!seamless)paint();else schedule();
  return true;
 }
@@ -525,7 +526,7 @@ function visitPortal(portal){
 function transit(o,portal){
  const before=map(),angle=before.camera.angle;clearNavigationInput();
  const result=W.transferActor(world,before,o,portal);if(result.error){toast(result.error);return false;}
- if(result.target!==before){throwQueue.clear();clearBlockActivations();worldLoading.begin(map());invalidate();}
+ if(result.target!==before){throwQueue.clear();clearBlockActivations();worldLoading.begin(map(),true);invalidate();}
  else{dirty=true;lights=null;visibilityKey='';lightCache.clear();}
  heldArrows.clear();cancelPath();selection=o.id;lastActor=o.id;route=[];moving=null;
  if(viewMode!=='mj'){const c=map().camera;c.mode=playerCameraMode(map(),viewMode);c.followId=o.id;c.angle=angle;c.scout={x:0,y:0,z:0};}
