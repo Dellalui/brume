@@ -598,7 +598,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // Prepare incoming ground descriptors while the old coherent horizon is
  // still displayed. The regular update validates descriptors again on commit.
  let incomingGround=null,streamPrepared=0,streamFrameMs=0,streamThrottled=0,streamImpactRetained=0,streamImpactDeferred=0;
- const chunkWorkers=createChunkWorkerPool(chunkWorkerFactory,{count:chunkWorkerCount,onReady:()=>last.onAssetReady?.()});
+ const chunkWorkers=createChunkWorkerPool(chunkWorkerFactory,{count:chunkWorkerCount,onReady:()=>last.onAssetReady?.(),remote:globalThis.brumesWorldStorage?.chunkServer||null});
  // Keep incoming real trees detached until the associated terrain is ready.
  // Only one complete tree model is prepared per rendered frame. Its mesh
  // buffers are preflighted without changing the existing visible forest.

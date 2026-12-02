@@ -4,9 +4,9 @@ export function chunkWorkerCount(cores=globalThis.navigator?.hardwareConcurrency
  const n=Number.isFinite(cores)?Math.floor(cores):4;
  return Math.max(0,Math.min(4,n-2));
 }
-export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=()=>{}}={}){
+export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=()=>{},remote=null}={}){
  const limit=Math.max(0,Math.min(4,Math.floor(Number(count)||0))),slots=[];
- let unavailable=limit===0,current=null,serial=0,submitted=0,completed=0,applied=0,discarded=0,failures=0,peak=0;
+ let unavailable=limit===0,current=null,serial=0,submitted=0,completed=0,applied=0,discarded=0,failures=0,peak=0,serverHits=0,serverMisses=0,serverFallbacks=0;
  function cancel(){if(current)discarded+=current.ready.length;current=null}
  function fail(){
   if(unavailable)return;
@@ -26,7 +26,7 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
     if(unavailable||!slot.task)return;
     const task=slot.task;slot.task=null;
     if(data?.serial!==task.serial||data.error||!validNaturalChunk(data.result,task.id)){fail();return}
-    completed++;
+    completed++;if(data.source==='server-hit')serverHits++;else if(data.source==='server-miss')serverMisses++;else if(data.source==='local-fallback')serverFallbacks++;
     if(current===task.batch)current.ready.push(data.result);else discarded++;
     onReady();
    };
@@ -47,10 +47,10 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
    if(slot.task||batch.next>=job.ids.length||outstanding>=slots.length*2)continue;
    const id=job.ids[batch.next++],task={batch,id,serial:++serial};
    slot.task=task;
-   try{slot.worker.postMessage({serial:task.serial,payload:chunkWorkerPayload(job.map,id,job.edits)});submitted++;outstanding++}catch{fail();return 'unavailable'}
+   try{slot.worker.postMessage({serial:task.serial,payload:chunkWorkerPayload(job.map,id,job.edits),...(remote?{remote}:{})});submitted++;outstanding++}catch{fail();return 'unavailable'}
   }
   peak=Math.max(peak,slots.filter(s=>s.task).length);
   return 'pending';
  }
- return {advance,cancel,stats:()=>({chunkWorkers:slots.length,chunkWorkerLimit:limit,chunkWorkerBusy:slots.filter(s=>s.task).length,chunkWorkerReady:current?.ready.length||0,chunkWorkerSubmitted:submitted,chunkWorkerCompleted:completed,chunkWorkerApplied:applied,chunkWorkerDiscarded:discarded,chunkWorkerFailures:failures,chunkWorkerPeak:peak}),dispose(){cancel();unavailable=true;for(const s of slots){s.task=null;s.worker.terminate()}slots.length=0}};
+ return {advance,cancel,stats:()=>({chunkWorkers:slots.length,chunkWorkerLimit:limit,chunkWorkerBusy:slots.filter(s=>s.task).length,chunkWorkerReady:current?.ready.length||0,chunkWorkerSubmitted:submitted,chunkWorkerCompleted:completed,chunkWorkerApplied:applied,chunkWorkerDiscarded:discarded,chunkWorkerFailures:failures,chunkWorkerPeak:peak,chunkServerHits:serverHits,chunkServerMisses:serverMisses,chunkServerFallbacks:serverFallbacks}),dispose(){cancel();unavailable=true;for(const s of slots){s.task=null;s.worker.terminate()}slots.length=0}};
 }

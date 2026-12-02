@@ -131,3 +131,13 @@ First implementation of the [2 December audit](audits/2026-12-02.md). No change 
 - Add quad parity, texture accounting, projected bounds, live sight tests and enable the packed voxel browser test in PR CI. The browser test compares clustered/unclustered pixels and actual submitted triangles. Actual performance on player hardware is unmeasured.
 
 Still open: detailed worker/publication scheduling, pass-level GPU profiling, water target pooling and shadow invalidation; these require separate measurements and regressions.
+
+## V13 : horizon exact et cache de préparation serveur
+
+Les captures locales du 02/12 (32 et 128 chunks, profil packed-voxel-loading-v12) montrent à 128 chunks 21,04 ms CPU, 4,94 ms GPU, p99 96,7 ms, pic 303,2 ms. Sur les 1043 images de ce segment, 1038 sans changement des compteurs de construction horizon/forêt présentent encore en moyenne 5,30 ms de végétation et 6,48 ms de proxies. Ce ne sont pas des gains mesurés après cette passe.
+
+- Internement exact des longues signatures terrain/région avant composition des clés de végétation/proxies. Comparaison exacte des valeurs de fog/groupes une fois par mise à jour, y compris modifications en place. Identifiants monotones, cache borné, aucune égalité approximative.
+- Nouveau endpoint authentifié de préparation des chunks V5, réservé au stockage serveur existant. Un worker Node exécute le même buildNaturalChunk que le navigateur. Les entrées incluent les modifications locales et le halo exact, même si elles ne sont pas encore sauvegardées. Réponse binaire Float64 pour les échantillons, descripteurs de géométrie conservés.
+- Cache dérivé terrain-cache.sqlite distinct des données de campagne, borné à 128 Mio de payloads et 2048 entrées (FIFO); clés isolées par projet et version exacte du code serveur. L'API ne permet pas de lire par clé arbitraire ou de modifier une campagne. Les anciennes versions restent évictables. Taille physique du fichier SQLite non garantie par ce budget logique.
+- Les workers navigateur utilisent le calcul serveur pour les chunks préparés en streaming lorsque le mode serveur est actif. Timeout, erreur, ancien serveur et file pleine déclenchent un repli local, sans incidence sur l'autorité logique ni la sauvegarde. Pages et mode autonome gardent le calcul local.
+- Compteurs chunkServerHits, chunkServerMisses, chunkServerFallbacks dans les captures. Comparer à horizon, caméra et charge identiques. Les premiers calculs horizon complets, la publication GPU, les liquides dynamiques et les explosions ne sont pas encore déportés. Aucun changement de preset ou de qualité. Gain matériel à mesurer, notamment réseau et charge totale si serveur et client partagent le même PC.

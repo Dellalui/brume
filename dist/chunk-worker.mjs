@@ -1,12 +1,18 @@
 import {buildNaturalChunk} from './chunk-worker-data.mjs';
-let generatorKey='',generator=null;
+import {fetchNaturalChunk} from './chunk-cache-protocol.mjs';
+let generatorKey='',generator=null,remoteRetryAt=0;
 if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof document==='undefined'){
- self.onmessage=({data})=>{
+ self.onmessage=async({data})=>{
   try{
-   const {serial,payload}=data,key=JSON.stringify(payload.map.terrainGenerator);
+   const {serial,payload,remote}=data;
+   if(remote&&Date.now()>=remoteRetryAt){
+    try{const {result,source}=await fetchNaturalChunk(remote,payload);self.postMessage({serial,result,source},result.samples?[result.samples.buffer]:[]);return;}
+    catch{remoteRetryAt=Date.now()+15000;}
+   }
+   const key=JSON.stringify(payload.map.terrainGenerator);
    if(key!==generatorKey){generatorKey=key;generator=payload.map.terrainGenerator}else payload.map.terrainGenerator=generator;
    const result=buildNaturalChunk(payload);
-   self.postMessage({serial,result},result.samples?[result.samples.buffer]:[]);
+   self.postMessage({serial,result,source:remote?'local-fallback':'local'},result.samples?[result.samples.buffer]:[]);
   }catch(error){self.postMessage({serial:data.serial,error:String(error)})}
  };
 }

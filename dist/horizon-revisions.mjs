@@ -85,3 +85,26 @@ export function residentForestAppend(previous,map,region,stableStamp){
  }
  return true;
 }
+
+// Long, exact serialized signatures are already computed on invalidation.
+// Intern them before composing nested stamps in the hot render loop. The
+// strings themselves are the keys, not a probabilistic digest; eviction
+// allocates a fresh ID rather than risking a false equality.
+export function createExactSignatureTokens(limit=12){
+ const entries=new Map();let serial=0;
+ function token(key){
+  if(entries.has(key)){const id=entries.get(key);entries.delete(key);entries.set(key,id);return id;}
+  const id=++serial;entries.set(key,id);while(entries.size>limit)entries.delete(entries.keys().next().value);return id;
+ }
+ token.clear=()=>entries.clear();token.size=()=>entries.size;return token;
+}
+// Fog and group visibility can change in place. Compare their exact values
+// once per update instead of repeatedly escaping the same arrays into JSON.
+export function createHorizonVisibilityToken(){
+ let owner=null,fog=[],groups=[],serial=0;
+ return map=>{
+  const f=map.fog||[],g=map.groups||[];
+  if(owner===map&&f.length===fog.length&&g.length===groups.length&&f.every((x,i)=>x===fog[i])&&g.every((x,i)=>x.id===groups[i][0]&&x.visible===groups[i][1]))return serial;
+  owner=map;fog=f.slice();groups=g.map(x=>[x.id,x.visible]);return ++serial;
+ };
+}
