@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {vfxProfile} from './vfx-quality.mjs';
 import {createNuclearCloud} from './nuclear-cloud.mjs';
+import {createBlackHoleBodies} from './black-hole.mjs';
 
 // Each family has a distinct silhouette and time curve. Geometry and GPU
 // programs are shared; a spell owns only its instance matrices/uniforms.
@@ -144,7 +145,7 @@ const fragment=`
  }`;
 
 export function createSpellBodies(){
- const assets=new Map(),dummy=new T.Object3D();
+ const assets=new Map(),dummy=new T.Object3D(),blackHoles=createBlackHoleBodies();
  function geo(type,quality){
   const key=type+':'+quality;if(assets.has(key))return assets.get(key);
   const n=vfxProfile(quality).segments;
@@ -166,7 +167,7 @@ export function createSpellBodies(){
   assets.set(key,g);return g;
  }
  function create(kind,quality,shape='sphere',color='#ffb05b',continuous=false){
-  kind=Object.hasOwn(modes,kind)?kind:'blast';const mode=modes[kind],profile=vfxProfile(quality),group=new T.Group();
+  kind=Object.hasOwn(modes,kind)?kind:'blast';if(kind==='blackhole')return blackHoles.create(quality,color,continuous);const mode=modes[kind],profile=vfxProfile(quality),group=new T.Group();
   group.name='Corps 3D procédural';group.userData.spellSignature=kind;
   const isGas=['blast','fire','dust','toxic'].includes(kind),isRay=kind==='holy';
   const count=kind==='toxic'?[6,10,14,18,24][profile.layers-1]:isGas?[2,3,5,7,9][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1];
@@ -236,5 +237,5 @@ export function createSpellBodies(){
   }
   return {group,update,dispose(){main.dispose();main.material.dispose();ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
  }
- return {create,dispose(){for(const g of assets.values())g.dispose();assets.clear();}};
+ return {create,dispose(){blackHoles.dispose();for(const g of assets.values())g.dispose();assets.clear();}};
 }

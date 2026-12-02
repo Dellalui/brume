@@ -6,6 +6,7 @@ import {nuclearWaveSpec} from './impact-feedback.mjs';
 import {debrisMotion} from './impact-terrain-style.mjs';
 import {IMPACT_MS,flightTrail} from './throw-effects.mjs';
 import {createOpticalEffects} from './optical-effects.mjs';
+import {BLACK_HOLE,blackHoleFrame,blackHoleDiscQuaternion} from './black-hole.mjs';
 import {createSpellBodies} from './spell-bodies.mjs';
 import {vfxDimensions,vfxVisualRadius,impactVisualRadius} from './vfx-dimensions.mjs';
 
@@ -76,7 +77,12 @@ function seeds(n,seed){let s=seed>>>0;const random=()=>{s=(Math.imul(s,1664525)+
 // Analytic motion, fixed-size instance buffers and one-shot Quarks accents.
 // The impact effects never change world state or add dynamic shadow maps.
 export function createThrowVisuals(factory){
- const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const optical=createOpticalEffects(),nuclearFronts=createNuclearFrontFactory(optical),impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,softProxy=null,fallbackBolts=null,flightCount=0;const fallbackChannels=new Map(),fallbackA=new T.Vector3(),fallbackB=new T.Vector3();const fallbackBoltMat=new T.MeshBasicMaterial({color:'#d6edff',transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending});
+ const group=new T.Group(),entries=new Map(),plane=new T.PlaneGeometry(1,1),orbGeo=new T.SphereGeometry(1,12,8),beamGeo=new T.CylinderGeometry(1,1,1,8,1,true),shardGeo=new T.OctahedronGeometry(1,0),debrisGeo=new T.BoxGeometry(1,1,1),tex={};let bodies=null;const optical=createOpticalEffects(),nuclearFronts=createNuclearFrontFactory(optical),impactPool=[];const MAX_POOLED_IMPACTS=6;let impactBuilds=0,impactReuses=0,impactPoolEvictions=0;const proxyGeo=new T.IcosahedronGeometry(1,0),proxyMat=new T.MeshBasicMaterial({transparent:true,opacity:.35,depthWrite:false});let proxy=null,softProxy=null,fallbackBolts=null,flightCount=0,gravityProxy=null;
+ const gravityCoreGeo=new T.SphereGeometry(BLACK_HOLE.core,16,12),gravityDiskGeo=new T.RingGeometry(.39,1,32);
+ gravityDiskGeo.rotateX(-Math.PI/2);
+ const gravityCoreMat=new T.MeshBasicMaterial({color:'#000000',toneMapped:false,depthTest:true,depthWrite:true,side:T.DoubleSide});
+ const gravityDiskMat=new T.MeshBasicMaterial({color:'#ffbb73',transparent:true,opacity:.67,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+ const gravityDiskTransform=new T.Matrix4().makeRotationFromQuaternion(blackHoleDiscQuaternion()).scale(new T.Vector3(BLACK_HOLE.disc,BLACK_HOLE.disc,BLACK_HOLE.disc)),gravityDiskMatrix=new T.Matrix4();const fallbackChannels=new Map(),fallbackA=new T.Vector3(),fallbackB=new T.Vector3();const fallbackBoltMat=new T.MeshBasicMaterial({color:'#d6edff',transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending});
  function texture(kind){return tex[kind]??=makeTexture(kind)}
  // The nuclear overflow path remains unchanged. Ordinary effects have a
  // bounded soft, family-aware proxy rather than a colored geometric ball.
@@ -93,12 +99,7 @@ export function createThrowVisuals(factory){
   fragmentShader:`
    uniform sampler2D cloud;uniform sampler2D halo;varying vec2 vUv;varying vec2 vData;varying vec3 vTint;
    void main(){vec2 p=vUv*2.-1.;float r=length(p);float alpha;vec3 c=vTint;
-    if(vData.x>2.5){
-     float hole=1.-smoothstep(.26,.29,r);
-     float disk=exp(-pow((length(vec2(p.x,p.y*3.2))-.56)/.15,2.));
-     float arc=exp(-pow((r-.32)/.045,2.));
-     c=mix(vTint,vec3(.006,.004,.009),hole);alpha=max(hole,max(disk*(1.-hole),arc*.65));
-    }else if(vData.x>1.5){float a=atan(p.y,p.x);float q=.78+.023*sin(a*13.)+.025*sin(a*7.+1.);alpha=exp(-pow((r-q)/.075,2.))*.65;}
+    if(vData.x>1.5){float a=atan(p.y,p.x);float q=.78+.023*sin(a*13.)+.025*sin(a*7.+1.);alpha=exp(-pow((r-q)/.075,2.))*.65;}
     else if(vData.x>.5){vec4 sampleCloud=texture2D(cloud,vUv);alpha=sampleCloud.a;c*=.5+.5*sampleCloud.r;}
     else {alpha=texture2D(halo,vUv).a;c=mix(c,vec3(1.),pow(max(0.,1.-r),4.)*.65);}
     gl_FragColor=vec4(c,alpha*vData.y);
@@ -173,6 +174,7 @@ export function createThrowVisuals(factory){
   e.flash.name='Impact flash';if(e.smoke)e.smoke.name='Residual smoke';if(e.shards)e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';
   e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:Math.max(4,impactVisualRadius(p.config)*2.4),quality,mode:'impact',seed:[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11)}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
   e.lens=quality!=='minimal'&&['blackhole','distortion'].includes(p.config.id)?optical.create(p.config.id,p.config.color):null;
+  if(p.config.id==='blackhole')e.lens?.setBody(e.body);
   e.pressure=quality!=='minimal'&&p.config.id==='shockwave'?optical.createPressureFront():null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
   for(const o of [e.flash,e.smoke,e.fire,e.shards])if(o)o.visible=false;
@@ -212,8 +214,8 @@ export function createThrowVisuals(factory){
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
   for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=p.phase==='flight'?Math.max(6,(p.config.trailLength??5)+3):Math.max(vfxVisualRadius(p.config)*(p.config.id==='nuclear'?4.5:4)+2,p.config.id==='nuclear'?nuclearWaveSpec(p.config).radius+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
-  flightCount=visible.filter(p=>p.phase==='flight').length;const priority=p=>p.phase==='impact'&&p.config.id==='nuclear'?3:p.phase==='impact'&&p.config.id==='storm'&&p.age<.65?2:p.phase==='charge'?1:0;visible.sort((a,b)=>priority(b)-priority(a)||((b.phase==='impact'&&b.config.id!=='nuclear'&&b.age<.12?1:0)-(a.phase==='impact'&&a.config.id!=='nuclear'&&a.age<.12?1:0))||distances.get(a)-distances.get(b));
-  const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit),legacyFallback=fallback.filter(p=>p.phase!=='impact'||p.config.id==='nuclear'),ordinaryFallback=fallback.filter(p=>p.phase==='impact'&&p.config.id!=='nuclear');
+  flightCount=visible.filter(p=>p.phase==='flight').length;const priority=p=>p.phase==='impact'&&p.config.id==='nuclear'?3:p.phase==='impact'&&p.config.id==='storm'&&p.age<.65?2:p.phase==='charge'||p.phase==='impact'&&p.config.id==='blackhole'?1:0;visible.sort((a,b)=>priority(b)-priority(a)||((b.phase==='impact'&&b.config.id!=='nuclear'&&b.age<.12?1:0)-(a.phase==='impact'&&a.config.id!=='nuclear'&&a.age<.12?1:0))||distances.get(a)-distances.get(b));
+  const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit),legacyFallback=fallback.filter(p=>p.phase!=='impact'||p.config.id==='nuclear'),ordinaryFallback=fallback.filter(p=>p.phase==='impact'&&!['nuclear','blackhole'].includes(p.config.id)),gravityFallback=fallback.filter(p=>p.phase==='impact'&&p.config.id==='blackhole');
   if(legacyFallback.length){if(!proxy||proxy.instanceMatrix.count<legacyFallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(legacyFallback.length)));proxy.name='Projectiles et impacts nucléaires simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=legacyFallback.length;
    for(let i=0;i<legacyFallback.length;i++){const p=legacyFallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=impactVisualRadius(p.config),fade=Math.max(.01,Math.sin(progress*Math.PI));const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config),s=p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65;dummy.position.set(p.position.x,p.position.z+d.lift+(p.phase==='flight'?0:r*.35*d.heightScale),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
   }else if(proxy){group.remove(proxy);proxy.count=0;if(proxy.instanceMatrix.count>256){proxy.dispose();proxy=null}}
@@ -237,6 +239,27 @@ export function createThrowVisuals(factory){
    }
    uploadLiveAttribute(softProxy.instanceMatrix,softProxy.count);uploadLiveAttribute(softProxy.instanceColor,softProxy.count);uploadLiveAttribute(data,softProxy.count);
   }else if(softProxy){group.remove(softProxy);softProxy.count=0;if(softProxy.instanceMatrix.count>256){softProxy.geometry.dispose();softProxy.dispose();softProxy=null;}}
+  // Over-budget black holes still have a real opaque sphere and a tilted
+  // world-space disc. Two shared draw calls, no camera-facing black sprite.
+  if(gravityFallback.length){
+   const capacity=2**Math.ceil(Math.log2(gravityFallback.length));
+   if(!gravityProxy||gravityProxy.core.instanceMatrix.count<gravityFallback.length){
+    if(gravityProxy){group.remove(gravityProxy.core,gravityProxy.disc);gravityProxy.core.dispose();gravityProxy.disc.dispose();}
+    gravityProxy={core:batch(capacity,gravityCoreGeo,gravityCoreMat),disc:batch(capacity,gravityDiskGeo,gravityDiskMat)};
+    gravityProxy.core.name='Horizons 3D simplifiés';gravityProxy.disc.name='Disques 3D simplifiés';gravityProxy.disc.renderOrder=10;
+   }
+   if(gravityProxy.core.parent!==group)group.add(gravityProxy.core,gravityProxy.disc);
+   let count=0;
+   for(const p of gravityFallback){
+    const d=vfxDimensions(p.config),r=impactVisualRadius(p.config),f=blackHoleFrame(p.age*3/Math.max(.001,p.config.duration||3));
+    if(!f.visible)continue;
+    const s=r*f.size;
+    dummy.position.set(p.position.x,p.position.z+d.lift+r*BLACK_HOLE.height*d.heightScale,p.position.y);dummy.quaternion.identity();dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();
+    gravityProxy.core.setMatrixAt(count,dummy.matrix);gravityDiskMatrix.multiplyMatrices(dummy.matrix,gravityDiskTransform);gravityProxy.disc.setMatrixAt(count,gravityDiskMatrix);count++;
+   }
+   gravityProxy.core.count=gravityProxy.disc.count=count;uploadLiveAttribute(gravityProxy.core.instanceMatrix,count);uploadLiveAttribute(gravityProxy.disc.instanceMatrix,count);
+   gravityProxy.core.visible=gravityProxy.disc.visible=count>0;
+  }else if(gravityProxy){group.remove(gravityProxy.core,gravityProxy.disc);gravityProxy.core.count=gravityProxy.disc.count=0;if(gravityProxy.core.instanceMatrix.count>256){gravityProxy.core.dispose();gravityProxy.disc.dispose();gravityProxy=null;}}
   // Over-budget lightning retains a cheap jagged primary arc instead of
   // degenerating into a generic orb. One shared buffer, bounded per frame.
   const strikes=fallback.filter(p=>p.phase==='impact'&&p.config.id==='storm'&&impactLightningPulse(p.age)>0).slice(0,128);
@@ -302,5 +325,5 @@ export function createThrowVisuals(factory){
   for(const [id,e]of entries)if(!active.has(id))remove(id,e);
   return list.length>0;
  }
- return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:(proxy?.count||0)+(softProxy?.count||0),instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();if(softProxy){group.remove(softProxy);softProxy.geometry.dispose();softProxy.dispose()}softProxyMaterial.dispose();if(fallbackBolts){group.remove(fallbackBolts);fallbackBolts.dispose();}fallbackBoltMat.dispose();fallbackChannels.clear();nuclearFronts.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();debrisGeo.dispose();bodies?.dispose()}};
+ return{group,update,render:optical.render,optical,poolStats:()=>({impactMeshBuilds:impactBuilds,impactMeshReuses:impactReuses,impactMeshPoolEvictions:impactPoolEvictions,impactMeshPoolSize:impactPool.length}),stats:()=>({active:entries.size,flights:flightCount,simplified:(proxy?.count||0)+(softProxy?.count||0)+(gravityProxy?.core.count||0),instances:[...entries.values()].reduce((n,e)=>n+e.smokeSeeds.length+e.fireSeeds.length+e.shardSeeds.length+(e.trail?.instanceMatrix.count??0),0)}),dispose(){if(warmRequest!==null){globalThis.cancelIdleCallback?.(warmRequest);warmRequest=null;}for(const [id,e]of entries)remove(id,e,false);for(const e of impactPool)disposeEntry(e);impactPool.length=0;if(proxy){group.remove(proxy);proxy.dispose()}proxyGeo.dispose();proxyMat.dispose();if(softProxy){group.remove(softProxy);softProxy.geometry.dispose();softProxy.dispose()}softProxyMaterial.dispose();if(gravityProxy){group.remove(gravityProxy.core,gravityProxy.disc);gravityProxy.core.dispose();gravityProxy.disc.dispose();}gravityCoreGeo.dispose();gravityDiskGeo.dispose();gravityCoreMat.dispose();gravityDiskMat.dispose();if(fallbackBolts){group.remove(fallbackBolts);fallbackBolts.dispose();}fallbackBoltMat.dispose();fallbackChannels.clear();nuclearFronts.dispose();optical.dispose();for(const t of Object.values(tex))t.dispose();plane.dispose();orbGeo.dispose();beamGeo.dispose();shardGeo.dispose();debrisGeo.dispose();bodies?.dispose()}};
 }

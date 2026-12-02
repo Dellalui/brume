@@ -8,7 +8,7 @@ const gpu={autoClear:true,shadowMap:{autoUpdate:true},info:{autoReset:true,reset
 optical.render(gpu,world,camera);assert.equal(calls.length,1);assert.equal(target,null);
 const lens=optical.create('blackhole','#ffba88');lens.update({x:2,y:2,z:1},3,1,8,1,camera);calls.length=0;optical.render(gpu,world,camera);
 assert.equal(calls.length,2);assert.equal(calls.filter(c=>c.scene===world).length,1,'the world is rendered only once');assert(target.isFramebufferTexture);assert.equal(calls[1].auto,false);assert.equal(gpu.autoClear,true);assert.equal(gpu.info.autoReset,true);assert.equal(gpu.shadowMap.autoUpdate,true);
-assert.equal(lens.mesh.material.uniforms.blackHole.value,1);assert.equal(lens.mesh.material.uniforms.sceneColor.value,target);
+assert.equal(lens.mesh.geometry.type,'SphereGeometry');assert(lens.mesh.material.fragmentShader.includes('gl_FragDepth=planeDepth'));assert(!lens.mesh.material.fragmentShader.includes('col.r=texture2D'));assert.equal(lens.mesh.material.uniforms.sceneColor.value,target);
 camera.lookAt(2,6,30);calls.length=0;optical.render(gpu,world,camera);assert.equal(calls.length,1,'offscreen lens does not copy or render a second pass');assert.equal(disposed,0,'live lens keeps its buffer during a turn');
 lens.dispose();calls.length=0;optical.render(gpu,world,camera);assert.equal(calls.length,1);assert.equal(disposed,1,'unused framebuffer released');
 camera.lookAt(2,6,2);const wave=optical.createPressureFront();wave.update({x:2,y:2,z:3},5,.4,.9);assert.deepEqual(wave.mesh.position.toArray(),[2,3,2]);assert.equal(wave.mesh.material.depthWrite,false);assert.equal(wave.mesh.material.depthTest,true);assert(wave.mesh.material.fragmentShader.includes('texture2D(sceneColor'));

@@ -33,11 +33,13 @@ for(const k of kinds)for(const age of [0,.03,.2,.6,1.4,2.99]){
  const p=impactProxy(k,age,3,4,impactLightningPulse(age));assert([p.opacity,p.width,p.height,p.lift].every(Number.isFinite));assert(p.opacity>=0&&p.opacity<=1&&p.width>0&&p.height>0);
 }
 assert.equal(impactProxy('shockwave',.2,3,4).flat,true);
-assert.equal(impactProxy('blackhole',.2,3,4).mode,3);
+// Black holes no longer enter the sprite overflow path.
 const bodies=createSpellBodies();
 for(const k of kinds){
  const body=bodies.create(k,'balanced','sphere','#a5dfff');
- body.update(.25,4);const core=body.group.getObjectByName('Noyau turbulent 3D');
+ body.update(.25,4);
+ if(k==='blackhole'){assert(body.core.visible&&body.disc.visible);assert.equal(body.core.geometry.type,'SphereGeometry');body.dispose();continue;}
+ const core=body.group.getObjectByName('Noyau turbulent 3D');
  assert.equal(core.visible,!['storm','distortion','shockwave','blackhole'].includes(k));
  assert.equal(core.material.uniforms.gasVolume.value,['blast','fire','dust','toxic'].includes(k)?1:0);
  assert(core.instanceMatrix.array.every(Number.isFinite));body.dispose();
@@ -50,6 +52,10 @@ const many=Array.from({length:48},(_,i)=>event('m'+i,kinds[i%kinds.length]));
 fx.update(many,.08,camera,'minimal');assert.equal(fx.stats().active,8);assert.equal(fx.stats().simplified,40);
 const proxy=fx.group.getObjectByName('Impacts simplifiés');assert(proxy?.isInstancedMesh);assert(proxy.geometry.attributes.effectData.array.every(Number.isFinite));
 fx.update([],4,camera,'minimal');assert.equal(fx.stats().simplified,0);assert.equal(proxy.parent,null);
+const holes=Array.from({length:18},(_,i)=>event('hole'+i,'blackhole',.2));
+fx.update(holes,.2,camera,'minimal');assert.equal(fx.stats().active,8);assert.equal(fx.stats().simplified,10);
+assert.equal(fx.group.getObjectByName('Horizons 3D simplifiés').count,10);assert.equal(fx.group.getObjectByName('Disques 3D simplifiés').count,10);assert(!fx.group.getObjectByName('Impacts simplifiés'));
+fx.update([],4,camera,'minimal');assert.equal(fx.stats().simplified,0);
 const refracting=['distortion','shockwave','blackhole','distortion'].map((k,i)=>event('r'+i,k,.2));
 fx.update(refracting,.2,camera,'high');assert(fx.optical.scene.children.filter(m=>m.visible).length<=2,'one existing framebuffer pass, two ordinary lenses maximum');
 fx.update([],4,camera,'high');assert.equal(fx.optical.scene.children.filter(m=>m.visible).length,0);

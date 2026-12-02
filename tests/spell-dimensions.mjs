@@ -29,7 +29,15 @@ const pack=createSpellBodies(),matrices=new Set();
 for(const kind of EFFECT_TYPES.map(t=>t.id)){
  for(const quality of ['minimal','low','balanced','high','ultra']){
   const spell=pack.create(kind,quality,'sphere','#ffbb77');
-  spell.update(.38,2);const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
+  spell.update(.38,2);
+  if(kind==='blackhole'){
+   const core=spell.core,disc=spell.disc,storage=core.geometry;
+   assert(core.visible&&disc.visible);assert.equal(core.geometry.type,'SphereGeometry');assert.equal(disc.geometry.type,'CylinderGeometry');assert(core.material.depthWrite);
+   assert(disc.quaternion.toArray().some((v,i)=>i<3&&Math.abs(v)>.001));
+   if(quality==='balanced')matrices.add('blackhole3D:'+disc.quaternion.toArray().join(','));
+   spell.update(.6,2);assert.equal(core.geometry,storage);spell.update(3,2);assert(!core.visible&&!disc.visible);spell.dispose();continue;
+  }
+  const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
   const solidBody=!['storm','distortion','shockwave','blackhole'].includes(kind);assert.equal(core.visible,solidBody);assert.equal(core.material.uniforms.fade.value>0,solidBody);assert.equal(ring.visible,!['toxic','dust','storm','fire'].includes(kind));
   if(kind==='nuclear'){
    assert(!core.isInstancedMesh,'continuous nuclear volume replaces the spherical instances');

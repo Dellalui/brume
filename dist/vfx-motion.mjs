@@ -61,7 +61,7 @@ export function flashFrame(kind,age,pulse=1){
 export function impactProxy(kind,age,duration,radius,pulse=1){
  const t=sat(age/Math.max(.1,duration)),e=1-Math.exp(-t*9),fade=Math.pow(1-t,1.3);
  if(kind==='storm')return {mode:0,opacity:.72*pulse,width:radius*.65,height:radius*.4,lift:radius*.08,flat:false};
- if(kind==='blackhole')return {mode:3,opacity:fade,width:radius*.86,height:radius*.86,lift:radius*.64,flat:false};
+ // Black holes use the dedicated 3D overflow batch, never this sprite proxy.
  if(kind==='shockwave'||kind==='distortion')return {mode:2,opacity:.34*fade,width:radius*(.15+2.4*e),height:radius*(.15+2.4*e),lift:.05,flat:true};
  if(kind==='toxic'||kind==='dust'||kind==='fire'||kind==='blast'||kind==='ice')return {mode:1,opacity:fade*(kind==='toxic'?.46:.68),width:radius*(.30+1.32*e),height:radius*(kind==='fire'?.48+1.1*e:.24+.58*e),lift:radius*(kind==='fire'?.3+.5*e:.13+.2*e),flat:false};
  const inward=kind==='void',size=radius*(inward?1.05-.83*e:.20+1.05*e);
