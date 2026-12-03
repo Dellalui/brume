@@ -1,10 +1,11 @@
 // Shared local/online player projection. Never render the unrestricted
 // destination scene in a controlled-character camera.
 import * as W from './world.mjs';
+import {DEFAULT_PLAYER_VIEW_DISTANCE,normalizePlayerViewDistance} from './render-detail.mjs';
 import {portalViewAllowed,portalActive,normalizePortalConfig,resolvePortalDestination,portalFrame,portalDestinationFrame} from './portals.mjs';
 import {publicGeometry,publicActor,actorVisible,allowedPoint,playSettings} from './play-protocol.mjs';
 
-export const PORTAL_PLAYER_DISTANCE=32,PORTAL_PLAYER_FAR=64,PORTAL_PLAYER_LIMIT=2;
+export const PORTAL_PLAYER_DISTANCE=DEFAULT_PLAYER_VIEW_DISTANCE,PORTAL_PLAYER_FAR=64,PORTAL_PLAYER_LIMIT=2;
 const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.width,m.height].join(':');
 const fogged=(m,p)=>m.fog?.includes(W.cellKey(p.x,p.y));
 function regionFor(frame){
@@ -13,10 +14,10 @@ function regionFor(frame){
 }
 function permittedNear(source,actor,o,walls){
  if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
- const p=W.center(o),a=W.center(actor);
- if(Math.hypot(p.x-a.x,p.y-a.y)>PORTAL_PLAYER_DISTANCE||fogged(source,p))return false;
+ const p=W.center(o),a=W.center(actor),range=normalizePlayerViewDistance(actor.vision?.renderDistance);
+ if(Math.hypot(p.x-a.x,p.y-a.y)>range||fogged(source,p))return false;
  const frame=portalFrame(source,o,W);
- return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},PORTAL_PLAYER_DISTANCE,walls);
+ return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},range,walls);
 }
 function remoteActors(target,frame,level,actor,settings){
  // An observer at the destination plane, not the source character's

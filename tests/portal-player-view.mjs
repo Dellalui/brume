@@ -14,6 +14,7 @@ b.groups.push({id:'hidden',name:'Secret',visible:false});const grouped=W.newObje
 W.setBlock(b,18,20,0,'stone');W.setBlock(b,200,200,0,'stone');W.setBlock(b,19,20,0,'stone');b.blockGroups={'19,20,0':'hidden'};
 const cache=createPortalPlayerViews(),collect=(actor,time=0)=>cache.collect(world,a,actor,{now:time});
 assert.equal(normalizePortalConfig({viewAccess:'wrong',viewActors:['a','a',null]}).viewAccess,'mj');
+assert.equal(normalizePortalConfig({}).viewAccess,'all');assert.equal(normalizePortalConfig({viewAccess:'mj'}).viewAccess,'mj');
 assert.deepEqual(normalizePortalConfig({viewActors:['a','a',null]}).viewActors,['a']);
 assert(portalViewAllowed(a,p,alice));assert(portalViewAllowed(a,p,bob));p.portalConfig.viewAccess='mj';assert(!portalViewAllowed(a,p,alice));assert.equal(collect(alice).size,0);assert.deepEqual(portalHostTargets(a,[a,b]),[]);
 p.portalConfig.viewAccess='selected';p.portalConfig.viewActors=[alice.id];
@@ -37,7 +38,7 @@ p.portalConfig.viewAccess='all';assert.equal(collect(bob,312).size,1);
 p.portalConfig.liveView=false;assert.equal(collect(bob,313).size,0);p.portalConfig.liveView=true;
 a.fog.push(W.cellKey(W.center(p).x,W.center(p).y));assert.equal(collect(alice,314).size,0);a.fog=[];
 b.fog.push(W.cellKey(p.spawnX,p.spawnY));assert.equal(collect(alice,315).size,0);b.fog.pop();
-alice.x=60;alice.y=60;assert.equal(collect(alice,316).size,0);alice.x=8;alice.y=12;
+alice.x=60;alice.y=60;assert.equal(collect(alice,316).size,1,'an authorized visible portal is not proximity-locked');alice.vision.renderDistance=64;assert.equal(collect(alice,316).size,0,'configured player render distance still applies');alice.x=8;alice.y=12;
 p.target=a.id;p.spawnX=40;p.spawnY=40;const same=collect(alice,317).get(p.id);assert(same&&same.map!==a,'even same-map view is a filtered separate chart');
 assert.equal(PORTAL_PLAYER_LIMIT,2);
 console.log('PASS: player portal policy, local/MJ-controlled observer, same/cross-map bounded projections, private data/fog/group exclusion, actor refresh, immediate revocation.');

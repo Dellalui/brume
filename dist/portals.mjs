@@ -18,7 +18,7 @@ export function normalizePortalConfig(raw={}){
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
   liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
-  viewAccess:['all','selected'].includes(raw.viewAccess)?raw.viewAccess:'mj',
+  viewAccess:raw.viewAccess===undefined?'all':['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
   viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256)};
 }
 export function normalizePortalVideo(v={}){
@@ -152,10 +152,10 @@ export function portalWaitingPosition(from,hit){
 }
 // Waiting is scoped to the current source, portal and target. A cold
 // destination eventually uses the normal world-loading path.
-export function portalHandoffWait(previous,source,exit,now){
+export function portalHandoffWait(previous,source,exit,now,{warming=false}={}){
  const id=exit.portal.id,target=exit.target;
  const startedAt=previous?.source===source&&previous.id===id&&previous.target===target?previous.startedAt:now;
- return {source,id,target,startedAt,expired:now-startedAt>=2000};
+ return {source,id,target,startedAt,expired:now-startedAt>=(warming?8000:2000)};
 }
 // The crossing itself is a rigid transform so the first frame matches the
 // portal image. Free-flight controls use the destination's world vertical;

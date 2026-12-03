@@ -25,6 +25,7 @@ assert(Math.abs(waiting.z-src.z-.01)<1e-8,'waiting keeps the eye away from singu
 const pending=portalHandoffWait(null,m,tiny,100);
 assert(!portalHandoffWait(pending,m,tiny,2099).expired);
 assert(portalHandoffWait(pending,m,tiny,2100).expired,'cold destination eventually uses the loading cover');
+assert(!portalHandoffWait(pending,m,tiny,2100,{warming:true}).expired,'GPU preparation gets time instead of a cold switch');assert(portalHandoffWait(pending,m,tiny,8100,{warming:true}).expired);
 assert(!portalHandoffWait(pending,m,{...tiny,target:other},2200).expired,'different target resets wait');
 assert(!portalHandoffWait(null,m,tiny,2200).expired,'released input resets wait');
 assert(Math.abs(Math.hypot(tiny.position.x-dst.x,tiny.position.z-dst.z)-.02)<1e-7,'no forced 34 cm displacement');
