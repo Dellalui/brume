@@ -265,7 +265,8 @@ export const BIOME_TREE_TRIANGLE_BUDGET=Object.freeze({near:600000,far:650000});
 const LEVELS=['high','low','far','distant','silhouette','horizon'];
 const triangles=g=>!g?0:g.index?g.index.count/3:g.attributes.position.count/3;
 function createLegacyBiomeVegetation(parent,setupMaterial=null){
- let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1,staged=null,planSlices=0,planCommits=0,planFallbacks=0,planDiscards=0,planFrameMs=0;
+ let meshes=[],key=null,previousMap=null,count=0,triangleCount=0,claimRevision=-1,staged=null,planSlices=0,planCommits=0,planFallbacks=0,planDiscards=0,planFrameMs=0,planResumes=0,planResolveMs=0,planPublishMs=0;
+ const candidateChunks=createNearVegetationCandidateCache();
  const models=new Map(),woodMaterials=new Map(),leafMaterials=new Map(),treeBatches=new Map();
  const IDLE_MODEL_BYTES=8*1024*1024,IDLE_MODEL_COUNT=64;let modelEvictions=0,modelBytes=0,idleModelBytes=0;
  function trimModels(){
@@ -355,7 +356,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
  function* planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings){
   const {quality,clusterMode,adaptive}=settings,blocks=quality==='blocks',extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=blocks||extreme||quality==='low'||full;
   const revision=map.forestRevision||0;let count=0,triangleCount=0;
-  const source=candidates??(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon));
+  const source=candidates??(horizon?(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,true)):(yield* candidateChunks.steps(map,rects,origin,radius)));
   const filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon);
   yield;const sites=sortSites(filtered,origin);
   const budget=blocks||full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
@@ -428,11 +429,16 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   return {bins,simpleBins,count,triangleCount,full,revision};
  }
  function cancelPreparation(){if(staged){planDiscards++;staged=null;}}
+ // A paused generator may read map state after yielding. Resume only
+ // the exact revision and scope; an edited or replaced map starts fresh.
+ const planContext=(map,origin,radius,maxSites,casts,candidates,horizon)=>({map,forestRevision:map.forestRevision||0,blockRevision:map.blockRevision||0,structuralRevision:structuralBuildRevision(map),objects:map.objects,ground:map.ground,floor:map.floor,blocks:map.blocks,claims:map.naturalForest,generator:map.terrainGenerator,candidates,scope:JSON.stringify([origin.x,origin.y,radius,maxSites,casts,horizon])});
+ const samePlan=(job,signature,context)=>!!job&&job.key===signature&&Object.keys(context).every(k=>job.context[k]===context[k]);
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   const settings=planSettings(quality,clusters,horizon,signature,map);
   if(previousMap===map&&key===settings.signature)return true;
-  if(staged?.map!==map||staged?.key!==settings.signature){
-   cancelPreparation();staged={map,key:settings.signature,iterator:planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings),result:null};
+  const context=planContext(map,origin,radius,maxSites,casts,candidates,horizon);
+  if(!samePlan(staged,settings.signature,context)){
+   cancelPreparation();staged={map,key:settings.signature,context,iterator:planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings),result:null};
   }
   if(staged.result)return true;
   const start=clock();let slices=0;
@@ -444,15 +450,25 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   return !!staged.result;
  }
  function rebuild(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off'){
+  planResolveMs=planPublishMs=0;
   const settings=planSettings(quality,clusters,horizon,signature,map);signature=settings.signature;
   if(signature===key&&previousMap===map)return syncClaims(map);
+  const resolveStart=performance.now(),context=planContext(map,origin,radius,maxSites,casts,candidates,horizon);
   let plan;
-  if(staged?.map===map&&staged.key===signature&&staged.result){plan=staged.result;staged=null;planCommits++;}
-  else{
+  if(samePlan(staged,signature,context)){
+   if(staged.result)plan=staged.result;
+   else{
+    // Do not discard work already paid for on earlier streaming frames.
+    // Finish the remaining slices before the same atomic publication.
+    planResumes++;let next;do{next=staged.iterator.next();planSlices++;}while(!next.done);plan=next.value;
+   }
+   staged=null;planCommits++;
+  }else{
    cancelPreparation();planFallbacks++;
    const iterator=planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings);
    let next;do{next=iterator.next()}while(!next.done);plan=next.value;
   }
+  planResolveMs=performance.now()-resolveStart;const publishStart=performance.now();
   if(previousMap!==map)clear(true);
   else{
    const retained=new Set([...treeBatches.values()].flatMap(b=>[b.wood,b.foliage]).filter(Boolean));
@@ -544,7 +560,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   }
   // Claims can be added while an incoming region is prepared. Never
   // publish a procedural duplicate of a tree promoted in the meantime.
-  syncClaims(map);trimModels();
+  syncClaims(map);trimModels();planPublishMs=performance.now()-publishStart;
   return true;
  }
  // Hide only the promoted instance, not the entire forest batch. The next
@@ -596,7 +612,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   if(adaptive)adaptiveTriangles=frameStats.residentTriangles;
  }
  function endFrame(){activeCamera=null;}
- return {rebuild,prepare,cancelPreparation,clear,beginFrame,endFrame,stats:()=>count,details:()=>({count,triangles:adaptiveTriangles??triangleCount,models:models.size,modelBytes,idleModelBytes,modelEvictions,instanceBytes:meshes.reduce((n,m)=>n+(m.instanceMatrix?.array.byteLength||0)+(m.instanceColor?.array.byteLength||0),0),batches:meshes.length,batchReuses,batchBuilds,instanceWrites,clusterBatches:treeBatches.size,adaptiveSwitches,planSlices,planCommits,planFallbacks,planDiscards,planPending:!!staged&&!staged.result,planFrameMs,...frameStats}),dispose(){
+ return {rebuild,prepare,cancelPreparation,clear,beginFrame,endFrame,stats:()=>count,details:()=>({count,triangles:adaptiveTriangles??triangleCount,models:models.size,modelBytes,idleModelBytes,modelEvictions,instanceBytes:meshes.reduce((n,m)=>n+(m.instanceMatrix?.array.byteLength||0)+(m.instanceColor?.array.byteLength||0),0),batches:meshes.length,batchReuses,batchBuilds,instanceWrites,clusterBatches:treeBatches.size,adaptiveSwitches,planSlices,planCommits,planFallbacks,planDiscards,planPending:!!staged&&!staged.result,planFrameMs,planResumes,planResolveMs,planPublishMs,candidateChunkBuilds:candidateChunks.stats().packedInputCandidateChunkBuilds,candidateChunkHits:candidateChunks.stats().packedInputCandidateChunkHits,...frameStats}),dispose(){
   clear(true);for(const m of models.values())for(const level of m.levels.values()){level.wood?.dispose();level.leaves.dispose()}
   models.clear();for(const ms of woodMaterials.values())for(const m of ms)m.dispose();woodMaterials.clear();
   for(const entry of leafMaterials.values())for(const m of Object.values(entry))m.dispose();leafMaterials.clear();

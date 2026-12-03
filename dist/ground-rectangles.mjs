@@ -22,6 +22,51 @@ export function patchGroundEditIndex(map,index,columns){
  }
  return index;
 }
+// The portal's two scene cores share only immutable edit indexes. The
+// epoch identifies actual content (including floor paint and undo), while
+// object identity prevents reuse across player-filtered copies or worlds
+// restored from snapshots. Retain at most two revisions/maps in the pool.
+export function createGroundEditIndexCache(){
+ const recent=new Map();let hits=0,builds=0,patches=0,copiedChunks=0;
+ const context=(a,map)=>a?.map===map&&a.ground===map.ground&&a.floor===map.floor&&a.chunks===map.chunks&&a.width===map.width&&a.height===map.height;
+ const matches=(a,map,epoch)=>Number.isFinite(epoch)&&context(a,map)&&a.epoch===epoch&&a.blockRevision===(map.blockRevision||0);
+ const canPatch=(a,map,epoch,edit)=>{
+  const c=edit?.changes;
+  return !!(Number.isFinite(epoch)&&context(a,map)&&edit?.map===map&&(edit.impactOnly||edit.manualRemoval||edit.placementOnly)&&edit.from===a.epoch&&edit.to===epoch&&edit.previousBlockRevision===a.blockRevision&&edit.blockRevision===(map.blockRevision||0)&&Array.isArray(c?.groundColumns)&&c.groundColumns.length===c.ground&&c.groundColumns.every(k=>{
+   if(typeof k!=='string')return false;
+   const [x,y]=k.split(',').map(Number);return Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<map.width&&y<map.height&&k===x+','+y;
+  }));
+ };
+ function remember(snapshot){
+  if(Number.isFinite(snapshot.epoch)){
+   recent.delete(snapshot.map);recent.set(snapshot.map,snapshot);
+   while(recent.size>2)recent.delete(recent.keys().next().value);
+  }
+  return snapshot;
+ }
+ function read(map,epoch,previous=null,edit=null){
+  const cached=recent.get(map),exact=matches(previous,map,epoch)?previous:matches(cached,map,epoch)?cached:null;
+  if(exact){hits++;return {snapshot:remember(exact),reused:true};}
+  const prior=canPatch(previous,map,epoch,edit)?previous:canPatch(cached,map,epoch,edit)?cached:null;
+  let index;
+  if(prior){
+   const columns=edit.changes.groundColumns;
+   // Copy only the affected chunk sets; never mutate an index still
+   // referenced by the other core or an in-flight preparation.
+   index=columns.length?new Map(prior.index):prior.index;
+   const copied=new Set();
+   for(const k of columns){
+    const [x,y]=k.split(',').map(Number),id=Math.floor(x/16)+','+Math.floor(y/16);
+    if(!copied.has(id)){if(index.has(id))index.set(id,new Set(index.get(id)));copied.add(id);}
+   }
+   if(columns.length)patchGroundEditIndex(map,index,columns);
+   patches++;copiedChunks+=copied.size;
+  }else{index=indexGroundEdits(map);builds++;}
+  const snapshot=remember({map,epoch,blockRevision:map.blockRevision||0,width:map.width,height:map.height,ground:map.ground,floor:map.floor,chunks:map.chunks,index});
+  return {snapshot,reused:!!prior};
+ }
+ return {read,canPatch,matches,stats:()=>({groundIndexSharedHits:hits,groundIndexFullBuilds:builds,groundIndexJournalPatches:patches,groundIndexCopiedChunks:copiedChunks,groundIndexRetainedMaps:recent.size}),clear:()=>recent.clear()};
+}
 export function greedyGroundCells(values,w,d,x,y,same){
  function partition(transpose){
   const used=new Uint8Array(w*d),rects=[],width=transpose?d:w,depth=transpose?w:d;
