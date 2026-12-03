@@ -1,6 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,portalDestinationFrame} from './portals.mjs';
-import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight} from './portal-shapes.mjs';
+import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight,portalShapeOutline} from './portal-shapes.mjs';
 
 export const portalVertex=`
  uniform mat4 captureViewProjection;
@@ -59,19 +59,48 @@ export function createPortalModel(o){
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
- // The quad is intentionally larger than the silhouette for antialiasing.
- // Filter raycast results with the same shape equation as traversal.
- surface.raycast=function(raycaster,intersects){
-  const first=intersects.length;
-  T.Mesh.prototype.raycast.call(this,raycaster,intersects);
-  for(let j=intersects.length-1;j>=first;j--){
-   const uv=intersects[j].uv;
-   if(!uv||!portalShapeContains(c.shape,(uv.x*2-1)*PORTAL_APERTURE_PAD,(uv.y*2-1)*PORTAL_APERTURE_PAD))intersects.splice(j,1);
-  }
- };
+ // Picking is independent of the clipped render quad and its draw range.
+ // The exact plane/profile remains shared with traversal and projectiles.
+ surface.userData.portalShape=c.shape;
+ surface.raycast=function(raycaster,intersects){const hit=portalSurfaceHit(this,raycaster);if(hit)intersects.push(hit);};
  group.add(surface);
  group.userData.portalSurface=surface;
  return group;
+}
+// Exact intersection with the mathematical aperture. The mesh can be
+// temporarily clipped, or even have no submitted triangles near the eye.
+export function portalSurfaceHit(surface,raycaster){
+ surface.updateWorldMatrix(true,false);
+ const {width,height}=surface.geometry.parameters,localRay=raycaster.ray.clone().applyMatrix4(new T.Matrix4().copy(surface.matrixWorld).invert());
+ if(Math.abs(localRay.direction.z)<1e-10)return null;
+ const t=-localRay.origin.z/localRay.direction.z;
+ if(!Number.isFinite(t)||t<0)return null;
+ const local=localRay.at(t,new T.Vector3()),u=local.x/width+.5,w=local.y/height+.5;
+ if(!portalShapeContains(surface.userData.portalShape,(u*2-1)*PORTAL_APERTURE_PAD,(w*2-1)*PORTAL_APERTURE_PAD))return null;
+ const point=local.applyMatrix4(surface.matrixWorld),distance=point.distanceTo(raycaster.ray.origin);
+ if(distance<raycaster.near||distance>raycaster.far)return null;
+ return {distance,point,object:surface,uv:new T.Vector2(u,w),face:{a:0,b:1,c:2,normal:new T.Vector3(0,0,1),materialIndex:0},faceIndex:0};
+}
+// Only the MJ selection tool uses this narrow margin. Neither physical
+// transit nor construction rays inherit the tolerance. It also permits
+// selecting an opening seen almost exactly edge-on.
+export function portalSelectionHit(surface,raycaster,tolerance=0){
+ const exact=portalSurfaceHit(surface,raycaster);if(exact)return exact;
+ if(!(tolerance>0))return null;
+ const {width,height}=surface.geometry.parameters,hw=width/(2*PORTAL_APERTURE_PAD),hh=height/(2*PORTAL_APERTURE_PAD),outline=portalShapeOutline(surface.userData.portalShape);
+ const a=new T.Vector3(),b=new T.Vector3(),onRay=new T.Vector3(),onEdge=new T.Vector3(),origin=raycaster.ray.origin,direction=raycaster.ray.direction;
+ let best=null,limit=tolerance*tolerance;
+ const point=(out,[x,y])=>out.set(x*hw,y*hh,0).applyMatrix4(surface.matrixWorld);
+ point(a,outline[outline.length-1]);
+ for(const vertex of outline){
+  point(b,vertex);
+  const gap=raycaster.ray.distanceSqToSegment(a,b,onRay,onEdge),distance=onRay.clone().sub(origin).dot(direction);
+  if(gap<=limit&&distance>=raycaster.near&&distance<=raycaster.far&&distance>1e-8){
+   if(!best||gap<limit-1e-10||distance<best.distance){limit=gap;best={distance,point:onEdge.clone(),object:surface};}
+  }
+  a.copy(b);
+ }
+ return best;
 }
 export function portalViewMatrix(source,destination,cameraWorld,out=new T.Matrix4()){
  const flip=new T.Matrix4().makeRotationY(Math.PI);

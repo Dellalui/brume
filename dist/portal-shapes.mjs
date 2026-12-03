@@ -46,6 +46,23 @@ export function portalShapeRadius(shape,x,y){
  return r;
 }
 export const portalShapeContains=(shape,x,y)=>portalShapeRadius(shape,x,y)<1;
+export const isPortalItem=item=>item?.kind==='object'&&item.type==='portal';
+export const portalSlotShape=item=>PORTAL_SHAPES.includes(item?.portalShape)?item.portalShape:PORTAL_SHAPES.includes(item?.variant)?item.variant:'circle';
+export const portalShapeName=shape=>PORTAL_SHAPE_OPTIONS[portalShapeIndex(shape)][1];
+// A cached outline of the aperture, shared by UI icons and editor-only
+// edge tolerance. No render geometry or per-frame textures are needed.
+const outlines=new Map();
+export function portalShapeOutline(shape){
+ shape=PORTAL_SHAPES[portalShapeIndex(shape)];
+ if(outlines.has(shape))return outlines.get(shape);
+ let points;
+ if(Object.hasOwn(strips,shape)){
+  const rows=strips[shape];points=rows.map(([y,left])=>[left,y]).concat(rows.slice(1,-1).reverse().map(([y,,right])=>[right,y]));
+ }else if(shape==='gate')points=[[-1,-1],[1,-1],[1,1],[-1,1]];
+ else if(shape==='arch')points=[[-1,-1],[1,-1],...Array.from({length:49},(_,j)=>[Math.cos(j*Math.PI/48),Math.sin(j*Math.PI/48)])];
+ else points=Array.from({length:128},(_,j)=>{const a=j*Math.PI/64,x=Math.cos(a),y=Math.sin(a),r=portalShapeRadius(shape,x,y);return [x/r,y/r]});
+ points=Object.freeze(points.map(Object.freeze));outlines.set(shape,points);return points;
+}
 const f=n=>Number.isInteger(n)?n.toFixed(1):String(n);
 function stripGLSL(id,rows){
  const branches=rows.slice(1).map((b,j)=>{

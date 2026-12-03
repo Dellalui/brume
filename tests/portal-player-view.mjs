@@ -15,7 +15,8 @@ W.setBlock(b,18,20,0,'stone');W.setBlock(b,200,200,0,'stone');W.setBlock(b,19,20
 const cache=createPortalPlayerViews(),collect=(actor,time=0)=>cache.collect(world,a,actor,{now:time});
 assert.equal(normalizePortalConfig({viewAccess:'wrong',viewActors:['a','a',null]}).viewAccess,'mj');
 assert.deepEqual(normalizePortalConfig({viewActors:['a','a',null]}).viewActors,['a']);
-assert(!portalViewAllowed(a,p,alice));assert.equal(collect(alice).size,0);assert.deepEqual(portalHostTargets(a,[a,b]),[]);
+assert.equal(p.portalConfig.viewAccess,'all');assert.equal(normalizePortalConfig({}).viewAccess,'all');assert(portalViewAllowed(a,p,alice));assert(portalViewAllowed(a,p,bob));assert.equal(collect(alice).size,1);assert.equal(collect(bob).size,1);assert.deepEqual(portalHostTargets(a,[a,b]),[b]);
+p.portalConfig.viewAccess='mj';assert(!portalViewAllowed(a,p,alice));assert.equal(collect(alice).size,0);assert.deepEqual(portalHostTargets(a,[a,b]),[]);
 p.portalConfig.viewAccess='selected';p.portalConfig.viewActors=[alice.id];
 assert(portalViewAllowed(a,p,alice));assert(!portalViewAllowed(a,p,bob));assert.equal(collect(bob).size,0);
 assert.deepEqual(portalHostTargets(a,[a,b]),[b]);

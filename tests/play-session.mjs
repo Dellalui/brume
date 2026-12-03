@@ -36,6 +36,8 @@ try{
  assert.equal((await guest('state',{knownMap:s.mapVersion})).map,undefined);
  await assert.rejects(guest('image/private-sheet',{},'GET'),/inaccessible/);
  assert.deepEqual(s.portalViews,[]);
+ await sync(true,[],{portalMaps:[destination]});
+ assert.equal((await guest('state')).portalViews.length,1);assert.equal((await guest2('state')).portalViews.length,1);
  portal.portalConfig.viewAccess='selected';portal.portalConfig.viewActors=[a.id];
  await sync(true,[],{portalMaps:[destination]});
  const authorized=await guest('state'),denied=await guest2('state',{knownPortalViews:{[portal.id]:'forged'}});
