@@ -1,5 +1,6 @@
 import * as W from './world.mjs';
 import {configureNewPortal} from './portals.mjs';
+import {isPortalItem,portalSlotShape,portalShapeName} from './portal-shapes.mjs';
 import {treeConstructionBoxes,boxIntersects} from './tree-construction-collision.mjs';
 import {TREE_PROFILES,generateLeaflessTree,treeForm,normalizeTreeConfig} from './organic-trees.mjs';
 import {packTreeGraph,validTreeGraph,treeExtent,isUnifiedTree} from './unified-trees.mjs';
@@ -49,7 +50,7 @@ export function ensureTreeExamples(world){
  world.builtinTreeSchemasRevision=4;
 }
 export function initBuilder(world){world.builder??={slots:defaultSlots(),active:1};if(!Array.isArray(world.builder.slots)||world.builder.slots.length!==9)world.builder.slots=defaultSlots();world.builder.active=W.clamp(Math.floor(world.builder.active)||0,0,8);world.schematics??=[];ensureTreeExamples(world);ensureTreeTypes(world);for(let i=0;i<world.builder.slots.length;i++){const item=world.builder.slots[i];if(item?.kind!=='schema')continue;const schema=world.schematics.find(s=>s.id===item.id);if(schema?.treeConfig&&schema.objects?.length===1&&isUnifiedTree(schema.objects[0]))world.builder.slots[i]={...makeTreeItem({...schema.treeConfig,name:schema.name}),yaw:item.yaw||0}}return world.builder}
-export function itemName(item,world){if(!item)return'Vide';if(formAllowed(item)&&isForm(item.shape))return (W.BLOCKS[item.material]?.name||'Bloc')+' · '+formInfo(item.shape).name;if(item.kind==='block')return liquidPresetName(item.material,item.liquidStyle)||(item.liquidStyle?((W.BLOCKS[item.material]?.name||'Bloc')+' personnalisée'):(W.BLOCKS[item.material]?.name||'Bloc'));if(item.kind==='door')return DOORS[item.variant]||'Porte';if(item.kind==='treeType')return item.name||item.treeConfig?.name||'Arbre procédural';if(item.kind==='object')return W.TYPES[item.type]||'Décor';if(item.kind==='schema')return world.schematics?.find(s=>s.id===item.id)?.name||'Schéma absent';return item.name||'Sélection'}
+export function itemName(item,world){if(!item)return'Vide';if(formAllowed(item)&&isForm(item.shape))return (W.BLOCKS[item.material]?.name||'Bloc')+' · '+formInfo(item.shape).name;if(item.kind==='block')return liquidPresetName(item.material,item.liquidStyle)||(item.liquidStyle?((W.BLOCKS[item.material]?.name||'Bloc')+' personnalisée'):(W.BLOCKS[item.material]?.name||'Bloc'));if(item.kind==='door')return DOORS[item.variant]||'Porte';if(item.kind==='treeType')return item.name||item.treeConfig?.name||'Arbre procédural';if(isPortalItem(item))return 'Portail · '+portalShapeName(portalSlotShape(item));if(item.kind==='object')return W.TYPES[item.type]||'Décor';if(item.kind==='schema')return world.schematics?.find(s=>s.id===item.id)?.name||'Schéma absent';return item.name||'Sélection'}
 export function dimensions(item){const n=(v,f,max)=>Number.isFinite(+v)?W.clamp(snap(+v),.1,max):f;return{w:n(item.w,1,32),d:n(item.d,1,32),h:n(item.h,1,32)}}
 export function blockObject(material,x,y,z,w,d,h,yaw,id){return{...W.newObject('block',x,y,id),name:W.BLOCKS[material]?.name||'Bloc',material,w,d,height:h,baseZ:snap(z),facing:yaw,group:null,blocking:W.BLOCKS[material]?.solid!==false,blocksSight:!!W.BLOCKS[material]?.opaque,shadow:true,frameCount:1,frames:{},...(W.BLOCKS[material]?.emissive?{light:{radius:5,power:1,color:W.BLOCKS[material].accent||W.BLOCKS[material].top}}:{})}}
 const rotate=(x,y,a)=>({x:x*Math.cos(a)-y*Math.sin(a),y:x*Math.sin(a)+y*Math.cos(a)});
@@ -95,7 +96,7 @@ export function placement(item,point,world,id=()=>crypto.randomUUID()){
   let o=W.newObject('build_door',center.x-size.w/2,center.y-size.d/2,id());Object.assign(o,{name:DOORS[item.variant],variant:item.variant||'oak',w:size.w,d:size.d,height:size.h,baseZ:z,facing:angle,group:'architecture',open:false,blocksSight:item.variant!=='glass'&&item.variant!=='bars'});return[o];
  }
  if(item.kind==='object'){
-  let o=W.applyProp(W.newObject(item.type,Math.floor(point.x),Math.floor(point.y),id()));if(item.type==='portal'){configureNewPortal(o);o.x=point.x-o.w/2;o.y=point.y-o.d/2;}o.facing=angle;o.variant=item.variant||o.variant;
+  let o=W.applyProp(W.newObject(item.type,Math.floor(point.x),Math.floor(point.y),id()));if(item.type==='portal'){configureNewPortal(o);o.portalConfig.shape=portalSlotShape(item);o.x=point.x-o.w/2;o.y=point.y-o.d/2;}o.facing=angle;o.variant=item.variant||o.variant;
   if(W.character(o))o.voxelZ=z;else o.baseZ=z;return[o];
  }
  return[];

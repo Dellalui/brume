@@ -54,9 +54,9 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const intensity=field('Intensité lumineuse',number('portalIntensity',config.intensity,.1,2,.1));
  const animation=field('Vitesse d’animation',number('portalAnimation',config.animation,0,3,.1));
  const liveView=checkbox('portalLiveView','Vue réelle à travers, si disponible',config.liveView);
- const access=field('Qui peut voir à travers ?',select('portalViewAccess',[['mj','MJ uniquement (caméra libre)'],['all','Tous les personnages'],['selected','Personnages autorisés']],config.viewAccess));
+ const access=field('Qui peut voir à travers ?',select('portalViewAccess',[['all','Tous les personnages (par défaut)'],['mj','MJ uniquement (caméra libre)'],['selected','Personnages autorisés']],config.viewAccess));
  const permissions=node('div'),actorInputs=new Map(),authorized=new Set(config.viewActors);
- const permissionsHelp=node('p','Autorisation liée au personnage, y compris si le MJ le contrôle. La traversée reste indépendante. Le brouillard et les groupes masqués restent appliqués.');permissionsHelp.className='micro';root.append(permissionsHelp,permissions);
+ const permissionsHelp=node('p','Tous les personnages par défaut pour les nouveaux portails. Autorisation liée au personnage, y compris si le MJ le contrôle. La traversée reste indépendante. Le brouillard et les groupes masqués restent appliqués.');permissionsHelp.className='micro';root.append(permissionsHelp,permissions);
  const actors=world.maps.flatMap(m=>(m.objects||[]).filter(W.character).map(a=>({a,m})));
  for(const {a,m} of actors){
   if(actorInputs.has(a.id))continue;
@@ -120,6 +120,6 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  }).disabled=locked;
  button('clearPortalDestination','Déconnecter',()=>change(()=>clearPortalLink(o))).disabled=locked;
  button('removePortal','Supprimer le portail',()=>remove(o),'danger wide').disabled=locked;
- const help=node('p','Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle charge aussi une zone de destination dans un autre monde. Un espace secondaire prioritaire est conservé pour le franchissement. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
+ const help=node('p','Sélection MJ : clic sur le portail, Alt + clic pour inspecter la destination. Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle charge aussi une zone de destination dans un autre monde. Un espace secondaire prioritaire est conservé pour le franchissement. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
  if(locked)for(const el of root.querySelectorAll('input,select'))el.disabled=true;
 }
