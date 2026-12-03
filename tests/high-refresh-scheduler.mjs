@@ -4,11 +4,12 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 const schedule=source.split('\n').find(l=>l.startsWith('function schedule()'));
 assert(schedule);
-const paint=source.split('\n').find(l=>l.trimStart().startsWith('function paint()'));
-const start=paint.indexOf('if(!document.hidden&&(!scene.worldReady(map())||forestUpdate.pending||transitioning||visionPending||');
-assert(start>=0);
-const tail=paint.slice(start,-1);
-const frames=[],state={pendingDraw:false,document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},pendingThrownImpacts:{size:0},blockEffectQueue:{size:0},blockActivations:{next:()=>Infinity},remotePoses:new Map(),livePings:[],PLAY_PING_MS:3500,map:()=>({}),scene:{worldReady:()=>true,hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:()=>{}};
+// The scheduler tail is on the continuation line of paint(requestedAt).
+const marker='if(!document.hidden&&(!scene.worldReady(map())||forestUpdate.pending||transitioning||visionPending||';
+const paintTail=source.split('\n').find(l=>l.includes(marker));
+assert(paintTail,'paint must retain its visible-tab animation gate');
+const tail=paintTail.slice(paintTail.indexOf(marker),-1);
+const frames=[],state={pendingDraw:false,performance:{now:()=>1234},document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},pendingThrownImpacts:{size:0},blockEffectQueue:{size:0},blockActivations:{next:()=>Infinity},remotePoses:new Map(),livePings:[],PLAY_PING_MS:3500,map:()=>({}),scene:{worldReady:()=>true,hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:requestedAt=>{assert.equal(requestedAt,1234,'scheduled timestamp reaches paint')}}};
 vm.createContext(state);vm.runInContext(schedule,state);
 vm.runInContext(tail,state);vm.runInContext(tail,state);assert.equal(frames.length,1,'animation requests one native refresh');
 frames.shift()();state.throwQueue.size=0;vm.runInContext(tail,state);assert.equal(frames.length,0,'idle scene does not render');

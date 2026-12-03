@@ -32,7 +32,12 @@ assert.equal(W.groundAt(loaded.world.maps[1],farX,farY),-1);
 assert.deepEqual(assemble([...partition(world).values()]),world);
 const storage=createWorldStorage(new IDBFactory());await storage.save(world);assert.deepEqual(await storage.load(),world);
 const arriving=W.newObject('hero',1,1,'arriving');finite.objects.push(arriving);
-const transfer=W.transferActor(world,finite,arriving,{target:map.id});assert(!transfer.error);assert(Math.abs(arriving.x-x)<=4&&Math.abs(arriving.y-y)<=4);
+// A portal must be an actual portal entity; a target-only object is rejected.
+assert(W.transferActor(world,finite,arriving,{target:map.id}).error);
+assert(finite.objects.includes(arriving));assert.equal(world.active,map.id);
+const portal=W.newObject('portal',2,2,'infinite-entrance');portal.target=map.id;finite.objects.push(portal);
+const transfer=W.transferActor(world,finite,arriving,portal);assert(!transfer.error,transfer.error);assert(Math.abs(arriving.x-x)<=4&&Math.abs(arriving.y-y)<=4);
+assert(!finite.objects.includes(arriving));assert(map.objects.includes(arriving));assert.equal(world.active,map.id);
 const descriptor=groundChunkDescriptor(map,Math.floor(farX/16),Math.floor(farY/16),indexGroundEdits(map));
 assert.equal(descriptor.cells,256);assert(descriptor.rects.some(r=>r.height===-1));
 const {r}=fixture(),opts={map,mode:'mj',selection:null,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[],showChunks:true};
