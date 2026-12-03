@@ -111,3 +111,10 @@ Une configuration sans droit explicite est désormais publique ; les valeurs exp
 Le préchauffage GPU soumet au maximum un objet représentatif à compiler par image, puis des lots de transferts adaptatifs de huit objets et 2 Mio au maximum (un objet indivisible peut dépasser cette limite). Les lots sont réduits lorsqu'une soumission précédente dépasse 4 ms. Les ombres restent cadencées jusqu'à la fin de leur file, même si la transition dure plus de 2,5 s.
 
 Correction du test `high-refresh-scheduler.mjs` : suppression d'une accolade surnuméraire dans son état de simulation. Les assertions de cadence native, coalescence et arrêt à l'inactivité sont inchangées.
+
+
+### Plusieurs portails visibles
+
+Le budget adaptatif limite les nouvelles captures par image, non les textures visibles. Jusqu'à quatre ouvertures à l'écran conservent chacune leur dernière capture complète, avec la matrice de projection locale et le rectangle d'origine. Les mises à jour tournent entre les vues, la traversée imminente restant prioritaire. Une vue différée est réaffichée sur sa membrane sans étirer les bords de la texture ; elle n'est pas une nouvelle perspective 3D et ne permet pas de modifier des objets distants avant actualisation. La révocation, la désactivation, le changement de carte, de côté, de destination, de transformation ou de révision invalident immédiatement la capture. Les ouvertures hors sélection ne conservent pas de tampon. Le mode minimal manuel conserve son comportement sans vue réelle.
+
+La mémoire géométrique reste limitée à une scène secondaire. Pour des destinations différentes, la préparation garde son propriétaire jusqu'à disponibilité puis pendant 900 ms, avec rotation après 8 s maximum hors franchissement prioritaire. Les anciennes captures valides restent visibles pendant la préparation de la suivante. `portalCachedViews` distingue les images conservées des captures réellement calculées sur l'image courante. La cadence effective des vues dépend donc du budget et de la complexité des destinations.
