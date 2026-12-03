@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {BLOCKS} from './blocks.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
-import {packVoxelSectors} from './voxel-sector-meshing.mjs';
+import {packVoxelSectors,adoptPackedBlueprints} from './voxel-sector-meshing.mjs';
 import {forestDrawTriangles} from './forest-clusters.mjs';
 import {setResidentVoxelCollision,setResidentTreeCollision} from './resident-voxel-collision.mjs';
 import {isVoxelFoliage,applyVoxelFoliage,createVoxelFoliageShadows} from './voxel-foliage-texture.mjs';
@@ -60,9 +60,58 @@ export function packedVisiblePrefix(ranges,eye,full){
  }
  return 0;
 }
-export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=()=>{},cluster=true,deferFar=false,stageNear=false,preflight=null,workerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('voxel-sector-worker.mjs'),{type:'module'})}={}){
+// A small CPU-only LRU for complete, immutable near-worker outputs.
+// Exact ordered inputs, not a hash or map id, identify geometry and the
+// collision layouts. No Three objects or live map references are retained.
+export function createNearVoxelPlanCache({budget=12*1024*1024,limit=4}={}){
+ const entries=new Map(),recipes=new WeakMap();let serial=0,bytes=0,hits=0,misses=0,evictions=0,sectorHits=0;
+ function key(recipe,sites,blocks,cluster){
+  if(typeof recipe!=='function'||!sites.length&&!blocks.length)return null;
+  let id=recipes.get(recipe);if(!id){id=++serial;recipes.set(recipe,id);}
+  try{
+   const value=JSON.stringify([id,cluster,sites,blocks],(_,v)=>{
+    if(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))return v;
+    if(v&&typeof v==='object'&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null))return v;
+    throw Error('Unsupported packed input');
+   });
+   return value.length<=262144?value:null;
+  }catch{return null;}
+ }
+ function estimate(value,seen){
+  if(value===null||value===undefined)return 8;
+  if(typeof value==='string')return 24+2*value.length;
+  if(typeof value!=='object')return 8;
+  if(seen.has(value))return 8;seen.add(value);
+  if(ArrayBuffer.isView(value)){const b=value.buffer,n=seen.has(b)?0:b.byteLength;seen.add(b);return 96+n;}
+  let size=64;for(const k of Object.keys(value))size+=32+2*k.length+estimate(value[k],seen);return size;
+ }
+ function get(k){
+  if(k===null)return null;
+  const e=entries.get(k);if(!e){misses++;return null;}
+  entries.delete(k);entries.set(k,e);hits++;return e.plans;
+ }
+ function findSector(key,signature){
+  // At most four complete windows. The signatures already describe the
+  // exact geometry and halo; search newest first without retaining a
+  // second independent set of sector buffers.
+  for(const entry of [...entries.values()].reverse()){
+   const p=entry.sectors.get(key);if(p?.signature===signature){sectorHits++;return p;}
+  }
+  return null;
+ }
+ function remember(k,plans){
+  // Worker replies containing reuse stubs are not self-contained.
+  if(k===null||!Array.isArray(plans)||plans.some(p=>p.reuse)||entries.has(k))return false;
+  const size=2*k.length+estimate(plans,new WeakSet())+plans.length*96;
+  if(size>budget||limit<1)return false;
+  while(entries.size&&(entries.size>=limit||bytes+size>budget)){const id=entries.keys().next().value;bytes-=entries.get(id).bytes;entries.delete(id);evictions++;}
+  entries.set(k,{plans,sectors:new Map(plans.map(p=>[p.key,p])),bytes:size});bytes+=size;return true;
+ }
+ return {key,get,findSector,remember,clear(){entries.clear();bytes=0;},stats:()=>({packedVoxelPlanCacheHits:hits,packedVoxelPlanCacheSectorHits:sectorHits,packedVoxelPlanCacheMisses:misses,packedVoxelPlanCacheEvictions:evictions,packedVoxelPlanCacheEntries:entries.size,packedVoxelPlanCacheBytes:bytes})};
+}
+export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=()=>{},cluster=true,deferFar=false,stageNear=false,preflight=null,nearPlanCache=null,workerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('voxel-sector-worker.mjs'),{type:'module'})}={}){
  const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,workerCancels=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0,backfaceTriangles=0,mirrorBackfaceTriangles=0;
- const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0,deferredFaces=0,deferredGroups=0,stageSectors=0,stageMaxMs=0,commitMaxMs=0,syncPacks=0,occludedSectors=0,occludedTriangles=0,materialized=0,frustumGroups=0,frustumTriangles=0;
+ const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0,deferredFaces=0,deferredGroups=0,stageSectors=0,stageMaxMs=0,commitMaxMs=0,syncPacks=0,syncPackMaxMs=0,blueprintsAdopted=0,occludedSectors=0,occludedTriangles=0,materialized=0,frustumGroups=0,frustumTriangles=0;
  const frustum=new T.Frustum(),wideFrustum=new T.Frustum(),proj=new T.Matrix4(),pv=new T.Matrix4(),frameHidden=[];let deferView=false;
  function setView(camera,enabled){parent.updateWorldMatrix(true,false);deferView=!!(deferFar&&enabled&&camera?.isPerspectiveCamera&&parent.matrixWorld.elements.every((v,i)=>v===(i%5===0?1:0)));if(!deferView)return;camera.updateMatrixWorld();frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));proj.copy(camera.projectionMatrix);proj.elements[0]*=.70;proj.elements[5]*=.70;wideFrustum.setFromProjectionMatrix(pv.multiplyMatrices(proj,camera.matrixWorldInverse));}
  function groupBounds(p,f){const b=f.bounds||[0,0,0,p.size,p.height/2,p.size];return new T.Box3(new T.Vector3(p.x+b[0],p.z/2+b[1],p.y+b[2]),new T.Vector3(p.x+b[3],p.z/2+b[4],p.y+b[5]));}
@@ -88,7 +137,8 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
    w.onmessage=({data})=>{
     if(worker!==w||!pending||data.id!==pending.id)return;
     if(data.error){fail();return;}
-    const {key,map,count,casts}=pending;pending=null;
+    const {key,map,count,casts,requestKey,horizon}=pending;pending=null;
+    if(!horizon&&nearPlanCache){blueprintsAdopted+=adoptPackedBlueprints(data.plans);if(requestKey!==null)nearPlanCache.remember(requestKey,data.plans);}
     discardReady(key);ready.set(key,{map,count,casts,plans:data.plans});while(ready.size>2)discardReady(ready.keys().next().value);
     workerMs=data.ms||0;onReady();
    };
@@ -104,15 +154,18 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
    if(!prepared.plans.some(p=>p.reuse&&sectors.get(p.key)?.signature!==p.signature))return stage?advanceStage(prepared):true;
    discardReady(key);
   }
+  const requestKey=!horizon&&nearPlanCache?nearPlanCache.key(recipeFor,sites,blocks,cluster):null;
+  const cached=requestKey===null?null:nearPlanCache.get(requestKey);
+  if(cached){const result={map,count:sites.length,casts,plans:cached};ready.set(key,result);while(ready.size>2)discardReady(ready.keys().next().value);return stage?advanceStage(result):true;}
   const known=liveMap===map?[...sectors].map(([k,s])=>[k,s.signature]):[];
   // Incoming near sectors are prepared on a worker as well. Live near
   // edits remain synchronous so picking/destruction never sees old cells.
   if((horizon||background)&&ensure()){
    if(pending)return false;
-   pending={id:++serial,key,map,count:sites.length,casts};
+   pending={id:++serial,key,map,count:sites.length,casts,requestKey,horizon};
    try{worker.postMessage({id:serial,sites,blocks,size:horizon?128:32,known,cluster,farDetail});return false;}catch{fail();}
   }
-  syncPacks++;const start=performance.now(),plans=packVoxelSectors(sites,recipeFor,blocks,{size:horizon?128:32,known,cluster,farDetail});workerMs=performance.now()-start;
+  syncPacks++;const start=performance.now(),plans=packVoxelSectors(sites,recipeFor,blocks,{size:horizon?128:32,known,cluster,farDetail,retainedSector:!horizon&&nearPlanCache?nearPlanCache.findSector:null});workerMs=performance.now()-start;syncPackMaxMs=Math.max(syncPackMaxMs,workerMs);
   const result={map,count:sites.length,casts,plans};ready.set(key,result);while(ready.size>2)discardReady(ready.keys().next().value);return stage?advanceStage(result):true;
  }
  function makeMesh(p,f,casts){
@@ -211,7 +264,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   }
  }
  function stats(){
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelWorkerCancels:workerCancels,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStageMaxMs:stageMaxMs,packedVoxelCommitMaxMs:commitMaxMs,packedVoxelSyncPacks:syncPacks,packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedVoxelFrustumGroups:frustumGroups,packedVoxelFrustumTriangles:frustumTriangles,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelWorkerCancels:workerCancels,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStageMaxMs:stageMaxMs,packedVoxelCommitMaxMs:commitMaxMs,packedVoxelSyncPacks:syncPacks,packedVoxelSyncPackMaxMs:syncPackMaxMs,packedVoxelBlueprintAdoptions:blueprintsAdopted,...nearPlanCache?.stats(),packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedVoxelFrustumGroups:frustumGroups,packedVoxelFrustumTriangles:frustumTriangles,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
  return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation,setView,viewManaged:()=>deferView,beginFrame(camera,height,profile,terrainHidden){restoreRanges();setView(camera,deferView);reveal(terrainHidden);activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreHidden();restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
 }

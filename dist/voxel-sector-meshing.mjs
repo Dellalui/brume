@@ -17,7 +17,26 @@ const cutoutIds=new Set(VOXEL_MATERIALS.map((kind,id)=>isVoxelFoliage(kind)?id:-
 const hides=(source,neighbor)=>!cutoutIds.has(neighbor)||cutoutIds.has(source);
 const woodIds=new Set(['oak','pinewood','birchwood'].map(k=>materialIds.get(k)));const role=(id,dir)=>woodIds.has(id)&&dir>=4?(dir===5?'top':'bottom'):'side';
 const blueprintCache=new Map();
-const BLUEPRINT_BUDGET=4*1024*1024;let blueprintBytes=0;
+const BLUEPRINT_BUDGET=4*1024*1024;let blueprintBytes=0,blueprintAdoptions=0;
+function rememberBlueprint(value){
+ const old=blueprintCache.get(value.id);if(old){blueprintCache.delete(value.id);blueprintCache.set(value.id,old);return false;}
+ const bytes=value.runs.byteLength;
+ while(blueprintCache.size&&blueprintBytes+bytes>BLUEPRINT_BUDGET){const k=blueprintCache.keys().next().value;blueprintBytes-=blueprintCache.get(k).runs.byteLength;blueprintCache.delete(k);}
+ if(bytes>BLUEPRINT_BUDGET)return false;
+ blueprintCache.set(value.id,value);blueprintBytes+=bytes;return true;
+}
+// Worker and foreground use the same deterministic recipe/transform.
+// Reuse the already computed collision blueprints before a later exact
+// synchronous edit. The original 4 MiB cache budget is unchanged.
+export function adoptPackedBlueprints(plans){
+ const seen=new Set();let adopted=0;
+ for(const p of plans)for(const t of p.projectileTrees||[]){
+  const v=t.layout;if(!v||typeof v.id!=='string'||seen.has(v.id)||!(v.runs instanceof Int16Array)||v.runs.length%5!==0||
+   ![v.minX,v.minY,v.maxX,v.maxY,v.minZ,v.maxZ].every(Number.isFinite))continue;
+  seen.add(v.id);if(rememberBlueprint(v))adopted++;
+ }
+ blueprintAdoptions+=adopted;return adopted;
+}
 function blueprint(site,recipe){
  const tr=naturalBlockTreeTransform(site,recipe),id=recipe.key+':'+tr.scale+':'+tr.turns;
  let value=blueprintCache.get(id);
@@ -44,9 +63,7 @@ function blueprint(site,recipe){
  // immutable blueprint is shared by every tree of this variant and rotation.
  data.sort((a,b)=>a[1]-b[1]||a[0]-b[0]||a[2]-b[2]);
  const runs=Int16Array.from(data.flat());value={id,runs,minX,minY,maxX,maxY,minZ,maxZ};
- while(blueprintCache.size&&blueprintBytes+runs.byteLength>BLUEPRINT_BUDGET){const k=blueprintCache.keys().next().value;blueprintBytes-=blueprintCache.get(k).runs.byteLength;blueprintCache.delete(k);}
- if(runs.byteLength<=BLUEPRINT_BUDGET){blueprintCache.set(id,value);blueprintBytes+=runs.byteLength;}
- return value;
+ rememberBlueprint(value);return value;
 }
 // A visual-only LOD for very distant natural canopies. Never modify the
 // authoritative layout (including all holes and half-blocks) used for
@@ -209,7 +226,7 @@ export function decodePackedFace(data,i,sector){
 // Explicit blocks use the same voxel runs and override overlapping
 // procedural cells. Exact descriptors authorize reuse of a resident
 // buffer; never infer equality from a hash or a merely similar shape.
-export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],cluster=true,farDetail=null}={}){
+export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],cluster=true,farDetail=null,retainedSector=null}={}){
  if(![32,64,128].includes(size))throw Error('Invalid voxel sector side');
  const jobs=new Map(),old=new Map(known);
  function job(ix,iy){const id=key(ix,iy);let j=jobs.get(id);if(!j){j={key:size+':'+id,x:ix*size,y:iy*size,sites:[],blocks:[]};jobs.set(id,j);}return j;}
@@ -225,8 +242,15 @@ export function packVoxelSectors(sites,recipeFor,explicit=[],{size=64,known=[],c
   j.blocks.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||a[3]-b[3]||a[4]-b[4]);
   const signature=JSON.stringify([j.sites.map(s=>[s.x,s.y,s.z,s.layout.id,s.renderLayout?.id||null]),j.blocks,size===128&&cluster?1:0]);
   if(old.get(j.key)===signature){result.push({key:j.key,signature,reuse:true});continue;}
+  // Match the exact sector descriptor including its one-cell halo. Only
+  // near sectors are admitted. Rebind the current site metadata even when
+  // the immutable face/collision arrays are reused from an older window.
+  const retained=size===32?retainedSector?.(j.key,signature):null;
+  if(retained?.key===j.key&&retained.signature===signature&&retained.size===size&&retained.faces>0){
+   result.push({...retained,projectileTrees:j.sites});continue;
+  }
   const plan=buildSector(j,size,cluster);if(plan.faces)result.push({...plan,signature});
  }
  return result;
 }
-export function packedBlueprintStats(){return {packedBlueprints:blueprintCache.size,packedBlueprintBytes:blueprintBytes};}
+export function packedBlueprintStats(){return {packedBlueprints:blueprintCache.size,packedBlueprintBytes:blueprintBytes,packedBlueprintAdoptions:blueprintAdoptions};}
