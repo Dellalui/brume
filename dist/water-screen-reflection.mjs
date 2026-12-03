@@ -1,4 +1,4 @@
-import {withWaterForegroundGroups} from './water-render-order.mjs';
+import {withWaterForegroundGroups,visibleAuraGroups,createWaterAuraDepth,copyWaterOpaqueDepth,drawWaterAuraOverlay} from './water-render-order.mjs';
 import {reflectedWaterCamera,reflectionViewTransform} from './water-planar-reflection.mjs';
 import {configureNaturalWaterRendering} from './natural-water.mjs';
 import * as T from './vendor/three.module.min.js';
@@ -320,13 +320,13 @@ export function createScreenWaterPass(water){
  const projectionTargets=[null,null],projectionMaps=[uniforms.projectedColor,uniforms.projectedInlandColor];
  const mirrorCache=[null,null];let mirrorReuses=0;
  const mirrorTargets=[null,null],mirrorMaps=[uniforms.mirrorColor0,uniforms.mirrorColor1],mirrorMatrices=[uniforms.mirrorMatrix0,uniforms.mirrorMatrix1],mirrorCamera=new T.PerspectiveCamera();
- let target=null,backgroundCopy=null,mirrorPasses=0,mirrorPixels=0,transmissionCopies=0,mediumActive=0,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];let transmissionComposite=0;
+ let target=null,backgroundCopy=null,auraDepth=null,mirrorPasses=0,mirrorPixels=0,transmissionCopies=0,mediumActive=0,worldRenders=0,composites=0,steps=0,width=0,height=0,unsupported=0,projectedSamples=0,projectionPasses=0,projectedWidth=0,projectedHeight=0,status=0,hdr=0,planeMask=0,visiblePlanes=0,genericWater=0;const levels=[null,null];let transmissionComposite=0;
  function releasePlane(i){projectionTargets[i]?.dispose();projectionTargets[i]=null;projectionMaps[i].value=null;}
  function releaseProjection(){releasePlane(0);releasePlane(1);uniforms.projectedPlanes.value.set(0,0);pointGeometry.instanceCount=0;}
  function releaseMirror(i){mirrorCache[i]=null;mirrorTargets[i]?.dispose();mirrorTargets[i]=null;mirrorMaps[i].value=null;}
  function releaseMirrors(){releaseMirror(0);releaseMirror(1);uniforms.mirrorPlanes.value.set(0,0);}
- function release(){releaseProjection();releaseMirrors();backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
- function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,prepareMirror=null,afterMirror=null,mirrorCacheKey=null,mirrorRefreshMs=0,foregroundEffects=[],needSceneDepth=false}={}){
+ function release(){releaseProjection();releaseMirrors();auraDepth?.dispose();auraDepth=null;backgroundCopy?.dispose();backgroundCopy=null;target?.dispose();target=null;uniforms.sceneColor.value=uniforms.sceneDepth.value=null;ocean.oceanSSRMask.value=0;ocean.oceanSceneColor.value=null;ocean.oceanSceneReady.value=0;}
+ function render(gpu,world,main,{mode='off',method='ssr-ray',sharpness='auto',waterGroups=[],medium=null,reflectionExclude=[],beforeMirror=null,prepareMirror=null,afterMirror=null,mirrorCacheKey=null,mirrorRefreshMs=0,foregroundEffects=[],auraGroups=[],needSceneDepth=false}={}){
   worldRenders=composites=steps=width=height=unsupported=projectedSamples=projectionPasses=projectedWidth=projectedHeight=hdr=planeMask=visiblePlanes=genericWater=transmissionCopies=mediumActive=mirrorPasses=mirrorPixels=0;levels.fill(null);mirrorReuses=0;status=SCREEN_WATER_STATUS.off;transmissionComposite=0;
   mode=normalizeWaterDecor(mode);const immersed=!!medium&&medium.density>0;
   let transmissionOnly=!immersed&&(mode==='off'||ocean.oceanReflection.value<=0);
@@ -337,7 +337,7 @@ export function createScreenWaterPass(water){
   // Use the same single opaque-background capture as the reflection path,
   // but omit every reflection pass. Unsupported GPUs get stable opaque
   // water rather than the broken stacked transparency.
-  const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;ocean.oceanSceneReady.value=0;configureNaturalWaterRendering(water,'opaque',immersed);gpu.render(world,main);worldRenders=1;return false;};
+  const fallback=reason=>{status=reason;if(target)release();ocean.oceanSSRMask.value=0;ocean.oceanSceneReady.value=0;configureNaturalWaterRendering(water,'opaque',immersed);if(auraGroups.length&&waterGroups.some(g=>g?.visible&&g.children.some(m=>m.visible&&m.userData.liquidKind==='water'&&!m.userData.naturalWater)))withWaterForegroundGroups(auraGroups,()=>gpu.render(world,main));else gpu.render(world,main);worldRenders=1;return false;};
   if(!gpu?.isWebGLRenderer)return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.renderer);
   if(!main?.isPerspectiveCamera&&!(transmissionOnly&&main?.isOrthographicCamera))return fallback(transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.camera);
   if(transmissionOnly&&typeof gpu.copyFramebufferToTexture!=='function')return fallback(transmissionStatus);
@@ -427,6 +427,9 @@ export function createScreenWaterPass(water){
     rt.texture.name='SSPR - visible pixels / slot '+i;rt.texture.generateMipmaps=false;projectionTargets[i]=rt;
    }
   }
+  const auraRoots=capture&&typeof gpu.copyTextureToTexture==='function'&&typeof gpu.initRenderTarget==='function'?visibleAuraGroups(auraGroups):[];
+  let auraDepthReady=false;
+  if(auraRoots.length){if(!auraDepth)auraDepth=createWaterAuraDepth(w,h);gpu.initRenderTarget(auraDepth);}
   const auto=gpu.autoClear,infoAuto=gpu.info.autoReset,oldAlpha=gpu.getClearAlpha(),oldWaterHook=water.onBeforeRender;gpu.getClearColor(savedClear);
   try{
    if(infoAuto)gpu.info.reset();gpu.info.autoReset=false;
@@ -440,12 +443,15 @@ export function createScreenWaterPass(water){
     oldWaterHook?.call(this,renderer,...args);
     if(!transmissionCopies&&renderer.getRenderTarget()===target){
      renderer.copyFramebufferToTexture(backgroundCopy);transmissionCopies=1;ocean.oceanSceneReady.value=1;
+     if(auraRoots.length)auraDepthReady=copyWaterOpaqueDepth(renderer,target,auraDepth);
     }
    };
    ocean.oceanSSRMask.value=immersed||transmissionOnly?0:1;gpu.autoClear=true;gpu.setRenderTarget(target);
    // Water writes the surface depth. Draw thrown VFX afterwards so only
    // fragments actually in front can blend; never disable depth testing.
-   if(capture&&foregroundEffects.length)withWaterForegroundGroups(foregroundEffects,()=>gpu.render(world,main));else gpu.render(world,main);
+   // Exclude only aura emitters from the tagged water source; ordinary
+   // spell impacts retain their original ordering and water occlusion.
+   try{for(const root of auraRoots)root.visible=false;if(capture&&foregroundEffects.length)withWaterForegroundGroups(foregroundEffects,()=>gpu.render(world,main));else gpu.render(world,main);}finally{for(const root of auraRoots)root.visible=true;}
    worldRenders=1;
    water.onBeforeRender=oldWaterHook;ocean.oceanSceneReady.value=0;ocean.oceanSSRMask.value=0;
    if(project){
@@ -505,6 +511,7 @@ export function createScreenWaterPass(water){
    }
    gpu.setRenderTarget(prior,face,mip);gpu.autoClear=false;
    mesh.material=transmissionOnly?transmissionMaterial:material;gpu.render(scene,camera);composites=1;transmissionComposite=Number(transmissionOnly);
+   if(auraRoots.length)drawWaterAuraOverlay(gpu,world,main,auraRoots,auraDepthReady?auraDepth.depthTexture:null,w,h);
    steps=immersed||transmissionOnly?0:project?(genericWater?u.genericSteps.value:0):planar&&mirrorPasses+mirrorReuses===planeCount&&!genericWater?0:u.steps.value;width=w;height=h;status=immersed?SCREEN_WATER_STATUS.immersed:transmissionOnly?transmissionStatus:SCREEN_WATER_STATUS.active;return !transmissionOnly;
   }finally{
    water.onBeforeRender=oldWaterHook;ocean.oceanSceneReady.value=0;ocean.oceanSSRMask.value=0;gpu.setRenderTarget(prior,face,mip);gpu.setClearColor(savedClear,oldAlpha);gpu.autoClear=auto;gpu.info.autoReset=infoAuto;

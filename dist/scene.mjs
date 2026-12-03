@@ -36,7 +36,7 @@ import {createReliefWorkerClient} from './relief-worker-client.mjs';
 import {indexGroundEdits,patchGroundEditIndex,groundChunkDescriptor} from './ground-rectangles.mjs';
 import * as T from './vendor/three.module.min.js';
 import {createPortalModel,createPortalRenderer,portalRegionCoversExit} from './portal-visuals.mjs';
-import {portalRayInteraction} from './portals.mjs';
+import {portalRayInteraction,portalViewAllowed,resolvePortalDestination,portalPassageAllowed} from './portals.mjs';
 import {createPortalScenePool} from './portal-stream.mjs';
 import {createPortalGpuWarmup} from './portal-gpu-warmup.mjs';
 import {createPortalRotationGizmo} from './portal-gizmo.mjs';
@@ -1088,7 +1088,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   // invalidate all old negative queries. Unknown dynamic shaders fail open.
   const dynamicDepthKey=staticDepthKey!==null&&!renderingShadows?occlusionObjectStamp(objects):null,occlusionKey=dynamicDepthKey===null?null:JSON.stringify([staticDepthKey,dynamicDepthKey]);
   voxelGpuOcclusion.begin(gpu,camera,[horizon.group,terrainGroup],{key:occlusionKey,map,width:canvas.width,height:canvas.height,terrainShadowSafe:!gpu.shadowMap.autoUpdate&&!gpu.shadowMap.needsUpdate,enabled:blockFaceCull&&!renderingShadows&&!opts.brush?.object&&!cameraShake.size&&!thrownVisuals.group.children.length&&!effectsLayer.children.length&&!opts.throwFeedback?.length&&!opts.blockFeedback?.length});phase('occlusion matérielle');
-  thrownVisuals.render(gpu,scene,camera,({needSceneDepth=false}={})=>{screenWaterPass.render(gpu,scene,camera,{needSceneDepth,mode:debug?.reflections===false?'off':opts.mode==='mj'?opts.localVideo?.waterDecor:'off',method:opts.localVideo?.waterReflectionMethod,sharpness:opts.localVideo?.waterReflectionSharpness,waterGroups:[terrainGroup,horizon.group,reliefGroup,farLiquidGroup],reflectionExclude:[overlays,groundMarkers.group,sightOutline,ghost,...portalRenderer.reflectionExclude()],foregroundEffects:[thrownVisuals.group,fxFactory.burstBatch],mirrorCacheKey,mirrorRefreshMs:500,beforeMirror:()=>{voxelGpuOcclusion.restore();voxelFaces.restore();voxelVisibility.restore();terrainOcclusion.restore()},prepareMirror:reflected=>{if(blockFaceCull)voxelFaces.begin(reflected,[terrainGroup,horizon.group],true)},afterMirror:()=>voxelFaces.restore(),medium:camera.isPerspectiveCamera?liquidMediumAt(map,W,reliefScope?.liquids,camera.position.x,camera.position.z,camera.position.y,opts.blockSlice??32,opts.mode):null});return needSceneDepth?screenWaterPass.sceneDepth():null;})}finally{voxelGpuOcclusion.restore();gpuTimer.end();voxelFaces.restore();voxelVisibility.restore();terrainOcclusion.restore();horizon.endForestFrame()}phase(renderingShadows?'WebGL + ombres':publishedReliefThisFrame?'WebGL + transferts':'rendu WebGL');paintLabels(opts,overlayDpr);const rotating=opts.portalRotation&&cache.get(opts.selection)?.root.visible?objectById.get(opts.selection):null;if(rotating?.type==='portal')portalGizmo.paint(ctx,camera,width,height,rotating,W,map,overlayDpr);else portalGizmo.clear();phase('étiquettes');
+  thrownVisuals.render(gpu,scene,camera,({needSceneDepth=false}={})=>{screenWaterPass.render(gpu,scene,camera,{needSceneDepth,mode:debug?.reflections===false?'off':opts.mode==='mj'?opts.localVideo?.waterDecor:'off',method:opts.localVideo?.waterReflectionMethod,sharpness:opts.localVideo?.waterReflectionSharpness,waterGroups:[terrainGroup,horizon.group,reliefGroup,farLiquidGroup],reflectionExclude:[overlays,groundMarkers.group,sightOutline,ghost,...portalRenderer.reflectionExclude()],foregroundEffects:[thrownVisuals.group,fxFactory.burstBatch],auraGroups:[fxFactory.auraBatch,...[...fxCache.values()].filter(e=>e.fx.group.visible&&e.fx.auraGroup).map(e=>e.fx.auraGroup)].filter(Boolean),mirrorCacheKey,mirrorRefreshMs:500,beforeMirror:()=>{voxelGpuOcclusion.restore();voxelFaces.restore();voxelVisibility.restore();terrainOcclusion.restore()},prepareMirror:reflected=>{if(blockFaceCull)voxelFaces.begin(reflected,[terrainGroup,horizon.group],true)},afterMirror:()=>voxelFaces.restore(),medium:camera.isPerspectiveCamera?liquidMediumAt(map,W,reliefScope?.liquids,camera.position.x,camera.position.z,camera.position.y,opts.blockSlice??32,opts.mode):null});return needSceneDepth?screenWaterPass.sceneDepth():null;})}finally{voxelGpuOcclusion.restore();gpuTimer.end();voxelFaces.restore();voxelVisibility.restore();terrainOcclusion.restore();horizon.endForestFrame()}phase(renderingShadows?'WebGL + ombres':publishedReliefThisFrame?'WebGL + transferts':'rendu WebGL');paintLabels(opts,overlayDpr);const rotating=opts.portalRotation&&cache.get(opts.selection)?.root.visible?objectById.get(opts.selection):null;if(rotating?.type==='portal')portalGizmo.paint(ctx,camera,width,height,rotating,W,map,overlayDpr);else portalGizmo.clear();phase('étiquettes');
  });
  spriteResidency.prepare(map,frameObjects.actors,opts.images);spriteResidency.trim(()=>{const usedImages=new Set();for(const {root}of cache.values())if(root.userData.image)usedImages.add(root.userData.image);const protect=o=>{const im=opts.images.get(sceneImage(o))||opts.images.get(o.imageId);if(im)usedImages.add(im)};for(const o of map.objects)protect(o);if(opts.brush?.object)protect(opts.brush.object);for(const o of opts.brush?.companions||[])protect(o);return usedImages;});spriteResidency.schedule();phase('textures');streamFrameMs=performance.now()-renderStart;lastVfxFrameMs=streamFrameMs;if(profiling&&performance.now()-profileHeapAt>=500){profileHeapAt=performance.now();profileHeapBytes=performance.memory?.usedJSHeapSize;profileMemory={...measureSceneBuffers(scene),...countWorldVoxels(map)};}phase('mesure mémoire');
  // Publish readiness only after a real render of the matching near and
@@ -1114,13 +1114,23 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const surfaceDistance=[p.x,p.y,p.z].every(Number.isFinite)?Math.hypot(p.x-origin.x,p.y-origin.z,p.z-origin.y):Infinity;
   return {point:p,id,distance:Math.min(query.objectDistance??Infinity,surfaceDistance)};
  }
- function portalAimAt(x,y,reach=Infinity,{remoteOnly=false}={}){
+ function portalAimAt(x,y,reach=Infinity,{remoteOnly=false,movementOnly=false}={}){
   const local=()=>remoteOnly?null:{...aimAt(x,y,reach),map:last.map,source:last.map,throughPortal:false};
-  if(last.mode!=='mj'||!camera?.isPerspectiveCamera||!portalRenderer.hasInteractionWindows())return local();
+  if(last.mode!=='mj'&&!movementOnly||!camera?.isPerspectiveCamera||!portalRenderer.hasInteractionWindows())return local();
   const r=interactionRay(x,y);if(!r)return local();
   const toScene=p=>({x:p.x,y:p.z,z:p.y});
   const result=portalRayInteraction({maps:last.portalWorldMaps||[last.map]},last.map,toScene(r.origin),toScene(r.direction),Math.min(camera.far,reach),W,{
-   query:aimRay,windowFor:id=>{const win=portalRenderer.interactionWindow(id);return win?.remote&&win.revision!==sceneRevision(win.map)?{...win,ready:false}:win;}
+   publicOnly:movementOnly&&last.mode!=='mj',query:aimRay,windowFor:id=>{
+    const win=portalRenderer.interactionWindow(id);if(!win)return null;
+    const valid=win.remote&&win.revision!==sceneRevision(win.map)?{...win,ready:false}:win;
+    if(!movementOnly||last.mode==='mj')return valid;
+    // A player's ray may query only its filtered optical scene. Map the
+    // resulting point back to the real chart, never expose an ungranted one.
+    const portal=last.map.objects.find(o=>o.id===id),grant=last.portalViews?.get(id),actor=last.observers?.find(o=>o.id===last.map.camera.followId)||last.observers?.[0];
+    if(!grant||grant.map!==win.map||!portalViewAllowed(last.map,portal,actor)||!portalPassageAllowed(portal,'character'))return null;
+    const dest=resolvePortalDestination({maps:last.portalWorldMaps||[last.map]},last.map,portal,W,{publicOnly:true});
+    return dest?{...valid,map:dest.target}:null;
+   }
   });
   return result&&(!remoteOnly||result.throughPortal)?result:local();
  }

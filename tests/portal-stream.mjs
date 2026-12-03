@@ -117,6 +117,6 @@ assert(!obsPool.canPromote(b,q,6));assert(!obsPool.promote(b,q,6));assert.equal(
 for(let i=1;i<=12;i++){obsTime=i*16;obsPool.begin(opts);assert(obsPool.request({...req,observation,exit:{...q,x:q.x+i*.04}}).ready);}assert.equal(obsPrepares,1,'character movement does not re-run static preparation every 50 ms');
 obsTime=260;obsPool.begin(opts);assert(obsPool.request({...req,observation}).ready);assert.equal(obsPrepares,1,'ready observation does not rebuild every quarter second');
 obsTime=760;obsPool.begin(opts);assert(obsPool.request({...req,observation,exit:{...q,x:q.x+10}}).ready);assert.equal(obsPrepares,2,'maintenance retains a moving target inside the resident region');
-const resident=obsPool.request({...req,observation,exit:{...q,x:q.x+10}}).region;obsTime+=16;obsPool.begin(opts);assert.equal(obsPool.request({...req,observation,exit:{...q,x:q.x+12}}).region,resident,'sector crossing does not change observation residency');
+const observedResident=obsPool.request({...req,observation,exit:{...q,x:q.x+10}}).region;obsTime+=16;obsPool.begin(opts);assert.equal(obsPool.request({...req,observation,exit:{...q,x:q.x+12}}).region,observedResident,'sector crossing does not change observation residency');
 obsTime+=16;obsPool.begin(opts);assert(obsPool.request(req).ready);assert(obsPool.canPromote(b,q,6));obsPool.dispose();
 console.log('PASS: observation has separate scene context and cannot be promoted.');

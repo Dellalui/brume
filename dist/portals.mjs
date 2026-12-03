@@ -140,12 +140,12 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,auto
 }
 // Resolve the same single visible chart as the non-recursive rendered aperture.
 // The callbacks query actual local/destination geometry without switching maps.
-export function portalRayInteraction(world,map,origin,direction,reach,W,{windowFor,query}){
+export function portalRayInteraction(world,map,origin,direction,reach,W,{windowFor,query,publicOnly=false}){
  const length=Math.hypot(direction.x,direction.y,direction.z);
  if(!Number.isFinite(reach)||reach<=0||!Number.isFinite(length)||length<1e-8)return null;
  const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length};
  const to={x:origin.x+dir.x*reach,y:origin.y+dir.y*reach,z:origin.z+dir.z*reach};
- const crossing=portalSegmentCrossing(world,map,origin,to,W,{automaticOnly:false,accept:o=>!!windowFor(o.id)});
+ const crossing=portalSegmentCrossing(world,map,origin,to,W,{publicOnly,automaticOnly:false,accept:o=>!!windowFor(o.id)});
  if(!crossing)return null;
  const traveled=reach*crossing.t,remaining=reach-traveled;
  const local=query(origin,dir,traveled,{ignorePortalId:crossing.portal.id});

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
+import {planPortalContinuation,portalContinuationPath} from '../dist/movement-target.mjs';
 const a=W.newMap('a','A',32,32),b=W.newMap('b','B',32,32),world={version:4,active:'a',maps:[a,b]};
 W.prepareBlocks(a);W.prepareBlocks(b);
 const source=configureNewPortal(W.newObject('portal',8,8,'source')),target=configureNewPortal(W.newObject('portal',20,20,'target')),actor=W.newObject('hero',8.7,7,'hero');
@@ -56,3 +57,19 @@ assert.equal(normalizePortalConfig({}).viewMode,'spatial');
  assert(!W.transferActor(w,m,hero,gate,{publicOnly:true}).error);assert.equal(w.active,n.id);assert.equal(hero.x,20);
 }
 console.log('PASS: pathfinding approach, near-threshold traversal, teleport-only mode and arrival/access validation.');
+
+// A visible target adds a second leg, while a void or hidden view
+// leaves the first leg intact. Both sides use their own height.
+{
+ const s=W.newMap('continuation-source','Source',32,32),d=W.newMap('continuation-dest','Destination',32,32),w={maps:[s,d]};
+ W.prepareBlocks(s);W.prepareBlocks(d);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'continue-gate')),hero=W.newObject('hero',4,5,'continue-hero');
+ hero.voxelZ=0;gate.target=d.id;gate.spawnX=10;gate.spawnY=10;gate.spawnZ=0;s.objects.push(hero,gate);
+ const aim={source:s,map:d,portalId:gate.id,throughPortal:true,point:{x:13.5,y:12.5,z:0,ground:true}};
+ const planned=planPortalContinuation(w,s,hero,gate,aim);assert(planned);assert.equal(planned.points[0].x,10.5);assert.equal(planned.points.at(-1).x,13.5);assert.equal(hero.x,4);
+ assert.equal(planPortalContinuation(w,s,hero,gate,{...aim,point:{x:-1,y:-1}}),null);
+ assert.equal(planPortalContinuation(w,s,hero,gate,{...aim,point:{...aim.point,z:8,ground:false,normal:{z:0}}}),null);
+ gate.portalConfig.liveView=false;assert.equal(planPortalContinuation(w,s,hero,gate,aim),null);assert(!portalApproachPath(w,s,hero,gate,W).error);
+ gate.portalConfig.liveView=true;gate.spawnZ=5;assert.equal(planPortalContinuation(w,s,hero,gate,aim),null,'no path from an unsupported arrival');assert(!portalLanding(w,s,hero,gate,W).error,'air arrival remains traversable');
+ gate.spawnZ=0;d.fog.push(W.cellKey(13,12));assert.equal(planPortalContinuation(w,s,hero,gate,aim),null);
+}

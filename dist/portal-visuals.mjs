@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,resolvePortalObservation,portalObservationKey,portalDestinationFrame} from './portals.mjs';
 import {actorRenderPose} from './play-presentation.mjs';
+import {routeMarkers,routeMarkerGeometry} from './path-markers.mjs';
 import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight} from './portal-shapes.mjs';
 
 export const portalVertex=`
@@ -218,6 +219,10 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  const previousEye=new T.Vector3();let eyeKnown=false;
  let warmChoice=null,cachedCount=0;
  const selectionBox=new T.Box3(),selectionHelper=new T.Box3Helper(selectionBox,0xffd681);selectionHelper.material.depthWrite=false;selectionHelper.material.toneMapped=false;
+ const routeGroup=new T.Group();routeGroup.name='Trajet visible à travers le portail';let routeKey='';
+ function updateRoute(points){const key=JSON.stringify(points||[]);if(key===routeKey)return;routeKey=key;for(const child of [...routeGroup.children]){child.removeFromParent();child.geometry.dispose();child.material.dispose();}if(!points?.length)return;
+  const {border,ink}=routeMarkerGeometry(routeMarkers(points));for(const [positions,color,order] of [[border,'#182820',11],[ink,'#efd39b',12]]){if(!positions.length)continue;const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.96,depthTest:true,depthWrite:false,side:T.DoubleSide,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));mesh.renderOrder=order;mesh.raycast=()=>{};routeGroup.add(mesh);}
+ }
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
  function release(){for(const id of views.keys())forget(id);interactionWindows.clear();warmAttempts.clear();followPoses.clear();warmChoice=null;liveRoots=[];readyCount=0;primaryId=null;cachedCount=0;eyeKnown=false;}
@@ -317,7 +322,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const parkedViews=[...views].filter(([id])=>!visibleIds.has(id)).sort((a,b)=>b[1].seenAt-a[1].seenAt);
   for(const [id]of parkedViews.slice(Math.max(0,MAX_VIEWS-visible.length)))forget(id);
   const lastCapture=c=>views.get(c.o.id)?.lastReady??-Infinity;
-  const urgent=c=>c.o.id===opts.portalCrossingId||c.approach>.2;
+  const urgent=c=>c.o.id===opts.portalCrossingId||c.o.id===opts.portalRoute?.portalId||c.approach>.2;
   const movingPrimary=c=>moving&&c.o.id===primaryId;
   const chosen=visible.slice().sort((a,b)=>Number(urgent(b))-Number(urgent(a))||Number(movingPrimary(b))-Number(movingPrimary(a))||lastCapture(a)-lastCapture(b)||weighted(b)-weighted(a));
   // One secondary scene remains the memory bound. Keep preparing the
@@ -331,7 +336,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const imminent=remoteVisible.find(c=>c.approach>.2);
   // Movement needs real parallax in the main window, not a time-sliced
   // photograph while another destination owns the only spare scene.
-  let warm=crossing||imminent||(moving?remoteVisible[0]:null)||null;
+  let warm=crossing||remoteVisible.find(c=>c.o.id===opts.portalRoute?.portalId)||imminent||(moving?remoteVisible[0]:null)||null;
   const parked=eligible.get(warmChoice?.id);
   if(!warm&&parked&&parked.dest.target===warmChoice.map&&parked.key===warmChoice.key&&
       (!remoteVisible.length||warmCandidates.length===1||now-warmChoice.started<WARM_TIMEOUT&&(warmChoice.readyAt===null||now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
@@ -420,6 +425,8 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
      }
      if(!selectionBox.isEmpty())drawScene.add(selectionHelper);
     }
+    const route=opts.portalRoute;
+    if(!candidate.observation&&route?.source===map&&route.portalId===o.id&&(!player?route.target===dest.target:!!opts.portalViews?.get(o.id))){updateRoute(route.points);if(routeGroup.children.length)drawScene.add(routeGroup);}
     if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;if(remote)shadow.enabled=state?.retained===true&&state.shadowsEnabled===true;}if(gpu.info)gpu.info.autoReset=false;
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
     gpu.autoClear=true;gpu.setRenderTarget(v.texture);
@@ -438,7 +445,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     if(!candidate.observation)interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?fullyReady:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
    }catch{viewFailures++;v.retryAt=now+1000;v.lastReady=undefined;v.texture?.dispose();v.texture=null;
    }finally{
-    selectionHelper.removeFromParent();gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
+    routeGroup.removeFromParent();selectionHelper.removeFromParent();gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
    }
   }
   // Publish only still-authorized textures belonging to this exact
@@ -490,5 +497,5 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   }
   return active;
  }
- return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
+ return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();updateRoute(null);selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
 }

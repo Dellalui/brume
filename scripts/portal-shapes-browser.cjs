@@ -96,6 +96,23 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    if(nearShift<farShift*1.2||farShift<4)throw Error('Real observation depth parallax '+JSON.stringify({p0,p1,nearShift,farShift}));
    for(const mesh of [nearLayer,farLayer]){mesh.geometry.dispose();mesh.material.dispose();}
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
+   // Water is not an opaque occluder for the aura, but a stone wall is.
+   // Test both the actual depth blit and the fragment-level solid test.
+   const {createWaterAuraDepth,copyWaterOpaqueDepth,drawWaterAuraOverlay}=await import('/dist/water-render-order.mjs');
+   const auraWorld=new T.Scene(),auraEye=new T.OrthographicCamera(-1,1,1,-1,.1,20);auraEye.position.set(0,0,5);auraEye.lookAt(0,0,0);auraEye.updateMatrixWorld(true);
+   const mainDepth=new T.DepthTexture(n,n,T.UnsignedIntType),auraTarget=new T.WebGLRenderTarget(n,n,{depthTexture:mainDepth,depthBuffer:true}),solidDepth=createWaterAuraDepth(n,n);
+   gpu.initRenderTarget(solidDepth);
+   const makePlane=(w,h,x,y,z,color)=>{const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color,toneMapped:false}));mesh.position.set(x,y,z);return mesh;};
+   const wall=makePlane(.8,2,-.6,0,1.5,0x222222),waterPlane=makePlane(2,1,0,-.5,1,0x0000ff),auraRoot=new T.Group();
+   const auraMesh=makePlane(2,2,0,0,.2,0xff0000);auraMesh.material.transparent=true;auraMesh.material.depthWrite=false;auraMesh.material.blending=T.AdditiveBlending;auraRoot.add(auraMesh);auraWorld.add(wall,auraRoot);
+   auraRoot.visible=false;gpu.setRenderTarget(auraTarget);gpu.render(auraWorld,auraEye);copyWaterOpaqueDepth(gpu,auraTarget,solidDepth);
+   auraWorld.add(waterPlane);gpu.render(auraWorld,auraEye);auraRoot.visible=true;
+   const oldMask=auraEye.layers.mask;drawWaterAuraOverlay(gpu,auraWorld,auraEye,[auraRoot],solidDepth.depthTexture,n,n);
+   gpu.readRenderTargetPixels(auraTarget,0,0,n,n,pixels);
+   const pixel=(x,y)=>[...pixels.slice((Math.floor(y*n)*n+Math.floor(x*n))*4,(Math.floor(y*n)*n+Math.floor(x*n))*4+4)];
+   const dry=pixel(.75,.75),wet=pixel(.75,.25),occluded=pixel(.15,.25);
+   if(dry[0]<230||wet[0]<230||occluded[0]>50||auraEye.layers.mask!==oldMask||!auraMesh.material.depthTest||auraMesh.material.depthWrite||auraMesh.layers.mask!==1)throw Error('Water aura solid depth '+JSON.stringify({dry,wet,occluded}));
+   for(const o of [wall,waterPlane,auraMesh]){o.geometry.dispose();o.material.dispose();}auraTarget.dispose();solidDepth.dispose();
    gpu.setRenderTarget(null);
    // Real GPU integration, not only a mocked scheduler: exercise a
    // shadowed foreground and a linear capture with real Three programs.
