@@ -34,7 +34,8 @@ const surface=root.userData.portalSurface;
 assert(render.prepare(gpu,world,camera,opts,cache,null,W));assert.equal(renders,1);assert.equal(surface.material.uniforms.hasView.value,1);assert.equal(surface.material.uniforms.loading.value,0);assert(root.visible&&gpu.shadowMap.autoUpdate&&gpu.shadowMap.needsUpdate&&gpu.info.autoReset&&!gpu.autoClear);assert.equal(current,null);
 now=10;camera.position.x+=.1;camera.updateMatrixWorld(true);
 const before=surface.material.uniforms.captureViewProjection.value.elements.slice();
-render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(renders,2);assert.notDeepEqual(surface.material.uniforms.captureViewProjection.value.elements,before,'every moving frame uses its own projection');
+const indexedCache={get:id=>cache.get(id),values(){throw Error('indexed portal preparation must not scan the full cache')}};
+render.prepare(gpu,world,camera,opts,indexedCache,null,W,{portalEntries:[cache.get(o.id)]});assert.equal(render.stats().portalRootVisits,1);assert.equal(renders,2);assert.notDeepEqual(surface.material.uniforms.captureViewProjection.value.elements,before,'every moving frame uses its own projection');
 now=60;fail=true;render.prepare(gpu,world,camera,opts,cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(surface.material.uniforms.loading.value,1,'failed capture returns to pending mist');assert.equal(render.stats().portalViewFailures,1);assert(root.visible);assert.equal(current,null);
 now=1100;fail=false;render.prepare(gpu,world,camera,{...opts,mode:'selected'},cache,null,W);assert.equal(surface.material.uniforms.hasView.value,0);assert.equal(surface.material.uniforms.loading.value,0,'no loading indicator without a grant');assert.equal(renders,3,'guest cannot draw destination preview');
 render.prepare(gpu,world,camera,{...opts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cache,null,W);assert.equal(renders,3);
@@ -115,7 +116,7 @@ const ca=new T.PerspectiveCamera(60,4/3,.05,100);const cp=W.center(pa);ca.positi
 let remoteTarget=null,remoteDraws=0,prepares=0,expectShadows=false,remoteTime=0;
 const remoteGpu={isWebGLRenderer:true,autoClear:false,shadowMap:{enabled:true,autoUpdate:true,needsUpdate:true},info:{autoReset:true},getDrawingBufferSize(v){v.set(800,600);},getRenderTarget(){return remoteTarget;},setRenderTarget(v){remoteTarget=v;},render(s,cam){assert.equal(s,sb);assert(ra.visible&&!rb.visible);assert.equal(this.shadowMap.enabled,expectShadows);assert(cam!==ca);remoteDraws++;}};
 const remoteCache=new Map([[pa.id,{root:ra}]]),remoteRenderer=createPortalRenderer({clock:()=>remoteTime}),remoteOpts={map:ma,portalWorldMaps:[ma,mb],mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:false}};
-const prepareDestination=({map,eye,exit})=>{assert.equal(map,mb);assert(eye.isPerspectiveCamera);assert.equal(exit.x,W.center(pb).x);prepares++;return {map:mb,scene:sb,cache:new Map([[pb.id,{root:rb}]]),region:{cell:()=>true},ready:true,exclude:[]};};
+const prepareDestination=({map,eye,exit})=>{assert.equal(map,mb);assert(eye.isPerspectiveCamera);assert.equal(exit.x,W.center(pb).x);prepares++;return {map:mb,scene:sb,cache:{get:id=>id===pb.id?{root:rb}:undefined,values(){throw Error('indexed destination must not scan the full cache')}},portalEntries:[{root:rb}],region:{cell:()=>true},ready:true,exclude:[]};};
 const remoteUniforms=ra.userData.portalSurface.material.uniforms;
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:()=>({map:mb,ready:false})});
 assert.equal(remoteDraws,0);assert.equal(remoteUniforms.hasView.value,0);assert.equal(remoteUniforms.loading.value,1,'cold destination shows pending mist');

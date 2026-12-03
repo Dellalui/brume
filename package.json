@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node test-all.mjs",
     "benchmark": "node scripts/benchmark.mjs",
+    "benchmark:critical": "node scripts/benchmark-critical.mjs",
     "release": "python3 scripts/package-release.py",
     "test:browser": "node scripts/browser-smoke.cjs",
     "roadmap": "node scripts/update-roadmap.mjs",
