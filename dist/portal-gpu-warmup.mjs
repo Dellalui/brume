@@ -103,7 +103,7 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
   if(disposed||!supported||!state?.scene||!eye?.isCamera)return done;
   const scene=state.scene,key=JSON.stringify([state.map.id,state.epoch,state.revision,state.region?.key,retained,player,state.shadowsEnabled,state.wantsShadows]);
   let job=jobs.get(scene);
-  if(!job||job.key!==key){
+  if(!job||job.map!==state.map||job.key!==key){
    const exclude=[...(state.exclude||[]),...[...(state.cache?.values()||[])].map(v=>v.root).filter(r=>r?.userData.portalSurface)];
    const capture=collect(scene,eye,exclude),front=collect(scene,eye,[]);
    const capShadow=!!(retained&&state.shadowsEnabled),frontShadow=!!state.wantsShadows;
@@ -118,7 +118,7 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
      {items:reps,shadow:frontShadow,screen:false,upload:false,exclude:[],lights:front.lights},
      {items:reps,shadow:frontShadow,screen:false,upload:true,exclude:[],lights:front.lights});
    }
-   job={key,phases,capturePhases,phase:0,cursor:0,pending:null,retained,total:phases.reduce((n,p)=>n+p.items.length,0),failed:false};
+   job={key,map:state.map,phases,capturePhases,phase:0,cursor:0,pending:null,retained,total:phases.reduce((n,p)=>n+p.items.length,0),failed:false};
    jobs.set(scene,job);
   }
   const advance=()=>{while(job.phase<job.phases.length&&job.cursor>=job.phases[job.phase].items.length){job.phase++;job.cursor=0;}if(job.phase>=job.phases.length){job.finished=true;job.phases=[];job.pending=null;}};

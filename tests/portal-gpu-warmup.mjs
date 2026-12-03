@@ -18,5 +18,6 @@ ready=true;let sawCapture=false;
 for(let i=0;i<100&&!status.handoffReady;i++){const calls=compile+draw;status=warm.step(state,eye);restored();assert(compile+draw<=calls+1);if(status.captureReady&&!status.handoffReady)sawCapture=true;}
 assert(sawCapture&&status.captureReady&&status.handoffReady);assert(warm.stats().portalGpuUploadBatches>=2);assert.equal(warm.stats().portalGpuWarmFailures,0);
 let calls=compile+draw;warm.step(state,eye);assert.equal(compile+draw,calls,'finished job performs no additional GPU work');
+status=warm.step({...state,map:{id:'b'}},eye);assert(!status.captureReady,'a replaced public projection cannot reuse the old readiness');restored();
 status=warm.step({...state,epoch:2},eye);assert(!status.captureReady,'new map revision invalidates the warmup');restored();
 warm.dispose();geo.dispose();mat.dispose();console.log('PASS: staged GPU compile, readiness polling, bounded upload, state restoration and revision invalidation.');
