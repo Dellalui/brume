@@ -191,6 +191,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
  const views=new Map(),interactionWindows=new Map(),warmAttempts=new Map();
  const MAX_VIEWS=4,WARM_DWELL=900,WARM_TIMEOUT=8000,EYE_EPSILON2=1e-6;
+ const ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
  const previousEye=new T.Vector3();let eyeKnown=false;
  let warmChoice=null,cachedCount=0;
  const selectionBox=new T.Box3(),selectionHelper=new T.Box3Helper(selectionBox,0xffd681);selectionHelper.material.depthWrite=false;selectionHelper.material.toneMapped=false;
@@ -330,9 +331,12 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(frameRenders>0&&settings.portalAdaptive!==false&&costMs+preloadMs>=captureBudget){budgetStops++;break;}
    const {root,surface,o,dst,dest,remote,rect}=candidate;
    const state=remote?warmState:null;
-   // A GPU capture can be ready before the destination is ready for a
-   // foreground handoff. Do not reveal the cold, intermediate scene.
-   if(remote&&(!state||state.map!==dest.target||!state.ready||state.handoffReady===false||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
+   // Cold destinations must finish their first handoff preparation.
+   // An already validated resident scene can still be drawn from the
+   // current eye while background maintenance runs; this is a new 3D
+   // capture, not a photograph and not permission to traverse/edit.
+   const fullyReady=state?.ready===true&&state.handoffReady!==false;
+   if(remote&&(!state||state.map!==dest.target||!(fullyReady||state.captureAvailable===true)||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
    const drawScene=state?.scene||world,drawSky=state?.sky||sky;
    const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
    const drawExclude=state?.exclude||exclude;
@@ -377,10 +381,10 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     // refresh is deferred the image remains attached to its own opening,
     // not to the current screen or a different portal.
     if(v.lastReady===undefined)v.readyAt=now;
-    v.lastReady=now;v.eye.copy(camera.position);v.projection.multiplyMatrices(camera.matrixWorldInverse,surface.matrixWorld).premultiply(camera.projectionMatrix);
+    v.lastReady=now;v.staleSince=undefined;v.eye.copy(camera.position);v.projection.multiplyMatrices(camera.matrixWorldInverse,surface.matrixWorld).premultiply(camera.projectionMatrix);
     v.rect.set(rect.x,rect.y,rect.w,rect.h);v.aspect=screen.x/screen.y;fresh.add(o.id);
     const pickCamera=v.pickCamera??=new T.PerspectiveCamera();pickCamera.copy(virtual,false);pickCamera.updateMatrixWorld(true);
-    interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?state?.ready===true:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
+    interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?fullyReady:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
    }catch{viewFailures++;v.retryAt=now+1000;v.lastReady=undefined;v.texture?.dispose();v.texture=null;
    }finally{
     selectionHelper.removeFromParent();gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;shadow.enabled=shadowEnabled;}if(gpu.info)gpu.info.autoReset=infoAuto;if(drawSky&&skyPosition)drawSky.position.copy(skyPosition);for(const obj of hidden)obj.visible=true;costMs+=clock()-before;
@@ -396,17 +400,25 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // While the camera waits at the plane, never show an old projection
    // (or a one-frame preview just before the actual scene exchange).
    if(c.o.id===opts.portalCrossingId)continue;
-   const blend=c.remote?Math.min(1,Math.max(0,(v.lastReady-v.readyAt)/180)):1;
-   // Rotation about the same eye keeps the geometric rays valid; a
-   // translated eye does not. Never pin a stale photograph to a portal
-   // while the camera advances, even after the initial fade completed.
-   // Preserve the texture and fade state so the next capture can resume.
-   if(!isFresh&&v.eye.distanceToSquared(camera.position)>EYE_EPSILON2)continue;
+   let blend=c.remote?Math.min(1,Math.max(0,(v.lastReady-v.readyAt)/180)):1;
+   // A missing frame is not a new loading event. Keep an established
+   // authorized image for a brief, bounded gap, then soften into mist
+   // only if real rendering is still unavailable. Never expose a cold
+   // half-revealed capture from the wrong eye or hold a photograph
+   // indefinitely during translation.
+   const drift=v.eye.distanceTo(camera.position);
+   if(!isFresh&&drift*drift>EYE_EPSILON2){
+    if(blend<1)continue;
+    v.staleSince??=now;
+    const maxDrift=Math.min(.65,Math.max(.18,c.dist*.1));
+    blend*= (1-ease(120,280,now-v.staleSince))*(1-ease(maxDrift*.5,maxDrift,drift));
+    if(blend<=.001)continue;
+   }else v.staleSince=undefined;
    u.hasView.value=1;u.captureCached.value=Number(!isFresh);u.destination.value=v.texture.texture;
    u.captureViewProjection.value.copy(v.projection);u.captureRect.value.copy(v.rect);u.captureAspect.value=v.aspect;
    u.viewBlend.value=blend;
-   // Only a new valid capture advances the fade; established far views
-   // retain their cached image without pretending a refresh occurred.
+   // Only a new valid capture advances the initial fade. Brief deferred
+   // captures retain continuity without authorizing stale interactions.
    u.loading.value=1-blend;
    liveRoots.push(c.root);readyCount++;if(!isFresh)cachedCount++;
   }

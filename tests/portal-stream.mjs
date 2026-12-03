@@ -90,3 +90,20 @@ gpuPool.begin(opts);assert(!gpuPool.request(req).ready,'CPU ready alone is not a
 mode='capture';gpuTime+=16;gpuPool.begin(opts);assert(gpuPool.request(req).ready,'opening can show while foreground programs compile');assert(!gpuPool.canPromote(b,q,6));
 mode='done';gpuTime+=16;gpuPool.begin(opts);assert(gpuPool.request(req).ready);assert(!gpuPool.warming(b));assert(gpuPool.canPromote(b,q,6));assert(gpuPool.promote(b,q,6));assert.equal(gpuCalls,3);gpuPool.dispose();
 console.log('PASS: GPU capture and foreground handoff readiness are independent.');
+
+// A completed scene may be re-rendered with a new eye while its same
+// resident region receives background updates. Never treat that optical
+// continuity as permission to promote a not-yet-ready destination.
+let stableTime=0,stableReady=true,stableGpu=true;
+const stablePrimary=core('stable-primary');stablePrimary.install(a,stablePrimary.portalRegion(a,p,80),5,true);
+const stablePool=createPortalScenePool(stablePrimary,{clock:()=>stableTime,make:()=>core('stable-spare'),prepare(core,{map,region,epoch}){core.install(map,region,epoch,stableReady);},warmGpu(){return {captureReady:stableGpu,handoffReady:stableGpu,progress:stableGpu?1:.5};}});
+stablePool.begin(opts);assert(stablePool.request(req).captureAvailable,'complete initial scene becomes an optical resident');
+stableTime=300;stableReady=false;stablePool.begin(opts);
+let maintained=stablePool.request({...req,eye:{position:{x:1,y:2,z:3}}});
+assert(!maintained.ready&&maintained.captureAvailable&&!maintained.handoffReady);assert(!stablePool.canPromote(b,q,6));
+stableTime=600;stableReady=true;stableGpu=false;stablePool.begin(opts);maintained=stablePool.request(req);
+assert(maintained.captureAvailable&&!maintained.ready&&!maintained.handoffReady,'existing geometry remains optically available during GPU maintenance');
+b.buildRevision++;stableTime=900;stablePool.begin(opts);maintained=stablePool.request(req);
+assert(!maintained.captureAvailable&&!maintained.ready,'an actual destination revision cannot inherit the earlier readiness');
+stablePool.dispose();
+console.log('PASS: stable optical residency across background preparation, strict traversal readiness and revision invalidation.');
