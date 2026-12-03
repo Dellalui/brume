@@ -25,13 +25,14 @@ export function createPortalEpochs(){
 // portal resolution, or foreground/preview region radius.
 const viewKey=(m,o)=>JSON.stringify([m.renderSettings,m.environment,m.lighting,m.blockLighting,m.showUpper,m.hideRoofs,o.mode,o.building,o.showGrid,o.localVideo?.horizon,o.localVideo?.lod,o.localVideo?.forestLOD,o.localVideo?.forestClusters,o.localVideo?.terrainMesh,o.localVideo?.blockMesh,o.localVideo?.waterDecor,o.localVideo?.shadowDistance]);
 
+const emptyPreparePhases=()=>({portalPrepStreamMs:0,portalPrepGroundMs:0,portalPrepHorizonMs:0,portalPrepOcclusionMs:0,portalPrepReliefMs:0,portalPrepObjectsMs:0,portalPrepLightsMs:0});
 export function createPortalScenePool(primary,{make,prepare,clock=()=>performance.now(),idleMs=15000,onError=()=>{},warmGpu=null}){
  let active=primary,spare=null,requested=null,touched=-Infinity,lastPrepared=-Infinity,preparationKey='',disposed=false,retryMap=null,retryAt=-Infinity;
- let retained=null,foreground=null,retainedHits=0,prepareCalls=0,prepareMs=0,prepareMaxMs=0,prepareWaitingCalls=0,preparePhases={},gpuStatus=null,stableCapture=null,spareObservation='',residentRequest=null;
+ let retained=null,foreground=null,retainedHits=0,prepareCalls=0,prepareMs=0,prepareMaxMs=0,prepareWaitingCalls=0,preparePhases=emptyPreparePhases(),gpuStatus=null,stableCapture=null,spareObservation='',residentRequest=null;
  const covers=(s,map,p)=>s?.map===map&&(s.region?.terrainView||s.region)?.cell(p.x,p.z)&&s.revision===revision(map);
  function discard(){spare?.dispose?.();spare=null;retained=null;gpuStatus=null;stableCapture=null;spareObservation='';residentRequest=null;requested=null;preparationKey='';lastPrepared=-Infinity;}
  function begin(opts){
-  requested=null;prepareMs=0;preparePhases={};foreground={map:opts.map,epoch:opts.terrainEpoch,key:viewKey(opts.map,opts)};
+  requested=null;prepareMs=0;preparePhases=emptyPreparePhases();foreground={map:opts.map,epoch:opts.terrainEpoch,key:viewKey(opts.map,opts)};
   const s=spare?.portalSnapshot(),current=active.portalSnapshot();
   // On a manual/cold switch, free the old secondary before allocating
   // the new foreground geometry. A warm promotion already owns opts.map.

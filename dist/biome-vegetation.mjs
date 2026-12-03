@@ -59,9 +59,9 @@ export function biomeVegetationCandidates(map,rects,origin,radius=320,horizon=fa
  const iterator=biomeVegetationCandidateSlices(map,rects,origin,radius,horizon);let next;
  do{next=iterator.next()}while(!next.done);return next.value;
 }
-function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon){
+function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon,gridSites=new Map()){
  const g=map.terrainGenerator;if(g?.version!==5||!(g.vegetation>0)||g.debug?.trees===false&&g.debug?.vegetation===false)return [];
- const sites=[],seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,gridSites=new Map();
+ const sites=[],seed=hashSeed(g.seed),x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius;
  const at=(i,j)=>{const k=i+','+j;let s=gridSites.get(k);if(!s){s=forestGridSite(g,i,j);gridSites.set(k,s)}return s};
  let step=0;
  for(const r of rects){
@@ -84,6 +84,37 @@ function* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon){
   }
  }
  return !usesBlockTrees(map)&&horizon&&sites.length>HORIZON_FOREST_SITE_LIMIT*2?sampleForestPatches(sites,origin,HORIZON_FOREST_SITE_LIMIT*2):sites;
+}
+// The flattened near window is immutable but gets a fresh identity on
+// every excavation. Retain the source descriptors (also immutable) so
+// a single changed chunk does not resample every unchanged chunk.
+// Only registered renderer-owned arrays use this optimization.
+const nearCandidateSources=new WeakMap();
+export function registerNearVegetationChunks(rects,entries,region){
+ const chunks=entries.filter(([id,e])=>e&&(!region?.terrainView||region.terrainView.chunks.has(id))).map(([,e])=>e);
+ nearCandidateSources.set(rects,chunks);return Object.freeze(rects);
+}
+export function createNearVegetationCandidateCache(){
+ const memo=new WeakMap();let builds=0,hits=0;
+ function* steps(map,rects,origin,radius){
+  const chunks=nearCandidateSources.get(rects);
+  if(!chunks)return yield* biomeVegetationCandidateSlices(map,rects,origin,radius,false);
+  const stamp=JSON.stringify([map.terrainGenerator,origin.x,origin.y,radius]),sites=[],gridSites=new Map();let visited=0;
+  for(const entry of chunks){
+   let entries=memo.get(entry);if(!entries)memo.set(entry,entries=new Map());
+   let part=entries.get(stamp);
+   if(part){hits++;entries.delete(stamp);entries.set(stamp,part);}
+   else{
+    part=yield* biomeVegetationCandidateSlices(map,entry.rects,origin,radius,false,gridSites);
+    entries.set(stamp,part);while(entries.size>2)entries.delete(entries.keys().next().value);
+    builds++;yield;
+   }
+   for(const site of part)sites.push(site);
+   if(++visited%8===0)yield;
+  }
+  return sites;
+ }
+ return {steps,stats:()=>({packedInputCandidateChunkBuilds:builds,packedInputCandidateChunkHits:hits})};
 }
 // Immutable terrain-worker candidates: invalidate only actual blocked sites.
 export function createVegetationDependencyKey(){
@@ -575,7 +606,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
 
 export function createBiomeVegetation(parent,setupMaterial=null,options={}){
  const legacy=createLegacyBiomeVegetation(parent,setupMaterial),packed=createPackedVoxelLayer(parent,setupMaterial,biomeTreeRecipe,options);
- let mode=false,inputMap=null,inputSerial=0,displayReadyMap=null,liveInput=null,explicit={key:0,blocks:[]};const inputsCache=new Map(),inputJobs=new Map();let candidateMemo=new WeakMap(),inputSlices=0,inputSliceMs=0,inputDiscards=0,inputExactReuses=0,inputCandidateBuilds=0,inputCandidateHits=0;
+ let mode=false,inputMap=null,inputSerial=0,displayReadyMap=null,liveInput=null,explicit={key:0,blocks:[]};const inputsCache=new Map(),inputJobs=new Map();const nearCandidateCache=createNearVegetationCandidateCache();let candidateMemo=new WeakMap(),inputSlices=0,inputSliceMs=0,inputDiscards=0,inputExactReuses=0,inputCandidateBuilds=0,inputCandidateHits=0;
  function cancelInputs(){inputDiscards+=inputJobs.size;inputJobs.clear();}
  function setPackedBlocks(next){explicit=next||{key:0,blocks:[]};}
  function* inputSteps(map,rects,origin,radius,maxSites,candidates,horizon){
@@ -583,7 +614,7 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
   if(source==null){
    const stamp=JSON.stringify([map.terrainGenerator,origin.x,origin.y,radius,horizon]),memo=Object.isFrozen(rects)?candidateMemo.get(rects):null;
    if(memo?.stamp===stamp){source=memo.sites;inputCandidateHits++;}
-   else{source=yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon);if(Object.isFrozen(rects))candidateMemo.set(rects,{stamp,sites:source});inputCandidateBuilds++;}
+   else{source=horizon?yield* biomeVegetationCandidateSlices(map,rects,origin,radius,horizon):yield* nearCandidateCache.steps(map,rects,origin,radius);if(Object.isFrozen(rects))candidateMemo.set(rects,{stamp,sites:source});inputCandidateBuilds++;}
   }
   const sites=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon),trees=[],simple=[];let n=0;
   for(const s of sites){(biomeTreeRecipe(s)?trees:simple).push(s);if(++n%128===0)yield;}
@@ -634,7 +665,7 @@ export function createBiomeVegetation(parent,setupMaterial=null,options={}){
   liveInput=p;displayReadyMap=map;return simpleChanged||changed;
  }
  function details(){
-  const a=legacy.details();if(!mode)return a;const b=packed.stats(),out={...a,packedInputSlices:inputSlices,packedInputSliceMs:inputSliceMs,packedInputDiscards:inputDiscards,packedInputPending:inputJobs.size,packedInputExactReuses:inputExactReuses,packedInputCandidateBuilds:inputCandidateBuilds,packedInputCandidateHits:inputCandidateHits};for(const [k,v]of Object.entries(b))out[k]=typeof v==='boolean'?!!(a[k]||v):typeof v==='number'?(a[k]||0)+v:v;return out;
+  const a=legacy.details();if(!mode)return a;const b=packed.stats(),out={...a,packedInputSlices:inputSlices,packedInputSliceMs:inputSliceMs,packedInputDiscards:inputDiscards,packedInputPending:inputJobs.size,packedInputExactReuses:inputExactReuses,packedInputCandidateBuilds:inputCandidateBuilds,packedInputCandidateHits:inputCandidateHits,...nearCandidateCache.stats()};for(const [k,v]of Object.entries(b))out[k]=typeof v==='boolean'?!!(a[k]||v):typeof v==='number'?(a[k]||0)+v:v;return out;
  }
  return {prepare,rebuild,setPackedBlocks,readyFor:map=>!usesBlockTrees(map)||displayReadyMap===map,clear(){legacy.clear();packed.clear();inputsCache.clear();cancelInputs();inputMap=null;liveInput=null;displayReadyMap=null;},cancelPreparation(){legacy.cancelPreparation();packed.cancelPreparation();cancelInputs();},setView(...args){packed.setView(...args);},viewManaged:()=>mode&&packed.viewManaged(),beginFrame(...args){legacy.beginFrame(...args);packed.beginFrame(...args);},endFrame(){legacy.endFrame();packed.endFrame();},stats:()=>legacy.stats()+(mode?packed.stats().count:0),details,pending:()=>packed.pending(),dispose(){legacy.dispose();packed.dispose();inputsCache.clear();cancelInputs();inputMap=null;liveInput=null;}};
 }
