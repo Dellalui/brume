@@ -201,3 +201,7 @@ Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnell
 ### Origine de la version astrale
 
 `brume.zip` conserve l'export vérifié de la V3 et du correctif astral. Le mécanisme de récupération initial importe les 164 fichiers après vérification SHA-256 si les sources sont absentes ; les modifications courantes s'effectuent désormais dans `dist/`. Les ZIP historiques ne remplacent pas la révision active du dépôt.
+
+## Banc de stress reproductible
+
+Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, ou `dist/?stress=1`. Les quatre cartes et la macro sont générées indépendamment de toute campagne. Voir [le protocole et les profils de test](docs/stress-lab.md). Pour une vérification navigateur : `npm run test:stress` (Chromium).

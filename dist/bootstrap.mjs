@@ -18,7 +18,10 @@ const app=document.getElementById('app');
 app.inert=true;
 try{
  const server=!!document.querySelector('meta[name="brume-storage"][content="server"]');
- if(new URL(location.href).searchParams.has('workspace')){
+ const params=new URL(location.href).searchParams;
+ if(params.get('stress')==='1'){
+  const {startStressLab}=await import('./stress-bootstrap.mjs');startStressLab(params);
+ }else if(params.has('workspace')){
   const result=await startProjectStorage(server);globalThis.brumesProject=result.project;globalThis.brumesWorldStorage=result.storage;globalThis.brumesImageStorage=result.images;globalThis.brumesLoadedWorld=result.loaded;
  }else if(server){
   const result=await startServerStorage(readLocal);

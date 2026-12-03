@@ -80,7 +80,7 @@ export function createBookmarkStore(storage,key='brumes-camera-bookmarks-v1'){
 export function mountWorkspace(doc,api){
  const by=id=>doc.getElementById(id),dialog=by('commandDialog'),input=by('commandSearch'),results=by('commandResults');
  let current=[],active=0,focused=false,store,bookmarkKey=null;
- try{store=createBookmarkStore(doc.defaultView.localStorage)}catch{store=createBookmarkStore(null)}
+ try{store=createBookmarkStore(api.bookmarkStorage??doc.defaultView.localStorage)}catch{store=createBookmarkStore(null)}
  function setFocus(value){value=!!value;if(focused===value)return;focused=value;doc.body.classList.toggle('workspace-focus',focused);setAttr(by('focusWorkspace'),'aria-pressed',focused);setAttr(by('focusWorkspace'),'title',(focused?'Afficher les outils':'Agrandir le plateau')+' · Alt+M');syncDockState(doc);api.schedule()}
  function setActive(i,scroll=false){
   active=Math.max(0,Math.min(current.length-1,i));

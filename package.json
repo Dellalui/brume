@@ -11,7 +11,8 @@
     "roadmap": "node scripts/update-roadmap.mjs",
     "start": "node server/index.mjs",
     "start:demo": "node server/index.mjs --demo-admin",
-    "test:sqlite-browser": "node scripts/sqlite-browser.cjs"
+    "test:sqlite-browser": "node scripts/sqlite-browser.cjs",
+    "test:stress": "node scripts/stress-browser.cjs"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.8",

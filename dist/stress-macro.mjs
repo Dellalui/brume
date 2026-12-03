@@ -1,0 +1,138 @@
+import {summarizeFrames} from './performance-trace.mjs';
+import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile} from './stress-world.mjs';
+
+export const STRESS_MACRO='brume-macro-1';
+export function stressStageSummary(frames){
+ const phases={},counters={},slow={over16_7:0,over33_3:0,over50:0,over100:0};
+ for(const f of frames){
+  const n=f.interval??0;if(n>16.7)slow.over16_7++;if(n>33.3)slow.over33_3++;if(n>50)slow.over50++;if(n>100)slow.over100++;
+  for(const [k,v]of Object.entries(f.phases||{}))if(Number.isFinite(v))phases[k]=Math.max(phases[k]||0,v);
+  for(const [k,v]of Object.entries(f.counters||{}))if(Number.isFinite(v))counters[k]=Math.max(counters[k]??-Infinity,v);
+ }
+ return {...summarizeFrames(frames),slow,phaseMaxMs:phases,counterMax:counters};
+}
+const aborted=signal=>{if(signal?.aborted)throw Error('Stress test arrêté');};
+export async function runStressMacro(api,{profile='standard',loops=1,signal,onStage=()=>{}}={}){
+ profile=stressProfile(profile);loops=loops===3?3:1;const n=STRESS_PROFILES[profile].frames,results=[];
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ const frames=async(count=n,fn=null)=>{for(let i=0;i<count;i++){aborted(signal);if(fn)fn(i,count);await api.frame(signal);}};
+ const ready=async()=>api.waitReady(signal);
+ const ensure=async id=>{if(api.mapId()!==id){api.switchMap(id);await ready();}};
+ const cross=async(id,target)=>{const result=await api.cross(id,signal);check(api.mapId()===target,'Portail '+id+' : carte inattendue');await ready();return result;};
+ const step=async(id,fn)=>{
+  aborted(signal);const start=api.now();onStage({id,state:'running',start});let value=null,error=null;
+  try{value=await fn();aborted(signal);}catch(e){error=String(e?.message||e);}
+  const result={id,state:signal?.aborted?'stopped':error?'failed':'passed',start,end:api.now(),value,error};results.push(result);onStage(result);aborted(signal);
+ };
+ await step('01-demarrage',async()=>{await ready();api.buildMode();await frames();return {map:api.mapId()};});
+ await step('02-portails-multiples',async()=>{
+  await ensure(M.hub);await frames(n,(i,count)=>api.pose({x:32,y:2.5,z:35},{x:32+10*Math.sin(i/count*Math.PI*2),y:2,z:24}));
+  await frames(Math.ceil(n/3),()=>api.pose({x:32,y:2.5,z:35},{x:32,y:2,z:24}));check(api.stats().portalViewRenders>0,'Aucune vue de portail rendue');
+ });
+ await step('03-portail-local-aller-retour',async()=>{await ensure(M.hub);return [await cross('hub-local-in',M.hub),await cross('hub-local-out',M.hub)];});
+ await step('04-projectile-portail',async()=>{
+  await ensure(M.hub);check(api.block(T)==='stone','Cible de projectile initiale absente');
+  api.firePortal('hub-local-in');await api.waitFor(()=>api.block(T)!=='stone',15000,signal,'Le projectile n’a pas détruit la cible après le portail');await frames();return {target:api.block(T)};
+ });
+ await step('05-foret-chargement',async()=>{await ensure(M.hub);return await cross('hub-forest',M.forest);});
+ await step('06-foret-streaming',async()=>{
+  await ensure(M.forest);const range=profile==='quick'?64:224;
+  await frames(n*2,(i,count)=>{const t=i/(count-1),x=O+Math.sin(t*Math.PI)*range,z=O+18+Math.sin(t*Math.PI*2)*12,y=api.ground(x,z)+13;api.pose({x,y,z},{x:x+(t<.5?16:-16),y:y-5,z:z+8});});
+ });
+ await step('07-foret-destructions',async()=>{
+  await ensure(M.forest);for(let i=0;i<8;i++){const x=O+13+i,y=O+4;api.pose({x,y:api.ground(x,y)+8,z:y+6},{x,y:api.ground(x,y),z:y});api.dig(x,y);await frames(3);}
+  api.blast({x:O+20,y:O+4,z:api.ground(O+20,O+4)},4);await api.waitEffects(signal);await frames();
+ });
+ await step('08-foret-retour',async()=>{await ensure(M.forest);return await cross('forest-hub',M.hub);});
+ await step('09-chantier-chargement',async()=>{await ensure(M.hub);return await cross('hub-quarry',M.quarry);});
+ await step('10-chantier-orbite',async()=>{
+  await ensure(M.quarry);await frames(n*2,(i,count)=>{const a=i/count*Math.PI*2;api.pose({x:46+22*Math.cos(a),y:14,z:45+22*Math.sin(a)},{x:46,y:3,z:45});});
+ });
+ await step('11-construction-annuler-refaire',async()=>{
+  await ensure(M.quarry);api.pose({x:28,y:7,z:22},{x:28,y:0,z:28});
+  check(api.block(P)===null,'Marqueur initial non vide');api.place(P,'glass');await frames(8);check(api.block(P)==='glass','Placement absent');
+  api.undo();await ready();check(api.block(P)===null,'Annulation incorrecte');api.redo();await ready();check(api.block(P)==='glass','Rétablissement incorrect');
+  api.remove(P);await frames(8);check(api.block(P)===null,'Destruction incorrecte');api.place(P,'stone');await frames(8);check(api.block(P)==='stone','Marqueur final incorrect');
+  await api.saveBurst();return {marker:api.block(P)};
+ });
+ await step('12-chantier-impacts',async()=>{
+  await ensure(M.quarry);api.pose({x:46,y:16,z:24},{x:46,y:3,z:45});
+  const p={x:39,y:39,z:2};check(api.block(p)!==null,'Cible initiale d’impact absente');
+  for(const q of [p,{x:46,y:44,z:2},{x:51,y:48,z:2}])api.blast(q,5);
+  await api.waitEffects(signal);check(api.block(p)===null,'Impact non appliqué');await frames();
+ });
+ await step('13-chantier-retour',async()=>{await ensure(M.quarry);return await cross('quarry-hub',M.hub);});
+ await step('14-eau-chargement',async()=>{await ensure(M.hub);return await cross('hub-water',M.water);});
+ await step('15-eau-digue-reflets',async()=>{
+  await ensure(M.water);api.pose({x:43,y:10,z:52},{x:42,y:-1,z:40});await frames();
+  check(api.block(D)==='stone','Digue initiale absente');api.remove(D);await frames(12);check(api.block(D)===null,'Digue non ouverte');
+  api.dig(42,40);await frames(12);api.place(D,'glass');await frames(12);check(api.block(D)==='glass','Demi-barrage absent');await frames();
+ });
+ await step('16-eau-tempete',async()=>{
+  await ensure(M.water);api.weather('storm');await frames(n*2,(i,count)=>{const a=i/count*Math.PI*2;api.pose({x:43+11*Math.cos(a),y:8,z:42+11*Math.sin(a)},{x:42,y:-1,z:42});});api.weather('fair');await frames();
+ });
+ await step('17-eau-retour',async()=>{await ensure(M.water);return await cross('water-hub',M.hub);});
+ for(let i=0;i<loops;i++)await step('18-portails-repetition-'+(i+1),async()=>{
+  await ensure(M.hub);const trips=[];
+  for(const [go,dest,back]of [['hub-quarry',M.quarry,'quarry-hub'],['hub-water',M.water,'water-hub'],['hub-forest',M.forest,'forest-hub']]){trips.push(await cross(go,dest));await frames(Math.ceil(n/3));trips.push(await cross(back,M.hub));}
+  return trips;
+ });
+ await step('19-sauvegarde-integrite',async()=>{await ensure(M.hub);return await api.saveCheck(signal);});
+ await step('20-verification-finale',async()=>{await frames();check(!api.errors().length,'Erreurs navigateur : '+api.errors().length);check(api.stats().portalViewFailures===0,'Échec de rendu de portail');return {errors:api.errors().length};});
+ return results;
+}
+export function mountStressMacro({stress,trace,api,metadata,configure}){
+ const doc=document,panel=doc.createElement('section');panel.id='stressLab';panel.setAttribute('aria-label','Banc de stress Brume');
+ panel.style.cssText='position:fixed;left:12px;bottom:12px;z-index:1100;max-width:min(440px,calc(100vw - 24px));padding:12px;background:#17231fee;color:#e6eee8;border:1px solid #91ad96;border-radius:8px;font:13px system-ui;box-shadow:0 6px 24px #0006;display:grid;gap:8px';
+ const title=doc.createElement('strong');title.textContent='BANC DE STRESS · campagne isolée';
+ const status=doc.createElement('div');status.id='stressStatus';status.setAttribute('role','status');status.textContent='Cartes prêtes · '+stress.profile+' · départ neuf à chaque macro';
+ const controls=doc.createElement('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+ const choice=(values,current)=>{const s=doc.createElement('select');for(const [v,label]of values){const o=doc.createElement('option');o.value=v;o.textContent=label;s.append(o);}s.value=current;return s;};
+ const profile=choice([['standard','Standard · 48 000 voxels'],['quick','Rapide · vérification']],stress.profile);profile.setAttribute('aria-label','Profil de stress');
+ const loops=choice([['1','1 cycle'],['3','3 cycles']],String(stress.loops));loops.setAttribute('aria-label','Répétitions portails');
+ const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
+ controls.append(profile,loops);
+ let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',lastReport=null;
+ const start=button('Démarrer à neuf',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
+ const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
+ const download=(full)=>{
+  const report=makeReport(full),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'})),a=doc.createElement('a');
+  a.href=url;a.download='brume-stress-'+stress.profile+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(full?'-trace':'-resume')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ button('Résumé JSON',()=>download(false));button('Trace JSON',()=>download(true));
+ const leave=doc.createElement('a');leave.href='./';leave.textContent='Quitter le laboratoire';leave.style.color='#b9e8d0';
+ panel.append(title,status,controls,leave);doc.body.append(panel);
+ function makeReport(full=false){
+  const report=trace.report({seconds:3600,threshold:16.7,metadata:{...metadata(),stressFixture:STRESS_FIXTURE,stressMacro:STRESS_MACRO}});
+  const all=report.frames,retained=all.length;
+  const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
+  const stressResult={schema:1,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats()};
+  lastReport={...report,stress:stressResult};if(!full){delete lastReport.frames;delete lastReport.spikes;}return lastReport;
+ }
+ globalThis.brumesStressReport=(full=false)=>makeReport(full);
+ const block=e=>{if(stress.running&&!panel.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}};
+ for(const name of ['keydown','keyup','pointerdown','pointerup','click','wheel'])window.addEventListener(name,block,{capture:true,passive:false});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stress.running){stress.note('visibility','Onglet masqué pendant le test');controller?.abort();}});
+ function setStatus(v){statusValue=v;panel.dataset.status=v;document.body.dataset.stressStatus=v;}
+ function onStage(event){
+  if(event.state==='running'){stage=event.id;stress.stage=stage;stageFrameCount=stress.frames;status.textContent='En cours · '+stage;return;}
+  const f=trace.frames().filter(x=>x.context?.stressStage===event.id);
+  results.push({...event,recordedFrames:stress.frames-stageFrameCount,summary:stressStageSummary(f)});
+  status.textContent=(event.state==='passed'?'OK':'ÉCHEC')+' · '+event.id+(event.error?' : '+event.error:'');
+ }
+ async function run(){
+  if(controller)return;
+  controller=new AbortController();stress.signal=controller.signal;stress.running=true;start.disabled=profile.disabled=loops.disabled=true;stop.disabled=false;
+  setStatus('running');configure();trace.reset();stress.frames=0;started=performance.now();
+  try{await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage});complete=true;setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length?'passed':'failed');}
+  catch(e){if(!controller.signal.aborted)stress.note('macro',e);setStatus(controller.signal.aborted?'stopped':'failed');}
+  finally{finished=performance.now();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;start.disabled=profile.disabled=loops.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;makeReport(false);}
+ }
+ setStatus('idle');
+ if(stress.auto){
+  const u=new URL(location.href);u.searchParams.delete('run');history.replaceState(history.state,'',u.href);
+  // Bootstrap sets editorReady after its native paint gate.
+  const begin=()=>{if(document.body.dataset.editorReady==='true')run();else requestAnimationFrame(begin);};requestAnimationFrame(begin);
+ }
+ return {report:makeReport,stop:()=>controller?.abort()};
+}
