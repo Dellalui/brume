@@ -228,6 +228,8 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const key=JSON.stringify([opts.mode,revision,dst.x,dst.y,dst.z,dst.heading,dst.pitch,c.shape,o.w,o.height,Math.sign(eye.z),grant?.version]);
    const candidate={root,surface,o,dst,dest,remote,rect,area,approach,dist,key};
    if(rect&&c.liveView)interactionWindows.set(o.id,{map:dest.target,remote,ready:false});
+   // The actual crossing wait remains mist even in procedural-only mode.
+   if(visible&&o.id===opts.portalCrossingId){u.loading.value=1;active=true;}
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
    if(!player&&remote&&prepareDestination&&c.automatic&&dist<64)preloads.push(candidate);
@@ -310,7 +312,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(frameRenders>0&&settings.portalAdaptive!==false&&costMs+preloadMs>=captureBudget){budgetStops++;break;}
    const {root,surface,o,dst,dest,remote,rect}=candidate;
    const state=remote?warmState:null;
-   if(remote&&(!state||state.map!==dest.target||!state.ready||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
+   // A GPU capture can be ready before the destination is ready for a
+   // foreground handoff. Do not reveal the cold, intermediate scene.
+   if(remote&&(!state||state.map!==dest.target||!state.ready||state.handoffReady===false||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
    const drawScene=state?.scene||world,drawSky=state?.sky||sky;
    const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
    const drawExclude=state?.exclude||exclude;
@@ -371,12 +375,20 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const c of visible){
    const v=views.get(c.o.id);if(!v?.texture||v.lastReady===undefined)continue;
    const isFresh=fresh.has(c.o.id),u=c.surface.material.uniforms;
+   // While the camera waits at the plane, never show an old projection
+   // (or a one-frame preview just before the actual scene exchange).
+   if(c.o.id===opts.portalCrossingId)continue;
+   const blend=c.remote?Math.min(1,Math.max(0,(v.lastReady-v.readyAt)/180)):1;
+   // A cached image cannot advance the initial reveal. Near the opening
+   // it also cannot reproduce parallax; keep the membrane instead.
+   if(!isFresh&&(c.approach>.2||c.surface.geometry.userData.near||
+      blend<1&&!matrix.multiplyMatrices(camera.matrixWorldInverse,c.surface.matrixWorld).premultiply(camera.projectionMatrix).equals(v.projection)))continue;
    u.hasView.value=1;u.captureCached.value=Number(!isFresh);u.destination.value=v.texture.texture;
    u.captureViewProjection.value.copy(v.projection);u.captureRect.value.copy(v.rect);u.captureAspect.value=v.aspect;
-   u.viewBlend.value=c.remote?Math.min(1,Math.max(0,(now-v.readyAt)/180)):1;
-   // Fade the mist with the first real capture, not a guessed timer.
-   // Cached complete views remain clear during later deferred refreshes.
-   u.loading.value=1-u.viewBlend.value;
+   u.viewBlend.value=blend;
+   // Only a new valid capture advances the fade; established far views
+   // retain their cached image without pretending a refresh occurred.
+   u.loading.value=1-blend;
    liveRoots.push(c.root);readyCount++;if(!isFresh)cachedCount++;
   }
   return active;

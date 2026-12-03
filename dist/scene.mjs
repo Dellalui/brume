@@ -1179,6 +1179,9 @@ export function renderer(canvas,options={}){
   render(opts){if(disposed)return;gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
   canPromotePortalDestination:(map,position,epoch)=>pool.canPromote(map,position,epoch),
   portalDestinationWarming:map=>pool.warming(map),
+  // Cold portal transitions stay covered until the same detailed scene
+  // readiness used for warm handoffs is satisfied after a foreground draw.
+  portalWorldReady:map=>{const s=pool.active.portalSnapshot();return s.map===map&&s.ready;},
   promotePortalDestination:(map,position,epoch)=>pool.promote(map,position,epoch),
   stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats()}),
   frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats()}),

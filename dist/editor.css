@@ -100,3 +100,16 @@ canvas:focus{outline:none}.toolgrid{grid-template-columns:repeat(4,minmax(0,1fr)
 .portal-loading .world-loading-orbit{width:clamp(72px,12vmin,128px);height:auto;aspect-ratio:1;border:1px solid #b1dadf;background:radial-gradient(circle at 34% 26%,#ecffff 0%,#8bbcc581 8%,transparent 34%),radial-gradient(circle at 58% 64%,#101e2b 22%,#57777d 65%,#e0f9f8 98%);box-shadow:inset -4px -5px 14px #c7eeee75,0 0 28px #93d6e038;animation:portal-loading-breathe 1.8s ease-in-out infinite alternate}
 @keyframes portal-loading-breathe{from{transform:scale(.92)}to{transform:scale(1.05)}}
 @media(prefers-reduced-motion:reduce){.portal-loading .world-loading-orbit{animation:none}}
+
+/* Portal threshold: keep controls and movement live, with a soft veil
+   over the unreliable central image. Only the cold loading cover is opaque. */
+#portalPreparation{position:absolute;inset:0;z-index:5;pointer-events:none;display:grid;place-items:end center;overflow:hidden;isolation:isolate;opacity:0;visibility:hidden;background:radial-gradient(ellipse at center,#101d24e0 0%,#1d333bb3 36%,#2c4b5159 68%,#263d4017 100%);transition:opacity .22s ease,visibility 0s linear .22s}
+#portalPreparation.active{opacity:1;visibility:visible;transition:opacity .16s ease,visibility 0s}
+#portalPreparation::before,#portalPreparation::after,#worldLoading.portal-loading::before{content:'';position:absolute;inset:-35%;pointer-events:none;background:radial-gradient(ellipse at 30% 45%,#bedbd338 0%,transparent 34%),radial-gradient(ellipse at 65% 58%,#b5dce34a 0%,transparent 36%),radial-gradient(ellipse at 46% 35%,#9fb5a32b 0%,transparent 40%);opacity:.85}
+#portalPreparation.active::before,#worldLoading.portal-loading::before{animation:portal-preparation-flow 3.2s ease-in-out infinite alternate}
+#portalPreparation.active::after{animation:portal-preparation-flow 4.7s ease-in-out infinite alternate-reverse;opacity:.5}
+#portalPreparation .portal-preparation-label{position:relative;z-index:1;margin-bottom:clamp(90px,23vh,200px);padding:10px 24px;color:#e3eee6;font-size:12px;letter-spacing:.13em;text-align:center;text-shadow:0 2px 6px #101a1b;background:linear-gradient(90deg,transparent,#14292dd9,transparent);border-top:1px solid #d6bd8b69;border-bottom:1px solid #d6bd8b45}
+#worldLoading.portal-loading{overflow:hidden;isolation:isolate}
+#worldLoading.portal-loading .world-loading-content{position:relative;z-index:1}
+@keyframes portal-preparation-flow{from{transform:translate(-9%,-4%) scale(1)}to{transform:translate(9%,5%) scale(1.12)}}
+@media(prefers-reduced-motion:reduce){#portalPreparation{transition:none}#portalPreparation.active::before,#portalPreparation.active::after,#worldLoading.portal-loading::before{animation:none}}
