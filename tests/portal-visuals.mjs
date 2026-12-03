@@ -17,6 +17,7 @@ for(const shape of PORTAL_SHAPES){
   raycaster.set(point.clone().addScaledVector(normal,2),normal.clone().negate());
   if(Math.abs(portalShapeRadius(shape,x,y)-1)>.0001)assert.equal(raycaster.intersectObject(surface).length>0,insidePortal(shape,x,y),shape+' '+x+','+y);
  }
+ raycaster.portalEditPick=true;const point=surface.localToWorld(new T.Vector3(.98*portalHalfWidth(o.w),.98*portalHalfHeight(o.height),0)),normal=new T.Vector3(0,0,1).transformDirection(surface.matrixWorld);raycaster.set(point.clone().addScaledVector(normal,2),normal.clone().negate());assert(raycaster.intersectObject(surface).length>0,'editor envelope '+shape);raycaster.portalEditPick=false;assert.equal(raycaster.intersectObject(surface).length>0,insidePortal(shape,.98,.98));
  model.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 }
 o.portalConfig.shape='circle';
