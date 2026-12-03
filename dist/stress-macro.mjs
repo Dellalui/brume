@@ -92,27 +92,32 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const loops=choice([['1','1 cycle'],['3','3 cycles']],String(stress.loops));loops.setAttribute('aria-label','Répétitions portails');
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,loops);
- let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',lastReport=null;
+ let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null;
  const start=button('Démarrer à neuf',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
  const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
  const download=(full)=>{
   const report=makeReport(full),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'})),a=doc.createElement('a');
   a.href=url;a.download='brume-stress-'+stress.profile+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(full?'-trace':'-resume')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- button('Résumé JSON',()=>download(false));button('Trace JSON',()=>download(true));
+ const summaryButton=button('Résumé JSON',()=>download(false)),traceButton=button('Trace JSON',()=>download(true));
  const leave=doc.createElement('a');leave.href='./';leave.textContent='Quitter le laboratoire';leave.style.color='#b9e8d0';
  panel.append(title,status,controls,leave);doc.body.append(panel);
+ function formatReport(report,full){
+  if(full)return report;const {frames,spikes,...summary}=report;return summary;
+ }
  function makeReport(full=false){
-  const report=trace.report({seconds:3600,threshold:16.7,metadata:{...metadata(),stressFixture:STRESS_FIXTURE,stressMacro:STRESS_MACRO}});
+  if(frozenReport)return formatReport(frozenReport,full);
+  const report=trace.report({seconds:3600,threshold:16.7,metadata:{...(initialMetadata||metadata()),stressFixture:STRESS_FIXTURE,stressMacro:STRESS_MACRO}});
   const all=report.frames,retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
-  const stressResult={schema:1,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats()};
-  lastReport={...report,stress:stressResult};if(!full){delete lastReport.frames;delete lastReport.spikes;}return lastReport;
+  const stressResult={schema:1,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
+  return formatReport({...report,stress:stressResult},full);
  }
  globalThis.brumesStressReport=(full=false)=>makeReport(full);
- const block=e=>{if(stress.running&&!panel.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}};
+ const block=e=>{if(stress.running&&(!(e.target instanceof Node)||!panel.contains(e.target))){e.preventDefault();e.stopImmediatePropagation();}};
  for(const name of ['keydown','keyup','pointerdown','pointerup','click','wheel'])window.addEventListener(name,block,{capture:true,passive:false});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&stress.running){stress.note('visibility','Onglet masqué pendant le test');controller?.abort();}});
+ window.addEventListener('resize',()=>{if(stress.running&&initialViewport&&(innerWidth!==initialViewport.width||innerHeight!==initialViewport.height||devicePixelRatio!==initialViewport.dpr)){stress.note('resize','Fenêtre redimensionnée pendant le test');controller?.abort();}});
  function setStatus(v){statusValue=v;panel.dataset.status=v;document.body.dataset.stressStatus=v;}
  function onStage(event){
   if(event.state==='running'){stage=event.id;stress.stage=stage;stageFrameCount=stress.frames;status.textContent='En cours · '+stage;return;}
@@ -122,11 +127,11 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  }
  async function run(){
   if(controller)return;
-  controller=new AbortController();stress.signal=controller.signal;stress.running=true;start.disabled=profile.disabled=loops.disabled=true;stop.disabled=false;
-  setStatus('running');configure();trace.reset();stress.frames=0;started=performance.now();
-  try{await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage});complete=true;setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length?'passed':'failed');}
+  controller=new AbortController();stress.signal=controller.signal;stress.running=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=true;stop.disabled=false;
+  setStatus('running');configure();trace.reset();stress.frames=0;started=performance.now();initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};
+  try{await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
   catch(e){if(!controller.signal.aborted)stress.note('macro',e);setStatus(controller.signal.aborted?'stopped':'failed');}
-  finally{finished=performance.now();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;start.disabled=profile.disabled=loops.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;makeReport(false);}
+  finally{finished=performance.now();trace.pause(true);api.stopCapture();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;frozenReport=makeReport(true);}
  }
  setStatus('idle');
  if(stress.auto){

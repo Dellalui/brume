@@ -21,7 +21,7 @@ try{
 }
 const editor=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 const guard=editor.indexOf('scene=requireWebGLScene(renderer(canvas))');
-assert(guard>=0&&guard<editor.indexOf('const pendingThrownImpacts=')&&guard<editor.indexOf('createSettingsStore(localStorage)'),'guard runs before editor queues, settings and timers');
+assert(guard>=0&&guard<editor.indexOf('const pendingThrownImpacts=')&&guard<editor.indexOf('preferences=createSettingsStore('),'guard runs before editor queues, settings and timers');
 const bootstrap=fs.readFileSync(new URL('../dist/bootstrap.mjs',import.meta.url),'utf8');
 assert(bootstrap.includes("error.code==='BRUME_WEBGL_INIT_FAILED'"));
 assert(bootstrap.includes("document.body.dataset.editorError=webglFailed?'webgl':'startup'"));

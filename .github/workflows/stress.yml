@@ -1,0 +1,33 @@
+name: Stress lab (functional browser)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/stress-*.mjs'
+      - 'tests/stress-lab.mjs'
+      - 'scripts/stress-browser.cjs'
+      - '.github/workflows/stress.yml'
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node tests/stress-lab.mjs
+      - name: Run isolated macro in Chromium
+        shell: bash
+        run: BRUME_CHROMIUM="$(command -v google-chrome)" npm run test:stress
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brume-stress-quick-report
+          path: brume-stress-browser.json
+          if-no-files-found: warn

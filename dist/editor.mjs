@@ -1378,7 +1378,7 @@ if(stress){
    checkAbort(signal);if(map()!==source)throw Error('Carte source modifiée pendant l’approche');
    const c=source.camera,previous={...c.fly};Object.assign(c.fly,at(-.5));
    result=tryFlyPortal(previous,c.fly,c,performance.now());if(result==='blocked'||!result)throw Error('Franchissement refusé : '+id);
-   if(result==='waiting'){if(performance.now()-start>15000)throw Error('Portail bloqué en attente : '+id);await frame(signal);}
+   if(result==='waiting'){if(performance.now()-start>15000){setPendingFlyPortal(null);throw Error('Portail bloqué en attente : '+id);}await frame(signal);}
   }while(result==='waiting');
   if(map()!==dest.target)throw Error('Mauvaise destination : '+id);
   const exit=dest.linked?portalFrame(dest.target,dest.linked,W):null,p=map().camera.fly;
@@ -1411,9 +1411,10 @@ if(stress){
  const graph=w=>w.maps.map(m=>[m.id,m.objects.filter(o=>o.type==='portal').map(o=>[o.id,o.target,o.targetPortal])]);
  async function saveCheck(signal){
   requireStress();checkAbort(signal);const m=world.maps.find(m=>m.id==='stress-quarry'),water=world.maps.find(m=>m.id==='stress-water');
-  const expected={active:world.active,graph:graph(world),marker:W.blockAt(m,28,28,0),dam:W.blockAt(water,42,40,-1)};
+  const expected={active:world.active,graph:stress.manifest.maps.map(m=>[m.id,m.portals.map(o=>[o.id,o.target,o.targetPortal])]),marker:W.blockAt(m,28,28,0),dam:W.blockAt(water,42,40,-1)};
+  if(JSON.stringify(graph(world))!==JSON.stringify(expected.graph))throw Error('Liens de portails modifiés pendant le stress test');
   if(!save())throw Error('Sauvegarde de test refusée');
-  let timer;const stored=await Promise.race([globalThis.brumesWorldStorage.load(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Lecture de sauvegarde expirée')),90000);})]).finally(()=>clearTimeout(timer));checkAbort(signal);
+  let timer,cancel;const stored=await Promise.race([globalThis.brumesWorldStorage.load(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Lecture de sauvegarde expirée')),90000);cancel=()=>reject(Error('Stress test arrêté'));signal?.addEventListener('abort',cancel,{once:true});})]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);});checkAbort(signal);
   const sm=stored?.maps?.find(m=>m.id==='stress-quarry'),sw=stored?.maps?.find(m=>m.id==='stress-water');
   if(!sm||!sw||stored.active!==expected.active||JSON.stringify(graph(stored))!==JSON.stringify(expected.graph)||W.blockAt(sm,28,28,0)!==expected.marker||W.blockAt(sw,42,40,-1)!==expected.dam)throw Error('Sauvegarde de test incohérente');
   return {maps:stored.maps.length,active:stored.active,marker:expected.marker,dam:expected.dam,portalLinks:true};
@@ -1422,6 +1423,6 @@ if(stress){
   waitEffects:signal=>waitFor(()=>!throwQueue.size&&!pendingThrownImpacts.size&&!blockEffectQueue.size,20000,signal,'Effets ou impacts non terminés'),
   weather:id=>change(()=>{const env=environmentSettings(map());env.enabled=true;env.clockRunning=false;applyWeatherPreset(env,id);map().environment=env;}),
   saveBurst:async()=>{for(let i=0;i<3;i++){if(!save())throw Error('Demande de sauvegarde refusée');await frame(stress.signal);}},
-  saveCheck,stats:()=>scene.stats(),errors:()=>stress.errors.slice(),storageStats:()=>globalThis.brumesWorldStorage.stats()};
+  saveCheck,stopCapture:()=>scene.setProfilerEnabled?.(false),stats:()=>scene.stats(),errors:()=>stress.errors.slice(),storageStats:()=>globalThis.brumesWorldStorage.stats()};
  mountStressMacro({stress,trace:performanceTrace,api,metadata:()=>({revision:new URL(import.meta.url).searchParams.get('v')||document.querySelector('meta[name="brume-revision"]')?.content||'local',profileBuild:'v27-stress-lab',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo()}),configure:()=>{preferences.set('video',{profiler:true,profilerGPU:true});applyLocal();}});
 }
