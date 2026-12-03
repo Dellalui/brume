@@ -35,6 +35,7 @@ export function nextHorizonStage(current,target){
 let cacheSessionSerial=0;
 export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false}={}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
+ let snapshotRevision=0,workerSnapshotId=null,snapshotFulls=0,snapshotReuses=0,postMs=0,postMaxMs=0;
  let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0,stageCommits=0;
  let observed=null,recentChunks=new Set(),foregroundSkipped=false,refreshSubmitted=0,refreshPublished=0,refreshIntermediate=0,refreshPreemptions=0,foregroundYields=0,refreshLatencyMs=0,refreshMaxLatencyMs=0;
  function observe(opts){
@@ -43,6 +44,9 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   const same=observed?.map===m&&observed.context===context&&observed.chunks===m.chunks&&observed.floor===m.floor&&observed.ground===m.ground&&observed.generator===m.terrainGenerator;
   const changed=!same||observed.epoch!==epoch||observed.block!==block||observed.structural!==structural;
   const verified=!!(same&&edit?.impactOnly&&edit.map===m&&edit.from===observed.epoch&&edit.to===epoch&&edit.previousBlockRevision===observed.block&&edit.previousStructuralBuildRevision===observed.structural&&edit.blockRevision===block&&edit.buildRevision===(m.buildRevision||0)&&Array.isArray(edit.changes?.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground);
+  // Same revision contract as horizonTerrainKey. Unversioned callers
+  // never reuse a worker snapshot. A changed reference also invalidates it.
+  if(changed||!Number.isFinite(epoch))snapshotRevision++;
   if(observed?.map!==m)recentChunks.clear();
   if(changed&&!verified){if(pending?.refresh)pending.allowIntermediate=false;if(ready?.refresh)ready.allowIntermediate=false;}
   if(verified)for(const k of edit.changes.groundColumns){
@@ -53,12 +57,12 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   observed={map:m,epoch,block,structural,context,chunks:m.chunks,floor:m.floor,ground:m.ground,generator:m.terrainGenerator};
   return !changed;
  }
- function reset(){current=pending=ready=null;cachedSectors.clear();worker?.terminate();worker=null;}
+ function reset(){current=pending=ready=null;cachedSectors.clear();workerSnapshotId=null;worker?.terminate();worker=null;}
  function ensure(){
   if(worker||unavailable)return worker;
   try{worker=factory?.()||null;}catch{}
   if(!worker){unavailable=true;return null;}
-  const w=worker;cacheSession=++cacheSessionSerial;cachedSectors.clear();
+  const w=worker;cacheSession=++cacheSessionSerial;cachedSectors.clear();workerSnapshotId=null;
   const fail=()=>{if(worker!==w)return;unavailable=true;fallbacks++;reset();onReady();};
   w.onerror=fail;w.onmessageerror=fail;
   w.onmessage=({data})=>{
@@ -78,12 +82,15 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
     plan.packedSectors=[...next.values()];cachedSectors=next;
     sectorCacheReuses+=plan.sectorCacheReuses||0;sectorTransferBytes+=plan.sectorTransferBytes||0;
    }else cachedSectors.clear();
+   // Only an explicit acknowledgement authorizes later map-free requests.
+   // Old workers and test doubles continue receiving complete snapshots.
+   workerSnapshotId=data.snapshotId===pending.snapshotId?data.snapshotId:null;
    ready={...pending,plan};pending=null;completed++;onReady();
   };
   return worker;
  }
  function select(opts,region,radius,beforePublish=()=>true,preparePending=()=>{},beforeRefresh=beforePublish){
-  const m=opts.map;
+  const m=opts.map;postMs=0;
   if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;observed=null;recentChunks.clear();return {region,plan:null,terrainKey:null};}
   const priorDesired=desired;desired={map:m,origin:region.origin};
   const stable=observe(opts);
@@ -152,9 +159,11 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   const stageRadius=refreshNeeded?displayed():current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
   const stageKey=refreshNeeded?currentTerrainKey():stageRadius===radius?key:horizonTerrainKey(opts,region,stageRadius);
   if(stageKey!==current.key&&!pending&&!ready&&!publishedRefresh){
-   const snapshot={width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
-   pending={id:++serial,region:targetRegion,key:stageKey,radius:stageRadius,generationVersion:m.terrainGenerator.version,refresh:refreshNeeded,allowIntermediate:refreshNeeded,requestedAt:performance.now()};const visual=targetRegion.terrainView||targetRegion;
-   try{worker.postMessage({id:pending.id,map:snapshot,region:{origin:visual.origin,chunks:[...visual.chunks]},radius:stageRadius,sectorRadius:radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,priorityChunks:[...recentChunks],sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});submitted++;if(refreshNeeded)refreshSubmitted++;}
+   const reuseSnapshot=Number.isFinite(opts.terrainEpoch)&&workerSnapshotId===snapshotRevision;
+   const snapshot=reuseSnapshot?null:{width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
+   pending={id:++serial,snapshotId:snapshotRevision,region:targetRegion,key:stageKey,radius:stageRadius,generationVersion:m.terrainGenerator.version,refresh:refreshNeeded,allowIntermediate:refreshNeeded,requestedAt:performance.now()};const visual=targetRegion.terrainView||targetRegion;
+   const postStart=performance.now();
+   try{worker.postMessage({id:pending.id,snapshotId:pending.snapshotId,...(reuseSnapshot?{}:{map:snapshot}),region:{origin:visual.origin,chunks:[...visual.chunks]},radius:stageRadius,sectorRadius:radius,quality:opts.localVideo?.lod,terrainMesh:opts.localVideo?.terrainMesh,priorityChunks:[...recentChunks],sectorCache:{session:cacheSession,known:[...cachedSectors].map(([k,s])=>[k,s.signature])}});postMs=performance.now()-postStart;postMaxMs=Math.max(postMaxMs,postMs);if(reuseSnapshot)snapshotReuses++;else snapshotFulls++;submitted++;if(refreshNeeded)refreshSubmitted++;}
    catch{unavailable=true;fallbacks++;reset();current=capture();return {region,plan:null,terrainKey:key};}
   }
   // The resident near terrain is already installed on a same-window
@@ -162,5 +171,5 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   if(pending&&!pending.refresh&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key,pending.radius);
   return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0,horizonRefreshSubmitted:refreshSubmitted,horizonRefreshPublished:refreshPublished,horizonRefreshIntermediate:refreshIntermediate,horizonRefreshPreemptions:refreshPreemptions,horizonForegroundYields:foregroundYields,horizonRefreshLatencyMs:refreshLatencyMs,horizonRefreshMaxLatencyMs:refreshMaxLatencyMs}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerSnapshotFulls:snapshotFulls,horizonWorkerSnapshotReuses:snapshotReuses,horizonWorkerPostMs:postMs,horizonWorkerPostMaxMs:postMaxMs,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0,horizonRefreshSubmitted:refreshSubmitted,horizonRefreshPublished:refreshPublished,horizonRefreshIntermediate:refreshIntermediate,horizonRefreshPreemptions:refreshPreemptions,horizonForegroundYields:foregroundYields,horizonRefreshLatencyMs:refreshLatencyMs,horizonRefreshMaxLatencyMs:refreshMaxLatencyMs}),dispose:reset};
 }

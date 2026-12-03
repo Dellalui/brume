@@ -3,13 +3,26 @@ import {horizonPlan} from './horizon-lod.mjs';
 import {indexGroundEdits} from './ground-rectangles.mjs';
 import {biomeVegetationCandidates} from './biome-vegetation.mjs';
 let generatorKey='',generator=null,cacheSession=null,sectorSerial=0,previousSectors=new Map();
+let snapshotId=null,snapshotMap=null,snapshotEdits=null;
 self.onmessage=({data})=>{
  try{
-  const {id,map,radius,sectorRadius=radius,quality,terrainMesh,sectorCache,priorityChunks=[]}=data,key=JSON.stringify(map.terrainGenerator);
-  if(key!==generatorKey){generatorKey=key;generator=map.terrainGenerator;}else map.terrainGenerator=generator;
+  const {id,radius,sectorRadius=radius,quality,terrainMesh,sectorCache,priorityChunks=[]}=data;
+  let map=data.map,edits;
+  if(map){
+   const key=JSON.stringify(map.terrainGenerator);
+   if(key!==generatorKey){generatorKey=key;generator=map.terrainGenerator;}else map.terrainGenerator=generator;
+   edits=indexGroundEdits(map);
+   // One authoritative, structured-cloned terrain snapshot per worker.
+   // Legacy requests without a token do not keep a reusable snapshot.
+   snapshotId=Number.isSafeInteger(data.snapshotId)?data.snapshotId:null;
+   snapshotMap=snapshotId===null?null:map;snapshotEdits=snapshotId===null?null:edits;
+  }else{
+   if(snapshotId===null||data.snapshotId!==snapshotId||!snapshotMap||!snapshotEdits)throw Error('Unknown horizon terrain snapshot');
+   map=snapshotMap;edits=snapshotEdits;
+  }
   const region={origin:data.region.origin,chunks:new Set(data.region.chunks)};
   region.cell=(x,y)=>region.chunks.has(Math.floor(x/16)+','+Math.floor(y/16));
-  let plan=horizonPlan(map,region,radius,indexGroundEdits(map),quality,priorityChunks),transfers=[];
+  let plan=horizonPlan(map,region,radius,edits,quality,priorityChunks),transfers=[];
   if(plan.generationVersion===5){
    const specs=horizonSurfaceSpecs(plan,map.environment?.season,sectorRadius,terrainMesh==='greedy');
    let reused=0,packedSectors;
@@ -36,6 +49,6 @@ self.onmessage=({data})=>{
   }
   if(plan.smooth)for(const k of Object.keys(plan.smooth)){const a=k==='indices'?new Uint32Array(plan.smooth[k]):new Float32Array(plan.smooth[k]);plan.smooth[k]=a;transfers.push(a.buffer);}
   if(sectorCache&&plan.generationVersion===5)plan.sectorTransferBytes=transfers.reduce((n,b)=>n+b.byteLength,0);
-  self.postMessage({id,plan},transfers);
- }catch(error){self.postMessage({id:data.id,error:String(error)});}
+  self.postMessage({id,plan,...(snapshotId===null?{}:{snapshotId})},transfers);
+ }catch(error){snapshotId=null;snapshotMap=null;snapshotEdits=null;self.postMessage({id:data.id,error:String(error)});}
 };

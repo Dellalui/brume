@@ -45,8 +45,8 @@ try{
  assert.deepEqual(filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius,3000,true),biomeVegetationSites(map,expected.rects,region.origin,radius,3000,true));
  // Transfer only sectors that the caller does not already own. Identical
  // exact signatures reuse their session-local compact IDs; edits cannot.
- const cachedRequest={map:structuredClone(map),region:{origin:region.origin,chunks:[...region.chunks]},radius,quality:'max',terrainMesh:'greedy',sectorCache:{session:123,known:[]}};
- self.onmessage({data:{...cachedRequest,id:11}});assert(!response.error,response.error);
+ const cachedRequest={snapshotId:41,map:structuredClone(map),region:{origin:region.origin,chunks:[...region.chunks]},radius,quality:'max',terrainMesh:'greedy',sectorCache:{session:123,known:[]}};
+ self.onmessage({data:{...cachedRequest,id:11}});assert(!response.error,response.error);assert.equal(response.snapshotId,41);
  const firstCached=response.plan,known=firstCached.packedSectors.map(s=>[s.key,s.signature]);
  assert(firstCached.sectorTransferBytes>0);assert.equal(firstCached.sectorCacheReuses,0);
  let legacyBytes=0;
@@ -68,11 +68,14 @@ try{
   }
  }
  assert(firstCached.sectorTransferBytes<legacyBytes*.5,'more than half the packed transfer bytes saved on this terrain');
- self.onmessage({data:{...cachedRequest,id:12,sectorCache:{session:123,known}}});assert(!response.error,response.error);
+ self.onmessage({data:{...cachedRequest,map:undefined,id:12,sectorCache:{session:123,known}}});assert(!response.error,response.error);assert.equal(response.snapshotId,41);
  assert.equal(response.plan.sectorTransferBytes,0);assert.equal(response.plan.sectorCacheReuses,known.length);
  assert(response.plan.packedSectors.every(s=>known.some(([k,v])=>s.key===k&&s.reuseSignature===v)));assert.equal(transfers.length,0);
  self.onmessage({data:{...cachedRequest,id:13,sectorCache:{session:124,known}}});assert(!response.error,response.error);
  assert.equal(response.plan.sectorCacheReuses,0);assert(response.plan.sectorTransferBytes>0);
+ assert.equal(response.snapshotId,41);
+ self.onmessage({data:{...cachedRequest,map:undefined,id:14,snapshotId:42}});assert.match(response.error,/Unknown horizon terrain snapshot/);
+ self.onmessage({data:{...cachedRequest,map:undefined,id:15}});assert.match(response.error,/Unknown horizon terrain snapshot/,'an error clears the retained snapshot');
  // Current gameplay state is authoritative even if it changed after worker submission.
  const site=p.vegetationSites[0];
  if(site){map.ground??={};map.ground[Math.floor(site.x)+','+Math.floor(site.y)]=0;assert(!filterBiomeVegetationSites(map,p.vegetationSites,region.origin,radius).includes(site));}

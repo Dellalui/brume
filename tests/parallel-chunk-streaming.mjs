@@ -35,6 +35,7 @@ try{
  const coldBefore=r.stats().forestModelsCold,nearFallbacks=r.stats().nearVegetationPlanFallbacks;
  for(let i=0;i<6&&!r.stats().chunkWorkerSubmitted;i++)r.render(opts);
  assert.equal(workers.length,2);assert.equal(r.stats().chunkWorkerPeak,2);
+ assert(r.stats().streamGroundIndexReuses>0,'camera movement reuses the already committed sparse ground index');
  assert.equal(r.debug().renderRegion,initial,'keep the old window during background work');
  const request=horizon.messages.shift(),region={origin:request.region.origin,chunks:new Set(request.region.chunks)};
  region.cell=(a,b)=>region.chunks.has(Math.floor(a/16)+','+Math.floor(b/16));
