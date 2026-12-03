@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 const a=W.newMap('a','A',32,32),b=W.newMap('b','B',32,32),world={version:4,active:'a',maps:[a,b]};
 W.prepareBlocks(a);W.prepareBlocks(b);
@@ -39,3 +39,20 @@ assert.equal(resolvePortalDestination(world,a,source,W),null);
 for(const kind of ['character','projectile','spell'])assert(!portalPassageAllowed(source,kind));
 assert(portalLanding(world,a,actor,source,W).error);
 assert.equal(normalizePortalConfig({}).viewMode,'spatial');
+
+// A click routes to a walkable aperture cell, even when the geometric
+// center is occupied, and never authorizes a remote teleport by itself.
+{
+ const m=W.newMap('route-source','Source',32,32),n=W.newMap('route-dest','Destination',32,32),w={maps:[m,n],active:m.id};W.prepareBlocks(m);W.prepareBlocks(n);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'route-gate')),hero=W.newObject('hero',4,5,'route-hero');
+ hero.voxelZ=0;gate.portalConfig.shape='gate';gate.target=n.id;gate.spawnX=20;gate.spawnY=20;gate.spawnZ=0;m.objects.push(gate,hero);
+ const plan=portalApproachPath(w,m,hero,gate,W,{publicOnly:true});assert(!plan.error,plan.error);assert(plan.path.length>1);assert(!portalEntryNear(m,hero,gate,W,{publicOnly:true}));
+ const end=plan.path.at(-1),arrived={...hero,x:end.x,y:end.y,voxelZ:end.z??0};assert(portalEntryNear(m,arrived,gate,W,{publicOnly:true}));assert.equal(w.active,m.id);assert.equal(hero.x,4);
+ Object.assign(hero,arrived);const immediate=portalApproachPath(w,m,hero,gate,W,{publicOnly:true});assert.equal(immediate.path.length,1);
+ gate.portalConfig.passCharacters=false;assert(portalApproachPath(w,m,hero,gate,W,{publicOnly:true}).error);
+ gate.portalConfig.passCharacters=true;gate.portalConfig.liveView=false;assert.equal(portalApproachPath(w,m,hero,gate,W,{publicOnly:true}).path.length,1);
+ gate.portalConfig.viewMode='observe';assert(portalApproachPath(w,m,hero,gate,W,{publicOnly:true}).error);
+ gate.portalConfig.viewMode='spatial';W.setBlock(n,20,20,0,'stone');assert(portalApproachPath(w,m,hero,gate,W,{publicOnly:true}).error);W.setBlock(n,20,20,0,null);
+ assert(!W.transferActor(w,m,hero,gate,{publicOnly:true}).error);assert.equal(w.active,n.id);assert.equal(hero.x,20);
+}
+console.log('PASS: pathfinding approach, near-threshold traversal, teleport-only mode and arrival/access validation.');

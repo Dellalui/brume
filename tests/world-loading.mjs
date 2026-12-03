@@ -38,5 +38,5 @@ assert(editor.includes('setPendingFlyPortal(wait);schedule();'));assert(editor.i
 assert(editor.includes('flyTime=0;setPendingFlyPortal(null);'));assert(!editor.includes("toast('Préparation de la destination du portail…')"));
 assert(editor.includes('worldLoading.adopt(target)'));assert(editor.includes('else worldLoading.begin(target,!!arrival)'));
 assert(editor.includes('world.active=m.id;worldLoading.begin(map())'));
-assert(editor.includes('worldLoading.begin(map(),true);invalidate();'));assert(editor.includes('forceCold:teleportOnly'));assert(editor.includes('worldLoading.begin(source,true,true)'));
+assert(editor.includes('if(seamless)worldLoading.adopt(result.target);else worldLoading.begin(result.target,true);'));assert(editor.includes('else if(!seamless)worldLoading.begin(result.target,true,true);'));assert(editor.includes('forceCold:teleportOnly'));assert(editor.includes('worldLoading.begin(source,true,true)'));
 console.log('PASS: canvas-contained loading cover, native paint gate, repeated world switches, stale completion rejection and real scene readiness.');

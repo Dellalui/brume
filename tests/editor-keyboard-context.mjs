@@ -60,4 +60,4 @@ assert.equal(historyShortcut({key:'z',ctrlKey:true,altKey:true},{isMJ:true}),nul
 assert.equal(historyShortcut({key:'z',metaKey:true},{isMJ:true}),'undo');
 console.log('PASS: actual editor keyboard handler isolates captured AZERTY sprint from undo, redo, save and creative commands.');
 
-for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null){if(mjFollowing()','function startAim(o){if(mjFollowing()','function transit(o,portal){\n if(mjFollowing())return false','canvas.onpointerdown=e=>{\n if(mjFollowing())','Observation MJ · '])assert(source.includes(marker),marker);
+for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null,remote=false){if(mjFollowing()&&!remote','function startAim(o){if(mjFollowing()','function transit(o,portal,{remote=false,planned=false}={}){\n if(mjFollowing()&&!remote)return false','canvas.onpointerdown=e=>{\n if(mjFollowing())','Observation MJ · '])assert(source.includes(marker),marker);

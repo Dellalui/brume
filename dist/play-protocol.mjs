@@ -82,6 +82,7 @@ export function normalizeIntent(input){
   }
   return {kind:'walk',stream:input.stream,frames};
  }
+ if(input.kind==='portal'){if(typeof input.portalId!=='string'||!input.portalId||input.portalId.length>200)return null;return {kind:'portal',portalId:input.portalId};}
  if(input.kind==='move'||input.kind==='ping'){
   if(!validPoint(input.point))return null;
   return {kind:input.kind,point:copyKeys(input.point,'x y z')};

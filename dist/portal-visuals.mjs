@@ -213,7 +213,7 @@ export function portalRegionCoversExit(region,map,x,z,margin=16){
 export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
  const views=new Map(),interactionWindows=new Map(),warmAttempts=new Map(),followPoses=new Map();
- const MAX_VIEWS=4,WARM_DWELL=900,WARM_TIMEOUT=8000,EYE_EPSILON2=1e-6;
+ const MAX_VIEWS=4,WARM_DWELL=4000,WARM_TIMEOUT=12000,EYE_EPSILON2=1e-6;
  const ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
  const previousEye=new T.Vector3();let eyeKnown=false;
  let warmChoice=null,cachedCount=0;
@@ -261,7 +261,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    surface.getWorldPosition(center);const dist=Math.max(.001,center.distanceTo(camera.position));
    if(dist>camera.far+Math.hypot(o.w||1,o.height||1))continue;
    const area=rect?rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y):0;
-   const revision=[dest.target.blockRevision||0,dest.target.buildRevision||0,dest.target.forestRevision||0,dest.target.editLevel||0,dest.target.portalViewActorVersion||0,dest.target.width,dest.target.height];
+   const revision=[dest.target.blockRevision||0,dest.target.buildRevision||0,dest.target.forestRevision||0,dest.target.editLevel||0,dest.target.portalViewVisibilityVersion||0,dest.target.width,dest.target.height];
    const side=Math.sign(eye.z)||1;
    let followPose=null;
    if(observation){
@@ -462,7 +462,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     // A previous capture cannot reproduce motion of the observation
     // chart either. Give missed draws the same bounded grace period.
     const targetDrift=Math.hypot(c.followPose.x-v.followPose.x,c.followPose.y-v.followPose.y,c.followPose.z-v.followPose.z);
-    blend*= (1-ease(120,280,now-v.lastReady))*(1-ease(.2,.65,targetDrift));if(blend<=.001)continue;
+    // A stationary observed subject can retain the same valid frame
+    // while another opening renders. Age alone is not a loading event.
+    if(targetDrift>.04){blend*= (1-ease(250,650,now-v.lastReady))*(1-ease(.25,1.0,targetDrift));if(blend<=.001)continue;}
    }
    if(!isFresh&&drift*drift>EYE_EPSILON2){
     if(blend<1)continue;

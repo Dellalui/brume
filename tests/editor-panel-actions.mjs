@@ -59,7 +59,7 @@ assert(!/\bof\s+(?<!\$)\$\((?:'[^']*'|"[^"]*")\)\s*\)/.test(source),'querySelect
 // Deselect must also clear the remembered actor, otherwise player controls
 // can still target that actor even when the selection card disappears.
 const cleared=[],selectionCamera={followId:'actor'},d=vm.createContext({viewMode:'mj',selection:'actor',lastActor:'actor',map:()=>({camera:selectionCamera}),clearNavigationInput:()=>cleared.push('input'),cancelAim:()=>cleared.push('aim'),stopMovement:()=>cleared.push('movement'),closeContext:()=>cleared.push('context'),selectObject:id=>{d.selection=id},canvasHUD:{schedule:()=>cleared.push('hud')}});
-vm.runInContext(fn('deselectObject')+';deselectObject()',d);
+vm.runInContext(fn('mjFollowing')+'\n'+fn('deselectObject')+';deselectObject()',d);
 assert.equal(d.selection,null);assert.equal(d.lastActor,null);assert.equal(selectionCamera.followId,null);
 assert.deepEqual(cleared,['input','aim','movement','context','hud']);
 d.viewMode='selected';d.selection='actor';d.lastActor='actor';vm.runInContext('deselectObject()',d);assert.equal(d.selection,'actor');assert.equal(d.lastActor,'actor');

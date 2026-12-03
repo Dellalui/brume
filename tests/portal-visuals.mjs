@@ -216,7 +216,8 @@ const request=({map})=>{if(map!==previousMap){previousMap=map;streak=0;switches+
 const uniforms=id=>cc.get(id).root.userData.portalSurface.material.uniforms;
 for(let i=0;i<5;i++){time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});}
 assert.equal(switches,1,'a cold scene keeps its preparation slot');assert.equal(r.stats().portalViewsReady,1);
-time+=1000;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(switches,2);assert.equal(r.stats().portalViewsReady,1,'first view survives while second loads');
+time+=1000;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(switches,1,'ready opening keeps its secondary scene beyond the old 900ms dwell');
+time+=4000;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(switches,2);assert.equal(r.stats().portalViewsReady,1,'first view survives while second loads');
 for(let i=0;i<4;i++){time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});}
 assert.equal(r.stats().portalViewsReady,2);assert.notEqual(uniforms('one').destination.value,uniforms('two').destination.value);
 const cached=['one','two'].find(id=>uniforms(id).captureCached.value===1);

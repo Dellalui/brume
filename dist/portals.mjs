@@ -231,6 +231,45 @@ export function portalLanding(world,from,actor,portal,W,options={}){
  if(!landing)return {error:'Arrivee occupee ou inaccessible. Modifiez la destination du portail.'};
  return {...dest,landing,adjusted:landing.x!==x||landing.y!==y};
 }
+// Click-to-traverse uses a walkable approach to the actual aperture, not
+// a remote floor hit behind it. Never move or teleport the actor here.
+export function portalEntryNear(map,actor,portal,W,{publicOnly=false}={}){
+ if(!actor||!W.character(actor)||actor.locked||!portalActive(map,portal,publicOnly)||!portalPassageAllowed(portal,'character')||W.levelOf(actor)!==W.levelOf(portal))return false;
+ const frame=portalFrame(map,portal,W),body=portalPose(map,actor,W),local=localVector(sub({x:body.x,y:body.z,z:body.y},frame),portalBasis(frame));
+ const cell=W.center(actor);
+ if(publicOnly&&(actor.secret||actor.visible===false||map.groups?.some(g=>g.id===actor.group&&(g.locked||g.visible===false))||map.fog?.includes(W.cellKey(cell.x,cell.y))||map.fog?.includes(W.cellKey(frame.x,frame.z))))return false;
+ if(Math.abs(local.z)>.95||!insidePortal(normalizePortalConfig(portal.portalConfig).shape,local.x/portalHalfWidth(portal.w),local.y/portalHalfHeight(portal.height)))return false;
+ if(Math.abs(local.z)<1e-5)return true;
+ const normal=portalBasis(frame).back,point={x:body.x-normal.x*local.z,y:body.y-normal.z*local.z},z=body.z-normal.y*local.z;
+ return W.terrainLineClear(map,body,point,body.z,z)&&!W.sightHit(map,body,point,W.obstacles(map,'blocking',W.levelOf(actor)),actor.id,body.z,z);
+}
+export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,maxSteps=Infinity}={}){
+ if(!actor||!W.character(actor)||actor.locked||!map.objects.includes(actor)||!portal||!map.objects.includes(portal)||W.levelOf(actor)!==W.levelOf(portal))return {error:'Portail inaccessible à ce personnage.'};
+ const frame=portalFrame(map,portal,W),landing=portalLanding(world,map,actor,portal,W,{publicOnly});
+ if(landing.error)return landing;
+ if(publicOnly&&(map.fog?.includes(W.cellKey(frame.x,frame.z))||map.groups?.some(g=>g.id===actor.group&&(g.locked||g.visible===false))))return {error:'Portail inaccessible.'};
+ if(portalEntryNear(map,actor,portal,W,{publicOnly})){
+  const destination={x:Math.floor(actor.x),y:Math.floor(actor.y),...(map.blocks?{z:W.elevation(actor,map)}:{})};return {destination,path:[destination]};
+ }
+ const candidates=[],radius=Math.min(8,Math.ceil(Math.hypot(portal.w||1,portal.height||1)/2+1)),cx=Math.floor(frame.x-(actor.w||1)/2),cy=Math.floor(frame.z-(actor.d||1)/2);
+ const height=actor.bodyHeight||actor.height||1.8,base=W.elevation(portal,map)-(map.blocks?W.elevation(actor,map)-(actor.voxelZ??W.terrainSurface(actor,map)):0);
+ for(let y=cy-radius;y<=cy+radius;y++)for(let x=cx-radius;x<=cx+radius;x++){
+  if(!W.activeCell(map,x,y))continue;
+  const z=map.blocks?W.surfaceNear(map,x,y,base,1.05,height):undefined;if(map.blocks&&z===undefined)continue;
+  const candidate={...actor,x,y,...(z===undefined?{}:{voxelZ:z})};
+  delete candidate.travelZ;
+  if(!portalEntryNear(map,candidate,portal,W,{publicOnly})||!W.cellFree(map,x,y,candidate))continue;
+  candidates.push({x,y,...(z===undefined?{}:{z}),distance:Math.hypot(x-actor.x,y-actor.y)});
+ }
+ candidates.sort((a,b)=>a.distance-b.distance||a.y-b.y||a.x-b.x);
+ // Limit expensive searches; a blocked center can still have an entrance
+ // on either side. An impossible approach is never an instant teleport.
+ for(const {distance,...destination}of candidates.slice(0,6)){
+  const path=W.findPath(map,actor,destination);
+  if(path.length&&path.length-1<=maxSteps)return {destination,path};
+ }
+ return {error:'Aucun chemin praticable vers l’ouverture du portail.'};
+}
 export function applyPortalLanding(actor,result){
  const {landing,target}=result;Object.assign(actor,{x:landing.x,y:landing.y,level:landing.level});
  delete actor.travelZ;if(target.blocks)actor.voxelZ=landing.z??0;else delete actor.voxelZ;

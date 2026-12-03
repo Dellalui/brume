@@ -60,6 +60,11 @@ try{
  map.combat={active:true,ids:['a','b']};await sync();
  assert((await guest('state')).canMove);assert(!(await guest2('state')).canMove);
  await assert.rejects(guest2('action',{kind:'move',point:{x:7,y:4,z:0}}),/ne peut pas/);await assert.rejects(guest('action',{kind:'walk',angle:0,forward:1,side:0}),/ne peut pas/);
+ const localGate=configureNewPortal(W.newObject('portal',4,7,'local-route'));localGate.target=map.id;localGate.spawnX=14;localGate.spawnY=12;localGate.spawnZ=0;localGate.portalConfig.liveView=false;map.objects.push(localGate);await sync(true);
+ assert.deepEqual(normalizeIntent({kind:'portal',portalId:localGate.id,point:{x:999,y:999,z:999}}),{kind:'portal',portalId:localGate.id});assert.equal(normalizeIntent({kind:'portal',portalId:null}),null);
+ await assert.rejects(guest2('action',{kind:'portal',portalId:localGate.id}),/ne peut pas/);await assert.rejects(guest('action',{kind:'portal',portalId:portal.id}),/inaccessible/);
+ await guest('action',{kind:'portal',portalId:localGate.id});assert((await sync()).commands.some(c=>c.kind==='portal'&&c.portalId===localGate.id&&c.actorId===a.id));
+ localGate.portalConfig.passCharacters=false;await sync(true);await assert.rejects(guest('action',{kind:'portal',portalId:localGate.id}),/inaccessible/);
  await manage('assign',{id:invite.id,actorId:null});assert.equal((await guest('state')).status,'waiting');await manage('assign',{id:invite.id,actorId:'a'});
  const renewed=await manage('rotate',{id:invite.id});await assert.rejects(guest('state'),/révoquée/);const fresh=createPlayAPI({baseURL,token:renewed.token});assert.equal((await fresh('state')).actorId,'a');
  await manage('revoke',{id:second.id});await assert.rejects(guest2('state'),/révoquée/);

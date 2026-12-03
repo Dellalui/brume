@@ -63,7 +63,7 @@ export function createPortalPlayerViews(){
    const target=dest.target,settingsKey=JSON.stringify(settings);let entry=entries.get(o.id);
    // Match the resident-region hysteresis: walking across a chunk edge
    // alone must not replace the public map and restart GPU preparation.
-   const oldAnchor=entry?.target===target?entry.anchor:null,keep=frame.observation&&oldAnchor?.observation&&Math.abs(frame.x-oldAnchor.x)<=12&&Math.abs(frame.z-oldAnchor.z)<=12;
+   const oldAnchor=entry?.target===target?entry.anchor:null,keep=frame.observation&&oldAnchor?.observation&&Math.abs(frame.x-oldAnchor.x)<=20&&Math.abs(frame.z-oldAnchor.z)<=20;
    const anchor=frame.observation?{x:keep?oldAnchor.x:Math.floor(frame.x/16)*16+8,z:keep?oldAnchor.z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame;
    const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
    if(!entry||entry.target!==target||entry.key!==key){
@@ -78,9 +78,12 @@ export function createPortalPlayerViews(){
     entry.map.environment=target.environment?structuredClone(target.environment):undefined;entry.map.lighting=target.lighting?structuredClone(target.lighting):undefined;
     const actors=remoteActors(target,frame,dest.level,actor,settings);if(frame.observation&&dest.actor&&!actors.some(a=>a.id===dest.actor.id))actors.push(publicActor(dest.actor,settings,false));const actorKey=JSON.stringify(actors);
     if(actorKey!==entry.actorKey){
-     const oldIds=entry.actors.map(o=>o.id).join('|'),newIds=actors.map(o=>o.id).join('|');
+     const oldIds=entry.actors.map(o=>o.id),newIds=actors.map(o=>o.id),newSet=new Set(newIds);
      entry.actorKey=actorKey;entry.actors=actors;entry.actorVersion++;
-     entry.map.objects=entry.objects.concat(actors);entry.map.portalViewActorVersion=oldIds!==newIds?entry.actorVersion:entry.map.portalViewActorVersion||0;
+     // New actors require a model refresh, not a new optical window.
+     // Removed actors invalidate the old texture immediately for privacy.
+     if(oldIds.some(id=>!newSet.has(id)))entry.map.portalViewVisibilityVersion=entry.actorVersion;
+     entry.map.objects=entry.objects.concat(actors);entry.map.portalViewActorVersion=oldIds.join('|')!==newIds.join('|')?entry.actorVersion:entry.map.portalViewActorVersion||0;
     }
     entry.at=now;
    }

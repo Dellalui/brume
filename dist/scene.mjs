@@ -1097,6 +1097,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);portalSceneShadows=shadowsEnabled;portalSceneWantsShadows=shadowsEnabled;portalSceneHorizon=horizonDistance;
  }
  function pick(x,y,types,frontmost=false,maxDistance=Infinity,query=null){return withPickRange(maxDistance,()=>pickAt(x,y,types,frontmost,maxDistance,query))}
+ function pickPortalPassage(x,y,maxDistance=Infinity){if(!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=true;try{const id=pick(x,y,null,true,maxDistance);return cache.get(id)?.root.userData.object?.type==='portal'?id:null;}finally{ray.portalEditPick=prev}}
  function pickPortalEditor(x,y,maxDistance=Infinity){if(last.mode!=='mj'||!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=true;try{return pick(x,y,['portal'],true,maxDistance)}finally{ray.portalEditPick=prev}}
  function pickAt(x,y,types,frontmost,maxDistance,query){if(!camera)return null;
   if(frontmost&&!query&&(exactConstructionGround()||exactConstructionVoxels())){query={};query.point=world(x,y,maxDistance,query)}
@@ -1124,7 +1125,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   return result&&(!remoteOnly||result.throughPortal)?result:local();
  }
  const sampleHudBuffers=createMemoryHudSampler(()=>measureSceneBuffers(scene).profileResidentBufferBytes);
- return{render,pick,pickPortalEditor,world,aimAt,portalAimAt,screen,projectPoint,interactionRay,
+ return{render,pick,pickPortalPassage,pickPortalEditor,world,aimAt,portalAimAt,screen,projectPoint,interactionRay,
   portalRotationHit:(x,y)=>portalGizmo.hit(x,y),portalRotationAngle:(x,y,preferred,axis)=>portalGizmo.angle(x,y,preferred,axis),
   portalRegion:(map,position,far)=>createRenderRegion({position},map,{cache:regionCache,farOverride:far}),
   portalSnapshot:()=>({aimRay,renderPortalCapture,updateObservation,eye:camera?.position,map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,shadowsEnabled:portalSceneShadows,wantsShadows:portalSceneWantsShadows,ready:!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap))&&(!hasGeneratedTerrain(portalSceneMap)||!portalSceneHorizon||horizon.readyFor(portalSceneMap)),region:renderRegion,scene,cache,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,environment.weather]}),

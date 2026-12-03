@@ -71,10 +71,11 @@ function acceptPortalViews(next){
   }
   seen.add(id);entry.frame=frame;if(packet.environment)entry.map.environment=packet.environment;if(packet.lighting)entry.map.lighting=packet.lighting;
   if(entry.actorVersion!==actorVersion){
-   const old=entry.actorIds||'',ids=(actors||[]).map(o=>o.id).join('|');
+   const old=entry.actorIds||[],ids=(actors||[]).map(o=>o.id),nextIds=new Set(ids);
    entry.actorIds=ids;entry.actorVersion=actorVersion;
    entry.map.objects=entry.objects.concat(actors||[]);
-   if(old!==ids)entry.map.portalViewActorVersion=actorVersion;
+   if(old.some(id=>!nextIds.has(id)))entry.map.portalViewVisibilityVersion=actorVersion;
+   if(old.join('|')!==ids.join('|'))entry.map.portalViewActorVersion=actorVersion;
    changed.push(id);
   }
  }
@@ -139,6 +140,7 @@ canvas.onpointerdown=e=>{
  if(!ready||!map||!actor)return;canvas.focus();if(e.button===2||e.button===1){drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);return;}
  if(e.button!==0)return;
  if(tool==='move'&&!map.combat?.active){if(document.pointerLockElement!==canvas){try{const p=canvas.requestPointerLock?.();p?.catch?.(()=>message('Capture souris indisponible : maintenez le clic droit pour regarder.'));}catch{message('Capture souris indisponible : maintenez le clic droit pour regarder.');}}return;}
+ if(tool==='move'&&map.camera.mode==='third'&&state.canMove&&!transition){const r=canvas.getBoundingClientRect(),id=scene.pickPortalPassage?.(e.clientX-r.left,e.clientY-r.top);if(id){const portal=map.objects.find(o=>o.id===id);if(portal?.portalConfig?.viewMode==='observe'||portal?.portalConfig?.passCharacters===false){message('Cette ouverture ne peut pas être traversée.');return;}send({kind:'portal',portalId:id});return;}}
  const p=point(e);if(!validPoint(p))return;
  if(tool==='ping'){send({kind:'ping',point:{x:p.x,y:p.y,z:p.z}});return;}
  if(tool==='measure'){if(!measurement||measurement.complete){measurement={a:p,b:p,complete:false};}else{measurement.b=p;measurement.complete=true;}schedule();return;}
