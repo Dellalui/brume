@@ -1176,7 +1176,7 @@ export function renderer(canvas,options={}){
  });
  let disposed=false;
  const api={
-  render(opts){if(disposed)return;pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
+  render(opts){if(disposed)return;gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
   canPromotePortalDestination:(map,position,epoch)=>pool.canPromote(map,position,epoch),
   portalDestinationWarming:map=>pool.warming(map),
   promotePortalDestination:(map,position,epoch)=>pool.promote(map,position,epoch),

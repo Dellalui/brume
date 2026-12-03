@@ -147,6 +147,6 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
   }catch(error){job.failed=true;job.pending=null;job.phases=[];failures++;onError(error,state.map);return last=status(job);}
   finally{lastMs=clock()-before;maxMs=Math.max(maxMs,lastMs);}
  }
- return {step,stats:()=>({portalGpuWarmSlices:slices,portalGpuCompileBatches:compileBatches,portalGpuUploadBatches:uploadBatches,portalGpuWarmFailures:failures,portalGpuWarmMs:lastMs,portalGpuWarmMaxMs:maxMs,portalGpuWarmProgress:last?.progress??1,portalGpuCaptureReady:Number(last?.captureReady??true),portalGpuHandoffReady:Number(last?.handoffReady??true)}),
+ return {step,beginFrame(){last=null;lastMs=0;},stats:()=>({portalGpuWarmSlices:slices,portalGpuCompileBatches:compileBatches,portalGpuUploadBatches:uploadBatches,portalGpuWarmFailures:failures,portalGpuWarmMs:lastMs,portalGpuWarmMaxMs:maxMs,portalGpuWarmProgress:last?.progress??0,portalGpuCaptureReady:Number(last?.captureReady??false),portalGpuHandoffReady:Number(last?.handoffReady??false)}),
   dispose(){disposed=true;target?.dispose();target=null;jobs=new WeakMap();last=null;}};
 }
