@@ -86,7 +86,7 @@ assert(Math.abs(projected.y-(((ndc.y*.5+.5-region.y)/region.h)*2-1))<1e-8);
 pairCamera.position.set(11.2,1.5,16);pairCamera.lookAt(11.2,1.5,8.12);pairCamera.updateMatrixWorld(true);
 const autoOpts={...pairOpts,localVideo:{portalQuality:'high',portalAdaptive:true,portalTargetFps:50}};
 for(let i=0;i<80;i++){pairTime+=50;pairRender.prepare(pairGpu,pairScene,pairCamera,autoOpts,pairCache,null,W,{previousCpu:45});}
-assert.equal(pairRender.stats().portalQuality,'minimal');assert.equal(pairRender.stats().portalViewsReady,1);assert.equal(pairRender.stats().portalFrameRenders,1);assert(pairRender.stats().portalViewPixels<=128*128);
+assert.equal(pairRender.stats().portalQuality,'minimal');assert.equal(pairRender.stats().portalViewsReady,2);assert.equal(pairRender.stats().portalCachedViews,1);assert.equal(pairRender.stats().portalFrameRenders,1);assert(pairRender.stats().portalViewPixels<=128*128);
 // One expensive first aperture must stop additional automatic captures.
 let budgetTime=0,budgetDraws=0;
 const budgetGpu={...pairGpu,render(){budgetDraws++;budgetTime+=8;}};
@@ -94,6 +94,12 @@ const budgetRender=createPortalRenderer({clock:()=>budgetTime});
 budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);
 assert.equal(budgetDraws,1);assert.equal(budgetRender.stats().portalBudgetStops,1);
 assert.equal(budgetRender.stats().portalViewsReady,1);
+const firstId=['a','b'].find(id=>u(id).hasView.value===1),secondId=firstId==='a'?'b':'a',firstTexture=u(firstId).destination.value;
+budgetTime+=16;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);
+assert.equal(budgetRender.stats().portalViewsReady,2);assert.equal(budgetRender.stats().portalCachedViews,1);assert.equal(u(firstId).destination.value,firstTexture);assert.equal(u(firstId).captureCached.value,1);assert(!budgetRender.interactionWindow(firstId).ready,'cached image cannot authorize edits');assert(budgetRender.interactionWindow(secondId).ready);
+const saved=u(firstId).captureViewProjection.value.elements.slice();pairCamera.position.x+=.1;pairCamera.updateMatrixWorld(true);
+budgetTime+=16;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);assert.equal(budgetRender.stats().portalViewsReady,2);assert.notDeepEqual(u(firstId).captureViewProjection.value.elements,saved,'older view gets next refresh');
+b.portalConfig.liveView=false;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true}},pairCache,null,W);assert.equal(u('b').hasView.value,0);assert.equal(u('b').destination.value,null);b.portalConfig.liveView=true;
 budgetRender.dispose();
 pairRender.dispose();for(const {root}of pairCache.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: current-frame cropped views, distinct targets, near-plane passage, continuous projection, impact priority, manual minimal.');
@@ -118,7 +124,7 @@ expectShadows=true;
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:args=>({...prepareDestination(args),retained:true,shadowsEnabled:true})});
 assert.equal(remoteDraws,2);assert(remoteGpu.shadowMap.enabled&&remoteGpu.shadowMap.autoUpdate&&remoteGpu.shadowMap.needsUpdate);
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:args=>({...prepareDestination(args),ready:false})});
-assert.equal(remoteDraws,2,'never publish an incomplete remote scene');assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,0);assert.equal(remoteRenderer.interactionWindow(pa.id).ready,false);
+assert.equal(remoteDraws,2,'never publish an incomplete remote scene');assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,1,'last complete capture survives an incomplete refresh');assert.equal(ra.userData.portalSurface.material.uniforms.captureCached.value,1);assert.equal(remoteRenderer.interactionWindow(pa.id).ready,false);
 assert(!portalRegionCoversExit({cell:(x,z)=>x>=100&&x<132&&z>=100&&z<132},{width:4096,height:4096},130,115));
 assert(portalRegionCoversExit({cell:(x,z)=>x>=80&&x<160&&z>=80&&z<160},{width:4096,height:4096},120,120));
 // A guest grant deliberately carries a separate filtered map, even if the
@@ -133,3 +139,29 @@ assert.equal(playerPrepares,1);assert.equal(remoteDraws,3);assert.equal(ra.userD
 grant.clear();remoteRenderer.prepare(remoteGpu,sa,ca,playerOpts,remoteCache,null,W,{prepareDestination:preparePlayer});assert.equal(playerPrepares,1);assert.equal(remoteDraws,3);assert.equal(ra.userData.portalSurface.material.uniforms.hasView.value,0);
 remoteRenderer.dispose();for(const root of [ra,rb])root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: cross-world capture, target scene state restoration, prewarm independent of view quality and guest privacy.');
+
+
+// Different destinations share a single resident scene, but each retains
+// its own valid texture. Preparation cannot switch maps every frame.
+const crossA=W.newMap('cross-a','A',32,32),crossB=W.newMap('cross-b','B',32,32),crossC=W.newMap('cross-c','C',32,32);
+for(const m of [crossA,crossB,crossC])W.prepareBlocks(m);
+const one=configureNewPortal(W.newObject('portal',8,8,'one')),two=configureNewPortal(W.newObject('portal',12,8,'two'));
+one.target=crossB.id;two.target=crossC.id;for(const p of [one,two]){p.spawnX=16;p.spawnY=16;p.spawnZ=0;}crossA.objects.push(one,two);
+const cs=new T.Scene(),cc=new Map(),bs=new T.Scene(),ds=new T.Scene();
+for(const p of [one,two]){const r=createPortalModel(p),c=W.center(p);r.position.set(c.x,W.elevation(p,crossA),c.y);r.userData.object=p;r.userData.alpha=1;cs.add(r);cc.set(p.id,{root:r});}
+const cam=new T.PerspectiveCamera(60,4/3,.1,100);cam.position.set(11.2,1.5,16);cam.lookAt(11.2,1.5,8.12);cam.updateMatrixWorld(true);
+let time=0,rt=null,previousMap=null,streak=0,switches=0;
+const g={...pairGpu,getRenderTarget:()=>rt,setRenderTarget:t=>{rt=t;},render(scene){assert(scene===bs||scene===ds);}};
+const r=createPortalRenderer({clock:()=>time}),op={map:crossA,portalWorldMaps:[crossA,crossB,crossC],mode:'mj',terrainEpoch:0,localVideo:{portalQuality:'high',portalAdaptive:true}};
+const request=({map})=>{if(map!==previousMap){previousMap=map;streak=0;switches++;}streak++;return {map,scene:map===crossB?bs:ds,cache:new Map(),ready:streak>=3,handoffReady:streak>=4,region:{cell:()=>true},exclude:[]};};
+const uniforms=id=>cc.get(id).root.userData.portalSurface.material.uniforms;
+for(let i=0;i<5;i++){time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});}
+assert.equal(switches,1,'a cold scene keeps its preparation slot');assert.equal(r.stats().portalViewsReady,1);
+time+=1000;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(switches,2);assert.equal(r.stats().portalViewsReady,1,'first view survives while second loads');
+for(let i=0;i<4;i++){time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});}
+assert.equal(r.stats().portalViewsReady,2);assert.notEqual(uniforms('one').destination.value,uniforms('two').destination.value);
+const cached=['one','two'].find(id=>uniforms(id).captureCached.value===1);
+assert(cached);const changed=cached==='one'?crossB:crossC;changed.buildRevision=(changed.buildRevision||0)+1;
+time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(uniforms(cached).hasView.value,0,'old revision cannot be displayed');
+r.dispose();for(const {root}of cc.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
+console.log('PASS: independent cached views across destinations, stable warmup ownership and revision invalidation.');
