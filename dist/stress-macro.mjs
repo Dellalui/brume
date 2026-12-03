@@ -1,7 +1,7 @@
 import {summarizeFrames} from './performance-trace.mjs';
-import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile} from './stress-world.mjs';
+import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets} from './stress-world.mjs';
 
-export const STRESS_MACRO='brume-macro-1';
+export const STRESS_MACRO='brume-macro-2';
 export function stressStageSummary(frames){
  const phases={},counters={},slow={over16_7:0,over33_3:0,over50:0,over100:0};
  for(const f of frames){
@@ -12,10 +12,43 @@ export function stressStageSummary(frames){
  return {...summarizeFrames(frames),slow,phaseMaxMs:phases,counterMax:counters};
 }
 const aborted=signal=>{if(signal?.aborted)throw Error('Stress test arrêté');};
-export async function runStressMacro(api,{profile='standard',loops=1,signal,onStage=()=>{}}={}){
+// Fixed logical poses with minimum wall-clock pacing: a fast GPU cannot
+// complete the whole tour in a fraction of a second. A slow GPU still
+// visits every pose, rather than skipping the difficult streaming cells.
+export async function playStressPath(api,count,durationMs,signal,pose=null){
+ const start=api.now();
+ for(let i=0;i<count;i++){
+  aborted(signal);if(pose)pose(i,count);await api.frame(signal);
+  const due=start+(i+1)*durationMs/count;
+  while(api.now()<due){aborted(signal);await api.frame(signal);}
+ }
+}
+const arenaPresets=['meteor','plasma','thunder','shockwave'];
+export async function runStressExplosionSequence(api,targets,{intervalMs=2000,offset=0,signal,onShot=()=>{}}={}){
+ const shots=[];let next=api.now();
+ for(let i=0;i<targets.length;i++){
+  const p=targets[i],index=offset+i;
+  while(api.now()<next){aborted(signal);await api.frame(signal);}
+  aborted(signal);
+  if(api.block(p)!=='stone')throw Error('Cible arène absente : '+index);
+  const center={x:p.x+.5,y:p.z+.5,z:p.y+.5},angle=index*Math.PI/3;
+  const observe=t=>{const a=angle+t*.65;api.pose({x:center.x+10*Math.cos(a),y:8,z:center.z+10*Math.sin(a)},center);};
+  observe(0);await api.frame(signal);
+  const at=api.now(),preset=arenaPresets[index%arenaPresets.length];
+  api.blast({x:center.x,y:center.z,z:center.y},4,preset);
+  onShot({index:index+1,at,preset});next=at+intervalMs;
+  // Keep the explosion in view while effects and destructive transactions
+  // overlap. Never issue a catch-up burst after a stalled frame.
+  do{aborted(signal);observe(Math.min(1,(api.now()-at)/intervalMs));await api.frame(signal);}while(api.now()<next);
+  await api.waitFor(()=>api.block(p)===null,15000,signal,'Explosion sans destruction : '+(index+1));
+  shots.push({index:index+1,target:p,preset,scheduledAt:at,confirmedAt:api.now(),destroyed:true});
+ }
+ return {intervalMs,shots};
+}
+export async function runStressMacro(api,{profile='standard',loops=1,signal,onStage=()=>{},onShot=()=>{}}={}){
  profile=stressProfile(profile);loops=loops===3?3:1;const n=STRESS_PROFILES[profile].frames,results=[];
  const check=(condition,message)=>{if(!condition)throw Error(message);};
- const frames=async(count=n,fn=null)=>{for(let i=0;i<count;i++){aborted(signal);if(fn)fn(i,count);await api.frame(signal);}};
+ const frames=(count=n,fn=null)=>playStressPath(api,count,count*1000/(profile==='quick'?60:30),signal,fn);
  const ready=async()=>api.waitReady(signal);
  const ensure=async id=>{if(api.mapId()!==id){api.switchMap(id);await ready();}};
  const cross=async(id,target)=>{const result=await api.cross(id,signal);check(api.mapId()===target,'Portail '+id+' : carte inattendue');await ready();return result;};
@@ -24,7 +57,7 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
   try{value=await fn();aborted(signal);}catch(e){error=String(e?.message||e);}
   const result={id,state:signal?.aborted?'stopped':error?'failed':'passed',start,end:api.now(),value,error};results.push(result);onStage(result);aborted(signal);
  };
- await step('01-demarrage',async()=>{await ready();api.buildMode();await frames();return {map:api.mapId()};});
+ await step('01-demarrage',async()=>{await ready();api.buildMode();await ensure(M.hub);await frames(n,(i,count)=>api.pose({x:32+3*Math.sin(i/count*Math.PI),y:3,z:35-i/count*2},{x:32,y:2,z:24}));return {map:api.mapId()};});
  await step('02-portails-multiples',async()=>{
   await ensure(M.hub);await frames(n,(i,count)=>api.pose({x:32,y:2.5,z:35},{x:32+10*Math.sin(i/count*Math.PI*2),y:2,z:24}));
   await frames(Math.ceil(n/3),()=>api.pose({x:32,y:2.5,z:35},{x:32,y:2,z:24}));check(api.stats().portalViewRenders>0,'Aucune vue de portail rendue');
@@ -37,7 +70,7 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
  await step('05-foret-chargement',async()=>{await ensure(M.hub);return await cross('hub-forest',M.forest);});
  await step('06-foret-streaming',async()=>{
   await ensure(M.forest);const range=profile==='quick'?64:224;
-  await frames(n*2,(i,count)=>{const t=i/(count-1),x=O+Math.sin(t*Math.PI)*range,z=O+18+Math.sin(t*Math.PI*2)*12,y=api.ground(x,z)+13;api.pose({x,y,z},{x:x+(t<.5?16:-16),y:y-5,z:z+8});});
+  await frames(n*2,(i,count)=>{const t=i/(count-1),x=O+Math.sin(t*Math.PI)*range,z=O+18+Math.sin(t*Math.PI*2)*12,y=api.ground(Math.floor(x),Math.floor(z))+13;api.pose({x,y,z},{x:x+(t<.5?16:-16),y:y-5,z:z+8});});
  });
  await step('07-foret-destructions',async()=>{
   await ensure(M.forest);for(let i=0;i<8;i++){const x=O+13+i,y=O+4;api.pose({x,y:api.ground(x,y)+8,z:y+6},{x,y:api.ground(x,y),z:y});api.dig(x,y);await frames(3);}
@@ -72,6 +105,13 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
   await ensure(M.water);api.weather('storm');await frames(n*2,(i,count)=>{const a=i/count*Math.PI*2;api.pose({x:43+11*Math.cos(a),y:8,z:42+11*Math.sin(a)},{x:42,y:-1,z:42});});api.weather('fair');await frames();
  });
  await step('17-eau-retour',async()=>{await ensure(M.water);return await cross('water-hub',M.hub);});
+ const targets=stressArenaTargets(profile),intervalMs=STRESS_PROFILES[profile].blastIntervalMs;let visualBefore=0;
+ await step('17a-arene-entree',async()=>{await ensure(M.hub);const trip=await cross('hub-arena',M.arena);visualBefore=api.stats().impactVisualSubmissions||0;return trip;});
+ for(let offset=0;offset<targets.length;offset+=4)await step('17b-arene-salve-'+(offset/4+1),async()=>{
+  await ensure(M.arena);return runStressExplosionSequence(api,targets.slice(offset,offset+4),{intervalMs,offset,signal,onShot});
+ });
+ await step('17c-arene-verification',async()=>{await ensure(M.arena);await api.waitEffects(signal);await frames();const destroyed=targets.filter(p=>api.block(p)===null).length,visuals=(api.stats().impactVisualSubmissions||0)-visualBefore;check(destroyed===targets.length,'Cibles détruites : '+destroyed+'/'+targets.length);check(visuals>0,'Aucune soumission visuelle d’impact dans l’arène');return {planned:targets.length,destroyed,visualSubmissions:visuals,intervalMs};});
+ await step('17d-arene-retour',async()=>{await ensure(M.arena);return await cross('arena-hub',M.hub);});
  for(let i=0;i<loops;i++)await step('18-portails-repetition-'+(i+1),async()=>{
   await ensure(M.hub);const trips=[];
   for(const [go,dest,back]of [['hub-quarry',M.quarry,'quarry-hub'],['hub-water',M.water,'water-hub'],['hub-forest',M.forest,'forest-hub']]){trips.push(await cross(go,dest));await frames(Math.ceil(n/3));trips.push(await cross(back,M.hub));}
@@ -83,25 +123,26 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
 }
 export function mountStressMacro({stress,trace,api,metadata,configure}){
  const doc=document,panel=doc.createElement('section');panel.id='stressLab';panel.setAttribute('aria-label','Banc de stress Brume');
- panel.style.cssText='position:fixed;left:12px;bottom:12px;z-index:1100;max-width:min(440px,calc(100vw - 24px));padding:12px;background:#17231fee;color:#e6eee8;border:1px solid #91ad96;border-radius:8px;font:13px system-ui;box-shadow:0 6px 24px #0006;display:grid;gap:8px';
+ panel.style.cssText='position:fixed;right:12px;top:12px;z-index:1100;max-width:min(440px,calc(100vw - 24px));padding:12px;background:#17231fee;color:#e6eee8;border:1px solid #91ad96;border-radius:8px;font:13px system-ui;box-shadow:0 6px 24px #0006;display:grid;gap:8px';
  const title=doc.createElement('strong');title.textContent='BANC DE STRESS · campagne isolée';
- const status=doc.createElement('div');status.id='stressStatus';status.setAttribute('role','status');status.textContent='Cartes prêtes · '+stress.profile+' · départ neuf à chaque macro';
+ const status=doc.createElement('div');status.id='stressStatus';status.setAttribute('role','status');status.textContent='Chargement du laboratoire · '+stress.profile+' · lancement automatique';
  const controls=doc.createElement('div');controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
  const choice=(values,current)=>{const s=doc.createElement('select');for(const [v,label]of values){const o=doc.createElement('option');o.value=v;o.textContent=label;s.append(o);}s.value=current;return s;};
  const profile=choice([['standard','Standard · 48 000 voxels'],['quick','Rapide · vérification']],stress.profile);profile.setAttribute('aria-label','Profil de stress');
  const loops=choice([['1','1 cycle'],['3','3 cycles']],String(stress.loops));loops.setAttribute('aria-label','Répétitions portails');
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,loops);
- let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null;
- const start=button('Démarrer à neuf',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
+ let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null,shotCount=0;
+ const totalSteps=19+stress.loops+3+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4);const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
+ const start=button('Relancer le test',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
  const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
  const download=(full)=>{
   const report=makeReport(full),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'})),a=doc.createElement('a');
   a.href=url;a.download='brume-stress-'+stress.profile+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(full?'-trace':'-resume')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  const summaryButton=button('Résumé JSON',()=>download(false)),traceButton=button('Trace JSON',()=>download(true));
- const leave=doc.createElement('a');leave.href='./';leave.textContent='Quitter le laboratoire';leave.style.color='#b9e8d0';
- panel.append(title,status,controls,leave);doc.body.append(panel);
+ const leave=doc.createElement('a');leave.href='./projects.html';leave.textContent='Quitter le laboratoire';leave.style.color='#b9e8d0';
+ panel.append(title,status,progress,controls,leave);doc.body.append(panel);
  function formatReport(report,full){
   if(full)return report;const {frames,spikes,...summary}=report;return summary;
  }
@@ -110,7 +151,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   const report=trace.report({seconds:3600,threshold:16.7,metadata:{...(initialMetadata||metadata()),stressFixture:STRESS_FIXTURE,stressMacro:STRESS_MACRO}});
   const all=report.frames,retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
-  const stressResult={schema:1,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
+  const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,shotsFired:shotCount,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
   return formatReport({...report,stress:stressResult},full);
  }
  globalThis.brumesStressReport=(full=false)=>makeReport(full);
@@ -120,24 +161,24 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  window.addEventListener('resize',()=>{if(stress.running&&initialViewport&&(innerWidth!==initialViewport.width||innerHeight!==initialViewport.height||devicePixelRatio!==initialViewport.dpr)){stress.note('resize','Fenêtre redimensionnée pendant le test');controller?.abort();}});
  function setStatus(v){statusValue=v;panel.dataset.status=v;document.body.dataset.stressStatus=v;}
  function onStage(event){
-  if(event.state==='running'){stage=event.id;stress.stage=stage;stageFrameCount=stress.frames;status.textContent='En cours · '+stage;return;}
+  if(event.state==='running'){stage=event.id;stress.stage=stage;stageFrameCount=stress.frames;status.textContent='Scénario '+(results.length+1)+'/'+totalSteps+' · '+stage;return;}
   const f=trace.frames().filter(x=>x.context?.stressStage===event.id);
-  results.push({...event,recordedFrames:stress.frames-stageFrameCount,summary:stressStageSummary(f)});
+  const worstFrames=f.slice().sort((a,b)=>(b.interval||0)-(a.interval||0)).slice(0,5).map(x=>({frame:x.frame,now:x.now,interval:x.interval,cpu:x.cpu,gpu:x.gpu,context:x.context,phases:x.phases}));
+  results.push({...event,recordedFrames:stress.frames-stageFrameCount,summary:stressStageSummary(f),worstFrames});progress.value=results.length;
   status.textContent=(event.state==='passed'?'OK':'ÉCHEC')+' · '+event.id+(event.error?' : '+event.error:'');
  }
  async function run(){
   if(controller)return;
   controller=new AbortController();stress.signal=controller.signal;stress.running=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=true;stop.disabled=false;
-  setStatus('running');configure();trace.reset();stress.frames=0;started=performance.now();initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};
-  try{await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
+  setStatus('running');started=performance.now();
+  try{configure();trace.pause(false);trace.reset();stress.frames=0;initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage,onShot:event=>{shotCount++;status.textContent='Explosion '+event.index+'/'+STRESS_PROFILES[stress.profile].blastCount+' · '+event.preset;}});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
   catch(e){if(!controller.signal.aborted)stress.note('macro',e);setStatus(controller.signal.aborted?'stopped':'failed');}
   finally{finished=performance.now();trace.pause(true);api.stopCapture();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;frozenReport=makeReport(true);}
  }
  setStatus('idle');
- if(stress.auto){
-  const u=new URL(location.href);u.searchParams.delete('run');history.replaceState(history.state,'',u.href);
-  // Bootstrap sets editorReady after its native paint gate.
-  const begin=()=>{if(document.body.dataset.editorReady==='true')run();else requestAnimationFrame(begin);};requestAnimationFrame(begin);
- }
+ // Bootstrap calls this only after the actual editor initialization.
+ // Keeping run=1 also makes a refresh restart the disposable fixture.
+ stress.start=run;
+ if(!stress.auto)status.textContent='Cartes prêtes · Relancer le test pour lancer la caméra automatique';
  return {report:makeReport,stop:()=>controller?.abort()};
 }

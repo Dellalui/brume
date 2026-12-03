@@ -12,7 +12,7 @@ export function startStressLab(params){
  const factory=()=>{const worker=new Worker(moduleWorkerURL('stress-save-worker.mjs'),{type:'module'});worker.postMessage({init:true,databaseName});return worker;};
  const storage=createWorkerWorldStorage(indexedDB,{factory,fallbackFactory:()=>createWorldStorage(indexedDB,{databaseName})});storage.kind='stress';
  const world=createStressWorld(profile),manifest=stressManifest(world),images=new Map(),settingsStorage=createStressMemoryStorage({'brumes-settings-v1':JSON.stringify({video:stressVideo(profile),audio:{sound:false,ambience:false,shake:false}})});
- const stress={started,profile,manifest,settingsStorage,errors,auto:params.get('run')==='1',loops:params.get('loops')==='3'?3:1,stage:'initialisation',running:false,frames:0,signal:null,note};
+ const stress={started,profile,manifest,settingsStorage,errors,auto:params.get('run')!=='0',loops:params.get('loops')==='3'?3:1,stage:'initialisation',running:false,frames:0,signal:null,note};
  // No catalog, project token, personal image store or campaign DB is opened.
  globalThis.brumesStress=stress;globalThis.brumesProject=null;globalThis.brumesWorldStorage=storage;
  globalThis.brumesImageStorage={get:async id=>images.get(id)||null,put:async(id,value)=>images.set(id,value)};

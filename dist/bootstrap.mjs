@@ -33,11 +33,16 @@ try{
  await new Promise(resolve=>requestAnimationFrame(resolve));
  app.inert=document.body.dataset.worldLoading==='true';
  document.body.dataset.editorReady='true';
+ // Direct hand-off after the editor's native first-paint gate. No endless
+ // requestAnimationFrame polling, and no interaction required from the user.
+ const stress=globalThis.brumesStress;
+ if(stress?.auto){if(typeof stress.start!=='function')throw Error('Macro de test non initialisée');void stress.start();}
 }catch(error){
  console.error('Initialisation de Brume impossible',error);
  app.inert=true;
  const webglFailed=error.code==='BRUME_WEBGL_INIT_FAILED';
  document.body.dataset.editorError=webglFailed?'webgl':'startup';
+ if(globalThis.brumesStress){globalThis.brumesStress.note('startup',error);document.body.dataset.stressStatus='failed';}
  const notice=document.createElement('div');notice.setAttribute('role','alert');
  notice.style.cssText='position:fixed;inset:0;z-index:9999;display:grid;place-content:center;gap:16px;padding:24px;background:#14231f;color:#eef2e9;text-align:center';
  const title=document.createElement('strong');title.textContent=webglFailed?'WebGL 2 indisponible':'Impossible de démarrer Brume';

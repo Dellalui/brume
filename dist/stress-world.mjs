@@ -3,19 +3,25 @@ import * as W from './world.mjs';
 import {createTerrainGenerator} from './terrain-generator.mjs';
 import {configureNewPortal,normalizePortalConfig} from './portals.mjs';
 
-export const STRESS_FIXTURE='brume-stress-1';
-export const STRESS_MAPS=Object.freeze({hub:'stress-hub',forest:'stress-forest',quarry:'stress-quarry',water:'stress-water'});
+export const STRESS_FIXTURE='brume-stress-2';
+export const STRESS_MAPS=Object.freeze({hub:'stress-hub',forest:'stress-forest',quarry:'stress-quarry',water:'stress-water',arena:'stress-arena'});
 export const STRESS_ORIGIN=W.INFINITE_MAP_SIZE/2;
 export const STRESS_MARKER=Object.freeze({x:28,y:28,z:0});
 export const STRESS_DAM=Object.freeze({x:42,y:40,z:-1});
 export const STRESS_PROJECTILE_TARGET=Object.freeze({x:48,y:49,z:2});
 export const STRESS_PROFILES=Object.freeze({
- quick:Object.freeze({groundWidth:64,groundDepth:64,quarryWidth:32,quarryDepth:24,horizon:'16',frames:24}),
- standard:Object.freeze({groundWidth:400,groundDepth:450,quarryWidth:100,quarryDepth:80,horizon:'64',frames:90})
+ quick:Object.freeze({groundWidth:64,groundDepth:64,quarryWidth:32,quarryDepth:24,horizon:'16',frames:12,blastCount:4,blastIntervalMs:1000}),
+ standard:Object.freeze({groundWidth:400,groundDepth:450,quarryWidth:100,quarryDepth:80,horizon:'64',frames:90,blastCount:24,blastIntervalMs:2000})
 });
 export const stressProfile=name=>Object.hasOwn(STRESS_PROFILES,name)?name:'standard';
 export function stressVideo(profile='standard'){
- return {portalQuality:'ultra',portalAdaptive:false,portalTargetFps:60,resolution:'auto',effects:'auto',lod:'max',forestLOD:'normal',forestClusters:'off',blockMesh:'classic',terrainMesh:'greedy',terrainOcclusion:'on',treePreview:'full',horizon:STRESS_PROFILES[stressProfile(profile)].horizon,shadowDistance:'512',waterReflection:'100',waterDecor:'off',waterReflectionRate:'screen',waterReflectionSharpness:'auto',waterReflectionCrop:'on',waterReflectionMethod:'ssr-ray',fps:true,profiler:true,profilerGPU:true,profilerPhases:true,profilerStreaming:true,profilerRendering:true,profilerResources:true,profilerSpikes:true,profilerHistory:'60',profilerSpike:'16.7'};
+ return {portalQuality:profile==='quick'?'balanced':'ultra',portalAdaptive:false,portalTargetFps:60,resolution:profile==='quick'?'0.5':'auto',effects:'auto',lod:'max',forestLOD:'normal',forestClusters:'off',blockMesh:'classic',terrainMesh:'greedy',terrainOcclusion:'on',treePreview:'full',horizon:STRESS_PROFILES[stressProfile(profile)].horizon,shadowDistance:'512',waterReflection:'100',waterDecor:'off',waterReflectionRate:'screen',waterReflectionSharpness:'auto',waterReflectionCrop:'on',waterReflectionMethod:'ssr-ray',fps:true,profiler:true,profilerGPU:true,profilerPhases:true,profilerStreaming:true,profilerRendering:true,profilerResources:true,profilerSpikes:true,profilerHistory:'60',profilerSpike:'16.7'};
+}
+// Separate targets so an earlier explosion cannot consume a later target.
+export function stressArenaTargets(profile='standard'){
+ const count=STRESS_PROFILES[stressProfile(profile)].blastCount,targets=[];
+ for(let i=0;i<count;i++){const row=Math.floor(i/6),col=i%6;targets.push({x:16+12*(row%2?5-col:col),y:26+12*row,z:1});}
+ return targets;
 }
 function flat(id,name,w,h){
  const m=W.newMap(id,name,w,h);W.prepareBlocks(m);m.ground={};m.buildRevision=0;
@@ -40,6 +46,7 @@ export function createStressWorld(profile='standard'){
  const hub=flat(STRESS_MAPS.hub,'TEST 01 · Hub de portails',64,64);
  const quarry=flat(STRESS_MAPS.quarry,'TEST 03 · Chantier voxel',160,128);
  const water=flat(STRESS_MAPS.water,'TEST 04 · Bassins et digues',96,96);
+ const arena=flat(STRESS_MAPS.arena,'TEST 05 · Arène des explosions',96,96);
  const forest=W.newInfiniteMap(STRESS_MAPS.forest,'TEST 02 · Forêt infinie');
  forest.terrainGenerator=createTerrainGenerator({version:5,seed:'brume-stress-1-forest',preset:'plains',treeMode:'blocks',vegetation:100,humidity:82,temperature:52},o,o);
  W.prepareBlocks(forest);forest.ground={};forest.buildRevision=0;forest.environment={enabled:false,clockRunning:false,season:'summer',hour:14,day:1};
@@ -52,6 +59,7 @@ export function createStressWorld(profile='standard'){
  const hf=portal(hub,'hub-forest','Forêt',32,24,0,'arch'),fh=portal(forest,'forest-hub','Retour au hub',o,o,base,'arch');link(hub,hf,forest,fh);
  const hq=portal(hub,'hub-quarry','Chantier',24,24,0,'gate'),qh=portal(quarry,'quarry-hub','Retour au hub',24,20,0,'gate');link(hub,hq,quarry,qh);
  const hw=portal(hub,'hub-water','Bassins',40,24,0,'lens'),wh=portal(water,'water-hub','Retour au hub',24,20,0,'lens');link(hub,hw,water,wh);
+ const ha=portal(hub,'hub-arena','Arène des explosions',56,24,0,'gate'),ah=portal(arena,'arena-hub','Retour au hub',48,10,0,'gate');link(hub,ha,arena,ah);
  const a=portal(hub,'hub-local-in','Passage local',16,24,0,'circle'),b=portal(hub,'hub-local-out','Retour local',48,44,0,'circle');link(hub,a,hub,b);
  hub.objects.push({...W.newObject('hero',32,38,'stress-hero'),name:'Observateur de test',voxelZ:0});
  // A projectile passing through the local portal emerges toward +Y.
@@ -73,7 +81,14 @@ export function createStressWorld(profile='standard'){
  block(water,70,70,0,'lava');block(water,71,70,0,'obsidian');
  for(let i=0;i<6;i++)light(water,'water-light-'+i,32+i*5,30,4,'#abd8ff');
  water.camera.fly={x:24,y:2,z:27};
- return {version:4,physicsRevision:2,presentationRevision:1,blockWorldRevision:1,playerVisionRevision:1,active:hub.id,maps:[hub,forest,quarry,water],log:[],round:1,turn:0,stressFixture:STRESS_FIXTURE,stressProfile:profile};
+ // Open-roof test chamber, solid perimeter and independently destructible
+ // stone pillars. The entrance stays clear of every scripted impact.
+ for(let x=6;x<=89;x++)for(let z=0;z<4;z++){if(x<44||x>52)block(arena,x,18,z,'stonebrick');block(arena,x,80,z,'stonebrick');}
+ for(let y=19;y<80;y++)for(let z=0;z<4;z++){block(arena,6,y,z,'stonebrick');block(arena,89,y,z,'stonebrick');}
+ for(const p of stressArenaTargets(profile))for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)for(let z=0;z<3;z++)block(arena,p.x+dx,p.y+dy,z,'stone');
+ for(let i=0;i<8;i++)light(arena,'arena-light-'+i,10+i*10,20,5,i%2?'#ffbf82':'#89caff');
+ arena.camera.fly={x:48,y:7,z:19};
+ return {version:4,physicsRevision:2,presentationRevision:1,blockWorldRevision:1,playerVisionRevision:1,active:hub.id,maps:[hub,forest,quarry,water,arena],log:[],round:1,turn:0,stressFixture:STRESS_FIXTURE,stressProfile:profile};
 }
 export function stressManifest(world){
  return {fixture:world.stressFixture,profile:world.stressProfile,maps:world.maps.map(m=>({id:m.id,name:m.name,width:m.width,height:m.height,generated:m.terrainGenerator?.version??null,seed:m.terrainGenerator?.seed??null,groundColumns:Object.keys(m.ground||{}).length,voxelColumns:Object.keys(m.blocks||{}).length,voxels:Object.values(m.blocks||{}).reduce((n,c)=>n+Object.keys(c).length,0),portals:m.objects.filter(o=>o.type==='portal').map(o=>({id:o.id,target:o.target,targetPortal:o.targetPortal}))}))};

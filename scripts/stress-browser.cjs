@@ -10,12 +10,15 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   browser=await chromium.launch({executablePath,args,headless:true});const page=await browser.newPage({viewport:{width:1280,height:900}});
   page.on('pageerror',e=>errors.push(String(e)));
   await page.addInitScript(()=>{localStorage.setItem('brumes-v4','STRESS-SENTINEL');localStorage.setItem('brumes-settings-v1','STRESS-SETTINGS-SENTINEL');});
-  await page.goto(base+'/dist/?stress=1&profile=quick&run=1');
-  let failure=null;try{await page.waitForFunction(()=>['passed','failed','stopped'].includes(document.body.dataset.stressStatus),{},{timeout:420000});}catch(error){failure=error;}
+  await page.goto(base+'/dist/projects.html');
+  const launch=await page.locator('#stressStartLogin').getAttribute('href');assert(launch&&launch.includes('stress=1')&&launch.includes('run=1'),'homepage exposes automatic stress test');
+  const u=new URL(launch,base+'/dist/projects.html');u.searchParams.set('profile','quick');await page.goto(u.href);
+  let progressLog=setInterval(async()=>{try{const p=await page.evaluate(()=>({status:document.body.dataset.stressStatus,stage:globalThis.brumesStress?.stage,frames:globalThis.brumesStress?.frames,editorError:document.body.dataset.editorError}));console.log('stress progress',JSON.stringify(p));}catch{}},15000);
+  let failure=null;try{await page.waitForFunction(()=>['passed','failed','stopped'].includes(document.body.dataset.stressStatus),{},{timeout:600000,polling:1000});}catch(error){failure=error;}finally{clearInterval(progressLog);}
   const report=await page.evaluate(()=>globalThis.brumesStressReport?.(false)||({stress:{status:'startup-failed',errors:globalThis.brumesStress?.errors||[],editorError:document.body.dataset.editorError}}));
   fs.writeFileSync(process.env.BRUME_STRESS_REPORT||'brume-stress-browser.json',JSON.stringify({...report,pageErrors:errors},null,2));if(failure)throw failure;
   assert.equal(await page.evaluate(()=>localStorage.getItem('brumes-v4')),'STRESS-SENTINEL');assert.equal(await page.evaluate(()=>localStorage.getItem('brumes-settings-v1')),'STRESS-SETTINGS-SENTINEL');
-  assert.equal(report.stress.manifest.maps.length,4);assert.equal(report.stress.complete,true);assert.equal(report.stress.status,'passed',JSON.stringify(report.stress.steps.filter(x=>x.state!=='passed').map(({id,error})=>({id,error}))));assert.deepEqual(errors,[]);
+  assert.equal(report.stress.manifest.maps.length,5);assert.equal(report.stress.shotsFired,4,'quick macro must actually launch all periodic explosions');assert.equal(report.stress.complete,true);assert.equal(report.stress.status,'passed',JSON.stringify(report.stress.steps.filter(x=>x.state!=='passed').map(({id,error})=>({id,error}))));assert.deepEqual(errors,[]);
   console.log('PASS: isolated real WebGL quick stress macro; report saved.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

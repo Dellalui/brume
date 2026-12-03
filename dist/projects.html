@@ -11,12 +11,15 @@
  <div id="serverKeyField" hidden><label for="serverKey">Clé d'accès de votre serveur</label><input id="serverKey" type="password" autocomplete="off"><p id="serverKeyHint" class="small">Fichier data/access-token de l'hôte. La clé n'est pas le mot de passe fictif.</p></div>
  <button type="submit" id="loginButton" class="primary">Entrer dans l'atelier</button></form>
  <p class="small">Profils de test : Alice et Bob. Mot de passe : <code>demo</code>. Aucun compte réel, aucune inscription.</p>
- <p class="small" id="modeDescription"></p><a class="legacy-link" href="./index.html">Ouvrir mon ancienne campagne</a>
+ <p class="small" id="modeDescription"></p>
+ <div class="stress-entry"><a id="stressStartLogin" class="stress-launch" href="./index.html?stress=1&amp;run=1">▶ Lancer le stress test</a><small>Caméra automatique · portails · explosions · rapport JSON. Aucun projet personnel utilisé.</small></div>
+ <a class="legacy-link" href="./index.html">Ouvrir mon ancienne campagne</a>
 </section>
 <section id="projectsPanel" hidden aria-labelledby="projectTitle">
  <header class="toolbar"><div class="brand"><span class="mark" aria-hidden="true">◈</span><span>LES BRUMES<small>ATELIER DE CRÉATION</small></span></div><div class="account"><span id="activeProfile"></span><button id="logout" type="button">Déconnexion</button></div></header>
  <div class="hero"><div><p class="eyebrow">VOTRE ESPACE</p><h1 id="projectTitle">Mes projets</h1><p class="muted">Un projet, une campagne, vos mondes.</p></div><div class="actions"><button id="newProject" type="button" class="primary">＋ Nouveau projet</button><button id="importProject" type="button">Importer une campagne</button></div></div>
  <div class="mode-note" id="projectMode"></div>
+ <section class="stress-entry stress-home" aria-label="Banc de test automatique"><div><strong>Laboratoire de performances</strong><small>5 cartes, caméra autonome, explosions périodiques et vérification des sauvegardes. Une campagne neuve à chaque lancement.</small></div><a id="stressStartProjects" class="stress-launch" href="./index.html?stress=1&amp;run=1">▶ Lancer le stress test</a></section>
  <nav class="tabs" aria-label="Filtrer les projets"><button id="ownedTab" class="tab active" aria-pressed="true" type="button">Mes projets <span id="ownedCount">0</span></button><button id="sharedTab" class="tab" aria-pressed="false" type="button">Partagés avec moi <span id="sharedCount">0</span></button></nav>
  <div id="projectList" class="projects-grid" aria-live="polite"></div>
  <footer><a class="legacy-link" href="./index.html">Ancienne campagne (stockage historique)</a><span>Partage d’édition par profil · Invitations joueur depuis la session MJ</span></footer>
