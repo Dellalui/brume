@@ -36,9 +36,22 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     results.push({shape,pitch,origin,inside,outside,holes,leaks,center:at(0,0),corner:at(.76,.76)});
     scene.remove(model);surface.geometry.dispose();surface.material.dispose();
    }
-   gpu.setRenderTarget(null);target.dispose();tex.dispose();gpu.dispose();return results;
+   gpu.setRenderTarget(null);
+   // Real GPU integration, not only a mocked scheduler: exercise a
+   // shadowed foreground and a linear capture with real Three programs.
+   const {createPortalGpuWarmup}=await import('/dist/portal-gpu-warmup.mjs');
+   const warmScene=new T.Scene(),sun=new T.DirectionalLight(0xffffff,2),ambient=new T.HemisphereLight(0xffffff,0x444444,1);
+   sun.castShadow=true;sun.shadow.autoUpdate=false;warmScene.add(sun,sun.target,ambient);
+   const g=new T.BoxGeometry(.8,.8,.8),m=new T.MeshStandardMaterial({color:0x729e5a}),mesh=new T.InstancedMesh(g,m,20);mesh.castShadow=mesh.receiveShadow=true;for(let i=0;i<20;i++)mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(i*.1-.8,0,0));warmScene.add(mesh);
+   const eye=new T.PerspectiveCamera(60,1,.1,100);eye.position.set(0,2,5);eye.lookAt(0,0,0);eye.updateMatrixWorld(true);
+   const warm=createPortalGpuWarmup(gpu,{maxCompile:1,maxUpload:1});const state={map:{id:'warm'},scene:warmScene,epoch:1,revision:'1',region:{key:'r'},cache:new Map(),exclude:[],wantsShadows:true};
+   gpu.shadowMap.enabled=true;gpu.shadowMap.autoUpdate=false;let status,frames=0;
+   for(;frames<120;frames++){status=warm.step(state,eye);if(status.handoffReady)break;await new Promise(r=>requestAnimationFrame(r));}
+   const warmStats=warm.stats();if(!status?.handoffReady||status.failed||warmStats.portalGpuWarmFailures||mesh.count!==20||mesh.layers.mask!==1||gpu.getRenderTarget()!==null)throw Error('GPU warmup '+JSON.stringify({status,warmStats,frames}));
+   warm.dispose();g.dispose();m.dispose();sun.shadow.dispose();
+   target.dispose();tex.dispose();gpu.dispose();return {results,warmStats,frames};
   });
-  assert.equal(metrics.length,36);for(const r of metrics){assert(r.inside>300&&r.outside>300,JSON.stringify(r));assert.equal(r.holes,0,JSON.stringify(r));assert.equal(r.leaks,0,JSON.stringify(r));if(r.shape==='gate'){assert(r.corner[3]>245);assert(Math.abs(r.corner[0]-r.center[0])<50,'rectangular corner must not inherit elliptical whitening '+JSON.stringify(r));}}
-  assert.deepEqual(errors,[]);console.log('PASS: '+metrics.length+' actual WebGL2 portal masks, no internal holes or exterior leaks, inclined and far-world precision, corner glow.');
+  assert.equal(metrics.results.length,36);for(const r of metrics.results){assert(r.inside>300&&r.outside>300,JSON.stringify(r));assert.equal(r.holes,0,JSON.stringify(r));assert.equal(r.leaks,0,JSON.stringify(r));if(r.shape==='gate'){assert(r.corner[3]>245);assert(Math.abs(r.corner[0]-r.center[0])<50,'rectangular corner must not inherit elliptical whitening '+JSON.stringify(r));}}
+  assert.deepEqual(errors,[]);console.log('PASS: '+metrics.results.length+' actual WebGL2 portal masks, no internal holes or exterior leaks, inclined and far-world precision, corner glow.');console.log('PASS: staged real WebGL2 GPU preparation in '+metrics.frames+' frames '+JSON.stringify(metrics.warmStats));
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -39,7 +39,7 @@ function batchFor(items,start,upload,maxObjects,maxBytes){
  }
  return list;
 }
-export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompile=4,maxUpload=12,maxBytes=2*1024*1024,onError=()=>{}}={}){
+export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompile=1,maxUpload=8,maxBytes=2*1024*1024,onError=()=>{}}={}){
  let jobs=new WeakMap(),target=null,disposed=false,slices=0,compileBatches=0,uploadBatches=0,failures=0,lastMs=0,maxMs=0,last=null;
  const supported=gpu?.isWebGLRenderer&&typeof gpu.compile==='function'&&typeof gpu.properties?.get==='function';
  const done={captureReady:true,handoffReady:true,progress:1,failed:false};
@@ -73,9 +73,10 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
   return programs;
  }
  function upload(scene,eye,list,lights){
-  const camera=eye.clone(),saved=[];
+  const camera=eye.clone(),saved=[],intensities=[];
   camera.layers.set(LAYER);
   try{
+   for(const light of lights)if(light.castShadow&&light.shadow&&!light.shadow.map){intensities.push([light,light.shadow.intensity]);light.shadow.intensity=0;}
    for(const o of [...list,...lights]){
     saved.push([o,o.layers.mask,o.frustumCulled,o.isInstancedMesh?o.count:null]);
     o.layers.enable(LAYER);
@@ -87,10 +88,12 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
    gpu.render(scene,camera);
   }finally{
    for(const [o,mask,frustum,count]of saved){o.layers.mask=mask;o.frustumCulled=frustum;if(count!==null)o.count=count;}
+   for(const [light,intensity]of intensities)light.shadow.intensity=intensity;
   }
  }
  function status(job){
   if(job.failed)return {...done,failed:true};
+  if(job.finished)return done;
   const captureReady=job.phase>=job.capturePhases,handoffReady=job.retained||job.phase>=job.phases.length;
   const complete=job.phases.slice(0,job.phase).reduce((n,p)=>n+p.items.length,0)+job.cursor;
   return {captureReady,handoffReady,progress:job.total?Math.min(1,complete/job.total):1,failed:false};
@@ -112,13 +115,14 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
     // Warm both outputs: the foreground may draw directly to sRGB or
     // through the linear water framebuffer. No actual canvas draw here.
     phases.push({items:reps,shadow:frontShadow,screen:true,upload:false,exclude:[],lights:front.lights},
-     {items:reps,shadow:frontShadow,screen:false,upload:false,exclude:[],lights:front.lights});
+     {items:reps,shadow:frontShadow,screen:false,upload:false,exclude:[],lights:front.lights},
+     {items:reps,shadow:frontShadow,screen:false,upload:true,exclude:[],lights:front.lights});
    }
    job={key,phases,capturePhases,phase:0,cursor:0,pending:null,retained,total:phases.reduce((n,p)=>n+p.items.length,0),failed:false};
    jobs.set(scene,job);
   }
-  const advance=()=>{while(job.phase<job.phases.length&&job.cursor>=job.phases[job.phase].items.length){job.phase++;job.cursor=0;}};
-  advance();last=status(job);if(job.failed||job.phase>=job.phases.length)return last;
+  const advance=()=>{while(job.phase<job.phases.length&&job.cursor>=job.phases[job.phase].items.length){job.phase++;job.cursor=0;}if(job.phase>=job.phases.length){job.finished=true;job.phases=[];job.pending=null;}};
+  if(!job.failed&&!job.finished)advance();last=status(job);if(job.failed||job.finished)return last;
   const before=clock();
   try{
    const phase=job.phases[job.phase];
@@ -126,20 +130,21 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
     if([...job.pending.programs].some(p=>typeof p.isReady==='function'&&!p.isReady()))return last;
     job.cursor+=job.pending.count;job.pending=null;advance();return last=status(job);
    }
-   const list=batchFor(phase.items,job.cursor,phase.upload,phase.upload?maxUpload:maxCompile,maxBytes);
+   const uploadLimit=Math.max(1,Math.min(maxUpload,Math.floor(maxUpload*4/Math.max(4,job.lastUploadMs||0))));
+   const list=batchFor(phase.items,job.cursor,phase.upload,phase.upload?uploadLimit:maxCompile,maxBytes);
    // A preview refresh may have retired a mesh since the plan was made.
    const live=list.filter(o=>o.parent&&o.material);
    if(!live.length){job.cursor+=list.length;advance();return last=status(job);}
    slices++;
    if(phase.upload){
-    withState(phase,phase.exclude,()=>upload(scene,eye,live,phase.lights));uploadBatches++;
+    withState(phase,phase.exclude,()=>upload(scene,eye,live,phase.lights));uploadBatches++;job.lastUploadMs=clock()-before;
     job.cursor+=list.length;advance();
    }else{
     const programs=withState(phase,phase.exclude,()=>compile(scene,eye,live));compileBatches++;
     job.pending={programs,count:list.length};
    }
    return last=status(job);
-  }catch(error){job.failed=true;failures++;onError(error,state.map);return last=status(job);}
+  }catch(error){job.failed=true;job.pending=null;job.phases=[];failures++;onError(error,state.map);return last=status(job);}
   finally{lastMs=clock()-before;maxMs=Math.max(maxMs,lastMs);}
  }
  return {step,stats:()=>({portalGpuWarmSlices:slices,portalGpuCompileBatches:compileBatches,portalGpuUploadBatches:uploadBatches,portalGpuWarmFailures:failures,portalGpuWarmMs:lastMs,portalGpuWarmMaxMs:maxMs,portalGpuWarmProgress:last?.progress??1,portalGpuCaptureReady:Number(last?.captureReady??true),portalGpuHandoffReady:Number(last?.handoffReady??true)}),

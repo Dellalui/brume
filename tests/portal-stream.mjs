@@ -82,3 +82,11 @@ guestPool.begin(guestOpts);assert.equal(guestPool.stats().portalSecondaryScenes,
 grants.clear();guestPool.begin(guestOpts);assert.equal(guestPool.stats().portalSecondaryScenes,0,'revoked public context is freed');
 assert.equal(guestPool.request({map:publicMap,eye:{},exit:q,opts:guestOpts,quality:'low'}),null);guestPool.dispose();
 console.log('PASS: authorized player residency and immediate revocation.');
+
+let gpuTime=0,gpuCalls=0,mode='compile';
+const gpuPrimary=core('gpu-primary');gpuPrimary.install(a,gpuPrimary.portalRegion(a,p,80),5,true);
+const gpuPool=createPortalScenePool(gpuPrimary,{clock:()=>gpuTime,make:()=>core('gpu-spare'),prepare(core,{map,region,epoch}){core.install(map,region,epoch,true);},warmGpu(state,eye,{retained}){gpuCalls++;return {captureReady:mode!=='compile',handoffReady:retained||mode==='done',progress:mode==='compile'?.1:mode==='capture'?.5:1};}});
+gpuPool.begin(opts);assert(!gpuPool.request(req).ready,'CPU ready alone is not a renderable GPU scene');assert(gpuPool.warming(b));assert(!gpuPool.canPromote(b,q,6));assert(!gpuPool.promote(b,q,6));
+mode='capture';gpuTime+=16;gpuPool.begin(opts);assert(gpuPool.request(req).ready,'opening can show while foreground programs compile');assert(!gpuPool.canPromote(b,q,6));
+mode='done';gpuTime+=16;gpuPool.begin(opts);assert(gpuPool.request(req).ready);assert(!gpuPool.warming(b));assert(gpuPool.canPromote(b,q,6));assert(gpuPool.promote(b,q,6));assert.equal(gpuCalls,3);gpuPool.dispose();
+console.log('PASS: GPU capture and foreground handoff readiness are independent.');

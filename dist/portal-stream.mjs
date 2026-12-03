@@ -43,7 +43,8 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const status=warmGpu(state,eye,{player:opts.mode!=='mj',retained:parked});gpuStatus={...status,core:spare,map:state.map,epoch:state.epoch,revision:state.revision,region:state.region};
   return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady};
  }
- function warmedFor(state){return !warmGpu||gpuStatus?.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region&&gpuStatus.handoffReady;}
+ function sameGpuState(state){return !!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region);}
+ function warmedFor(state){return !warmGpu||sameGpuState(state)&&gpuStatus.handoffReady;}
  function request({map,eye,exit,opts,quality}){
   const player=opts.mode!=='mj';
   if(disposed||!map||!exit||!eye||player&&![...(opts.portalViews?.values()||[])].some(v=>v.map===map))return null;
@@ -68,7 +69,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const horizon=Math.max(map.width,map.height)<=64?0:player?64:desiredHorizon;
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
-   const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?{...s,ready:s.ready&&(!warmGpu||gpuStatus?.captureReady===true)}:null;
+   const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch?{...s,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady)}:null;
   }
   requested={map,key};
   const old=spare.portalSnapshot(),same=old?.map===map&&old.epoch===epoch&&preparationKey===key;
@@ -99,5 +100,5 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   retained=current?.ready&&foreground?.map===current.map&&foreground.epoch===current.epoch?{core:previous,map:current.map,epoch:current.epoch,key:foreground.key}:null;
   active.setPortalActive(true,true);gpuStatus=null;touched=clock();preparationKey='';lastPrepared=-Infinity;requested=null;return true;
  }
- return {get active(){return active;},begin,request,canPromote,promote,warming:map=>gpuStatus?.core===spare&&gpuStatus.map===map&&!gpuStatus.handoffReady&&!gpuStatus.failed,stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0,portalRetainedHits:retainedHits,portalPrepareCalls:prepareCalls,portalPrepareMs:prepareMs}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
+ return {get active(){return active;},begin,request,canPromote,promote,warming:map=>!!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===map&&!gpuStatus.handoffReady&&!gpuStatus.failed),stats:()=>({portalSecondaryScenes:Number(!!spare),portalSecondaryReady:Number(!!spare?.portalSnapshot()?.ready),portalSecondaryChunks:spare?.portalSnapshot()?.region?.chunks?.size||0,portalRetainedHits:retainedHits,portalPrepareCalls:prepareCalls,portalPrepareMs:prepareMs}),dispose(){if(disposed)return;disposed=true;discard();active.dispose();}};
 }
