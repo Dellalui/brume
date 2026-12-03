@@ -6,6 +6,7 @@ on:
     paths:
       - 'dist/stress-*.mjs'
       - 'dist/editor.mjs'
+      - 'dist/scene.mjs'
       - 'dist/server-startup.mjs'
       - 'dist/projects.html'
       - 'dist/bootstrap.mjs'

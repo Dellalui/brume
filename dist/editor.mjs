@@ -88,7 +88,7 @@ if(FOREST_LOD_LEVELS.includes(forestLODLink)||forestLODLink==='off'){
  const url=new URL(window.location.href);url.searchParams.delete('forestLOD');
  window.history.replaceState(window.history.state,'',url);
 }
-const renderVideo=()=>preferences.get().video;const performanceTrace=createPerformanceTrace();const performancePanel=mountPerformancePanel(document,performanceTrace,{settings:()=>preferences.get().video,metadata:()=>({revision:new URL(import.meta.url).searchParams.get('v')||document.querySelector('meta[name="brume-revision"]')?.content||'local',profileBuild:'v29-stress-repeat',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo(),renderSettings:{...map().renderSettings},generation:map().terrainGenerator?.version??null,generationDebug:map().terrainGenerator?.debug??{},treeMode:map().terrainGenerator?.treeMode??'organic'}),setCapture:on=>{preferences.set('video',{profiler:!!on});applyLocal();if(on)performancePanel.show(true);else toast('Capture arrêtée : export JSON disponible.')},notify:toast,onChange:()=>{scene.setProfilerEnabled?.(preferences.get().video.profiler&&preferences.get().video.profilerGPU&&!performanceTrace.paused());schedule()}});let feedbackPreferences=preferences.get().audio,settingsMenu=null;
+const renderVideo=()=>preferences.get().video;const performanceTrace=createPerformanceTrace();const performancePanel=mountPerformancePanel(document,performanceTrace,{settings:()=>preferences.get().video,metadata:()=>({revision:new URL(import.meta.url).searchParams.get('v')||document.querySelector('meta[name="brume-revision"]')?.content||'local',profileBuild:'v30-stress-generated',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo(),renderSettings:{...map().renderSettings},generation:map().terrainGenerator?.version??null,generationDebug:map().terrainGenerator?.debug??{},treeMode:map().terrainGenerator?.treeMode??'organic'}),setCapture:on=>{preferences.set('video',{profiler:!!on});applyLocal();if(on)performancePanel.show(true);else toast('Capture arrêtée : export JSON disponible.')},notify:toast,onChange:()=>{scene.setProfilerEnabled?.(preferences.get().video.profiler&&preferences.get().video.profilerGPU&&!performanceTrace.paused());schedule()}});let feedbackPreferences=preferences.get().audio,settingsMenu=null;
 const gameAudio=createGameAudio({settings:feedbackPreferences});
 const unlockAudio=e=>{if(e.isTrusted&&!document.hidden)gameAudio.unlock()};document.addEventListener('pointerdown',unlockAudio,{capture:true,passive:true});document.addEventListener('keydown',unlockAudio,{capture:true,passive:true});
 function playWorldSound(kind,point,settings){return gameAudio.play(kind,point,listenerPose(scene.debug?.().camera),settings)}
@@ -1349,6 +1349,7 @@ for(const [id,key]of [['throwRange','range'],['throwSpeed','speed']])$('#'+id).o
 // It never obtains a reference to a normal campaign.
 if(stress){
  const {mountStressMacro,playStressPath}=await import('./stress-macro.mjs');
+ const {sampleGeneratedTerrain}=await import('./terrain-generator.mjs');
  const {portalBasis}=await import('./portals.mjs');
  const {applyWeatherPreset}=await import('./weather-presets.mjs');
  const requireStress=()=>{if(!globalThis.brumesStress||globalThis.brumesWorldStorage?.kind!=='stress')throw Error('Banc de stress non isolé');};
@@ -1418,6 +1419,11 @@ if(stress){
   if(count!==points.length)throw Error('Reconstruction partielle : '+count+'/'+points.length);
   return count;
  }
+ const generatedChecks=new Map();
+ function recordGeneratedCheck(id,target,marker){
+  requireStress();const m=map();if(m.id!==id||!m.terrainGenerator||W.blockAt(m,target.x,target.y,target.z)!==null||W.blockAt(m,marker.x,marker.y,marker.z)!=='glass')throw Error('Contrôle généré incohérent');
+  generatedChecks.set(id,{target:{...target},marker:{...marker},ground:W.groundAt(m,target.x,target.y),seed:m.terrainGenerator.seed,version:m.terrainGenerator.version});
+ }
  const graph=w=>w.maps.map(m=>[m.id,m.objects.filter(o=>o.type==='portal').map(o=>[o.id,o.target,o.targetPortal])]);
  async function saveCheck(signal){
   requireStress();checkAbort(signal);const m=world.maps.find(m=>m.id==='stress-quarry'),water=world.maps.find(m=>m.id==='stress-water');
@@ -1427,12 +1433,15 @@ if(stress){
   let timer,cancel;const stored=await Promise.race([globalThis.brumesWorldStorage.load(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Lecture de sauvegarde expirée')),90000);cancel=()=>reject(Error('Stress test arrêté'));signal?.addEventListener('abort',cancel,{once:true});})]).finally(()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);});checkAbort(signal);
   const sm=stored?.maps?.find(m=>m.id==='stress-quarry'),sw=stored?.maps?.find(m=>m.id==='stress-water');
   if(!sm||!sw||stored.active!==expected.active||JSON.stringify(graph(stored))!==JSON.stringify(expected.graph)||W.blockAt(sm,28,28,0)!==expected.marker||W.blockAt(sw,42,40,-1)!==expected.dam)throw Error('Sauvegarde de test incohérente');
-  return {maps:stored.maps.length,active:stored.active,marker:expected.marker,dam:expected.dam,portalLinks:true};
+  const generated=stress.manifest.maps.filter(m=>m.route);
+  if(generatedChecks.size!==generated.length)throw Error('Contrôles de sauvegarde procédurale incomplets');
+  for(const [id,p] of generatedChecks){const gm=stored.maps.find(m=>m.id===id);if(!gm||gm.terrainGenerator?.seed!==p.seed||gm.terrainGenerator?.version!==p.version||W.groundAt(gm,p.target.x,p.target.y)!==p.ground||W.blockAt(gm,p.target.x,p.target.y,p.target.z)!==null||W.blockAt(gm,p.marker.x,p.marker.y,p.marker.z)!=='glass')throw Error('Sauvegarde générée incohérente : '+id);}
+  return {maps:stored.maps.length,active:stored.active,marker:expected.marker,dam:expected.dam,portalLinks:true,generated:[...generatedChecks.entries()].map(([id,p])=>({id,...p}))};
  }
- const api={now:()=>performance.now(),mapId:()=>map().id,frame,waitFor,waitReady,pose,cross,buildMode:()=>setMode('build'),switchMap:id=>{if(!switchMap(id))throw Error('Carte inconnue '+id);},ground:(x,y)=>W.groundAt(map(),x,y),block:p=>W.blockAt(map(),p.x,p.y,p.z),dig:(x,y)=>edit('dig',{x,y}),place:(p,m)=>edit('place',p,m),remove:p=>edit('remove',p),undo:()=>restore(undo,redo),redo:()=>restore(redo,undo),firePortal,blast,rebuildRepeat,
+ const api={now:()=>performance.now(),mapId:()=>map().id,frame,waitFor,waitReady,pose,cross,buildMode:()=>setMode('build'),switchMap:id=>{if(!switchMap(id))throw Error('Carte inconnue '+id);},ground:(x,y)=>W.groundAt(map(),x,y),sampleTerrain:(x,y)=>sampleGeneratedTerrain(map().terrainGenerator,x,y),generatedPlan:id=>{const p=stress.manifest.maps.find(m=>m.id===id)?.route;if(!p)throw Error('Parcours généré absent : '+id);return p;},streamProbe:p=>scene.stressStreamProbe(map(),p.x,p.y),recordGeneratedCheck,block:p=>W.blockAt(map(),p.x,p.y,p.z),dig:(x,y)=>edit('dig',{x,y}),place:(p,m)=>edit('place',p,m),remove:p=>edit('remove',p),undo:()=>restore(undo,redo),redo:()=>restore(redo,undo),firePortal,blast,rebuildRepeat,
   waitEffects:signal=>waitFor(()=>!throwQueue.size&&!pendingThrownImpacts.size&&!blockEffectQueue.size,20000,signal,'Effets ou impacts non terminés'),
   weather:id=>change(()=>{const env=environmentSettings(map());env.enabled=true;env.clockRunning=false;applyWeatherPreset(env,id);map().environment=env;}),
   saveBurst:async()=>{for(let i=0;i<3;i++){if(!save())throw Error('Demande de sauvegarde refusée');await frame(stress.signal);}},
   saveCheck,stopCapture:()=>{setPendingFlyPortal(null);scene.setProfilerEnabled?.(false);},stats:()=>({...scene.stats(),impactVisualSubmissions,impactVisualSubmitMaxMs,impactVisualOver20ms}),errors:()=>stress.errors.slice(),storageStats:()=>globalThis.brumesWorldStorage.stats()};
- mountStressMacro({stress,trace:performanceTrace,api,metadata:()=>({revision:new URL(import.meta.url).searchParams.get('v')||document.querySelector('meta[name="brume-revision"]')?.content||'local',profileBuild:'v29-stress-repeat',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo()}),configure:()=>{preferences.set('video',{profiler:true,profilerGPU:true});applyLocal();}});
+ mountStressMacro({stress,trace:performanceTrace,api,metadata:()=>({revision:new URL(import.meta.url).searchParams.get('v')||document.querySelector('meta[name="brume-revision"]')?.content||'local',profileBuild:'v30-stress-generated',logicalProcessors:navigator.hardwareConcurrency??null,devicePixelRatio:window.devicePixelRatio||1,video:renderVideo()}),configure:()=>{preferences.set('video',{profiler:true,profilerGPU:true});applyLocal();}});
 }

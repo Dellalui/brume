@@ -1,18 +1,27 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {createStressWorld,stressManifest,STRESS_MAPS as M,STRESS_MARKER,STRESS_DAM,STRESS_PROJECTILE_TARGET,stressVideo,createStressMemoryStorage,stressArenaTargets,STRESS_PROFILES,STRESS_REPEAT_TARGET,stressRepeatBlocks} from '../dist/stress-world.mjs';
+import {createStressWorld,stressManifest,STRESS_MAPS as M,STRESS_MARKER,STRESS_DAM,STRESS_PROJECTILE_TARGET,stressVideo,createStressMemoryStorage,stressArenaTargets,STRESS_PROFILES,STRESS_REPEAT_TARGET,stressRepeatBlocks,STRESS_GENERATED_MAPS} from '../dist/stress-world.mjs';
 import {portalFrame,portalBasis,flyPortalCrossing,resolvePortalDestination} from '../dist/portals.mjs';
 import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
 import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence,runStressRepeat} from '../dist/stress-macro.mjs';
 import {createThrowQueue,applyImpactBatch,THROW_ITEMS} from '../dist/throw-effects.mjs';
+import {stressGeneratedPlan,stressRoutePoints,runGeneratedFlight,runGeneratedJumps,settleGenerated} from '../dist/stress-generated.mjs';
+import {sampleGeneratedTerrain} from '../dist/terrain-generator.mjs';
 const a=createStressWorld('quick'),b=createStressWorld('quick');assert.deepEqual(a,b,'every run starts from the same world');
-assert.equal(a.maps.length,5);assert.equal(a.active,M.hub);assert.equal(stressManifest(a).maps.find(m=>m.id===M.quarry).voxels,4608);
+assert.equal(a.maps.length,7);assert.equal(a.active,M.hub);assert.equal(stressManifest(a).maps.find(m=>m.id===M.quarry).voxels,4608);
 const full=createStressWorld('standard'),manifest=stressManifest(full);assert.equal(manifest.maps.find(m=>m.id===M.quarry).voxels,48000);assert.equal(manifest.maps.find(m=>m.id===M.forest).groundColumns,180625);
 for(const world of [a,full])for(const map of world.maps)for(const o of map.objects.filter(o=>o.type==='portal')){
  const dest=resolvePortalDestination(world,map,o,W);assert(dest?.linked);assert.equal(dest.linked.target,map.id);assert.equal(dest.linked.targetPortal,o.id);
  const f=portalFrame(map,o,W),back=portalBasis(f).back,at=d=>({x:f.x+back.x*d,y:f.y+back.y*d,z:f.z+back.z*d});
  const crossing=flyPortalCrossing(world,map,at(.5),at(-.5),-Math.PI/4,W);
  assert(crossing,'crossable fixture '+o.id);assert.equal(crossing.target,dest.target);assert(portalCameraPathClear(map,at(.5),crossing.hit),'clear entrance '+o.id);assert(clipPortalCameraPath(crossing.target,crossing.entry,crossing.position),'clear exit '+o.id);
+}
+for(const world of [a,full])for(const id of STRESS_GENERATED_MAPS){
+ const map=world.maps.find(m=>m.id===id),plan=stressGeneratedPlan(map,world.stressProfile),points=stressRoutePoints(plan.route);
+ assert.equal(map.terrainGenerator.version,5);assert.equal(Object.keys(map.ground).length,0);assert.equal(Object.keys(map.blocks).length,0);assert.deepEqual(plan,stressGeneratedPlan(map,world.stressProfile));
+ assert(plan.start.water===null&&plan.farDry.water===null);assert(Math.hypot(plan.farDry.x-plan.start.x,plan.farDry.y-plan.start.y)>=4096);assert(Math.hypot(plan.farOther.x-plan.farDry.x,plan.farOther.y-plan.farDry.y)>=4096);
+ if(id===M.atlas)assert(sampleGeneratedTerrain(map.terrainGenerator,plan.farOther.x,plan.farOther.y).water!==null);
+ assert(points.slice(1).every((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)<=8));assert.deepEqual(points.at(-1),plan.route.at(-1));
 }
 const q=a.maps.find(m=>m.id===M.quarry),w=a.maps.find(m=>m.id===M.water),h=a.maps.find(m=>m.id===M.hub);
 assert.equal(W.blockAt(q,STRESS_MARKER.x,STRESS_MARKER.y,STRESS_MARKER.z),null);assert.equal(W.blockAt(w,STRESS_DAM.x,STRESS_DAM.y,STRESS_DAM.z),'stone');assert.equal(W.blockAt(h,STRESS_PROJECTILE_TARGET.x,STRESS_PROJECTILE_TARGET.y,STRESS_PROJECTILE_TARGET.z),'stone');
@@ -61,6 +70,12 @@ const real={
 const vfx=await runStressRepeat(real,{count:4,intervalMs:700});assert.equal(vfx.count,4);assert(vfx.visualSubmissions>=4);assert(stressRepeatBlocks().every(p=>real.block(p)==='stone'));
 const damage=await runStressRepeat(real,{count:3,intervalMs:1000,destructive:true});assert.equal(damage.count,3);assert.equal(damage.rebuilt,repairs);assert(repairs>0);assert.equal(real.block(STRESS_REPEAT_TARGET),null);
 assert(shotPoints.every(p=>JSON.stringify(p)===JSON.stringify(shotPoints[0])));
+// Validate pacing, real requested/observed chunk counts and remote jumps.
+let flightClock=0,eye=null;
+const flightApi={now:()=>flightClock,frame:async()=>{flightClock+=10;},pose:p=>{eye=p;},ground:()=>12,sampleTerrain:()=>({water:null,biome:'plains'}),streamProbe:p=>({cameraChunk:Math.floor(eye.x/16)+','+Math.floor(eye.z/16),centerPublished:true,nearReady:true,pendingChunks:0}),waitFor:async fn=>assert(fn())};
+const flight=await runGeneratedFlight(flightApi,[{x:0,y:0},{x:128,y:0},{x:128,y:64}],{speed:128});
+assert.equal(flight.distanceCells,192);assert(flight.durationMs>=1500);assert(flight.actualSpeed<=128);assert(flight.requestedChunks>=13);assert.equal(flight.renderedCameraChunks,flight.requestedChunks);
+const jump=await runGeneratedJumps(flightApi,{x:128,y:64},[{x:8192,y:8192},{x:0,y:0}],{dwellMs:100});assert(jump.totalDistanceCells>20000);assert.equal(jump.jumps.length,2);assert((await settleGenerated(flightApi,{x:0,y:0})).nearReady);
 assert.equal(stressVideo('standard').horizon,'64');assert.equal(stressVideo('quick').horizon,'16');
 const s=createStressMemoryStorage({x:'1'}),t=createStressMemoryStorage();s.setItem('world','test');assert.equal(t.getItem('world'),null);s.removeItem('x');assert.equal(s.getItem('x'),null);
 const sum=stressStageSummary([{interval:60,cpu:8,gpu:5,phases:{sol:6},counters:{a:3}},{interval:10,cpu:6,gpu:4,phases:{sol:2},counters:{a:5}}]);
@@ -68,4 +83,4 @@ assert.equal(sum.slow.over50,1);assert.equal(sum.phaseMaxMs.sol,6);assert.equal(
 const controller=new AbortController(),events=[];let ticks=0;
 await assert.rejects(runStressMacro({now:()=>ticks,mapId:()=>M.hub,waitReady:async()=>{},buildMode(){},pose(){},frame:async()=>{ticks++;controller.abort();}},{profile:'quick',signal:controller.signal,onStage:e=>events.push(e)}),/arrêté/);
 assert.equal(events[0].state,'running');assert.equal(events[1].state,'stopped');assert.equal(ticks,1);
-console.log('PASS: five deterministic stress maps, 48000 voxels, 180625 ground edits, portal geometry, actual arena impacts, paced camera and periodic shots, summary and cancellation.');
+console.log('PASS: seven deterministic stress maps and long procedural routes, 48000 voxels, 180625 ground edits, portal geometry, actual arena impacts, paced camera and periodic shots, summary and cancellation.');

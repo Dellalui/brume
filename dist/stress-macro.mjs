@@ -1,7 +1,10 @@
 import {summarizeFrames} from './performance-trace.mjs';
-import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets,STRESS_REPEAT_TARGET as R,stressRepeatBlocks} from './stress-world.mjs';
+import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets,STRESS_REPEAT_TARGET as R,stressRepeatBlocks,STRESS_GENERATED_MAPS} from './stress-world.mjs';
 
-export const STRESS_MACRO='brume-macro-3';
+import {poseGenerated,runGeneratedFlight,runGeneratedJumps,settleGenerated} from './stress-generated.mjs';
+
+export const STRESS_MACRO='brume-macro-4';
+export const STRESS_GENERATED_STEPS=13;
 export function stressStageSummary(frames){
  const phases={},counters={},slow={over16_7:0,over33_3:0,over50:0,over100:0};
  for(const f of frames){
@@ -149,6 +152,36 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
   for(const [go,dest,back]of [['hub-quarry',M.quarry,'quarry-hub'],['hub-water',M.water,'water-hub'],['hub-forest',M.forest,'forest-hub']]){trips.push(await cross(go,dest));await frames(Math.ceil(n/3));trips.push(await cross(back,M.hub));}
   return trips;
  });
+ // Preserve the five original workloads, then run clean procedural worlds.
+ // No portal prewarm or pre-edited ground is used for these cold flights.
+ for(const id of STRESS_GENERATED_MAPS){
+  const prefix=id===M.naturalForest?'18a-foret-vierge':'18b-atlas';
+  const plan=api.generatedPlan(id);
+  await step(prefix+'-entree',async()=>{await ensure(id);poseGenerated(api,plan.start);await api.frame(signal);return {plan,initial:await settleGenerated(api,plan.start,signal)};});
+  await step(prefix+'-vol-rapide',async()=>{await ensure(id);return runGeneratedFlight(api,plan.route,{speed:plan.speed,signal});});
+  await step(prefix+'-retour-chunks',async()=>{await ensure(id);return runGeneratedFlight(api,plan.route.slice().reverse(),{speed:plan.returnSpeed,signal});});
+  await step(prefix+'-sauts-lointains',async()=>{await ensure(id);return runGeneratedJumps(api,plan.start,[plan.farDry,plan.farOther,plan.farDry],{dwellMs:plan.jumpDwellMs,signal});});
+  await step(prefix+'-publication',async()=>{await ensure(id);poseGenerated(api,plan.farDry);await api.frame(signal);return settleGenerated(api,plan.farDry,signal);});
+  await step(prefix+'-construction-impact',async()=>{
+   await ensure(id);const p=plan.farDry,x=p.x,y=p.y,old=api.ground(x,y);poseGenerated(api,p);await api.frame(signal);
+   api.dig(x,y);check(api.ground(x,y)===old-1,'Excavation générée incorrecte');await api.frame(signal);
+   const target={x,y,z:Math.ceil(api.ground(x,y))+1};check(api.block(target)===null,'Cible générée occupée');
+   api.place(target,'stone');await api.frame(signal);check(api.block(target)==='stone','Construction générée absente');
+   const at=api.now();api.blast({x:x+.5,y:y+.5,z:target.z+.5},4,'meteor');onShot({index:1,at,preset:'meteor',kind:'terrain-généré'});
+   const offset=profile==='quick'?32:96,flight=await runGeneratedFlight(api,[p,{x:x+offset,y}],{speed:64,signal});
+   await api.waitEffects(signal);check(api.block(target)===null,'Explosion sur terrain généré non appliquée');
+   const marker={x:x+offset,y,z:Math.ceil(api.ground(x+offset,y))+1};check(api.block(marker)===null,'Marqueur généré occupé');api.place(marker,'glass');await api.frame(signal);
+   api.undo();await ready();check(api.block(marker)===null,'Annulation sur terrain généré incorrecte');api.redo();await ready();check(api.block(marker)==='glass','Rétablissement sur terrain généré incorrect');
+   api.recordGeneratedCheck(id,target,marker);
+   return {groundBefore:old,groundAfter:api.ground(x,y),target,destroyed:true,marker,flight};
+  });
+  if(id===M.atlas)await step(prefix+'-eau-naturelle-tempete',async()=>{
+   await ensure(id);const p=plan.farOther;check(api.sampleTerrain(p.x,p.y).water!==null,'Site aquatique non généré');
+   poseGenerated(api,p);await api.frame(signal);const initial=await settleGenerated(api,p,signal);
+   api.weather('storm');try{const flight=await runGeneratedFlight(api,[p,{x:p.x+(profile==='quick'?32:128),y:p.y}],{speed:64,signal});return {initial,flight,waterKind:p.waterKind};}
+   finally{if(!signal?.aborted)api.weather('fair');}
+  });
+ }
  await step('19-sauvegarde-integrite',async()=>{await ensure(M.hub);return await api.saveCheck(signal);});
  await step('20-verification-finale',async()=>{await frames();check(!api.errors().length,'Erreurs navigateur : '+api.errors().length);check(api.stats().portalViewFailures===0,'Échec de rendu de portail');return {errors:api.errors().length};});
  return results;
@@ -165,7 +198,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,loops);
  let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null,shotCount=0;
- const totalSteps=19+stress.loops+5+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4),p=STRESS_PROFILES[stress.profile],totalShots=p.blastCount+p.repeatVisualCount+p.repeatDamageCount;const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
+ const totalSteps=19+stress.loops+5+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4)+STRESS_GENERATED_STEPS,p=STRESS_PROFILES[stress.profile],totalShots=p.blastCount+p.repeatVisualCount+p.repeatDamageCount+STRESS_GENERATED_MAPS.length;const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
  const start=button('Relancer le test',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
  const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
  const download=(full)=>{
@@ -196,7 +229,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   if(event.state==='running'){stage=event.id;stress.stage=stage;stageFrameCount=stress.frames;status.textContent='Scénario '+(results.length+1)+'/'+totalSteps+' · '+stage;return;}
   const f=trace.frames().filter(x=>x.context?.stressStage===event.id);
   const worstFrames=f.slice().sort((a,b)=>(b.interval||0)-(a.interval||0)).slice(0,5).map(x=>({frame:x.frame,now:x.now,interval:x.interval,cpu:x.cpu,gpu:x.gpu,context:x.context,phases:x.phases}));
-  results.push({...event,recordedFrames:stress.frames-stageFrameCount,summary:stressStageSummary(f),worstFrames});progress.value=results.length;
+  results.push({...event,recordedFrames:stress.frames-stageFrameCount,summaryTruncated:f.length<stress.frames-stageFrameCount,summary:stressStageSummary(f),worstFrames});progress.value=results.length;
   status.textContent=(event.state==='passed'?'OK':'ÉCHEC')+' · '+event.id+(event.error?' : '+event.error:'');
  }
  async function run(){

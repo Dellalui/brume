@@ -209,3 +209,5 @@ Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, 
 **Stress V28 :** le bouton « Lancer le stress test » est accessible depuis l'accueil Mes projets, même sans connexion. La caméra se pilote seule, et l'arène dédiée lance 24 explosions périodiques en profil standard. Le résumé JSON est préférable à la trace brute pour une première analyse.
 
 **Stress V29 :** bouton discret dans le menu habituel, retour aux projets depuis l'assistant serveur, 24 explosions réparties + 24 effets superposés au même point + 12 destructions avec reconstruction au même point (standard). Aucun changement des routes ou sauvegardes normales.
+
+**Stress V30 :** sept cartes, dont deux terrains V5 vierges ; vol rapide de 1536 cases, retour sur les mêmes chunks, sauts de plusieurs milliers de cases, publication du sol, construction et impacts pendant le streaming, tempête sur eau naturelle. Le profil standard exécute les anciens scénarios puis ces 13 nouveaux scénarios.

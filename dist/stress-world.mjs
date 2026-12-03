@@ -1,11 +1,13 @@
 // Deterministic, disposable benchmark campaign. Never read a user world.
 import * as W from './world.mjs';
 import {createTerrainGenerator} from './terrain-generator.mjs';
+import {stressGeneratedPlan} from './stress-generated.mjs';
 import {configureNewPortal,normalizePortalConfig} from './portals.mjs';
 
-export const STRESS_FIXTURE='brume-stress-3';
-export const STRESS_MAPS=Object.freeze({hub:'stress-hub',forest:'stress-forest',quarry:'stress-quarry',water:'stress-water',arena:'stress-arena'});
+export const STRESS_FIXTURE='brume-stress-4';
+export const STRESS_MAPS=Object.freeze({hub:'stress-hub',forest:'stress-forest',quarry:'stress-quarry',water:'stress-water',arena:'stress-arena',naturalForest:'stress-natural-forest',atlas:'stress-atlas'});
 export const STRESS_ORIGIN=W.INFINITE_MAP_SIZE/2;
+export const STRESS_GENERATED_MAPS=Object.freeze([STRESS_MAPS.naturalForest,STRESS_MAPS.atlas]);
 export const STRESS_MARKER=Object.freeze({x:28,y:28,z:0});
 // The dedicated repeat target is outside all 24 independent blast radii.
 export const STRESS_REPEAT_TARGET=Object.freeze({x:48,y:74,z:1});
@@ -44,12 +46,22 @@ function light(m,id,x,y,z,color){
  m.objects.push({...W.newObject('light',x,y,id),baseZ:z,light:{radius:14,power:1.1,color},locked:true});
 }
 function block(m,x,y,z,kind,h=1){if(!W.setBlock(m,x,y,z,kind,h))throw Error('Invalid stress voxel '+m.id+' '+[x,y,z,kind].join(','));}
+function naturalMap(id,name,generator,profile){
+ const o=STRESS_ORIGIN,m=W.newInfiniteMap(id,name);
+ m.terrainGenerator=createTerrainGenerator(generator,o,o);W.prepareBlocks(m);m.ground={};m.buildRevision=0;
+ m.environment={enabled:false,clockRunning:false,season:'summer',hour:14,day:1};
+ const p=stressGeneratedPlan(m,profile).start;
+ m.camera={...m.camera,mode:'fly',angle:-Math.PI/4,tilt:.35,roll:0,fly:{x:p.x+.5,y:Math.max(p.height,p.water??-Infinity)+24,z:p.y+.5}};
+ return m;
+}
 export function createStressWorld(profile='standard'){
  profile=stressProfile(profile);const p=STRESS_PROFILES[profile],o=STRESS_ORIGIN;
  const hub=flat(STRESS_MAPS.hub,'TEST 01 · Hub de portails',64,64);
  const quarry=flat(STRESS_MAPS.quarry,'TEST 03 · Chantier voxel',160,128);
  const water=flat(STRESS_MAPS.water,'TEST 04 · Bassins et digues',96,96);
  const arena=flat(STRESS_MAPS.arena,'TEST 05 · Arène des explosions',96,96);
+ const naturalForest=naturalMap(STRESS_MAPS.naturalForest,'TEST 06 · Forêt procédurale vierge',{version:5,seed:'brume-stress-1-forest',preset:'plains',treeMode:'blocks',vegetation:100,humidity:82,temperature:52},profile);
+ const atlas=naturalMap(STRESS_MAPS.atlas,'TEST 07 · Continents, montagnes et océans',{version:5,seed:'atlas',preset:'continents',scale:250,landmass:16,ocean:45,relief:90,treeMode:'organic',vegetation:100},profile);
  const forest=W.newInfiniteMap(STRESS_MAPS.forest,'TEST 02 · Forêt infinie');
  forest.terrainGenerator=createTerrainGenerator({version:5,seed:'brume-stress-1-forest',preset:'plains',treeMode:'blocks',vegetation:100,humidity:82,temperature:52},o,o);
  W.prepareBlocks(forest);forest.ground={};forest.buildRevision=0;forest.environment={enabled:false,clockRunning:false,season:'summer',hour:14,day:1};
@@ -92,10 +104,10 @@ export function createStressWorld(profile='standard'){
  for(const p of stressRepeatBlocks())block(arena,p.x,p.y,p.z,'stone');
  for(let i=0;i<8;i++)light(arena,'arena-light-'+i,10+i*10,20,5,i%2?'#ffbf82':'#89caff');
  arena.camera.fly={x:48,y:7,z:19};
- return {version:4,physicsRevision:2,presentationRevision:1,blockWorldRevision:1,playerVisionRevision:1,active:hub.id,maps:[hub,forest,quarry,water,arena],log:[],round:1,turn:0,stressFixture:STRESS_FIXTURE,stressProfile:profile};
+ return {version:4,physicsRevision:2,presentationRevision:1,blockWorldRevision:1,playerVisionRevision:1,active:hub.id,maps:[hub,forest,quarry,water,arena,naturalForest,atlas],log:[],round:1,turn:0,stressFixture:STRESS_FIXTURE,stressProfile:profile};
 }
 export function stressManifest(world){
- return {fixture:world.stressFixture,profile:world.stressProfile,maps:world.maps.map(m=>({id:m.id,name:m.name,width:m.width,height:m.height,generated:m.terrainGenerator?.version??null,seed:m.terrainGenerator?.seed??null,groundColumns:Object.keys(m.ground||{}).length,voxelColumns:Object.keys(m.blocks||{}).length,voxels:Object.values(m.blocks||{}).reduce((n,c)=>n+Object.keys(c).length,0),portals:m.objects.filter(o=>o.type==='portal').map(o=>({id:o.id,target:o.target,targetPortal:o.targetPortal}))}))};
+ return {fixture:world.stressFixture,profile:world.stressProfile,maps:world.maps.map(m=>({id:m.id,name:m.name,width:m.width,height:m.height,generated:m.terrainGenerator?.version??null,seed:m.terrainGenerator?.seed??null,preset:m.terrainGenerator?.preset??null,treeMode:m.terrainGenerator?.treeMode??null,...(STRESS_GENERATED_MAPS.includes(m.id)?{route:stressGeneratedPlan(m,world.stressProfile)}:{}),groundColumns:Object.keys(m.ground||{}).length,voxelColumns:Object.keys(m.blocks||{}).length,voxels:Object.values(m.blocks||{}).reduce((n,c)=>n+Object.keys(c).length,0),portals:m.objects.filter(o=>o.type==='portal').map(o=>({id:o.id,target:o.target,targetPortal:o.targetPortal}))}))};
 }
 export function createStressMemoryStorage(initial={}){
  const values=new Map(Object.entries(initial));return {getItem:k=>values.has(k)?values.get(k):null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k)};
