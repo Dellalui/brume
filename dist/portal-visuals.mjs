@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js';
-import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,resolvePortalObservation,portalObservationKey,portalDestinationFrame,portalBodyContact} from './portals.mjs';
+import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,resolvePortalObservation,portalObservationKey,portalDestinationFrame,portalBodyContact,portalPassageAllowed} from './portals.mjs';
 import {actorRenderPose} from './play-presentation.mjs';
 import {routeMarkers,routeMarkerGeometry} from './path-markers.mjs';
 import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight} from './portal-shapes.mjs';
@@ -77,7 +77,8 @@ export const portalFragment=`
   // character. The true parallax capture and the shaped rim stay intact.
   float emphasis=max(highlight,bodyOverlap);
   float selectedRim=smoothstep(.87,.98,r);
-  col=mix(col,vec3(1.,.72,.27),selectedRim*emphasis*.86);
+  float gold=smoothstep(.70,.91,r)*emphasis;
+  col=mix(col,vec3(1.,.64,.12),gold*.97);
   membraneAlpha=mix(membraneAlpha,max(.12,selectedRim*.96),bodyOverlap);
   gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity*membraneAlpha);
   #include <colorspace_fragment>
@@ -248,7 +249,8 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
    u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
-   u.highlight.value=Number(!!o&&(o.id===opts.portalHighlightId||o.id===opts.portalRoute?.portalId||o.id===opts.portalCrossingId||opts.mode==='mj'&&o.id===opts.selection));
+   const nearby=!!(o&&root.visible&&followed&&W.levelOf(followed)===W.levelOf(o)&&portalPassageAllowed(o,'character')&&portalBodyContact(map,followed,o,W,{reach:.85,margin:.15,pose:opts.remotePoses?.get(followed.id)}));
+   u.highlight.value=Number(!!o&&(nearby||o.id===opts.portalHighlightId||opts.portalHighlightIds?.includes(o.id)||o.id===opts.portalRoute?.portalId||o.id===opts.portalCrossingId||opts.mode==='mj'&&o.id===opts.selection));
    const overlap=!!(o&&root.visible&&followed&&W.levelOf(followed)===W.levelOf(o)&&Math.abs(Math.sin(c.pitch))>=.5&&portalBodyContact(map,followed,o,W,{reach:.28,margin:.26,pose:opts.remotePoses?.get(followed.id)}));
    u.bodyOverlap.value=Number(overlap);
    // No opaque-depth disk can cover the tracked character. Ordinary
@@ -263,7 +265,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    u.proximity.value=approach;
    const projection=camera.isPerspectiveCamera?apertureProjection(surface,camera):null,rect=projection?.rect||null,visible=!!rect||frustum.intersectsObject(surface);
    updatePortalAperture(surface,projection);
-   if(visible){visibleCount++;if(c.enabled&&c.animation>0)active=true;}
+   if(visible){visibleCount++;if(c.enabled&&(c.animation>0||u.highlight.value))active=true;}
    // The live geometry on the far side can come from the current region
    // or one bounded secondary scene, including another campaign map.
    // A controlled character only receives an explicitly authorized,

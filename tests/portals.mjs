@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,portalBodyContact,portalFrame,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,portalBodyContact,portalFrame,portalApertureRay,portalApproachVisible,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 import {planPortalContinuation,portalContinuationPath} from '../dist/movement-target.mjs';
+import {createPortalFall,advancePortalFall} from '../dist/portal-fall.mjs';
 const a=W.newMap('a','A',32,32),b=W.newMap('b','B',32,32),world={version:4,active:'a',maps:[a,b]};
 W.prepareBlocks(a);W.prepareBlocks(b);
 const source=configureNewPortal(W.newObject('portal',8,8,'source')),target=configureNewPortal(W.newObject('portal',20,20,'target')),actor=W.newObject('hero',8.7,7,'hero');
@@ -93,3 +94,31 @@ console.log('PASS: pathfinding approach, near-threshold traversal, teleport-only
  gate.portalConfig.liveView=false;assert(!portalApproachPath(w,m,hero,gate,W).error);
 }
 console.log('PASS: horizontal aperture uses the character body and actual height, including teleport-only mode.');
+
+// Full tactical crossing: a deliberately unsupported destination is
+// traversable, no side-cell search or ground snap, then gravity works in
+// combat and on a large occupied token. A solid arrival remains denied.
+{
+ const s=W.newMap('fall-source','Source',32,32),d=W.newMap('fall-target','Target',32,32),world={maps:[s,d],active:s.id};W.prepareBlocks(s);W.prepareBlocks(d);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'fall-gate')),hero=W.newObject('hero',4,7,'fall-hero');
+ hero.voxelZ=0;hero.occupancy=[1];hero.bodyHeight=1.8;gate.target=d.id;gate.spawnX=18;gate.spawnY=18;gate.spawnZ=12;gate.portalConfig.liveView=false;s.objects.push(hero,gate);d.combat={active:true};
+ assert(!W.cellFree(d,18,18,{...hero,voxelZ:12}),'ordinary path requires support');assert(W.actorSpaceFree(d,18,18,{...hero,voxelZ:12}),'air volume is free');
+ const plan=portalApproachPath(world,s,hero,gate,W,{publicOnly:true});assert(!plan.error,plan.error);
+ const end=plan.path.at(-1);Object.assign(hero,{x:end.x,y:end.y,voxelZ:end.z??0});assert(portalEntryNear(s,hero,gate,W,{publicOnly:true}));
+ const result=W.transferActor(world,s,hero,gate,{publicOnly:true});assert(!result.error,result.error);assert(result.airborne);assert.equal(hero.voxelZ,12);assert.equal(hero.x,18);assert.equal(world.active,d.id);
+ hero.portalFalling=true;assert.equal(W.repairEmbeddedActors(world),0,'loading a saved falling pose must not snap it to the ground');delete hero.portalFalling;
+ W.setBlock(d,18,18,3,'stone');
+ const motion=createPortalFall();let prev=hero.voxelZ;
+ for(let i=0;i<360&&!motion.done;i++){advancePortalFall(d,hero,motion,1/60);assert(hero.voxelZ<=prev+1e-6);assert(hero.voxelZ>=4-.002);prev=hero.voxelZ;}
+ assert(motion.done);assert(Math.abs(hero.voxelZ-4)<.002);assert.equal(hero.x,18);assert.equal(hero.y,18);assert.equal(motion.vy,0);
+ gate.spawnZ=3;assert(portalLanding(world,s,hero,gate,W).error,'a solid is still an invalid exit');
+}
+{
+ const m=W.newMap('pick','Pick',32,32);W.prepareBlocks(m);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'pick-gate')),hero=W.newObject('hero',5,5,'pick-hero');m.objects.push(gate,hero);
+ gate.portalConfig.pitch=Math.PI/2;const f=portalFrame(m,gate,W);
+ assert(portalApertureRay(m,gate,{x:f.x,y:f.y+5,z:f.z},{x:0,y:-1,z:0},10,W));
+ assert.equal(portalApertureRay(m,gate,{x:f.x+gate.w,y:f.y+5,z:f.z},{x:0,y:-1,z:0},10,W),null);
+ assert(portalApproachVisible(m,hero,gate,W,(_m,_a,p)=>p.x!==f.x||p.y!==f.z),'a blocked center must not hide an accessible aperture edge');
+}
+console.log('PASS: unsupported tactical exit and collision-tested gravity, inclined aperture picking and partial visibility.');

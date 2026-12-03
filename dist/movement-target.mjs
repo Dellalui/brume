@@ -40,7 +40,7 @@ export function planPortalContinuation(world,map,actor,portal,aim,{publicOnly=tr
  const c=normalizePortalConfig(portal?.portalConfig);
  if(!c.liveView||c.viewMode==='observe'||!aim?.throughPortal||aim.blocked||aim.portalId!==portal.id||aim.source!==map||publicOnly&&!portalViewAllowed(map,portal,actor))return null;
  const result=portalLanding(world,map,actor,portal,W,{publicOnly});
- if(result.error||result.target!==aim.map)return null;
+ if(result.error||result.airborne||result.target!==aim.map)return null;
  const hit=aim.point;
  // Sky, void, water without a walkable surface and vertical faces are
  // not destinations. Cross the aperture anyway, with no second leg.

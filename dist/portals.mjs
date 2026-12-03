@@ -224,12 +224,13 @@ export function portalLanding(world,from,actor,portal,W,options={}){
  const {target,x,y,z,level}=dest,precise=!!portal.portalConfig||!!portal.targetPortal||Number.isFinite(portal.spawnZ);
  let landing;
  if(z!==undefined){
-  const candidate={...actor,x,y,level,voxelZ:z};
+  const candidate={...actor,x,y,level,voxelZ:z};delete candidate.travelZ;
   const occupied=target.objects.some(o=>o.id!==actor.id&&W.character(o)&&W.levelOf(o)===level&&Math.hypot(W.center(o).x-(x+.5),W.center(o).y-(y+.5))<.7&&Math.abs(W.elevation(o,target)-z)<Math.max(1,o.bodyHeight||o.height||1.8));
-  if(W.validObject(target,candidate)&&W.cellFree(target,x,y,candidate)&&!occupied&&z+(actor.bodyHeight||actor.height||1.8)<=W.maxBlockHeight(target))landing={x,y,z,level};
+  if(W.validObject(target,candidate)&&(W.actorSpaceFree||W.cellFree)(target,x,y,candidate)&&!occupied&&z+(actor.bodyHeight||actor.height||1.8)<=W.maxBlockHeight(target))landing={x,y,z,level};
  }else landing=W.landingAt(target,actor,x,y,level,precise?0:4);
  if(!landing)return {error:'Arrivee occupee ou inaccessible. Modifiez la destination du portail.'};
- return {...dest,landing,adjusted:landing.x!==x||landing.y!==y};
+ const airborne=!!(target.blocks&&Number.isFinite(landing.z)&&W.actorSpaceFree?.(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025}));
+ return {...dest,landing,airborne,adjusted:landing.x!==x||landing.y!==y};
 }
 // Intersect the actual vertical character volume with the inclined
 // aperture. Keep the chosen altitude/pitch: a floating portal is valid,
@@ -239,29 +240,50 @@ export function portalBodyContact(map,actor,portal,W,{reach=.10,margin=0,pose=nu
  const frame=portalFrame(map,portal,W),basis=portalBasis(frame),center=W.center(actor);
  const height=actor.bodyHeight||actor.height||1.8,foot={x:pose?.x??center.x,y:pose?.z??W.elevation(actor,map),z:pose?.y??center.y};
  const f=localVector(sub(foot,frame),basis),ny=basis.back.y;
- const t=Math.abs(ny)>1e-6?clamp(-f.z/ny,0,height):clamp(-f.y/Math.max(.000001,basis.up.y),0,height);
- const pos={x:foot.x,y:foot.y+t,z:foot.z},local=localVector(sub(pos,frame),basis);
- if(Math.abs(local.z)>reach||!insidePortal(normalizePortalConfig(portal.portalConfig).shape,local.x/(portalHalfWidth(portal.w)+margin),local.y/(portalHalfHeight(portal.height)+margin)))return null;
- const point={x:pos.x-basis.back.x*local.z,y:pos.y-basis.back.y*local.z,z:pos.z-basis.back.z*local.z};
- return {point,distance:Math.abs(local.z),body:pos};
+ const samples=[height*.5,0,height];
+ if(Math.abs(ny)>1e-6)samples.unshift(clamp(-f.z/ny,0,height));
+ if(Math.abs(basis.up.y)>1e-6)samples.push(clamp(-f.y/basis.up.y,0,height));
+ let best=null;const shape=normalizePortalConfig(portal.portalConfig).shape;
+ for(const t of samples){
+  const pos={x:foot.x,y:foot.y+t,z:foot.z},local=localVector(sub(pos,frame),basis),distance=Math.abs(local.z);
+  if(distance>reach||best&&distance>=best.distance||!insidePortal(shape,local.x/(portalHalfWidth(portal.w)+margin),local.y/(portalHalfHeight(portal.height)+margin)))continue;
+  const point={x:pos.x-basis.back.x*local.z,y:pos.y-basis.back.y*local.z,z:pos.z-basis.back.z*local.z};best={point,distance,body:pos};
+ }
+ return best;
+}
+// Independent of dynamic mesh clipping and sprite occlusion. All picking
+// and pathfinding use the same normalized aperture, including pitch.
+export function portalApertureRay(map,portal,origin,direction,reach,W){
+ if(!Number.isFinite(reach)||reach<=0)return null;
+ const n=Math.hypot(direction.x,direction.y,direction.z);if(n<1e-8||!Number.isFinite(n))return null;
+ const to={x:origin.x+direction.x/n*reach,y:origin.y+direction.y/n*reach,z:origin.z+direction.z/n*reach};
+ const hit=apertureCrossing(portalFrame(map,portal,W),portal,origin,to,normalizePortalConfig(portal.portalConfig).shape);
+ return hit?{...hit,distance:hit.t*reach}:null;
+}
+// The portal itself, not just its geometric center, can be seen/reached.
+// Check the actual contour at several heights for partially buried gates.
+export function portalApproachVisible(map,actor,portal,W,allowedPoint,range=64){
+ if(!actor||!portalActive(map,portal,true))return false;
+ const frame=portalFrame(map,portal,W),basis=portalBasis(frame),shape=normalizePortalConfig(portal.portalConfig).shape;
+ for(const [x,y]of [[0,0],[0,.65],[0,-.65],[-.60,0],[.60,0],[-.35,.35],[.35,.35],[-.35,-.35],[.35,-.35]]){
+  if(!insidePortal(shape,x,y))continue;
+  const offset=worldVector({x:x*portalHalfWidth(portal.w),y:y*portalHalfHeight(portal.height),z:0},basis);
+  if(allowedPoint(map,actor,{x:frame.x+offset.x,y:frame.z+offset.z,z:frame.y+offset.y},range))return true;
+ }
+ return false;
 }
 // Click-to-traverse uses a walkable approach to the actual aperture, not
 // a remote floor hit behind it. Never move or teleport the actor here.
 export function portalEntryNear(map,actor,portal,W,{publicOnly=false}={}){
  if(!actor||!W.character(actor)||actor.locked||!portalActive(map,portal,publicOnly)||!portalPassageAllowed(portal,'character')||W.levelOf(actor)!==W.levelOf(portal))return false;
- const frame=portalFrame(map,portal,W),body=portalPose(map,actor,W),local=localVector(sub({x:body.x,y:body.z,z:body.y},frame),portalBasis(frame));
+ const frame=portalFrame(map,portal,W);
  const cell=W.center(actor);
  if(publicOnly&&(actor.secret||actor.visible===false||map.groups?.some(g=>g.id===actor.group&&(g.locked||g.visible===false))||map.fog?.includes(W.cellKey(cell.x,cell.y))||map.fog?.includes(W.cellKey(frame.x,frame.z))))return false;
- if(Math.abs(Math.sin(frame.pitch))>=.7){
-  const contact=portalBodyContact(map,actor,portal,W);
-  if(!contact)return false;
-  const a={x:contact.body.x,y:contact.body.z},b={x:contact.point.x,y:contact.point.z};
-  return W.terrainLineClear(map,a,b,contact.body.y,contact.point.y)&&!W.sightHit(map,a,b,W.obstacles(map,'blocking',W.levelOf(actor)),actor.id,contact.body.y,contact.point.y);
- }
- if(Math.abs(local.z)>.95||!insidePortal(normalizePortalConfig(portal.portalConfig).shape,local.x/portalHalfWidth(portal.w),local.y/portalHalfHeight(portal.height)))return false;
- if(Math.abs(local.z)<1e-5)return true;
- const normal=portalBasis(frame).back,point={x:body.x-normal.x*local.z,y:body.y-normal.z*local.z},z=body.z-normal.y*local.z;
- return W.terrainLineClear(map,body,point,body.z,z)&&!W.sightHit(map,body,point,W.obstacles(map,'blocking',W.levelOf(actor)),actor.id,body.z,z);
+ const reach=Math.abs(Math.sin(frame.pitch))>=.7?.16:.95,contact=portalBodyContact(map,actor,portal,W,{reach});
+ if(!contact)return false;
+ if(contact.distance<1e-5)return true;
+ const a={x:contact.body.x,y:contact.body.z},b={x:contact.point.x,y:contact.point.z};
+ return W.terrainLineClear(map,a,b,contact.body.y,contact.point.y)&&!W.sightHit(map,a,b,W.obstacles(map,'blocking',W.levelOf(actor)),actor.id,contact.body.y,contact.point.y);
 }
 export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,maxSteps=Infinity}={}){
  if(!actor||!W.character(actor)||actor.locked||!map.objects.includes(actor)||!portal||!map.objects.includes(portal)||W.levelOf(actor)!==W.levelOf(portal))return {error:'Portail inaccessible à ce personnage.'};
@@ -269,25 +291,34 @@ export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,ma
  if(landing.error)return landing;
  if(publicOnly&&(map.fog?.includes(W.cellKey(frame.x,frame.z))||map.groups?.some(g=>g.id===actor.group&&(g.locked||g.visible===false))))return {error:'Portail inaccessible.'};
  if(portalEntryNear(map,actor,portal,W,{publicOnly})){
-  const destination={x:Math.floor(actor.x),y:Math.floor(actor.y),...(map.blocks?{z:W.elevation(actor,map)}:{})};return {destination,path:[destination]};
+  const destination={x:Math.floor(actor.x),y:Math.floor(actor.y),...(map.blocks?{z:actor.voxelZ??W.terrainSurface(actor,map)}:{})};return {destination,path:[destination]};
  }
  const candidates=[],radius=Math.min(8,Math.ceil(Math.hypot(portal.w||1,portal.height||1)/2+1)),cx=Math.floor(frame.x-(actor.w||1)/2),cy=Math.floor(frame.z-(actor.d||1)/2);
  const height=actor.bodyHeight||actor.height||1.8,offset=map.blocks?W.elevation(actor,map)-(actor.voxelZ??W.terrainSurface(actor,map)):0,base=W.elevation(portal,map)-offset,normal=portalBasis(frame).back,inclined=Math.abs(normal.y)>=.7;
  for(let y=cy-radius;y<=cy+radius;y++)for(let x=cx-radius;x<=cx+radius;x++){
   if(!W.activeCell(map,x,y))continue;
   const px=x+(actor.w||1)/2,py=y+(actor.d||1)/2,planeY=inclined?frame.y-(normal.x*(px-frame.x)+normal.z*(py-frame.z))/normal.y:base;
-  const z=map.blocks?W.surfaceNear(map,x,y,inclined?planeY-offset-height*.5:base,inclined?height*.5+.10:1.05,height):undefined;if(map.blocks&&z===undefined)continue;
-  const candidate={...actor,x,y,...(z===undefined?{}:{voxelZ:z})};
-  delete candidate.travelZ;
-  if(!portalEntryNear(map,candidate,portal,W,{publicOnly})||!W.cellFree(map,x,y,candidate))continue;
-  candidates.push({x,y,...(z===undefined?{}:{z}),distance:Math.hypot(x-actor.x,y-actor.y)});
+  // Enumerate the actual walkable levels instead of choosing one nearest
+  // surface at the base of the portal. The aperture may span a stair,
+  // platform or crater rim and its center need not be a walkable cell.
+  const levels=map.blocks?W.surfaces(map,x,y,height).filter(z=>Math.abs(z-(inclined?planeY-offset-height*.5:base))<=(inclined?height*.5+.16:height+portalHalfHeight(portal.height)+1)): [undefined];
+  for(const z of levels){
+   const candidate={...actor,x,y,...(z===undefined?{}:{voxelZ:z})};delete candidate.travelZ;
+   if(!portalEntryNear(map,candidate,portal,W,{publicOnly})||!W.cellFree(map,x,y,candidate))continue;
+   candidates.push({x,y,...(z===undefined?{}:{z}),distance:Math.hypot(x-actor.x,y-actor.y,(z??0)-(actor.voxelZ??0))});
+  }
  }
  candidates.sort((a,b)=>a.distance-b.distance||a.y-b.y||a.x-b.x);
  // Limit expensive searches; a blocked center can still have an entrance
  // on either side. An impossible approach is never an instant teleport.
- for(const {distance,...destination}of candidates.slice(0,6)){
-  const path=W.findPath(map,actor,destination);
-  if(path.length&&path.length-1<=maxSteps)return {destination,path};
+ for(const {distance,...destination}of candidates.slice(0,20)){
+  let path=W.findPath(map,actor,destination);
+  if(!path.length||path.length-1>maxSteps||publicOnly&&path.some(q=>map.fog?.includes(W.cellKey(q.x,q.y))))continue;
+  // A continuous exploration pose may share a grid cell with the entry
+  // but not actually touch it. Walk that final sub-cell instead of failing
+  // the contact recheck at teleport time.
+  if(path.length===1){const start={x:actor.x,y:actor.y,...(map.blocks?{z:actor.voxelZ??W.terrainSurface(actor,map)}:{})};if(Math.hypot(start.x-destination.x,start.y-destination.y)>1e-5)path=[start,destination];else continue;}
+  if(path.length-1<=maxSteps)return {destination,path};
  }
  return {error:'Aucun chemin praticable vers l’ouverture du portail.'};
 }

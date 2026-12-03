@@ -277,7 +277,9 @@ console.log('PASS: independent cached views across destinations, stable warmup o
  const u=r.userData.portalSurface.material.uniforms,renderer=createPortalRenderer(),cached=new Map([[gate.id,{root:r}]]);
  renderer.prepare(gpu,s,eye,{map:m,mode:'selected',portalHighlightId:gate.id,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);
  assert.equal(u.highlight.value,1);assert.equal(u.bodyOverlap.value,1);assert.equal(r.userData.portalSurface.material.depthWrite,false);assert.equal(u.hasView.value,0);
+ renderer.prepare(gpu,s,eye,{map:m,mode:'selected',localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);assert.equal(u.highlight.value,1,'contact highlights without hover or live view');
  hero.x+=6;renderer.prepare(gpu,s,eye,{map:m,mode:'selected',localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);
- assert.equal(u.highlight.value,0);assert.equal(u.bodyOverlap.value,0);assert(r.userData.portalSurface.material.depthWrite);renderer.dispose();r.userData.portalSurface.geometry.dispose();r.userData.portalSurface.material.dispose();
+ assert.equal(u.highlight.value,0);assert.equal(u.bodyOverlap.value,0);assert(r.userData.portalSurface.material.depthWrite);
+ renderer.prepare(gpu,s,eye,{map:m,mode:'selected',portalHighlightIds:[gate.id],localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);assert.equal(u.highlight.value,1,'arrival flash highlights linked exit independently of hover');renderer.dispose();r.userData.portalSurface.geometry.dispose();r.userData.portalSurface.material.dispose();
 }
 console.log('PASS: tactical highlight and no opaque horizontal membrane over the controlled actor.');

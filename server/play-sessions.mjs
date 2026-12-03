@@ -6,7 +6,7 @@ import {StorageError} from './storage.mjs';
 import {campaignImageIds,safeKey} from '../dist/campaign-transfer.mjs';
 import {PLAY_VERSION,PLAY_HOST_TTL,PLAY_WALK_TTL,PLAY_PING_MS,PLAY_WALK_REQUESTS_PER_SECOND,WALK_HZ,WALK_WINDOW,validWalkStream,playSettings,publicGeometry,publicActor,actorVisible,canControlHero,normalizeIntent,validPoint,allowedPoint} from '../dist/play-protocol.mjs';
 import {walkMotion} from '../dist/play-motion.mjs';
-import {portalFrame,portalLanding,portalActive,portalPassageAllowed} from '../dist/portals.mjs';
+import {portalApproachVisible,portalLanding,portalActive,portalPassageAllowed} from '../dist/portals.mjs';
 import {createPortalPlayerViews,portalHostTargets} from '../dist/portal-player-view.mjs';
 import {createLiveSightIndex} from './live-sight-index.mjs';
 import {packLiveEffects,createLiveImpactFeed,visibleLiveEffects} from '../dist/play-presentation.mjs';
@@ -174,8 +174,7 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
    if(!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
    const portal=r.sourcePortals.find(p=>p.id===cmd.portalId);
    if(!portal||portal.target!==r.map.id||!portalActive(r.map,portal,true)||!portalPassageAllowed(portal,'character')||W.levelOf(actor)!==W.levelOf(portal))fail(403,'Portail inaccessible pour ce personnage');
-   const frame=portalFrame(r.map,portal,W);
-   if(!allowedPoint(r.map,actor,{x:frame.x,y:frame.z,z:frame.y},16)||portalLanding({maps:[r.map]},r.map,actor,portal,W,{publicOnly:true}).error)fail(403,'Portail inaccessible ou arrivée bloquée');
+   if(!portalApproachVisible(r.map,actor,portal,W,allowedPoint,16)||portalLanding({maps:[r.map]},r.map,actor,portal,W,{publicOnly:true}).error)fail(403,'Portail inaccessible ou arrivée bloquée');
   }
   if(cmd.kind==='move'&&!r.map.combat?.active)fail(403,'Utilisez le déplacement libre hors combat');
   if(cmd.kind==='move'&&!allowedPoint(r.map,actor,cmd.point,16))fail(403,'Destination hors de portée ou masquée');

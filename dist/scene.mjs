@@ -36,7 +36,7 @@ import {createReliefWorkerClient} from './relief-worker-client.mjs';
 import {indexGroundEdits,patchGroundEditIndex,groundChunkDescriptor} from './ground-rectangles.mjs';
 import * as T from './vendor/three.module.min.js';
 import {createPortalModel,createPortalRenderer,portalRegionCoversExit} from './portal-visuals.mjs';
-import {portalRayInteraction,portalViewAllowed,resolvePortalDestination,portalPassageAllowed} from './portals.mjs';
+import {portalRayInteraction,portalViewAllowed,resolvePortalDestination,portalPassageAllowed,portalApertureRay,portalActive} from './portals.mjs';
 import {createPortalScenePool} from './portal-stream.mjs';
 import {createPortalGpuWarmup} from './portal-gpu-warmup.mjs';
 import {createPortalRotationGizmo} from './portal-gizmo.mjs';
@@ -1097,19 +1097,35 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);portalSceneShadows=shadowsEnabled;portalSceneWantsShadows=shadowsEnabled;portalSceneHorizon=horizonDistance;
  }
  function pick(x,y,types,frontmost=false,maxDistance=Infinity,query=null){return withPickRange(maxDistance,()=>pickAt(x,y,types,frontmost,maxDistance,query))}
- function pickPortalPassage(x,y,maxDistance=Infinity){if(!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=false;try{const id=pick(x,y,null,true,maxDistance);return cache.get(id)?.root.userData.object?.type==='portal'?id:null;}finally{ray.portalEditPick=prev}}
+ function pickPortalPassage(x,y,maxDistance=Infinity){
+  if(!camera||!last.map)return null;
+  const reach=Math.min(Number.isFinite(maxDistance)?maxDistance:180,camera.far||180),query={};
+  query.point=world(x,y,reach,query);setAimRay(x,y,query);
+  const a=ray.ray.origin,d=ray.ray.direction,origin={x:a.x,y:a.y,z:a.z},direction={x:d.x,y:d.y,z:d.z};
+  // Respect real occluders, but never let the controlled token, its
+  // transparent sprite or the clipped render quad swallow an aperture click.
+  const blockers=[...cache.values()].map(e=>e.root).filter(r=>{const o=r.userData.object;return r.visible&&o&&!W.character(o)&&o.type!=='portal'&&(o.blocking||o.type==='block'&&W.BLOCKS[o.material]?.solid)&&!(W.isDoor(o)&&o.open);});
+  const barrier=withPickRange(reach,()=>ray.intersectObjects(blockers,true).find(h=>h.object.userData.pickable&&solidHit(h)));
+  let nearest=Math.min(reach,query.front?.distance??Infinity,barrier?.distance??Infinity)+.01,id=null;
+  for(const {root}of cache.values()){
+   const o=root.userData.object;
+   if(!root.visible||(root.userData.alpha??1)<.25||!portalActive(last.map,o,last.mode!=='mj')||W.levelOf(o)!==(last.map.editLevel||0))continue;
+   const hit=portalApertureRay(last.map,o,origin,direction,reach,W);if(hit&&hit.distance<nearest){nearest=hit.distance;id=o.id;}
+  }
+  return id;
+ }
  function pickPortalEditor(x,y,maxDistance=Infinity){if(last.mode!=='mj'||!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=true;try{return pick(x,y,['portal'],true,maxDistance)}finally{ray.portalEditPick=prev}}
  function pickAt(x,y,types,frontmost,maxDistance,query){if(!camera)return null;
   if(frontmost&&!query&&(exactConstructionGround()||exactConstructionVoxels())){query={};query.point=world(x,y,maxDistance,query)}
-  setAimRay(x,y,query);const front=frontmost?(query?query.front:ray.intersectObjects([...reliefGroup.children.filter(m=>m.visible&&!m.userData.cutOverlay&&!m.userData.liquidSource&&!m.userData.liquidSurface),...terrainGroup.children.filter(m=>m.visible)],false).find(hit=>hit.object.userData.groundChunk||solidHit(hit))):null;const objectFar=ray.far;if(front)ray.far=Math.min(ray.far,front.distance+.01);let roots=[...cache.values()].map(i=>i.root).filter(r=>r.visible&&(r.userData.alpha>=.3||r.userData.object.id===last.selection));for(let hit of ray.intersectObjects(roots,true)){if(hit.distance>maxDistance||front&&hit.distance>front.distance+.01)break;let child=hit.object,id=child.userData.objectId;if(W.levelOf(cache.get(id)?.root.userData.object)!==(last.map.editLevel||0)&&child.userData.type!=='stairs')continue;if(child.userData.type==='portal'&&(query?.ignorePortals||query?.ignorePortalId===id))continue;if(!child.userData.pickable||!id||types&&!types.includes(child.userData.type)||staleConstructionPick()&&!last.map.objects.some(o=>o.id===id))continue;let item=cache.get(id),o=item.root.userData.object,p=W.center(o);if(last.mode!=='mj'&&(last.sight?.get(W.cellKey(p.x,p.y))?.detail??1)<.4)continue;let im=item.root.userData.image;if(im?.pixels&&hit.uv){let u=W.clamp((!W.character(o)&& (!!o.flip !== !!(o.tokenFixed&&!o.flat&&tokenBack(o))))?1-hit.uv.x:hit.uv.x,0,.999),v=W.clamp(1-hit.uv.y,0,.999),index=(Math.floor(v*im.height)*im.width+Math.floor(u*im.width))*4+3;if(im.pixels[index]<18)continue}if(query)query.objectDistance=hit.distance;return id}ray.far=objectFar;if(ray.portalEditPick)return null;let p=query?query.point:world(x,y,maxDistance);if(!Number.isFinite(p.z)||Math.hypot(p.x-(query?.ray?.origin||camera.position).x,p.y-(query?.ray?.origin||camera.position).z,p.z-(query?.ray?.origin||camera.position).y)>maxDistance)return null;if(p.objectId&&(!types||types.includes('block'))&&(!staleConstructionPick()||last.map.objects.some(o=>o.id===p.objectId)))return p.objectId;if(p.naturalTree)return null;return last.map.objects.filter(o=>o.type.startsWith('fx_')&&W.levelOf(o)===(last.map.editLevel||0)&&cache.get(o.id)?.root.visible).reverse().find(o=>{let b=W.bounds(o);return p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h})?.id||null}
+  setAimRay(x,y,query);const front=frontmost?(query?query.front:ray.intersectObjects([...reliefGroup.children.filter(m=>m.visible&&!m.userData.cutOverlay&&!m.userData.liquidSource&&!m.userData.liquidSurface),...terrainGroup.children.filter(m=>m.visible)],false).find(hit=>hit.object.userData.groundChunk||solidHit(hit))):null;const objectFar=ray.far;if(front)ray.far=Math.min(ray.far,front.distance+.01);let roots=[...cache.values()].map(i=>i.root).filter(r=>r.visible&&(r.userData.alpha>=.3||r.userData.object.id===last.selection));for(let hit of ray.intersectObjects(roots,true)){if(hit.distance>maxDistance||front&&hit.distance>front.distance+.01)break;let child=hit.object,id=child.userData.objectId;if(W.levelOf(cache.get(id)?.root.userData.object)!==(last.map.editLevel||0)&&child.userData.type!=='stairs')continue;if(child.userData.type==='portal'&&(query?.ignorePortals||query?.ignorePortalId===id))continue;if(query?.ignoreCharacters&&W.character(cache.get(id)?.root.userData.object||{}))continue;if(!child.userData.pickable||!id||types&&!types.includes(child.userData.type)||staleConstructionPick()&&!last.map.objects.some(o=>o.id===id))continue;let item=cache.get(id),o=item.root.userData.object,p=W.center(o);if(last.mode!=='mj'&&(last.sight?.get(W.cellKey(p.x,p.y))?.detail??1)<.4)continue;let im=item.root.userData.image;if(im?.pixels&&hit.uv){let u=W.clamp((!W.character(o)&& (!!o.flip !== !!(o.tokenFixed&&!o.flat&&tokenBack(o))))?1-hit.uv.x:hit.uv.x,0,.999),v=W.clamp(1-hit.uv.y,0,.999),index=(Math.floor(v*im.height)*im.width+Math.floor(u*im.width))*4+3;if(im.pixels[index]<18)continue}if(query)query.objectDistance=hit.distance;return id}ray.far=objectFar;if(ray.portalEditPick)return null;let p=query?query.point:world(x,y,maxDistance);if(!Number.isFinite(p.z)||Math.hypot(p.x-(query?.ray?.origin||camera.position).x,p.y-(query?.ray?.origin||camera.position).z,p.z-(query?.ray?.origin||camera.position).y)>maxDistance)return null;if(p.objectId&&(!types||types.includes('block'))&&(!staleConstructionPick()||last.map.objects.some(o=>o.id===p.objectId)))return p.objectId;if(p.naturalTree)return null;return last.map.objects.filter(o=>o.type.startsWith('fx_')&&W.levelOf(o)===(last.map.editLevel||0)&&cache.get(o.id)?.root.visible).reverse().find(o=>{let b=W.bounds(o);return p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h})?.id||null}
  // Preview reuses the exact same surface intersections for both questions.
  function aimAt(x,y,reach){const query={};query.point=world(x,y,reach,query);return{point:query.point,id:pick(x,y,null,true,reach,query)}}
  // A portal ray starts just beyond the destination plane, not at the
  // virtual eye. Range is measured from that point, and camera is supplied
  // separately for sprite-facing geometry.
- function aimRay(origin,direction,reach,{pickCamera=camera,ignorePortalId=null,ignorePortals=false}={}){
+ function aimRay(origin,direction,reach,{pickCamera=camera,ignorePortalId=null,ignorePortals=false,ignoreCharacters=false}={}){
   if(!last.map||!camera)return null;
-  const query={ray:{origin:new T.Vector3(origin.x,origin.y,origin.z),direction:new T.Vector3(direction.x,direction.y,direction.z),camera:pickCamera},ignorePortalId,ignorePortals};
+  const query={ray:{origin:new T.Vector3(origin.x,origin.y,origin.z),direction:new T.Vector3(direction.x,direction.y,direction.z),camera:pickCamera},ignorePortalId,ignorePortals,ignoreCharacters};
   query.point=world(0,0,reach,query);const id=pick(0,0,null,true,reach,query),p=query.point;
   const surfaceDistance=[p.x,p.y,p.z].every(Number.isFinite)?Math.hypot(p.x-origin.x,p.y-origin.z,p.z-origin.y):Infinity;
   return {point:p,id,distance:Math.min(query.objectDistance??Infinity,surfaceDistance)};
@@ -1120,7 +1136,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const r=interactionRay(x,y);if(!r)return local();
   const toScene=p=>({x:p.x,y:p.z,z:p.y});
   const result=portalRayInteraction({maps:last.portalWorldMaps||[last.map]},last.map,toScene(r.origin),toScene(r.direction),Math.min(camera.far,reach),W,{
-   publicOnly:movementOnly&&last.mode!=='mj',query:aimRay,windowFor:id=>{
+   publicOnly:movementOnly&&last.mode!=='mj',query:(origin,direction,reach,options)=>aimRay(origin,direction,reach,{...options,ignoreCharacters:movementOnly}),windowFor:id=>{
     const win=portalRenderer.interactionWindow(id);if(!win)return null;
     const valid=win.remote&&win.revision!==sceneRevision(win.map)?{...win,ready:false}:win;
     if(!movementOnly||last.mode==='mj')return valid;
