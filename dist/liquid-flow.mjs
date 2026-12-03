@@ -19,35 +19,51 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
  const touch=(x,y)=>dependencies?.add(col(x,y));
  const record=(x,y,z,h,kind,object=null,finite=false)=>{touch(x,y);if(!active(x,y))return;const s={x,y,z,h,kind,source:true,remaining:LIQUID_RANGE[kind]+1,object,style:normalizeLiquidStyle(kind,object?.liquidStyle)};(finite?finiteSources:sources).push(s);};
  for(const [k,column] of Object.entries(map.blocks||{})){
-  const [x,y]=k.split(',').map(Number);
+  let xy=null;
   for(const [base,kind] of Object.entries(column)){
-   const z=Number(base);
-   if(isLiquid(kind)&&visible(map.blockGroups?.[k+','+base]))record(x,y,z,W.blockSize(map,x,y,z),kind);
+   if(!isLiquid(kind)||!visible(map.blockGroups?.[k+','+base]))continue;
+   const [x,y]=xy??=(k.split(',').map(Number)),z=Number(base);
+   record(x,y,z,W.blockSize(map,x,y,z),kind);
   }
  }
  // Exact grid-aligned creative blocks participate in the same flow model.
  // Off-grid or rotated sources keep their editable shape instead of being
  // silently snapped or replacing solid geometry.
- for(const o of map.objects||[]){
-  if(o.visible===false||!visible(o.group,o.secret)||o.open&&W.isDoor?.(o))continue;
-  const liquid=o.type==='block'&&isLiquid(o.material),structural=o.type==='block'||o.type==='build_door'||W.isSegment(o);
-  if(!structural)continue;
+ const objectVisible=o=>o.visible!==false&&visible(o.group,o.secret)&&!(o.open&&W.isDoor?.(o));
+ function shape(o){
   const b=W.bounds(o),z=W.elevation(o,map),h=o.height||1;
-  if(![b.x,b.y,b.w,b.h,z,h].every(Number.isFinite)||h<=0)continue;
-  const bounds={x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h,z,h,solid:!liquid};
-  const grid=aligned(b.x)&&aligned(b.y)&&aligned(b.w)&&aligned(b.h)&&aligned(z*2)&&aligned(h*2)&&aligned((o.facing||0)/(Math.PI/2));
-  const finite=liquid&&grid&&o.liquidMode==='volume'&&visible(o.group,o.secret);
-  // Broad footprint bins keep collision queries local. Rotated walls use
-  // conservative bounds, preferring a dry edge over water inside a wall.
-  if(!finite)for(let by=Math.max(0,Math.floor(b.y/4));by<=Math.min(Math.ceil(map.height/4)-1,Math.floor((b.y+b.h-EPS)/4));by++)
-   for(let bx=Math.max(0,Math.floor(b.x/4));bx<=Math.min(Math.ceil(map.width/4)-1,Math.floor((b.x+b.w-EPS)/4));bx++){
-    const k=col(bx,by);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(bounds);
-   }
-  if(!liquid||!visible(o.group,o.secret))continue;
+  return [b.x,b.y,b.w,b.h,z,h].every(Number.isFinite)&&h>0?{b,z,h}:null;
+ }
+ const onGrid=(o,b,z,h)=>aligned(b.x)&&aligned(b.y)&&aligned(b.w)&&aligned(b.h)&&aligned(z*2)&&aligned(h*2)&&aligned((o.facing||0)/(Math.PI/2));
+ // Discover sources before doing any structural geometry work. A dry map
+ // with thousands of placed blocks must not build a throwaway obstacle grid.
+ for(const o of map.objects||[]){
+  if(o.type!=='block'||!isLiquid(o.material)||!objectVisible(o))continue;
+  const s=shape(o);if(!s)continue;
+  const {b,z,h}=s,grid=onGrid(o,b,z,h),finite=grid&&o.liquidMode==='volume';
   if(grid){
    for(let y=Math.round(b.y);y<Math.round(b.y+b.h);y++)for(let x=Math.round(b.x);x<Math.round(b.x+b.w);x++)
     for(let base=z;base<z+h-EPS;base+=1)record(x,y,base,Math.min(1,z+h-base),o.material,o,finite);
   }else irregular.push({x:o.x,y:o.y,z,h,kind:o.material,w:o.w,d:o.d,angle:o.facing||0,source:true,object:o,style:normalizeLiquidStyle(o.material,o.liquidStyle)});
+ }
+ let binsReady=false;
+ function ensureBins(){
+  if(binsReady)return;binsReady=true;
+  // Preserve the original object order, conservative rotated bounds and
+  // finite-volume exclusion. Build the bins only if occupancy is queried.
+  for(const o of map.objects||[]){
+   if(!objectVisible(o))continue;
+   const liquid=o.type==='block'&&isLiquid(o.material),structural=o.type==='block'||o.type==='build_door'||W.isSegment(o);
+   if(!structural)continue;
+   const s=shape(o);if(!s)continue;
+   const {b,z,h}=s;
+   if(liquid&&o.liquidMode==='volume'&&onGrid(o,b,z,h))continue;
+   const bounds={x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h,z,h,solid:!liquid};
+   for(let by=Math.max(0,Math.floor(b.y/4));by<=Math.min(Math.ceil(map.height/4)-1,Math.floor((b.y+b.h-EPS)/4));by++)
+    for(let bx=Math.max(0,Math.floor(b.x/4));bx<=Math.min(Math.ceil(map.width/4)-1,Math.floor((b.x+b.w-EPS)/4));bx++){
+     const k=col(bx,by);if(!bins.has(k))bins.set(k,[]);bins.get(k).push(bounds);
+    }
+  }
  }
  const generated=hasGeneratedTerrain(map),spillEdits=generated?new Set(Object.keys(map.ground||{})):null;
  if(!sources.length&&!irregular.length&&!finiteSources.length&&!spillEdits?.size)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
@@ -56,6 +72,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
  const blockedSpans=(x,y)=>{
   const k=col(x,y);
   if(!columns.has(k)){
+   ensureBins();
    const spans=[],solids=[];
    for(const [base,kind]of Object.entries(map.blocks?.[k]||{}))if(W.BLOCKS[kind]&&visible(map.blockGroups?.[k+','+base])){const s=[+base,+base+W.blockSize(map,x,y,+base)];spans.push(s);if(W.BLOCKS[kind].solid)solids.push(s);}
    for(const b of bins.get(col(Math.floor(x/4),Math.floor(y/4)))||[])if(x+1>b.x0+EPS&&x<b.x1-EPS&&y+1>b.y0+EPS&&y<b.y1-EPS){const s=[b.z,b.z+b.h];spans.push(s);if(b.solid)solids.push(s);}

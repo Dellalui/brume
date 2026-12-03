@@ -230,11 +230,11 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  function updateRoute(points){const key=JSON.stringify(points||[]);if(key===routeKey)return;routeKey=key;for(const child of [...routeGroup.children]){child.removeFromParent();child.geometry.dispose();child.material.dispose();}if(!points?.length)return;
   const {border,ink}=routeMarkerGeometry(routeMarkers(points));for(const [positions,color,order] of [[border,'#182820',11],[ink,'#efd39b',12]]){if(!positions.length)continue;const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.96,depthTest:true,depthWrite:false,side:T.DoubleSide,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));mesh.renderOrder=order;mesh.raycast=()=>{};routeGroup.add(mesh);}
  }
- let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
+ let portalRootVisits=0,activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
  function release(){for(const id of views.keys())forget(id);interactionWindows.clear();warmAttempts.clear();followPoses.clear();warmChoice=null;liveRoots=[];readyCount=0;primaryId=null;cachedCount=0;eyeKnown=false;}
- function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null,renderCapture=null,effectsFor=null}={}){
-  interactionWindows.clear();const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=cachedCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
+ function prepare(gpu,world,camera,opts,cache,region,W,{portalEntries=null,exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null,renderCapture=null,effectsFor=null}={}){
+  interactionWindows.clear();portalRootVisits=0;const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=cachedCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
@@ -245,7 +245,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const liveQuality=opts.localVideo?.portalAdaptive!==false||opts.localVideo?.portalQuality!=='minimal';
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
   const resident=(x,z)=>portalRegionCoversExit(region,map,x,z);
-  for(const {root}of cache.values()){
+  // The scene already prunes its cache each frame. Reuse that ordered portal-only list.
+  for(const {root}of portalEntries??cache.values()){
+   portalRootVisits++;
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
    u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
@@ -408,7 +410,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // for this view. Foreground-only shader variants may warm afterwards.
    if(remote&&(!state||state.map!==dest.target||(state.observationKey||'')!==candidate.observationKey||!(state.ready===true||state.captureAvailable===true)||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
    const drawScene=state?.scene||world,drawSky=state?.sky||sky;
-   const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
+   const drawPortals=state?(state.portalEntries??[...state.cache.values()]).map(e=>e.root).filter(r=>r.userData.portalSurface):all;
    const drawExclude=state?.exclude||exclude;
    const target=transformed(candidate);
    if(!clipPortalProjection(virtual,target))continue;
@@ -513,5 +515,5 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   }
   return active;
  }
- return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();updateRoute(null);selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
+ return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalRootVisits,portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();updateRoute(null);selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
 }
