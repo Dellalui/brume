@@ -12,6 +12,7 @@ assert.equal(resolvePortalDestination(world,a,source,W).target,a);
 assert.equal(publicGeometry(a).objects.find(o=>o.id===source.id).targetPortal,target.id);
 const before=portalPose(a,actor,W);
 actor.y=8;assert.equal(crossedPortal(a,actor,before,W),source);
+source.portalConfig.passCharacters=false;assert.equal(crossedPortal(a,actor,before,W),null);assert(portalLanding(world,a,actor,source,W).error);assert.equal(publicGeometry(a).objects.find(o=>o.id===source.id).portalConfig.passCharacters,false);source.portalConfig.passCharacters=true;
 const state={portalCooldown:0,vy:-2,grounded:true};
 assert(walkThroughPortal(a,actor,before,state,W));assert.equal(state.portalCooldown,.75);assert.equal(state.vy,0);assert(actor.x>18&&actor.y>18);
 assert(!walkThroughPortal(a,actor,before,state,W));assert.equal(a.objects.filter(o=>o.id===actor.id).length,1);

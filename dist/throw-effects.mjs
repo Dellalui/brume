@@ -3,7 +3,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
-import {portalSegmentCrossing} from './portals.mjs';
+import {portalSegmentCrossing,portalPassageAllowed} from './portals.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {impactVisualRadius,MAX_VISUAL_SCALE} from './vfx-dimensions.mjs';
 import {normalizeTerrainProfile,terrainStyle,excavationDepth,debrisMotion} from './impact-terrain-style.mjs';
@@ -30,7 +30,7 @@ export function throwConfig(item){
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
  const terrainProfile=normalizeTerrainProfile(item.terrainProfile),groundStyle=terrainStyle(terrainProfile,preset.id,layers.find(l=>l.enabled)?.kind);
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,portalTravelKind:item.portalTravelKind==='spell'?'spell':'projectile',destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -394,6 +394,9 @@ export function createThrowQueue(namespace='throw'){
     p.travel+=step*(crossing?.t??1)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;return;
    }
    if(!crossing){p.travel=next;break;}
+   // An interdicted shot dissipates at the aperture, never in the hidden
+   // destination and never as an impact on unrelated source geometry.
+   if(!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
    p.from=toMap(crossing.entry);

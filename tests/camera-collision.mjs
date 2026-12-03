@@ -10,6 +10,7 @@ let camera=perspectiveCamera(map,actor,1600,900);
 const wall={x:10.5,y:0,z:11.5,w:1,h:6,d:1};
 const outside=c=>assert.equal(cameraBoxEntry(c.position,c.position,wall,.04),Infinity,'camera does not intersect solid wall');
 outside(camera);assert(camera.position.z<11);
+const cutCamera=perspectiveCamera(map,actor,1600,900,{cutaway:true});assert(cutCamera.position.z>11,'opt-in MJ cutaway keeps the third-person boom beyond the wall');
 // A tiny advance from the player camera must not teleport the focal point through the wall.
 for(let z=0;z<=3;z+=.075){map.camera.scout={x:0,y:0,z};camera=perspectiveCamera(map,actor,1600,900);outside(camera);assert(camera.position.z<11,'scout cannot cross wall');assert(camera.position.toArray().every(Number.isFinite));}
 // Glass is physically solid even though vision rays pass through it.

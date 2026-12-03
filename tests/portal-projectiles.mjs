@@ -45,3 +45,12 @@ assert(remoteVisuals.get(other)?.some(p=>p.phase==='impact'));
 q.advance(m,true,180,record,{world:universe,remoteVisuals:new Map()});
 assert.equal(hits.length,1);q.clear();
 console.log('PASS: cross-map visual snapshots without duplicate simulation, audio or damage.');
+
+// The MJ controls characters, physical shots and offensive spell recipes independently.
+a.portalConfig.passProjectiles=false;a.portalConfig.passOffensiveSpells=true;hits.length=0;
+q.fire(m,true,from,dir,cfg,W,0);q.advance(m,true,100,record,{world:universe});assert.equal(q.size,0);assert.equal(hits.length,0,'forbidden projectile dissipates at the opening');
+q.fire(m,true,from,dir,{...cfg,portalTravelKind:'spell'},W,0);q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,1);assert.equal(hits[0].target,other);q.clear();
+a.portalConfig.passProjectiles=true;a.portalConfig.passOffensiveSpells=false;hits.length=0;
+q.fire(m,true,from,dir,{...cfg,portalTravelKind:'spell'},W,0);q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,0);assert.equal(q.size,0);
+q.fire(m,true,from,dir,cfg,W,0);q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,1);assert.equal(hits[0].target,other);q.clear();
+console.log('PASS: independent projectile and offensive spell portal permissions.');

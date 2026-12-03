@@ -22,6 +22,7 @@ assert.deepEqual(portalCovers,[a.name]);
 assert.deepEqual(events,[[true,a.name],[false,a.name],[true,b.name],[true,c.name],[false,c.name],[true,a.name],[false,a.name]]);
 // A prepared handoff must not show a cover or let a stale request win.
 assert(loading.begin(b));loading.adopt(c);assert(loading.beforeRender(c));assert(!loading.afterRender(c,true));while(frames.length)frames.shift()();assert(loading.beforeRender(c));assert.deepEqual(events.slice(-2),[[true,b.name],[false,c.name]]);
+assert(loading.begin(c,true,true),'teleport within the current map can restart the cover');assert(!loading.beforeRender(c));frames.shift()();frames.shift()();assert(loading.beforeRender(c));assert(!loading.afterRender(c,true,false));assert(loading.afterRender(c,true,true));
 const html=fs.readFileSync(new URL('../dist/index.html',import.meta.url),'utf8'),{document}=parseHTML(html),overlay=document.getElementById('worldLoading');
 assert.equal(overlay.parentElement.id,'viewport');assert.equal(document.querySelector('#viewport > #map').tagName,'CANVAS');
 assert(!document.getElementById('app').contains(document.getElementById('worldLoadingAnnouncement')),'announcement remains accessible while app is inert');
@@ -37,5 +38,5 @@ assert(editor.includes('setPendingFlyPortal(wait);schedule();'));assert(editor.i
 assert(editor.includes('flyTime=0;setPendingFlyPortal(null);'));assert(!editor.includes("toast('Préparation de la destination du portail…')"));
 assert(editor.includes('worldLoading.adopt(target)'));assert(editor.includes('else worldLoading.begin(target,!!arrival)'));
 assert(editor.includes('world.active=m.id;worldLoading.begin(map())'));
-assert(editor.includes('worldLoading.begin(map(),true);invalidate();'));
+assert(editor.includes('worldLoading.begin(map(),true);invalidate();'));assert(editor.includes('forceCold:teleportOnly'));assert(editor.includes('worldLoading.begin(source,true,true)'));
 console.log('PASS: canvas-contained loading cover, native paint gate, repeated world switches, stale completion rejection and real scene readiness.');

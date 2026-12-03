@@ -49,7 +49,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   if(!state?.ready){gpuStatus=null;return state?{...state,captureAvailable:captureMatches(state),handoffReady:false}:state;}
   if(!warmGpu){rememberCapture(state);return {...state,retained:parked,captureAvailable:true};}
   const status=warmGpu(state,eye,{player:opts.mode!=='mj',retained:parked});gpuStatus={...status,core:spare,map:state.map,epoch:state.epoch,revision:state.revision,region:state.region};
-  if(status.captureReady&&status.handoffReady)rememberCapture(state);
+  if(status.captureReady)rememberCapture(state);
   return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady,captureAvailable:captureMatches(state)};
  }
  function sameGpuState(state){return !!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region);}

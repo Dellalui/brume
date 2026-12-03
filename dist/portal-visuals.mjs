@@ -50,7 +50,10 @@ export const portalFragment=`
    vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
    // A previous crop may not contain newly exposed portions of the aperture.
    // Never stretch the last texel into a large stripe at the screen edge.
-   float coverage=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+   float edge=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
+   // A deferred crop may expose new pixels during shake or a turn. Fade
+   // its coverage instead of cutting the portal along a hard diagonal.
+   float coverage=captureCached>.5?smoothstep(0.,.065,edge):step(0.,edge);
    col=mix(col,mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75)),viewBlend*coverage);
    if(captureCached>.5)pending=max(pending,1.-coverage);
   }
@@ -136,13 +139,13 @@ export function clipAperturePolygon(width,height,e,padding=.012){
  const x=Math.max(0,Math.min(...xs)-padding),y=Math.max(0,Math.min(...ys)-padding),right=Math.min(1,Math.max(...xs)+padding),top=Math.min(1,Math.max(...ys)+padding);
  return {poly,near,rect:right-x>1e-5&&top-y>1e-5?{x,y,w:right-x,h:top-y}:null};
 }
-function apertureProjection(surface,camera,padding=.012){
+function apertureProjection(surface,camera,padding=.045){
  const {width,height}=surface.geometry.parameters;
  // Form the relative view before projecting, especially on infinite maps.
  const transform=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,surface.matrixWorld).premultiply(camera.projectionMatrix);
  return clipAperturePolygon(width,height,transform.elements,padding);
 }
-export function portalScreenRect(surface,camera,padding=.012){return apertureProjection(surface,camera,padding).rect;}
+export function portalScreenRect(surface,camera,padding=.045){return apertureProjection(surface,camera,padding).rect;}
 function createApertureGeometry(width,height){
  // Fixed allocation for both pieces of the clipped convex polygon.
  const g=new T.PlaneGeometry(width,height);g.computeBoundingBox();g.computeBoundingSphere();g.setIndex(null);
@@ -234,13 +237,14 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const area=rect?rect.w*rect.h*Math.max(1,screen.x)*Math.max(1,screen.y):0;
    const revision=[dest.target.blockRevision||0,dest.target.buildRevision||0,dest.target.forestRevision||0,dest.target.editLevel||0,dest.target.portalViewActorVersion||0,dest.target.width,dest.target.height];
    const key=JSON.stringify([opts.mode,revision,dst.x,dst.y,dst.z,dst.heading,dst.pitch,c.shape,o.w,o.height,Math.sign(eye.z),grant?.version]);
-   const candidate={root,surface,o,dst,dest,remote,rect,area,approach,dist,key};
+   const candidate={root,surface,o,dst,dest,remote,rect,area,approach,dist,key,poly:projection?.poly};
    if(rect&&c.liveView)interactionWindows.set(o.id,{map:dest.target,remote,ready:false});
    // The actual crossing wait remains mist even in procedural-only mode.
    if(visible&&o.id===opts.portalCrossingId){u.loading.value=1;active=true;}
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
-   if(remote&&prepareDestination&&dist<64&&(!player&&c.automatic||c.liveView&&liveQuality))preloads.push(candidate);
+   // A per-portal teleport-only setting must not spend any preview budget.
+   if(c.liveView&&remote&&prepareDestination&&dist<64&&(!player&&c.automatic||liveQuality))preloads.push(candidate);
    if(!c.liveView||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
    // Frustum visibility controls rendering, not the lifetime of an authorized capture.
    cacheEligible.set(o.id,candidate);
@@ -331,12 +335,13 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(frameRenders>0&&settings.portalAdaptive!==false&&costMs+preloadMs>=captureBudget){budgetStops++;break;}
    const {root,surface,o,dst,dest,remote,rect}=candidate;
    const state=remote?warmState:null;
-   // Cold destinations must finish their first handoff preparation.
    // An already validated resident scene can still be drawn from the
    // current eye while background maintenance runs; this is a new 3D
    // capture, not a photograph and not permission to traverse/edit.
    const fullyReady=state?.ready===true&&state.handoffReady!==false;
-   if(remote&&(!state||state.map!==dest.target||!(fullyReady||state.captureAvailable===true)||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
+   // Capture readiness already includes CPU geometry and the GPU upload
+   // for this view. Foreground-only shader variants may warm afterwards.
+   if(remote&&(!state||state.map!==dest.target||!(state.ready===true||state.captureAvailable===true)||!portalRegionCoversExit(state.region,dest.target,dst.x,dst.z)))continue;
    const drawScene=state?.scene||world,drawSky=state?.sky||sky;
    const drawPortals=state?[...state.cache.values()].map(e=>e.root).filter(r=>r.userData.portalSurface):all;
    const drawExclude=state?.exclude||exclude;
@@ -374,7 +379,8 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     const callsBefore=gpu.info?.render?.calls||0,trianglesBefore=gpu.info?.render?.triangles||0;
     gpu.autoClear=true;gpu.setRenderTarget(v.texture);
     const capture=state?.renderPortalCapture||(!remote?renderCapture:null),events=effectsFor?.(dest.target);
-    if(capture)capture(gpu,virtual,events||[],quality);else gpu.render(drawScene,virtual);
+    const lightweight=settings.portalAdaptive!==false&&(priority||previousCpu>1.5*1000/(Number(settings.portalTargetFps)||60));
+    if(capture)capture(gpu,virtual,events||[],lightweight?'low':quality,{lightweight});else gpu.render(drawScene,virtual);
     drawCalls+=Math.max(0,(gpu.info?.render?.calls||0)-callsBefore);triangles+=Math.max(0,(gpu.info?.render?.triangles||0)-trianglesBefore);
     viewRenders++;frameRenders++;viewPixels+=v.texture.width*v.texture.height;
     // Preserve the projection in aperture-local coordinates. When a
@@ -414,6 +420,13 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     blend*= (1-ease(120,280,now-v.staleSince))*(1-ease(maxDrift*.5,maxDrift,drift));
     if(blend<=.001)continue;
    }else v.staleSince=undefined;
+   if(!isFresh&&c.poly?.length){
+    // Reject a substantially incomplete cached crop as a whole; never
+    // publish a sheet with half its triangles showing the destination.
+    const e=v.projection.elements,r=v.rect;let edge=Infinity;
+    for(const p of c.poly){const w=e[3]*p.x+e[7]*p.y+e[15];if(w<=1e-5){edge=-Infinity;break;}const x=((e[0]*p.x+e[4]*p.y+e[12])/w*.5+.5-r.x)/r.z,y=((e[1]*p.x+e[5]*p.y+e[13])/w*.5+.5-r.y)/r.w;edge=Math.min(edge,x,1-x,y,1-y);}
+    blend*=ease(-.12,-.015,edge);if(blend<=.001)continue;
+   }
    u.hasView.value=1;u.captureCached.value=Number(!isFresh);u.destination.value=v.texture.texture;
    u.captureViewProjection.value.copy(v.projection);u.captureRect.value.copy(v.rect);u.captureAspect.value=v.aspect;
    u.viewBlend.value=blend;

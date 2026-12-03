@@ -193,12 +193,12 @@ export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldI
   const r={x:w-width-8,y:player?(beside?Math.max(8,h-140):Math.max(8,playerResourceLayout(w,h,s.player?.bars?.length||0,resourcePage).y-86)):Math.max(8,h-140),w:width,h:78};
   if(s.building){r.x=8;r.y=65;}
   panel(r);region(r,'camera-dock',()=>{});
-  text(first?'EXPLORATION':c.mode==='third'?'VUE TACTIQUE':'CAMÉRA MJ',r.x+10,r.y+12,r.w-20,10,colors.gold,'left',700);
+  text(first?'EXPLORATION':c.follow?'SUIVI MJ':c.mode==='third'?'VUE TACTIQUE':'CAMÉRA MJ',r.x+10,r.y+12,r.w-20,10,colors.gold,'left',700);
   const keyboard={auto:'Auto',azerty:'AZERTY',qwerty:'QWERTY'}[c.keyboard]||'Auto',act=id=>()=>api.cameraAction(id);
   const gap=5,pad=8,half=(r.w-2*pad-gap)/2;
   button({x:r.x+pad,y:r.y+23,w:half,h:24},'camera-keyboard',keyboard,act('keyboard'));
   button({x:r.x+pad+half+gap,y:r.y+23,w:half,h:24},'camera-capture',c.locked?'Libérer · Échap':'Contrôler',act('captureCamera'),c.locked);
-  const actions=first?[['light',s.player?.light==='flashlight'?'Torche · L':s.player?.light==='lantern'?'Lanterne · L':'Éteint · L']]:[['rotateLeft','↶'],['rotateRight','↷'],['zoomOut','−'],['zoomIn','+'],['focus','⌖']];
+  const actions=first?[['light',s.player?.light==='flashlight'?'Torche · L':s.player?.light==='lantern'?'Lanterne · L':'Éteint · L']]:[['rotateLeft','↶'],['rotateRight','↷'],['zoomOut','−'],['zoomIn','+'],c.follow?['stopFollow','×']:['focus','⌖']];
   if(!first&&player&&s.player.hasLight)actions.push(['light','L']);
   const sw=(r.w-2*pad-(actions.length-1)*gap)/actions.length;
   actions.forEach(([id,label],i)=>button({x:r.x+pad+i*(sw+gap),y:r.y+50,w:sw,h:21},'camera-'+id,label,act(id),false,id==='light'&&!s.player?.hasLight));

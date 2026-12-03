@@ -202,7 +202,7 @@ export function sweepCameraMotion(map,from,to,liquids=null){
  for(let i=0;i<count;i++)for(const axis of ['x','z','y']){if(Math.abs(step[axis])<EPS)continue;const end=a.clone();end[axis]+=step[axis];a.lerp(end,clipFraction(a,end,boxes,radius,true))}
  return commit(a);
 }
-export function perspectiveCamera(map,actor,width,height,{liquids=null}={}){
+export function perspectiveCamera(map,actor,width,height,{liquids=null,cutaway=false}={}){
  const c=map.camera,angle=Number.isFinite(c.angle)?c.angle:0,tilt=Number.isFinite(c.tilt)?c.tilt:.5,axes=cameraAxes(angle,c.mode==='third'?W.clamp(tilt,.08,.96):tilt),camera=new T.PerspectiveCamera(c.mode==='first'?78:c.mode==='fly'?75:48,width/Math.max(1,height),.05,180);
  if(c.mode==='fly'){let p=c.fly||{x:map.width/2,y:10,z:map.height/2};camera.position.set(p.x,p.y,p.z);camera.rotation.set(-Math.asin(W.clamp(tilt,-1,1)),angle+Math.PI/4,Number.isFinite(c.roll)?c.roll:0,'YXZ')}
  else if(c.mode==='first'){
@@ -211,7 +211,7 @@ export function perspectiveCamera(map,actor,width,height,{liquids=null}={}){
  }
  else{
   if(!actor)return null;
-  const p=W.center(actor),eye=new T.Vector3(p.x,W.elevation(actor,map)+Math.min(3.5,Math.max(1.3,W.eyeHeight(actor)*.85)),p.y),distance=W.clamp(c.distance||5,1.5,14),boxes=boxesNear(map,eye,distance+9,actor.id,liquids);
+  const p=W.center(actor),eye=new T.Vector3(p.x,W.elevation(actor,map)+Math.min(3.5,Math.max(1.3,W.eyeHeight(actor)*.85)),p.y),distance=W.clamp(c.distance||5,1.5,14),boxes=cutaway?[]:boxesNear(map,eye,distance+9,actor.id,liquids);
   let radius=Math.max(.19,Math.min(.45,camera.near*Math.hypot(1,Math.tan(camera.fov*Math.PI/360)*camera.aspect,Math.tan(camera.fov*Math.PI/360))+.06));
   // Tight corridors may need a shorter near plane, never a camera inside a wall.
   if(!clearPoint(eye,boxes,radius)){camera.near=.015;radius=.065}
@@ -226,7 +226,7 @@ export function perspectiveCamera(map,actor,width,height,{liquids=null}={}){
  // Transition is local presentation only; game mode and permissions switch
  // immediately. Both endpoints use the normal collision-aware camera.
  const blend=c.transition;if(actor&&blend?.from&&['first','third'].includes(blend.from.mode)&&Number.isFinite(blend.progress)&&blend.progress<1){
-  const from=perspectiveCamera({...map,camera:{...c,...blend.from,transition:null}},actor,width,height,{liquids}),t=W.clamp(blend.progress,0,1),e=t*t*(3-2*t);
+  const from=perspectiveCamera({...map,camera:{...c,...blend.from,transition:null}},actor,width,height,{liquids,cutaway}),t=W.clamp(blend.progress,0,1),e=t*t*(3-2*t);
   if(from){const desired=from.position.clone().lerp(camera.position,e),boxes=boxesNear(map,from.position,from.position.distanceTo(desired)+3,actor.id,liquids,true);camera.position.copy(from.position).lerp(desired,clipFraction(from.position,desired,boxes,.065));const targetRotation=camera.quaternion.clone();camera.quaternion.copy(from.quaternion).slerp(targetRotation,e);camera.fov=from.fov+(camera.fov-from.fov)*e;camera.near=Math.min(from.near,camera.near);}
  }
  camera.updateProjectionMatrix();camera.updateMatrixWorld(true);return camera;

@@ -119,8 +119,12 @@ const prepareDestination=({map,eye,exit})=>{assert.equal(map,mb);assert(eye.isPe
 const remoteUniforms=ra.userData.portalSurface.material.uniforms;
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:()=>({map:mb,ready:false})});
 assert.equal(remoteDraws,0);assert.equal(remoteUniforms.hasView.value,0);assert.equal(remoteUniforms.loading.value,1,'cold destination shows pending mist');
-remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:()=>({map:mb,ready:true,handoffReady:false,region:{cell:()=>true}})});
-assert.equal(remoteDraws,0,'capture-ready GPU alone must not reveal the destination');assert.equal(remoteUniforms.hasView.value,0);assert.equal(remoteUniforms.loading.value,1);
+// Capture and foreground readiness are separate. A real complete
+// capture can appear before the final foreground variants warm up.
+const earlyRenderer=createPortalRenderer({clock:()=>remoteTime});let earlyDraws=0;
+const earlyGpu={...remoteGpu,render(scene){assert.equal(scene,sb);earlyDraws++;}};
+earlyRenderer.prepare(earlyGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:()=>({map:mb,scene:sb,cache:new Map(),ready:true,handoffReady:false,region:{cell:()=>true}})});
+assert.equal(earlyDraws,1);assert.equal(remoteUniforms.hasView.value,1);assert.equal(remoteUniforms.viewBlend.value,0);assert(!earlyRenderer.interactionWindow(pa.id).ready);earlyRenderer.dispose();
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination});assert.equal(remoteDraws,1);assert.equal(remoteUniforms.loading.value,1,'mist starts fading only when a real capture is published');assert.equal(prepares,1);assert(ra.userData.portalSurface.material.uniforms.hasView.value===1);assert.equal(ra.userData.portalSurface.material.uniforms.viewBlend.value,0,'first live capture fades in');assert(rb.visible&&remoteGpu.shadowMap.enabled&&remoteGpu.shadowMap.autoUpdate&&remoteGpu.shadowMap.needsUpdate);
 remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,localVideo:{portalQuality:'minimal',portalAdaptive:false}},remoteCache,null,W,{prepareDestination});assert.equal(remoteDraws,1);assert.equal(prepares,2,'preload remains enabled for seamless movement in manual minimal');assert.equal(remoteUniforms.loading.value,0);
 remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,mode:'selected'},remoteCache,null,W,{prepareDestination});assert.equal(prepares,2,'no guest access to remote geometry');
@@ -176,6 +180,10 @@ const maintained=()=>turnRenderer.prepare(turnGpu,sa,ca,remoteOpts,remoteCache,n
 for(let i=0;i<20;i++){ca.position.x+=.025;ca.updateMatrixWorld(true);turnTime+=16;maintained();assert.equal(remoteUniforms.hasView.value,1);assert.equal(remoteUniforms.captureCached.value,0);assert.equal(remoteUniforms.loading.value,0);assert(!turnRenderer.interactionWindow(pa.id).ready);}
 assert.equal(turnDraws,23,'real 3D capture on every moving frame during background maintenance');
 ca.position.x-=.5;ca.position.z+=.1;ca.updateMatrixWorld(true);turnRenderer.dispose();
+// A teleport-only portal does not allocate a destination or show a pending window.
+pa.portalConfig.liveView=false;let teleportRequests=0;
+const teleportRenderer=createPortalRenderer();teleportRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:()=>{teleportRequests++;return null;}});
+assert.equal(teleportRequests,0);assert.equal(remoteUniforms.hasView.value,0);assert.equal(remoteUniforms.loading.value,0);teleportRenderer.dispose();pa.portalConfig.liveView=true;
 assert(!portalRegionCoversExit({cell:(x,z)=>x>=100&&x<132&&z>=100&&z<132},{width:4096,height:4096},130,115));
 assert(portalRegionCoversExit({cell:(x,z)=>x>=80&&x<160&&z>=80&&z<160},{width:4096,height:4096},120,120));
 // A guest grant deliberately carries a separate filtered map, even if the

@@ -1,8 +1,8 @@
 // Present the canvas loading cover before starting expensive scene preparation.
 export function createWorldLoading({requestFrame,schedule,setLoading}){
  let target=null,canRender=false,visible=false,portalTransition=false,serial=0;
- function begin(map,portal=false){
-  if(target===map)return false;
+ function begin(map,portal=false,restart=false){
+  if(target===map&&!restart)return false;
   target=map;canRender=false;visible=true;portalTransition=portal;
   const ticket=++serial;
   setLoading(true,map,portal);

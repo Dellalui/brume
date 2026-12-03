@@ -68,6 +68,11 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const original=sample();move(.8);const wrong=sample();u.captureCached.value=1;const cached=sample();
    const delta=(a,b)=>a.slice(0,3).reduce((s,v,i)=>s+Math.abs(v-b[i]),0);
    if(delta(original,cached)>12||delta(original,wrong)<80||cached[3]<245)throw Error('Cached aperture projection '+JSON.stringify({original,wrong,cached}));
+   // A narrow crop boundary is feathered instead of splitting the
+   // membrane into an opaque triangle and a flat empty triangle.
+   const e=u.captureViewProjection.value.elements,oldU=((e[0]*.4+e[4]*.25+e[12])/(e[3]*.4+e[7]*.25+e[15]))*.5+.5;
+   u.captureRect.value.set(0,0,oldU/.97,1);const feathered=sample();
+   if(feathered[3]<=120||feathered[3]>=240)throw Error('Cached crop edge must be feathered '+JSON.stringify({feathered,oldU}));
    // An uncovered old crop must not stretch its boundary texel.
    u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;u.loading.value=1;const fallback=sample();
    if(delta(uncovered,fallback)>3||Math.abs(uncovered[3]-fallback[3])>3||uncovered[3]>=220)throw Error('Uncovered cached aperture becomes translucent mist '+JSON.stringify({uncovered,fallback}));

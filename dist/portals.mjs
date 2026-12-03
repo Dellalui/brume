@@ -17,7 +17,7 @@ export function normalizePortalConfig(raw={}){
   frameWidth:portalFrameWidth(raw.frameWidth),
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
-  liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
+  liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?'all':['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
   viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256)};
 }
@@ -38,6 +38,10 @@ export function portalViewAllowed(map,portal,actor){
  if(!actor||!portalActive(map,portal,true)||actor.secret||actor.visible===false||map.groups?.some(g=>g.id===actor.group&&g.visible===false))return false;
  const c=normalizePortalConfig(portal.portalConfig);
  return c.liveView&&(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.includes(actor.id));
+}
+export function portalPassageAllowed(portal,kind){
+ const c=normalizePortalConfig(portal?.portalConfig);
+ return c.enabled&&(kind==='character'?c.passCharacters:kind==='spell'?c.passOffensiveSpells:kind==='projectile'?c.passProjectiles:false);
 }
 export function publicPortalConfig(raw){
  const {viewAccess,viewActors,...config}=normalizePortalConfig(raw);
@@ -201,6 +205,7 @@ export function flyPortalCrossing(world,map,from,to,angle,W,{tilt=0,roll=0}={}){
  return {...exit,angle:wrap(nextYaw-Math.PI/4),tilt:nextTilt,roll:Math.atan2(dot(rr,nu),dot(rr,nr))};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
+ if(!portalPassageAllowed(portal,'character'))return {error:'Passage des personnages interdit par le MJ.'};
  const dest=resolvePortalDestination(world,from,portal,W,options);if(!dest)return {error:'Portail inactif ou destination indisponible.'};
  const {target,x,y,z,level}=dest,precise=!!portal.portalConfig||!!portal.targetPortal||Number.isFinite(portal.spawnZ);
  let landing;
@@ -241,7 +246,7 @@ export function crossedPortal(map,actor,from,W,{otherMap=false}={}){
  const to=portalPose(map,actor,W);if(Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-6)return null;
  let winner=null,first=Infinity;
  for(const o of portalIndex(map)){
-  if(!o.portalConfig||!portalActive(map,o,true)||!normalizePortalConfig(o.portalConfig).automatic||!o.target||(otherMap?o.target===map.id:o.target!==map.id)||W.levelOf(actor)!==W.levelOf(o))continue;
+  if(!o.portalConfig||!portalActive(map,o,true)||!normalizePortalConfig(o.portalConfig).automatic||!portalPassageAllowed(o,'character')||!o.target||(otherMap?o.target===map.id:o.target!==map.id)||W.levelOf(actor)!==W.levelOf(o))continue;
   const p=W.center(o),cross=apertureCrossing(portalFrame(map,o,W),o,{x:from.x,y:from.z,z:from.y},{x:to.x,y:to.z,z:to.y},normalizePortalConfig(o.portalConfig).shape);
   if(!cross||cross.t>=first)continue;
   const t=cross.t;
