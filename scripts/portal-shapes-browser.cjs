@@ -76,6 +76,11 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    // An uncovered old crop must not stretch its boundary texel.
    u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;u.loading.value=1;const fallback=sample();
    if(delta(uncovered,fallback)>3||Math.abs(uncovered[3]-fallback[3])>3||uncovered[3]>=220)throw Error('Uncovered cached aperture becomes translucent mist '+JSON.stringify({uncovered,fallback}));
+   // A scrying window deliberately maps the target camera into local UVs,
+   // independent of source camera and the old spatial projection.
+   u.observationView.value=1;u.hasView.value=1;u.loading.value=0;u.captureCached.value=0;
+   move(0);const observed=sample();move(.8);const observedMoved=sample();u.captureCached.value=1;const observedCached=sample();
+   if(delta(observed,observedMoved)>12||delta(observed,observedCached)>12||observedCached[3]<245)throw Error('Observation UV independent from source eye '+JSON.stringify({observed,observedMoved,observedCached}));
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
    gpu.setRenderTarget(null);
    // Real GPU integration, not only a mocked scheduler: exercise a

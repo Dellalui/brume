@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalDestination,portalLanding,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 const a=W.newMap('a','A',32,32),b=W.newMap('b','B',32,32),world={version:4,active:'a',maps:[a,b]};
 W.prepareBlocks(a);W.prepareBlocks(b);
@@ -32,3 +32,10 @@ for(let i=0;i<32;i++)q=controller.select(video,now+=50,45);assert(q==='low'||q==
 for(let i=0;i<1500;i++)q=controller.select(video,now+=10,7);assert.equal(q,'high');
 for(let i=0;i<100;i++)q=controller.select({...video,portalAdaptive:false,portalQuality:'ultra'},now+=70,65);assert.equal(q,'ultra');
 console.log('PASS: portal link, crossing, cooldown, blocked exact destination, cross-map transfer, guest filtering and adaptive quality.');
+
+source.portalConfig={...source.portalConfig,viewMode:'observe',followActorId:actor.id,followActorMap:b.id,followCutaway:false};
+assert.equal(resolvePortalObservation(world,a,source,W).target,b);
+assert.equal(resolvePortalDestination(world,a,source,W),null);
+for(const kind of ['character','projectile','spell'])assert(!portalPassageAllowed(source,kind));
+assert(portalLanding(world,a,actor,source,W).error);
+assert.equal(normalizePortalConfig({}).viewMode,'spatial');

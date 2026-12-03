@@ -224,3 +224,22 @@ assert(cached);const changed=cached==='one'?crossB:crossC;changed.buildRevision=
 time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.equal(uniforms(cached).hasView.value,0,'old revision cannot be displayed');
 r.dispose();for(const {root}of cc.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: independent cached views across destinations, stable warmup ownership and revision invalidation.');
+
+// Observation renders from a moving character, not the source camera.
+{
+ const source=W.newMap('obs-source','Source',64,64),dest=W.newMap('obs-dest','Dest',64,64);W.prepareBlocks(source);W.prepareBlocks(dest);
+ const targetActor=W.newObject('npc',20,20,'observer-target'),gate=configureNewPortal(W.newObject('portal',8,8,'observer-gate'));
+ gate.portalConfig={...gate.portalConfig,viewMode:'observe',followActorId:targetActor.id,followActorMap:dest.id,followCutaway:true};source.objects.push(gate);dest.objects.push(targetActor);
+ const front=new T.Scene(),back=new T.Scene(),model=createPortalModel(gate);model.userData.object=gate;model.position.set(W.center(gate).x,0,W.center(gate).y);front.add(model);
+ const cam=new T.PerspectiveCamera(60,4/3,.1,100);cam.position.set(model.position.x,1.5,model.position.z+5);cam.lookAt(model.position.x,1.5,model.position.z);cam.updateMatrixWorld(true);
+ let clock=0,rt=null;const eyes=[];const gpu={isWebGLRenderer:true,autoClear:false,getDrawingBufferSize(v){v.set(800,600)},getRenderTarget(){return rt},setRenderTarget(v){rt=v},render(s,eye){assert.equal(s,back);eyes.push(eye.position.clone())}};
+ const renderer=createPortalRenderer({clock:()=>clock}),cache=new Map([[gate.id,{root:model}]]),opts={map:source,portalWorldMaps:[source,dest],mode:'mj',localVideo:{portalQuality:'high',portalAdaptive:false}};
+ const prep=({map,observation})=>({map,scene:back,cache:new Map(),ready:true,observationKey:JSON.stringify([observation.actorId,observation.level,!!observation.cutaway]),region:{cell:()=>true}});
+ const frame=()=>renderer.prepare(gpu,front,cam,opts,cache,null,W,{prepareDestination:prep});
+ frame();const u=model.userData.portalSurface.material.uniforms;assert.equal(u.hasView.value,1);assert.equal(u.observationView.value,1);assert.equal(renderer.hasInteractionWindows(),false);
+ const tex=u.destination.value;targetActor.x+=.2;clock=200;frame();assert.equal(u.destination.value,tex);assert.equal(u.viewBlend.value,1);assert(eyes[1].x>eyes[0].x+.15);
+ cam.position.x+=.2;cam.updateMatrixWorld(true);clock=220;frame();assert(eyes[2].distanceTo(eyes[1])<1e-6,'viewer motion does not steer observation camera');
+ renderer.prepare(gpu,front,cam,{...opts,mode:'selected'},cache,null,W,{prepareDestination:prep});assert.equal(u.hasView.value,0,'no authorized grant, no observation');
+ renderer.dispose();model.userData.portalSurface.geometry.dispose();model.userData.portalSurface.material.dispose();
+ console.log('PASS: third-person observation follows target, independent of observer and without a remote edit window.');
+}

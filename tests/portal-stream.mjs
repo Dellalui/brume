@@ -107,3 +107,12 @@ b.buildRevision++;stableTime=900;stablePool.begin(opts);maintained=stablePool.re
 assert(!maintained.captureAvailable&&!maintained.ready,'an actual destination revision cannot inherit the earlier readiness');
 stablePool.dispose();
 console.log('PASS: stable optical residency across background preparation, strict traversal readiness and revision invalidation.');
+
+// A cutaway observation is never promoted into the playable world.
+let obsTime=0;const obsPrimary=core('obs-primary');obsPrimary.install(a,obsPrimary.portalRegion(a,p,80),5,true);
+const obsPool=createPortalScenePool(obsPrimary,{clock:()=>obsTime,make:()=>core('obs-spare'),prepare(core,{map,region,epoch}){core.install(map,region,epoch,true);}});
+const observation={actorId:'npc',level:0,cutaway:true};
+obsPool.begin(opts);const obs=obsPool.request({...req,observation});assert(obs.ready&&obs.observationKey);
+assert(!obsPool.canPromote(b,q,6));assert(!obsPool.promote(b,q,6));assert.equal(obsPool.request(req),null,'a different optical context cannot borrow this scene in the same frame');
+obsTime+=60;obsPool.begin(opts);assert(obsPool.request(req).ready);assert(obsPool.canPromote(b,q,6));obsPool.dispose();
+console.log('PASS: observation has separate scene context and cannot be promoted.');

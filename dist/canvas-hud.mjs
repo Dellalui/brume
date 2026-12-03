@@ -197,7 +197,7 @@ export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldI
   const keyboard={auto:'Auto',azerty:'AZERTY',qwerty:'QWERTY'}[c.keyboard]||'Auto',act=id=>()=>api.cameraAction(id);
   const gap=5,pad=8,half=(r.w-2*pad-gap)/2;
   button({x:r.x+pad,y:r.y+23,w:half,h:24},'camera-keyboard',keyboard,act('keyboard'));
-  button({x:r.x+pad+half+gap,y:r.y+23,w:half,h:24},'camera-capture',c.locked?'Libérer · Échap':'Contrôler',act('captureCamera'),c.locked);
+  button({x:r.x+pad+half+gap,y:r.y+23,w:half,h:24},'camera-capture',c.follow?(c.locked?'Libérer souris':'Orbite souris'):c.locked?'Libérer · Échap':'Contrôler',act('captureCamera'),c.locked);
   const actions=first?[['light',s.player?.light==='flashlight'?'Torche · L':s.player?.light==='lantern'?'Lanterne · L':'Éteint · L']]:[['rotateLeft','↶'],['rotateRight','↷'],['zoomOut','−'],['zoomIn','+'],c.follow?['stopFollow','×']:['focus','⌖']];
   if(!first&&player&&s.player.hasLight)actions.push(['light','L']);
   const sw=(r.w-2*pad-(actions.length-1)*gap)/actions.length;

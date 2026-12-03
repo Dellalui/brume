@@ -1,4 +1,4 @@
-import {normalizePortalConfig,portalActive,resolvePortalDestination,clearPortalLink,configureNewPortal,PORTAL_SHAPE_OPTIONS} from './portals.mjs';
+import {normalizePortalConfig,portalActive,resolvePortalDestination,resolvePortalObservation,clearPortalLink,configureNewPortal,PORTAL_SHAPE_OPTIONS} from './portals.mjs';
 
 // Native form fields in the existing selection inspector. Nothing is
 // committed before Apply; destination names are DOM text, not HTML.
@@ -14,7 +14,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const enabled=checkbox('portalEnabled','Portail actif',config.enabled);
  const automatic=checkbox('portalAutomatic','Traversée automatique (personnages et vol MJ)',legacy?false:config.automatic);
  const mapInput=field('Monde de destination',select('portalTarget',[['','Aucune destination'],...world.maps.map(m=>[m.id,m.name+(m===map?' (ici)':'')])],o.target||''));
- const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail']],o.targetPortal?'linked':'coordinates'));
+ const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail'],['observe','Observer un joueur / PNJ']],config.viewMode==='observe'?'observe':o.targetPortal?'linked':'coordinates'));
  const coordinateBox=node('div'),coordinateRow=node('div');coordinateRow.className='row';coordinateBox.append(coordinateRow);
  const x=field('Arrivée X',number('spawnX','',0,W.INFINITE_MAP_SIZE),coordinateRow),y=field('Arrivée Y',number('spawnY','',0,W.INFINITE_MAP_SIZE),coordinateRow);
  const z=field('Altitude Z (vide : sol)',number('spawnZ',o.spawnZ,-10000,10000,.1),coordinateBox);
@@ -22,6 +22,13 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const exitPitch=field('Inclinaison du plan d’arrivée (°)',number('portalExitPitch',config.exitPitch*180/Math.PI,-90,90,.1),coordinateBox);
  root.append(coordinateBox);
  const linkBox=node('div'),link=field('Portail d’arrivée',select('portalLinkedTarget',[],' '),linkBox);root.append(linkBox);
+ const observationBox=node('div'),actorChoices=[['','Choisir un personnage'],...world.maps.flatMap(m=>(m.objects||[]).filter(W.character).map(a=>[JSON.stringify([m.id,a.id]),a.name+' · '+m.name]))];
+ const savedActor=JSON.stringify([config.followActorMap,config.followActorId]);
+ const followedChoice=actorChoices.find(([id])=>id===savedActor)?.[0]||actorChoices.find(([id])=>id&&JSON.parse(id)[1]===config.followActorId)?.[0]||'';
+ const observedActor=field('Personnage à observer',select('portalObservedActor',actorChoices,followedChoice),observationBox);
+ const cut=node('input');cut.type='checkbox';cut.id='portalFollowCutaway';cut.checked=config.followCutaway;
+ const cutLabel=node('label');cutLabel.className='check';cutLabel.append(cut,doc.createTextNode('Dégager les blocs entre la caméra et le personnage'));observationBox.append(cutLabel);
+ const observeHelp=node('p','Observation dynamique en troisième personne, y compris si le personnage change de monde. Ce mode est une fenêtre magique : aucun franchissement ni interaction distante.');observeHelp.className='micro';observationBox.append(observeHelp);root.append(observationBox);
  const note=node('p');note.className='micro';root.append(note);
  let selectedMap=null;
  function populate(reset=false){
@@ -41,7 +48,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   note.textContent=target?(relative?'X et Y relatifs au point de départ du monde (0, 0).':'X et Y commencent à 1. Les coordonnées désignent une case.'):'Sans destination, le portail ne transporte personne.';
   toggle();
  }
- function toggle(){const linked=destinationMode.value==='linked';coordinateBox.hidden=linked;linkBox.hidden=!linked;link.disabled=locked||!selectedMap;}
+ function toggle(){const observe=destinationMode.value==='observe',linked=destinationMode.value==='linked';mapInput.parentElement.hidden=observe;coordinateBox.hidden=observe||linked;linkBox.hidden=observe||!linked;observationBox.hidden=!observe;note.hidden=observe;link.disabled=locked||!selectedMap;automatic.disabled=locked||observe;}
  mapInput.onchange=()=>populate(true);destinationMode.onchange=toggle;populate();
  const rotation=field('Orientation du portail (°)',number('portalYaw',Math.round((o.facing||0)*180/Math.PI*10)/10,-36000,36000,.1));
  const pitch=field('Inclinaison verticale (°)',number('portalPitch',config.pitch*180/Math.PI,-90,90,.1));
@@ -69,17 +76,19 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const label=node('label');label.className='check';label.append(input,doc.createTextNode(a.name+' · '+m.name));permissions.append(label);
  }
  if(!actorInputs.size)permissions.append(node('p','Aucun personnage dans la campagne.'));
- const updateAccess=()=>{permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;};
- access.onchange=updateAccess;liveView.onchange=updateAccess;updateAccess();
+ const updateAccess=()=>{const observe=destinationMode.value==='observe';if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
+ access.onchange=updateAccess;liveView.onchange=updateAccess;destinationMode.onchange=()=>{toggle();if(destinationMode.value==='observe')access.value='mj';updateAccess();};updateAccess();
  const read=()=>{
+  const observe=destinationMode.value==='observe';if(observe&&!observedActor.value)throw Error('Choisissez le joueur ou PNJ à observer.');const [followActorMap,followActorId]=observe?JSON.parse(observedActor.value):['',''];
   const values=[distortion,intensity,animation,frameWidth].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation,frameWidth][i].min)||n>Number([distortion,intensity,animation,frameWidth][i].max)))throw Error('Paramètres visuels hors limites.');
   if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
   const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
-  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,passCharacters:passCharacters.checked,passProjectiles:passProjectiles.checked,passOffensiveSpells:passOffensiveSpells.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,viewMode:observe?'observe':'spatial',followActorId,followActorMap,followCutaway:cut.checked,liveView:observe||liveView.checked,passCharacters:passCharacters.checked,passProjectiles:passProjectiles.checked,passOffensiveSpells:passOffensiveSpells.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
+  if(observe)return next;
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;
   next.target=target.id;
   if(destinationMode.value==='linked'){
@@ -101,7 +110,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  }
  button('applyPortal','Appliquer le portail',()=>{try{const next=read();change(()=>commit(next));notify('Portail enregistré.');}catch(e){notify(e.message);}},'primary wide').disabled=locked;
  const status=node('p');status.className='micro';
- status.textContent=resolvePortalDestination(world,map,o,W)?'Destination enregistrée et disponible.':'Aucune destination utilisable pour le moment.';
+ status.textContent=config.viewMode==='observe'?(resolvePortalObservation(world,map,o,W)?'Suivi du personnage disponible.':'Personnage indisponible.') :resolvePortalDestination(world,map,o,W)?'Destination enregistrée et disponible.':'Aucune destination utilisable pour le moment.';
  root.append(status);
  button('visitPortal','Voir la destination (caméra MJ)',()=>visit(o)).disabled=!resolvePortalDestination(world,map,o,W);
  button('reversePortal','Créer / lier le retour',()=>{
@@ -122,8 +131,8 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
     if(dest.target!==map)dest.target.buildRevision=(dest.target.buildRevision||0)+1;
    });notify('Liaison aller-retour enregistrée.');
   }catch(e){notify(e.message);}
- }).disabled=locked;
- button('clearPortalDestination','Déconnecter',()=>change(()=>clearPortalLink(o))).disabled=locked;
+ }).disabled=locked||config.viewMode==='observe';
+ button('clearPortalDestination','Déconnecter',()=>change(()=>{clearPortalLink(o);if(o.portalConfig){o.portalConfig.followActorId='';o.portalConfig.followActorMap='';}})).disabled=locked;
  button('removePortal','Supprimer le portail',()=>remove(o),'danger wide').disabled=locked;
  const help=node('p','Traversée en vol libre MJ (construction et jeu), par un personnage hors combat, ou clic en mode Jouer. Une destination bloquée est refusée. La vue réelle charge aussi une zone de destination dans un autre monde. Un espace secondaire prioritaire est conservé pour le franchissement. La traversée reste possible en qualité minimale.');help.className='micro';root.append(help);
  if(locked)for(const el of root.querySelectorAll('input,select'))el.disabled=true;

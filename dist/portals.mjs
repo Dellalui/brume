@@ -17,8 +17,9 @@ export function normalizePortalConfig(raw={}){
   frameWidth:portalFrameWidth(raw.frameWidth),
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
+  viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
   liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
-  viewAccess:raw.viewAccess===undefined?'all':['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
+  viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
   viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256)};
 }
 export function normalizePortalVideo(v={}){
@@ -41,19 +42,32 @@ export function portalViewAllowed(map,portal,actor){
 }
 export function portalPassageAllowed(portal,kind){
  const c=normalizePortalConfig(portal?.portalConfig);
- return c.enabled&&(kind==='character'?c.passCharacters:kind==='spell'?c.passOffensiveSpells:kind==='projectile'?c.passProjectiles:false);
+ return c.enabled&&c.viewMode!=='observe'&&(kind==='character'?c.passCharacters:kind==='spell'?c.passOffensiveSpells:kind==='projectile'?c.passProjectiles:false);
 }
 export function publicPortalConfig(raw){
- const {viewAccess,viewActors,...config}=normalizePortalConfig(raw);
+ const {viewAccess,viewActors,followActorId,followActorMap,followCutaway,...config}=normalizePortalConfig(raw);
  return config;
 }
+// Observation is a separate optical mode, never a traversable chart.
+export function portalObservationKey(o){return o?JSON.stringify([o.actorId,o.level,!!o.cutaway]):'';}
+export function resolvePortalObservation(world,from,portal,W,{publicOnly=false}={}){
+ const c=normalizePortalConfig(portal?.portalConfig);
+ if(c.viewMode!=='observe'||!c.liveView||!c.followActorId||!portalActive(from,portal,publicOnly))return null;
+ const matches=(world.maps||[]).flatMap(target=>(target.objects||[]).filter(a=>a.id===c.followActorId&&W.character(a)).map(actor=>({target,actor})));
+ const selected=matches.find(m=>m.target.id===c.followActorMap)||(matches.length===1?matches[0]:null);
+ if(!selected)return null;
+ const {target,actor}=selected,p=W.center(actor);
+ if(actor.visible===false||target.groups?.some(g=>g.id===actor.group&&g.visible===false)||!W.activeCell(target,p.x,p.y)||publicOnly&&(actor.secret||target.fog?.includes(W.cellKey(p.x,p.y))))return null;
+ const level=W.levelOf(actor),observation={actorId:actor.id,level,cutaway:c.followCutaway};
+ return {target,actor,level,frame:{x:p.x,y:W.elevation(actor,target)+.9,z:p.y,heading:actor.facing||0,pitch:0,observation}};
+}
 export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}={}){
- if(!portalActive(from,portal,publicOnly)||!portal.target)return null;
+ if(!portalActive(from,portal,publicOnly)||normalizePortalConfig(portal.portalConfig).viewMode==='observe'||!portal.target)return null;
  const target=world.maps.find(m=>m.id===portal.target);if(!target)return null;
  let x,y,z,heading,pitch=0,linked=null,level=portal.spawnLevel||0;
  if(portal.targetPortal){
   linked=target.objects.find(o=>o.id===portal.targetPortal);
-  if(target===from&&linked?.id===portal.id||!portalActive(target,linked,publicOnly))return null;
+  if(target===from&&linked?.id===portal.id||!portalActive(target,linked,publicOnly)||normalizePortalConfig(linked.portalConfig).viewMode==='observe')return null;
   const c=W.center(linked),a=linked.facing||0,exit=Math.max(.85,(linked.d||.24)/2+.7);
   // Return on the outward side of the linked opening, not inside its plane.
   const planarExit=exit*Math.cos(portalPitch(linked.portalConfig?.pitch));

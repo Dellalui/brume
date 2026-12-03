@@ -2,7 +2,7 @@
 // destination scene in a controlled-character camera.
 import * as W from './world.mjs';
 import {DEFAULT_PLAYER_VIEW_DISTANCE,normalizePlayerViewDistance} from './render-detail.mjs';
-import {portalViewAllowed,portalActive,normalizePortalConfig,resolvePortalDestination,portalFrame,portalDestinationFrame} from './portals.mjs';
+import {portalViewAllowed,portalActive,normalizePortalConfig,resolvePortalDestination,resolvePortalObservation,portalFrame,portalDestinationFrame} from './portals.mjs';
 import {publicGeometry,publicActor,actorVisible,allowedPoint,playSettings} from './play-protocol.mjs';
 
 export const PORTAL_PLAYER_DISTANCE=DEFAULT_PLAYER_VIEW_DISTANCE,PORTAL_PLAYER_FAR=64,PORTAL_PLAYER_LIMIT=2;
@@ -26,8 +26,8 @@ function remoteActors(target,frame,level,actor,settings){
  const walls=W.obstacles(target,'blocksSight',level);
  return target.objects.filter(o=>W.character(o)&&actorVisible(target,eye,o,walls)).map(o=>publicActor(o,settings,false));
 }
-function makeProjection(source,o,dest,frame,actor,settings){
- const target=dest.target,region=regionFor(frame),map=publicGeometry(target,{region,portalLinks:false});
+function makeProjection(source,o,dest,frame,actor,settings,anchor=frame){
+ const target=dest.target,region=regionFor(anchor),map=publicGeometry(target,{region,portalLinks:false});
  map.id='portal-view:'+JSON.stringify([source.id,o.id,actor.id]);
  map.name='Vue du portail';map.editLevel=dest.level;map.showUpper=false;map.effectsVisible=false;
  map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
@@ -52,26 +52,27 @@ export function createPortalPlayerViews(){
   const a=W.center(actor),selected=[];
   for(const o of portals){
    if(!permittedNear(source,actor,o,walls))continue;
-   const dest=resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
-   const frame=portalDestinationFrame(dest,o,W);
+   const observation=resolvePortalObservation(world,source,o,W,{publicOnly:true}),dest=observation||resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
+   const frame=observation?observation.frame:portalDestinationFrame(dest,o,W);
    if(fogged(dest.target,{x:frame.x,y:frame.z}))continue;
    selected.push({o,dest,frame,distance:Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)});
   }
   selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
   const result=new Map();
   for(const {o,dest,frame} of selected.slice(0,PORTAL_PLAYER_LIMIT)){
-   const target=dest.target,settingsKey=JSON.stringify(settings),key=JSON.stringify([revision(target),epochFor(target),frame,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
+   const target=dest.target,settingsKey=JSON.stringify(settings),anchor=frame.observation?{x:Math.floor(frame.x/16)*16+8,z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame,key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
    let entry=entries.get(o.id);
    if(!entry||entry.target!==target||entry.key!==key){
-    const projection=makeProjection(source,o,dest,frame,actor,settings);
+    const projection=makeProjection(source,o,dest,frame,actor,settings,anchor);
     entry={...projection,target,key,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
     entries.set(o.id,entry);
    }
-   if(now-entry.at>=250||target!==source&&entry.actorObjects!==target.objects){
+   const followMoved=!!frame.observation&&JSON.stringify(entry.frame)!==JSON.stringify(frame);entry.frame=frame;
+   if(followMoved||now-entry.at>=250||target!==source&&entry.actorObjects!==target.objects){
     entry.actorObjects=target.objects;
     // Lighting/weather are presentation updates, not a new resident map.
     entry.map.environment=target.environment?structuredClone(target.environment):undefined;entry.map.lighting=target.lighting?structuredClone(target.lighting):undefined;
-    const actors=remoteActors(target,frame,dest.level,actor,settings),actorKey=JSON.stringify(actors);
+    const actors=remoteActors(target,frame,dest.level,actor,settings);if(frame.observation&&dest.actor&&!actors.some(a=>a.id===dest.actor.id))actors.push(publicActor(dest.actor,settings,false));const actorKey=JSON.stringify(actors);
     if(actorKey!==entry.actorKey){
      const oldIds=entry.actors.map(o=>o.id).join('|'),newIds=actors.map(o=>o.id).join('|');
      entry.actorKey=actorKey;entry.actors=actors;entry.actorVersion++;
@@ -93,7 +94,9 @@ export function portalHostTargets(source,maps){
  for(const o of source.objects||[]){
   if(o.type!=='portal')continue;
   const c=normalizePortalConfig(o.portalConfig);
-  if(portalActive(source,o,true)&&c.liveView&&(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.length)&&o.target!==source.id&&o.target)ids.add(o.target);
+  if(!portalActive(source,o,true)||!c.liveView||!(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.length))continue;
+  if(c.viewMode==='observe'){const observed=resolvePortalObservation({maps:[source,...maps.filter(m=>m!==source&&m.id!==source.id)]},source,o,W,{publicOnly:true});if(observed&&observed.target.id!==source.id)ids.add(observed.target.id);}
+  else if(o.target!==source.id&&o.target)ids.add(o.target);
  }
  return maps.filter(m=>ids.has(m.id)).slice(0,8);
 }

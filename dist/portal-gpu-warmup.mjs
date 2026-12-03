@@ -101,7 +101,7 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
  function step(state,eye,{player=false,retained=false}={}){
   lastMs=0;
   if(disposed||!supported||!state?.scene||!eye?.isCamera)return done;
-  const scene=state.scene,key=JSON.stringify([state.map.id,state.epoch,state.revision,state.region?.key,retained,player,state.shadowsEnabled,state.wantsShadows]);
+  const scene=state.scene,key=JSON.stringify([state.map.id,state.epoch,state.revision,state.region?.key,state.observationKey||'',retained,player,state.shadowsEnabled,state.wantsShadows]);
   let job=jobs.get(scene);
   if(!job||job.map!==state.map||job.key!==key){
    const exclude=[...(state.exclude||[]),...[...(state.cache?.values()||[])].map(v=>v.root).filter(r=>r?.userData.portalSurface)];

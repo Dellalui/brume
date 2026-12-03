@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,normalizePortalConfig,portalViewAllowed,publicPortalConfig} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,portalViewAllowed,publicPortalConfig,resolvePortalDestination,resolvePortalObservation,portalPassageAllowed} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 import {createPortalPlayerViews,portalHostTargets,portalHostStamp,PORTAL_PLAYER_LIMIT} from '../dist/portal-player-view.mjs';
 const a=W.newMap('a','Source',64,64),b=W.newMap('b','Destination privée',256,256),world={maps:[a,b]};
@@ -42,3 +42,12 @@ alice.x=60;alice.y=60;assert.equal(collect(alice,316).size,1,'an authorized visi
 p.target=a.id;p.spawnX=40;p.spawnY=40;const same=collect(alice,317).get(p.id);assert(same&&same.map!==a,'even same-map view is a filtered separate chart');
 assert.equal(PORTAL_PLAYER_LIMIT,2);
 console.log('PASS: player portal policy, local/MJ-controlled observer, same/cross-map bounded projections, private data/fog/group exclusion, actor refresh, immediate revocation.');
+
+p.portalConfig={...p.portalConfig,viewMode:'observe',followActorId:guest.id,followActorMap:b.id,followCutaway:true,viewAccess:'selected',viewActors:[alice.id]};
+assert.equal(resolvePortalDestination(world,a,p,W),null);assert(!portalPassageAllowed(p,'character'));assert(!portalPassageAllowed(p,'spell'));assert(!portalPassageAllowed(p,'projectile'));
+assert.equal(resolvePortalObservation(world,a,p,W).actor,guest);assert.deepEqual(portalHostTargets(a,[a,b]),[b]);assert(!Object.hasOwn(publicPortalConfig(p.portalConfig),'followActorId'));
+const observed=collect(alice,400).get(p.id);assert(observed);assert.equal(observed.frame.observation.actorId,guest.id);assert(observed.frame.observation.cutaway);assert(observed.map.objects.some(o=>o.id===guest.id));assert.equal(collect(bob,401).size,0);
+const beforeX=guest.x;guest.x+=.1;const observedAgain=collect(alice,402).get(p.id);assert.equal(observedAgain.map,observed.map);assert.equal(observedAgain.version,observed.version);assert(observedAgain.frame.x>observed.frame.x+.05);assert(observedAgain.map.objects.find(o=>o.id===guest.id).x>beforeX);
+guest.secret=true;assert.equal(collect(alice,403).size,0,'secret actor immediately revokes observation');guest.secret=false;
+b.objects=b.objects.filter(o=>o!==guest);a.objects.push(guest);const relocated=resolvePortalObservation(world,a,p,W);assert.equal(relocated.target,a);assert.equal(portalHostTargets(a,[a,b]).length,0);
+assert(collect(alice,404).get(p.id));console.log('PASS: observation follows actor across worlds, public grants redact private configuration and deny traversal.');

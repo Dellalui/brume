@@ -127,3 +127,12 @@ La fenêtre dynamique publie le premier rendu dont la géométrie et les ressour
 Dans l'inspecteur MJ, désactiver la fenêtre 3D supprime son préchargement. Le vol MJ téléporte alors à la destination sous la couverture de chargement, même dans la même carte. Le passage des personnages, des projectiles et des sorts offensifs est indépendant, autorisé par défaut et configurable. Un tir interdit se dissipe au plan ; le compositeur de projectiles permet de choisir projectile ou sort offensif, avec projectile comme valeur historique. Les permissions de vision existantes restent distinctes.
 
 Le menu contextuel MJ d'un personnage propose le suivi caméra en troisième personne. Le dégagement visuel est activé au démarrage du suivi, modifiable via le menu contextuel ou le réglage de lisibilité ; la caméra de suivi MJ peut conserver son recul à travers les obstacles lorsque cette option est active. Aucun changement de collision du personnage ou de vision des invités.
+
+
+### Portails d'observation et suivi MJ sans contrôle
+
+Le suivi MJ en troisième personne est une observation en lecture seule : pas de clic de déplacement, de glisser-déposer, de commande de mouvement, d'orientation ou de franchissement du personnage. Clic droit pour orbiter, Échap ou le bouton de sortie pour quitter. Les déplacements effectués par le joueur connecté restent indépendants.
+
+Dans l'inspecteur d'un portail, **Type de destination → Observer un joueur / PNJ** sélectionne une caméra en troisième personne qui suit le personnage, y compris lors d'un changement de carte. L'ouverture est un écran magique animé, indépendant de la pose de la caméra qui le regarde. Le dégagement visuel optionnel agit dans la scène d'observation, jamais sur la scène physique ni les collisions. Le mode observation est non traversable et n'autorise aucun tir ou édition à distance.
+
+L'accès est MJ uniquement lors de l'activation du mode ; le MJ peut ensuite choisir tous les personnages ou une liste de personnages autorisés. Les vues des invités utilisent les projections publiques existantes (pas de cible secrète, de groupe caché ni de cible dans le brouillard). Une révocation invalide la capture, même si le personnage n'a pas bougé. Les portails spatiaux et les téléportations simples conservent leur fonctionnement. Le moteur conserve sa limite de deux scènes résidentes ; l'observation utilise la scène secondaire et ne peut pas être promue en scène jouable.
