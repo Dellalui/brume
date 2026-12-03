@@ -90,7 +90,7 @@ export function createPortalPlayerViews(){
 export function portalHostTargets(source,maps){
  const ids=new Set();
  for(const o of source.objects||[]){
-  if(o.type!=='portal')continue;
+  if(o.type!=='portal'||!o.portalConfig)continue;
   const c=normalizePortalConfig(o.portalConfig);
   if(portalActive(source,o,true)&&c.liveView&&(c.viewAccess==='all'||c.viewAccess==='selected'&&c.viewActors.length)&&o.target!==source.id&&o.target)ids.add(o.target);
  }

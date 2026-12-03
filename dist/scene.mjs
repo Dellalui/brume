@@ -35,7 +35,7 @@ import {createReliefSectorPlans} from './relief-sector-plans.mjs';
 import {createReliefWorkerClient} from './relief-worker-client.mjs';
 import {indexGroundEdits,patchGroundEditIndex,groundChunkDescriptor} from './ground-rectangles.mjs';
 import * as T from './vendor/three.module.min.js';
-import {createPortalModel,createPortalRenderer} from './portal-visuals.mjs';
+import {createPortalModel,createPortalRenderer,portalSelectionHit} from './portal-visuals.mjs';
 import {portalRayInteraction} from './portals.mjs';
 import {createPortalScenePool} from './portal-stream.mjs';
 import {createPortalRotationGizmo} from './portal-gizmo.mjs';
@@ -1090,6 +1090,29 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   const surfaceDistance=[p.x,p.y,p.z].every(Number.isFinite)?Math.hypot(p.x-origin.x,p.y-origin.z,p.z-origin.y):Infinity;
   return {point:p,id,distance:Math.min(query.objectDistance??Infinity,surfaceDistance)};
  }
+ // Explicit editor picking: allow a small screen-space border margin,
+ // including on horizontal portals, but never pick through solid objects.
+ function pickPortal(x,y,reach=Infinity,{tolerancePixels=6}={}){
+  if(!camera||!last.map||last.mode!=='mj'||width<=0||height<=0)return null;
+  setAimRay(x,y);const origin=ray.ray.origin.clone(),direction=ray.ray.direction.clone(),limit=Math.min(reach,camera.far),hits=[];
+  const viewPoint=new T.Vector3(),factor=2*Math.max(0,tolerancePixels)/(height*Math.max(.00001,Math.abs(camera.projectionMatrix.elements[5])));
+  const previous=ray.far;ray.far=Math.min(previous,limit);
+  try{
+   for(const {root}of cache.values()){
+    const surface=root.userData.portalSurface,o=root.userData.object;
+    if(!surface||!root.visible||!o||root.userData.alpha<=0||W.levelOf(o)!==(last.map.editLevel||0)||staleConstructionPick()&&!last.map.objects.some(q=>q.id===o.id))continue;
+    surface.updateWorldMatrix(true,false);
+    viewPoint.setFromMatrixPosition(surface.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    const tolerance=Math.min(.25,factor*(camera.isPerspectiveCamera?Math.max(.05,-viewPoint.z):1));
+    const hit=portalSelectionHit(surface,ray,tolerance);
+    if(hit)hits.push({id:o.id,distance:hit.distance});
+   }
+  }finally{ray.far=previous;}
+  if(!hits.length)return null;
+  hits.sort((a,b)=>a.distance-b.distance);const hit=hits[0];
+  const occluder=aimRay(origin,direction,Math.min(limit,hit.distance+.025),{ignorePortalId:hit.id});
+  return occluder&&occluder.distance<hit.distance-.025?null:hit.id;
+ }
  function portalAimAt(x,y,reach=Infinity,{remoteOnly=false}={}){
   const local=()=>remoteOnly?null:{...aimAt(x,y,reach),map:last.map,source:last.map,throughPortal:false};
   if(last.mode!=='mj'||!camera?.isPerspectiveCamera||!portalRenderer.hasInteractionWindows())return local();
@@ -1101,7 +1124,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
   return result&&(!remoteOnly||result.throughPortal)?result:local();
  }
  const sampleHudBuffers=createMemoryHudSampler(()=>measureSceneBuffers(scene).profileResidentBufferBytes);
- return{render,pick,world,aimAt,portalAimAt,screen,projectPoint,interactionRay,
+ return{render,pick,world,aimAt,portalAimAt,pickPortal,screen,projectPoint,interactionRay,
   portalRotationHit:(x,y)=>portalGizmo.hit(x,y),portalRotationAngle:(x,y,preferred,axis)=>portalGizmo.angle(x,y,preferred,axis),
   portalRegion:(map,position,far)=>createRenderRegion({position},map,{cache:regionCache,farOverride:far}),
   portalSnapshot:()=>({aimRay,renderPortalCapture,map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,shadowsEnabled:portalSceneShadows,ready:!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap))&&(!hasGeneratedTerrain(portalSceneMap)||!portalSceneHorizon||horizon.readyFor(portalSceneMap)),region:renderRegion,scene,cache,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,environment.weather]}),
