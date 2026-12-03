@@ -66,7 +66,7 @@ export function createPortalModel(o){
   T.Mesh.prototype.raycast.call(this,raycaster,intersects);
   for(let j=intersects.length-1;j>=first;j--){
    const uv=intersects[j].uv;
-   if(!uv||!portalShapeContains(c.shape,(uv.x*2-1)*PORTAL_APERTURE_PAD,(uv.y*2-1)*PORTAL_APERTURE_PAD))intersects.splice(j,1);
+   if(!uv||!(raycaster.portalEditPick?Math.abs(uv.x*2-1)<=1&&Math.abs(uv.y*2-1)<=1:portalShapeContains(c.shape,(uv.x*2-1)*PORTAL_APERTURE_PAD,(uv.y*2-1)*PORTAL_APERTURE_PAD)))intersects.splice(j,1);
   }
  };
  group.add(surface);
