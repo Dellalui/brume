@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,PORTAL_SHAPES} from '../dist/portals.mjs';
+import {configureNewPortal,PORTAL_SHAPES,insidePortal} from '../dist/portals.mjs';
+import {portalShapeRadius,portalShapeIndex,portalHalfWidth,portalHalfHeight} from '../dist/portal-shapes.mjs';
 import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach,portalRegionCoversExit} from '../dist/portal-visuals.mjs';
 const map=W.newMap('m','Map',32,32);W.prepareBlocks(map);
 const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spawnX=18;o.spawnY=18;map.objects.push(o);
@@ -9,6 +10,13 @@ for(const shape of PORTAL_SHAPES){
  o.portalConfig.shape=shape;const model=createPortalModel(o),surface=model.userData.portalSurface;
  assert(surface.material.uniforms.shape.value>=0);assert(surface.geometry.attributes.position.array.every(Number.isFinite));
  assert.deepEqual(model.children,[surface]);
+ assert.equal(surface.material.uniforms.shape.value,portalShapeIndex(shape));
+ model.updateMatrixWorld(true);const raycaster=new T.Raycaster();
+ for(const x of [-1.04,-.85,-.35,0,.35,.85,1.04])for(const y of [-.93,-.5,0,.5,.93]){
+  const local=new T.Vector3(x*portalHalfWidth(o.w),y*portalHalfHeight(o.height),0),point=surface.localToWorld(local.clone()),normal=new T.Vector3(0,0,1).transformDirection(surface.matrixWorld);
+  raycaster.set(point.clone().addScaledVector(normal,2),normal.clone().negate());
+  if(Math.abs(portalShapeRadius(shape,x,y)-1)>.0001)assert.equal(raycaster.intersectObject(surface).length>0,insidePortal(shape,x,y),shape+' '+x+','+y);
+ }
  model.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 }
 o.portalConfig.shape='circle';

@@ -1,5 +1,6 @@
 // Persistent portals reuse the legacy passage object and target map fields.
-export const PORTAL_SHAPES=Object.freeze(['circle','arch','gate','rift']);
+import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth} from './portal-shapes.mjs';
+export {PORTAL_SHAPES,PORTAL_SHAPE_OPTIONS} from './portal-shapes.mjs';
 export const PORTAL_QUALITIES=Object.freeze(['minimal','low','balanced','high','ultra']);
 export const PORTAL_QUALITY_OPTIONS=Object.freeze([['minimal','Minimal (surface seule)'],['low','Basse'],['balanced','Equilibree'],['high','Haute'],['ultra','Ultra']]);
 export const PORTAL_PROFILES=Object.freeze({
@@ -13,6 +14,7 @@ export function normalizePortalConfig(raw={}){
  return {shape:PORTAL_SHAPES.includes(raw.shape)?raw.shape:'circle',enabled:raw.enabled!==false,automatic:raw.automatic!==false,
   color:typeof raw.color==='string'&&/^#[a-f0-9]{6}$/i.test(raw.color)?raw.color:'#b5e6ff',
   distortion:Number.isFinite(raw.distortion)?clamp(raw.distortion,0,1.5):.72,
+  frameWidth:portalFrameWidth(raw.frameWidth),
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
   liveView:raw.liveView!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
@@ -70,12 +72,12 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
 // The map's second horizontal coordinate is Three's Z; Y is altitude.
 export function portalFrame(map,o,W){
  const p=W.center(o);
- return {x:p.x,y:W.elevation(o,map)+(o.height||1)/2,z:p.y,heading:o.facing||0,pitch:portalPitch(o.portalConfig?.pitch)};
+ return {x:p.x,y:W.elevation(o,map)+portalHalfHeight(o.height),z:p.y,heading:o.facing||0,pitch:portalPitch(o.portalConfig?.pitch)};
 }
 export function portalDestinationFrame(dest,source,W){
  if(dest.linked)return portalFrame(dest.target,dest.linked,W);
  const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
- return {x:dest.x+.5,y:base+(source.height||1)/2,z:dest.y+.5,heading:dest.heading,pitch:portalPitch(dest.pitch)};
+ return {x:dest.x+.5,y:base+portalHalfHeight(source.height),z:dest.y+.5,heading:dest.heading,pitch:portalPitch(dest.pitch)};
 }
 // Same basis as Three's R_y(-heading) R_x(pitch).
 export function portalBasis(frame){
@@ -95,7 +97,7 @@ function apertureCrossing(src,o,from,to,shape){
  if(Math.abs(a.z)<1e-8||a.z*b.z>0||Math.abs(a.z-b.z)<1e-8)return null;
  const t=a.z/(a.z-b.z);if(t<0||t>1)return null;
  const hit={x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t,z:from.z+(to.z-from.z)*t};
- const u=(a.x+(b.x-a.x)*t)/Math.max(.1,(o.w||1)/2),v=(a.y+(b.y-a.y)*t)/Math.max(.1,(o.height||1)/2);
+ const u=(a.x+(b.x-a.x)*t)/portalHalfWidth(o.w),v=(a.y+(b.y-a.y)*t)/portalHalfHeight(o.height);
  if(!insidePortal(shape,u,v))return null;
  return {hit,t,side:Math.sign(a.z)};
 }
@@ -224,11 +226,7 @@ export function disconnectPortal(world,mapId,id){
 export function portalPose(map,actor,W){const p=W.center(actor);return {x:p.x,y:p.y,z:W.elevation(actor,map)+(actor.bodyHeight||actor.height||1.8)*.5};}
 // The same aperture equation drives rendering and collision. Coordinates
 // are normalized to the half-width and half-height of the vertical plane.
-export function insidePortal(shape,x,y){
- if(shape==='gate')return Math.max(Math.abs(x),Math.abs(y))<1;
- if(shape==='arch')return Math.abs(x)<1&&y>-1&&(y<0||x*x+y*y<1);
- return x*x+y*y<1;
-}
+export function insidePortal(shape,x,y){return portalShapeContains(shape,x,y);}
 const portalIndexes=new WeakMap();
 function portalIndex(map){
  const old=portalIndexes.get(map),rev=map.buildRevision||0;
