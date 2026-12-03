@@ -354,8 +354,12 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const imminent=remoteVisible.find(c=>c.approach>.2);
   // Movement needs real parallax in the main window, not a time-sliced
   // photograph while another destination owns the only spare scene.
-  let warm=crossing||remoteVisible.find(c=>c.o.id===opts.portalRoute?.portalId)||imminent||(moving?remoteVisible[0]:null)||null;
   const parked=eligible.get(warmChoice?.id);
+  const pendingChoice=parked&&parked.dest.target===warmChoice.map&&parked.key===warmChoice.key&&warmChoice.readyAt===null&&now-warmChoice.started<WARM_TIMEOUT?parked:null;
+  // Do not throw away a half-built scene on small changes in projected
+  // area during ordinary movement. Actual approach/crossing/route still
+  // takes priority, and revoked or changed views cannot keep the slot.
+  let warm=crossing||remoteVisible.find(c=>c.o.id===opts.portalRoute?.portalId)||imminent||pendingChoice||(moving?remoteVisible[0]:null)||null;
   if(!warm&&parked&&parked.dest.target===warmChoice.map&&parked.key===warmChoice.key&&
       (!remoteVisible.length||warmCandidates.length===1||now-warmChoice.started<WARM_TIMEOUT&&(warmChoice.readyAt===null||now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
   if(!warm&&warmCandidates.length){
