@@ -1,4 +1,4 @@
-import {registerSparseHistory,sparseSnapshot,sparseUndoSnapshot,materializeSparseUndo,sparseSaveSnapshot} from './sparse-history.mjs';
+import {enableSparseHistory,registerSparseHistory,sparseSnapshot,sparseUndoSnapshot,materializeSparseUndo,sparseSaveSnapshot} from './sparse-history.mjs';
 // History owns immutable snapshots; only changed branches allocate new nodes.
 const snapshots=new WeakMap(),undoSnapshots=new WeakMap(),saveSnapshots=new WeakMap(),undoRoots=new WeakMap(),immutableNaturalGraphs=new WeakSet();
 // Promoted natural trees have packed primitive-only graphs. The live tree
@@ -58,14 +58,18 @@ function captureNode(value,strict,undo){
  if(array)next.length=value.length;
  Object.freeze(next);memo.set(value,{snapshot:next,count:keys.length,dense});return next;
 }
-export function materialize(snapshot){
+export function materialize(snapshot){return materializeSnapshot(snapshot,false);}
+// Editor-only atomic restore: retain the restored immutable page roots,
+// never the mutable dictionaries that belonged to the previous world.
+export function restoreUndoWorld(snapshot){return enableSparseHistory(materializeSnapshot(snapshot,true));}
+function materializeSnapshot(snapshot,adoptUndo){
  if(typeof snapshot==='string')return JSON.parse(snapshot);
  if(!undoRoots.has(snapshot))return structuredClone(snapshot);
  const seen=new WeakMap();
  function clone(value){
   if(!value||typeof value!=='object')return value;
   if(seen.has(value))return seen.get(value);
-  const sparse=materializeSparseUndo(value);if(sparse){seen.set(value,sparse);return sparse;}
+  const sparse=materializeSparseUndo(value,adoptUndo);if(sparse){seen.set(value,sparse);return sparse;}
   const out=Array.isArray(value)?new Array(value.length):{};seen.set(value,out);
   for(const key of Object.keys(value))Object.defineProperty(out,key,{value:clone(value[key]),writable:true,enumerable:true,configurable:true});
   return out;

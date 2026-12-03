@@ -7,7 +7,7 @@ const kinds={blocks:'columns',blockHeights:'numbers',ground:'numbers'};
 const own=(o,k)=>Object.hasOwn(o,k);
 const plain=o=>!!o&&typeof o==='object'&&!Array.isArray(o)&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null);
 const put=(o,k,v)=>Object.defineProperty(o,k,{value:v,enumerable:true,configurable:true,writable:true});
-let builds=0,hits=0,patched=0,resets=0,deltaKeys=0,undoBuilds=0,undoHits=0,undoPages=0,undoKeys=0;
+let builds=0,hits=0,patched=0,resets=0,deltaKeys=0,undoBuilds=0,undoHits=0,undoPages=0,undoKeys=0,undoAdoptions=0,undoDenseRestores=0,undoSortedRestores=0;
 const undoTables=new WeakMap(),PAGE_COUNT=1024;
 export function enableSparseHistory(world){worlds.add(world);return world;}
 export function registerSparseHistory(world){
@@ -98,19 +98,47 @@ export function sparseUndoSnapshot(table){
  }
  entry.undoDirty.clear();
  if(base&&!changed.size){undoHits++;return old;}
- const marker=Object.freeze({});undoTables.set(marker,{pages,ordinal});entry.undo=marker;
+ const marker=Object.freeze({});undoTables.set(marker,{pages,ordinal,kind:entry.kind});entry.undo=marker;
  undoPages+=changed.size;if(!base)undoBuilds++;
  return marker;
 }
-function materializePages(pages){
+function materializePages(pages,ordinal=null){
+ const out={};
+ const write=([k,e])=>{
+  const v=typeof e.value==='object'?{...e.value}:e.value;
+  // Own data properties must also be restored for reserved names.
+  if(Object.hasOwn(Object.prototype,k))put(out,k,v);else out[k]=v;
+ };
+ // Private undo directories have unique, nonnegative ordinals. Dense
+ // histories can scatter into insertion order in linear time rather than
+ // globally sort every sparse key. The bound avoids large holes after
+ // long sequences of deletes. External save envelopes retain the sort.
+ if(Number.isSafeInteger(ordinal)&&ordinal>=0&&ordinal<=2000000){
+  let count=0;for(const page of pages)if(page)count+=page.size;
+  if(ordinal<=count*2+1024){
+   const ordered=new Array(ordinal);
+   for(const page of pages)if(page)for(const e of page)ordered[e[1].order]=e;
+   for(const e of ordered)if(e)write(e);
+   undoDenseRestores++;return out;
+  }
+ }
  const entries=[];for(const page of pages)if(page)for(const e of page)entries.push(e);
  // Preserve insertion order, including deletions and newly appended keys.
  entries.sort((a,b)=>a[1].order-b[1].order);
- const out={};for(const [k,e]of entries)put(out,k,typeof e.value==='object'?{...e.value}:e.value);
+ for(const e of entries)write(e);
+ if(ordinal!==null)undoSortedRestores++;
  return out;
 }
-export function materializeSparseUndo(value){
- const data=undoTables.get(value);return data?materializePages(data.pages):null;
+export function materializeSparseUndo(value,adopt=false){
+ const data=undoTables.get(value);if(!data)return null;
+ const table=materializePages(data.pages,data.ordinal);
+ // Only the editor's atomic restore API opts in. The new live table is
+ // independent and mutable; only the private immutable page directory
+ // is shared. Normal materialize() callers get an unregistered copy.
+ if(adopt){
+  tables.set(table,{kind:data.kind,snapshot:null,dirty:new Set(),undo:value,undoDirty:new Set()});undoAdoptions++;
+ }
+ return table;
 }
 // This is an internal transport envelope, not a campaign field or disk
 // schema. Registered terrain dictionaries only contain numbers or voxel
@@ -151,4 +179,4 @@ export function createSparseSaveDecoder(){
   return maps?{...world,maps}:world;
  };
 }
-export function sparseHistoryStats(){return {historySparseBuilds:builds,historySparseHits:hits,historySparsePatchedKeys:patched,historySparseResets:resets,historySparseDeltaKeys:deltaKeys,historyUndoPageBuilds:undoBuilds,historyUndoPageHits:undoHits,historyUndoPagesCopied:undoPages,historyUndoKeysPatched:undoKeys};}
+export function sparseHistoryStats(){return {historySparseBuilds:builds,historySparseHits:hits,historySparsePatchedKeys:patched,historySparseResets:resets,historySparseDeltaKeys:deltaKeys,historyUndoPageBuilds:undoBuilds,historyUndoPageHits:undoHits,historyUndoPagesCopied:undoPages,historyUndoKeysPatched:undoKeys,historyUndoPageAdoptions:undoAdoptions,historyUndoDenseRestores:undoDenseRestores,historyUndoSortedRestores:undoSortedRestores};}

@@ -28,7 +28,7 @@ import {actorRenderPose,createRemotePresentation,createLiveImpactFeed} from './p
 import {mergePings} from './play-overlay.mjs';
 import {mountTreeGenerator} from './tree-generator-ui.mjs';
 import {createThrowComposer} from './throw-composer.mjs';
-import {captureUndoWorld as capture,materialize} from './history.mjs';
+import {captureUndoWorld as capture,restoreUndoWorld} from './history.mjs';
 import {enableSparseHistory,resetSparseHistory,sparseHistoryStats} from './sparse-history.mjs';
 import {projectileCollisionStats} from './projectile-collision.mjs';
 import {createSaveQueue} from './save-schedule.mjs';
@@ -163,7 +163,7 @@ function saveWorld(partial=false,patch=null){
 }
 function remember(){flushPendingThrownImpacts();undo.push(capture(world));if(undo.length>35)undo.shift();redo.length=0;updateHistory()}
 function updateHistory(){$('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length}
-function restore(from,to){flushPendingThrownImpacts();if(!from.length)return;throwQueue.clear();clearBlockActivations();inspectedVoxel=null;clearNavigationInput();effectListWorld=null;stopMovement();to.push(capture(world));world=enableSparseHistory(materialize(from.pop()));worldLoading.begin(map());for(const m of world.maps)rebuildConnections(m);pathSync.reset();expireEffects(world);ensureEffectClock();selection=map().objects.some(o=>o.id===selection)?selection:null;dirty=true;lights=null;lightCache.clear();save();refresh();if($('#mapsDialog').open)renderMaps();preload()}
+function restore(from,to){flushPendingThrownImpacts();if(!from.length)return;throwQueue.clear();clearBlockActivations();inspectedVoxel=null;clearNavigationInput();effectListWorld=null;stopMovement();to.push(capture(world));world=restoreUndoWorld(from.pop());worldLoading.begin(map());for(const m of world.maps)rebuildConnections(m);pathSync.reset();expireEffects(world);ensureEffectClock();selection=map().objects.some(o=>o.id===selection)?selection:null;dirty=true;lights=null;lightCache.clear();save();refresh();if($('#mapsDialog').open)renderMaps();preload()}
 function invalidate(connectionDelta=null,preserveSparseHistory=false){if(!preserveSparseHistory)resetSparseHistory(world);if(connectionDelta)updateConnections(map(),connectionDelta);else rebuildConnections(map());map().buildRevision=(map().buildRevision||0)+1;cancelPath();dirty=true;lights=null;visibilityKey='';terrainEpoch++;lightCache.clear();route=[];routeFor=null;clearTimeout(previewTimer);schedule()}
 function change(fn,rebuild=true){stopMovement();remember();fn();for(const o of map().objects){ensureNpcPreset(o);loadNpcAppearance(o)}invalidate();save();if(rebuild)refresh()}
 function log(text){world.log.unshift({text,time:new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})});world.log=world.log.slice(0,60);save();renderJournal()}
