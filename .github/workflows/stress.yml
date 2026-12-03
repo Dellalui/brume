@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'dist/stress-*.mjs'
+      - 'dist/editor.mjs'
+      - 'dist/server-startup.mjs'
+      - 'dist/projects.html'
+      - 'dist/bootstrap.mjs'
       - 'tests/stress-lab.mjs'
       - 'scripts/stress-browser.cjs'
       - '.github/workflows/stress.yml'

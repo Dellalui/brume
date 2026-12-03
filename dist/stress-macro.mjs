@@ -1,7 +1,7 @@
 import {summarizeFrames} from './performance-trace.mjs';
-import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets} from './stress-world.mjs';
+import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets,STRESS_REPEAT_TARGET as R,stressRepeatBlocks} from './stress-world.mjs';
 
-export const STRESS_MACRO='brume-macro-2';
+export const STRESS_MACRO='brume-macro-3';
 export function stressStageSummary(frames){
  const phases={},counters={},slow={over16_7:0,over33_3:0,over50:0,over100:0};
  for(const f of frames){
@@ -36,7 +36,7 @@ export async function runStressExplosionSequence(api,targets,{intervalMs=2000,of
   observe(0);await api.frame(signal);
   const at=api.now(),preset=arenaPresets[index%arenaPresets.length];
   api.blast({x:center.x,y:center.z,z:center.y},4,preset);
-  onShot({index:index+1,at,preset});next=at+intervalMs;
+  onShot({index:index+1,at,preset,kind:'salve'});next=at+intervalMs;
   // Keep the explosion in view while effects and destructive transactions
   // overlap. Never issue a catch-up burst after a stalled frame.
   do{aborted(signal);observe(Math.min(1,(api.now()-at)/intervalMs));await api.frame(signal);}while(api.now()<next);
@@ -44,6 +44,35 @@ export async function runStressExplosionSequence(api,targets,{intervalMs=2000,of
   shots.push({index:index+1,target:p,preset,scheduledAt:at,confirmedAt:api.now(),destroyed:true});
  }
  return {intervalMs,shots};
+}
+// Same exact impact point and fixed camera: isolate GPU/VFX overlap from
+// terrain streaming, then stress actual edit/mesh/save publication separately.
+export async function runStressRepeat(api,{count,intervalMs,destructive=false,signal,onShot=()=>{}}){
+ const blocks=stressRepeatBlocks(),point={x:R.x+.5,y:R.y+.5,z:R.z+.5},shots=[];
+ const require=(ok,msg)=>{if(!ok)throw Error(msg);};
+ await api.waitEffects(signal);
+ require(blocks.every(p=>api.block(p)==='stone'),'Cible répétitive initiale incomplète');
+ api.pose({x:R.x+.5,y:8,z:R.y-11},{x:point.x,y:point.z,z:point.y});await api.frame(signal);
+ const before=api.stats().impactVisualSubmissions,groundBefore=api.ground(R.x,R.y);
+ require(Number.isFinite(before),'Compteur de soumissions visuelles indisponible');
+ let next=api.now(),rebuilt=0;
+ for(let i=0;i<count;i++){
+  while(api.now()<next){aborted(signal);await api.frame(signal);}
+  aborted(signal);
+  if(destructive&&i>0){const missing=blocks.filter(p=>api.block(p)===null);require(missing.length>0,'Aucun bloc à reconstruire');rebuilt+=api.rebuildRepeat(missing);await api.frame(signal);}
+  require(blocks.every(p=>api.block(p)==='stone'),'Reconstruction incomplète : '+(i+1));
+  const at=api.now(),preset=arenaPresets[i%arenaPresets.length];
+  api.blast(point,4,preset,destructive);onShot({index:i+1,at,preset,kind:destructive?'reconstruction':'vfx'});next=at+intervalMs;
+  if(destructive)await api.waitFor(()=>api.block(R)===null,15000,signal,'Destruction répétitive absente : '+(i+1));
+  shots.push({index:i+1,at,point:{...point},preset,confirmedAt:api.now(),destructive});
+  while(api.now()<next){aborted(signal);await api.frame(signal);}
+ }
+ await api.waitEffects(signal);await api.frame(signal);
+ const visualSubmissions=api.stats().impactVisualSubmissions-before;
+ require(visualSubmissions>=count,'Effets répétitifs soumis : '+visualSubmissions+'/'+count);
+ if(!destructive)require(blocks.every(p=>api.block(p)==='stone')&&api.ground(R.x,R.y)===groundBefore,'Le test VFX a modifié le terrain');
+ else require(api.block(R)===null,'Cible finale intacte');
+ return {point,count,intervalMs,destructive,visualSubmissions,rebuilt,shots};
 }
 export async function runStressMacro(api,{profile='standard',loops=1,signal,onStage=()=>{},onShot=()=>{}}={}){
  profile=stressProfile(profile);loops=loops===3?3:1;const n=STRESS_PROFILES[profile].frames,results=[];
@@ -110,7 +139,10 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
  for(let offset=0;offset<targets.length;offset+=4)await step('17b-arene-salve-'+(offset/4+1),async()=>{
   await ensure(M.arena);return runStressExplosionSequence(api,targets.slice(offset,offset+4),{intervalMs,offset,signal,onShot});
  });
- await step('17c-arene-verification',async()=>{await ensure(M.arena);await api.waitEffects(signal);await frames();const destroyed=targets.filter(p=>api.block(p)===null).length,visuals=(api.stats().impactVisualSubmissions||0)-visualBefore;check(destroyed===targets.length,'Cibles détruites : '+destroyed+'/'+targets.length);check(visuals>0,'Aucune soumission visuelle d’impact dans l’arène');return {planned:targets.length,destroyed,visualSubmissions:visuals,intervalMs};});
+ await step('17c-arene-verification',async()=>{await ensure(M.arena);await api.waitEffects(signal);await frames();const destroyed=targets.filter(p=>api.block(p)===null).length,visuals=(api.stats().impactVisualSubmissions||0)-visualBefore;check(destroyed===targets.length,'Cibles détruites : '+destroyed+'/'+targets.length);check(visuals>=targets.length,'Impacts visuels soumis : '+visuals+'/'+targets.length);return {planned:targets.length,destroyed,visualSubmissions:visuals,intervalMs};});
+ const repeat=STRESS_PROFILES[profile];
+ await step('17c1-arene-vfx-point-fixe',async()=>{await ensure(M.arena);return runStressRepeat(api,{count:repeat.repeatVisualCount,intervalMs:repeat.repeatVisualIntervalMs,signal,onShot});});
+ await step('17c2-arene-destruction-reconstruction',async()=>{await ensure(M.arena);return runStressRepeat(api,{count:repeat.repeatDamageCount,intervalMs:repeat.repeatDamageIntervalMs,destructive:true,signal,onShot});});
  await step('17d-arene-retour',async()=>{await ensure(M.arena);return await cross('arena-hub',M.hub);});
  for(let i=0;i<loops;i++)await step('18-portails-repetition-'+(i+1),async()=>{
   await ensure(M.hub);const trips=[];
@@ -133,7 +165,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,loops);
  let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null,shotCount=0;
- const totalSteps=19+stress.loops+3+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4);const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
+ const totalSteps=19+stress.loops+5+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4),p=STRESS_PROFILES[stress.profile],totalShots=p.blastCount+p.repeatVisualCount+p.repeatDamageCount;const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
  const start=button('Relancer le test',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('run','1');location.assign(u.href);});
  const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
  const download=(full)=>{
@@ -141,7 +173,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   a.href=url;a.download='brume-stress-'+stress.profile+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(full?'-trace':'-resume')+'.json';doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  const summaryButton=button('Résumé JSON',()=>download(false)),traceButton=button('Trace JSON',()=>download(true));
- const leave=doc.createElement('a');leave.href='./projects.html';leave.textContent='Quitter le laboratoire';leave.style.color='#b9e8d0';
+ const leave=doc.createElement('a');leave.href='./projects.html';leave.textContent='Retour au menu Mes projets';leave.style.color='#b9e8d0';
  panel.append(title,status,progress,controls,leave);doc.body.append(panel);
  function formatReport(report,full){
   if(full)return report;const {frames,spikes,...summary}=report;return summary;
@@ -151,7 +183,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   const report=trace.report({seconds:3600,threshold:16.7,metadata:{...(initialMetadata||metadata()),stressFixture:STRESS_FIXTURE,stressMacro:STRESS_MACRO}});
   const all=report.frames,retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
-  const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,shotsFired:shotCount,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
+  const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,expectedShots:totalShots,shotsFired:shotCount,fixture:STRESS_FIXTURE,macro:STRESS_MACRO,profile:stress.profile,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
   return formatReport({...report,stress:stressResult},full);
  }
  globalThis.brumesStressReport=(full=false)=>makeReport(full);
@@ -171,7 +203,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   if(controller)return;
   controller=new AbortController();stress.signal=controller.signal;stress.running=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=true;stop.disabled=false;
   setStatus('running');started=performance.now();
-  try{configure();trace.pause(false);trace.reset();stress.frames=0;initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage,onShot:event=>{shotCount++;status.textContent='Explosion '+event.index+'/'+STRESS_PROFILES[stress.profile].blastCount+' · '+event.preset;}});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
+  try{configure();trace.pause(false);trace.reset();stress.frames=0;initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage,onShot:event=>{shotCount++;status.textContent='Explosion '+shotCount+'/'+totalShots+' · '+event.kind+' · '+event.preset;}});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
   catch(e){if(!controller.signal.aborted)stress.note('macro',e);setStatus(controller.signal.aborted?'stopped':'failed');}
   finally{finished=performance.now();trace.pause(true);api.stopCapture();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;start.disabled=profile.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;frozenReport=makeReport(true);}
  }

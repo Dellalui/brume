@@ -18,7 +18,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   const report=await page.evaluate(()=>globalThis.brumesStressReport?.(false)||({stress:{status:'startup-failed',errors:globalThis.brumesStress?.errors||[],editorError:document.body.dataset.editorError}}));
   fs.writeFileSync(process.env.BRUME_STRESS_REPORT||'brume-stress-browser.json',JSON.stringify({...report,pageErrors:errors},null,2));if(failure)throw failure;
   assert.equal(await page.evaluate(()=>localStorage.getItem('brumes-v4')),'STRESS-SENTINEL');assert.equal(await page.evaluate(()=>localStorage.getItem('brumes-settings-v1')),'STRESS-SETTINGS-SENTINEL');
-  assert.equal(report.stress.manifest.maps.length,5);assert.equal(report.stress.shotsFired,4,'quick macro must actually launch all periodic explosions');assert.equal(report.stress.complete,true);assert.equal(report.stress.status,'passed',JSON.stringify(report.stress.steps.filter(x=>x.state!=='passed').map(({id,error})=>({id,error}))));assert.deepEqual(errors,[]);
+  assert.equal(report.stress.manifest.maps.length,5);assert.equal(report.stress.expectedShots,10);assert.equal(report.stress.shotsFired,10,'quick macro must actually launch all periodic and fixed-point explosions');
+  for(const id of ['17c-arene-verification','17c1-arene-vfx-point-fixe','17c2-arene-destruction-reconstruction'])assert.equal(report.stress.steps.find(s=>s.id===id)?.state,'passed',id);assert.equal(report.stress.complete,true);assert.equal(report.stress.status,'passed',JSON.stringify(report.stress.steps.filter(x=>x.state!=='passed').map(({id,error})=>({id,error}))));assert.deepEqual(errors,[]);
   console.log('PASS: isolated real WebGL quick stress macro; report saved.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

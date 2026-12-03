@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {createStressWorld,stressManifest,STRESS_MAPS as M,STRESS_MARKER,STRESS_DAM,STRESS_PROJECTILE_TARGET,stressVideo,createStressMemoryStorage,stressArenaTargets,STRESS_PROFILES} from '../dist/stress-world.mjs';
+import {createStressWorld,stressManifest,STRESS_MAPS as M,STRESS_MARKER,STRESS_DAM,STRESS_PROJECTILE_TARGET,stressVideo,createStressMemoryStorage,stressArenaTargets,STRESS_PROFILES,STRESS_REPEAT_TARGET,stressRepeatBlocks} from '../dist/stress-world.mjs';
 import {portalFrame,portalBasis,flyPortalCrossing,resolvePortalDestination} from '../dist/portals.mjs';
 import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
-import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence} from '../dist/stress-macro.mjs';
+import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence,runStressRepeat} from '../dist/stress-macro.mjs';
 import {createThrowQueue,applyImpactBatch,THROW_ITEMS} from '../dist/throw-effects.mjs';
 const a=createStressWorld('quick'),b=createStressWorld('quick');assert.deepEqual(a,b,'every run starts from the same world');
 assert.equal(a.maps.length,5);assert.equal(a.active,M.hub);assert.equal(stressManifest(a).maps.find(m=>m.id===M.quarry).voxels,4608);
@@ -27,6 +27,8 @@ assert(applyImpactBatch(h,hits,W).changed);assert.notEqual(W.blockAt(h,STRESS_PR
 // must destroy it without consuming the next target.
 for(const [profile,world]of [['quick',a],['standard',full]]){
  const arena=world.maps.find(m=>m.id===M.arena),targets=stressArenaTargets(profile);
+ assert.equal(stressRepeatBlocks().length,27);for(const p of stressRepeatBlocks())assert.equal(W.blockAt(arena,p.x,p.y,p.z),'stone');
+ assert(targets.every(p=>Math.hypot(p.x-STRESS_REPEAT_TARGET.x,p.y-STRESS_REPEAT_TARGET.y)>8));
  assert.equal(targets.length,STRESS_PROFILES[profile].blastCount);
  for(const p of targets)assert.equal(W.blockAt(arena,p.x,p.y,p.z),'stone');
  const p=targets[0],point={x:p.x+.5,y:p.y+.5,z:p.z+.5};
@@ -42,6 +44,23 @@ const fake={now:()=>time,frame:async()=>{time+=100},pose:(p,target)=>poses.push(
 await playStressPath(fake,4,1000,null,(i)=>poses.push(i));assert(time>=1000);
 const run=await runStressExplosionSequence(fake,targetList,{intervalMs:1000});
 assert.equal(run.shots.length,4);assert(run.shots.every(x=>x.destroyed));assert(shotTimes.slice(1).every((v,i)=>v-shotTimes[i]>=1000));assert(poses.length>4);
+// Exercise the real world + projectile queue at an identical point:
+ // repeated non-destructive shots preserve blocks, destructive ones must
+ // really remove the same target after each repair.
+const repeatWorld=createStressWorld('quick'),repeatArena=repeatWorld.maps.find(m=>m.id===M.arena),repeatQueue=createThrowQueue();
+let repeatTime=0,visuals=0,shotPoints=[],repairs=0;
+const real={
+ now:()=>repeatTime,pose(){},block:p=>W.blockAt(repeatArena,p.x,p.y,p.z),ground:(x,y)=>W.groundAt(repeatArena,x,y),
+ frame:async()=>{repeatTime+=50;const hits=[];const shown=repeatQueue.advance(repeatArena,true,repeatTime,(point,item,level,target)=>hits.push({point,item,level,target}),{world:repeatWorld,presentFreshLayers:true,deferTrails:true});visuals+=shown.filter(x=>Number.isFinite(x.firstVisualDueAt)).length;if(hits.length)applyImpactBatch(repeatArena,hits,W);},
+ stats:()=>({impactVisualSubmissions:visuals}),
+ blast:(p,power,preset,destroy)=>{shotPoints.push({...p});assert(repeatQueue.launch(repeatArena,true,{...p,z:p.z+6},p,{...THROW_ITEMS.find(x=>x.preset===preset),destroy,power,damageShape:'sphere',damageStrength:8,speed:40,impactDelay:0},W,repeatTime));},
+ rebuildRepeat:points=>{repairs+=points.length;for(const p of points)assert(W.setBlock(repeatArena,p.x,p.y,p.z,'stone'));return points.length;},
+ waitFor:async(fn,timeout)=>{const end=repeatTime+timeout;while(!fn()&&repeatTime<end)await real.frame();assert(fn());},
+ waitEffects:async()=>real.waitFor(()=>repeatQueue.size===0,20000)
+};
+const vfx=await runStressRepeat(real,{count:4,intervalMs:700});assert.equal(vfx.count,4);assert(vfx.visualSubmissions>=4);assert(stressRepeatBlocks().every(p=>real.block(p)==='stone'));
+const damage=await runStressRepeat(real,{count:3,intervalMs:1000,destructive:true});assert.equal(damage.count,3);assert.equal(damage.rebuilt,repairs);assert(repairs>0);assert.equal(real.block(STRESS_REPEAT_TARGET),null);
+assert(shotPoints.every(p=>JSON.stringify(p)===JSON.stringify(shotPoints[0])));
 assert.equal(stressVideo('standard').horizon,'64');assert.equal(stressVideo('quick').horizon,'16');
 const s=createStressMemoryStorage({x:'1'}),t=createStressMemoryStorage();s.setItem('world','test');assert.equal(t.getItem('world'),null);s.removeItem('x');assert.equal(s.getItem('x'),null);
 const sum=stressStageSummary([{interval:60,cpu:8,gpu:5,phases:{sol:6},counters:{a:3}},{interval:10,cpu:6,gpu:4,phases:{sol:2},counters:{a:5}}]);

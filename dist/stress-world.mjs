@@ -3,15 +3,18 @@ import * as W from './world.mjs';
 import {createTerrainGenerator} from './terrain-generator.mjs';
 import {configureNewPortal,normalizePortalConfig} from './portals.mjs';
 
-export const STRESS_FIXTURE='brume-stress-2';
+export const STRESS_FIXTURE='brume-stress-3';
 export const STRESS_MAPS=Object.freeze({hub:'stress-hub',forest:'stress-forest',quarry:'stress-quarry',water:'stress-water',arena:'stress-arena'});
 export const STRESS_ORIGIN=W.INFINITE_MAP_SIZE/2;
 export const STRESS_MARKER=Object.freeze({x:28,y:28,z:0});
+// The dedicated repeat target is outside all 24 independent blast radii.
+export const STRESS_REPEAT_TARGET=Object.freeze({x:48,y:74,z:1});
+export function stressRepeatBlocks(){const p=STRESS_REPEAT_TARGET,a=[];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)for(let z=0;z<3;z++)a.push({x:p.x+dx,y:p.y+dy,z});return a;}
 export const STRESS_DAM=Object.freeze({x:42,y:40,z:-1});
 export const STRESS_PROJECTILE_TARGET=Object.freeze({x:48,y:49,z:2});
 export const STRESS_PROFILES=Object.freeze({
- quick:Object.freeze({groundWidth:64,groundDepth:64,quarryWidth:32,quarryDepth:24,horizon:'16',frames:12,blastCount:4,blastIntervalMs:1000}),
- standard:Object.freeze({groundWidth:400,groundDepth:450,quarryWidth:100,quarryDepth:80,horizon:'64',frames:90,blastCount:24,blastIntervalMs:2000})
+ quick:Object.freeze({groundWidth:64,groundDepth:64,quarryWidth:32,quarryDepth:24,horizon:'16',frames:12,blastCount:4,blastIntervalMs:1000,repeatVisualCount:4,repeatVisualIntervalMs:700,repeatDamageCount:2,repeatDamageIntervalMs:1000}),
+ standard:Object.freeze({groundWidth:400,groundDepth:450,quarryWidth:100,quarryDepth:80,horizon:'64',frames:90,blastCount:24,blastIntervalMs:2000,repeatVisualCount:24,repeatVisualIntervalMs:500,repeatDamageCount:12,repeatDamageIntervalMs:2000})
 });
 export const stressProfile=name=>Object.hasOwn(STRESS_PROFILES,name)?name:'standard';
 export function stressVideo(profile='standard'){
@@ -86,6 +89,7 @@ export function createStressWorld(profile='standard'){
  for(let x=6;x<=89;x++)for(let z=0;z<4;z++){if(x<44||x>52)block(arena,x,18,z,'stonebrick');block(arena,x,80,z,'stonebrick');}
  for(let y=19;y<80;y++)for(let z=0;z<4;z++){block(arena,6,y,z,'stonebrick');block(arena,89,y,z,'stonebrick');}
  for(const p of stressArenaTargets(profile))for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)for(let z=0;z<3;z++)block(arena,p.x+dx,p.y+dy,z,'stone');
+ for(const p of stressRepeatBlocks())block(arena,p.x,p.y,p.z,'stone');
  for(let i=0;i<8;i++)light(arena,'arena-light-'+i,10+i*10,20,5,i%2?'#ffbf82':'#89caff');
  arena.camera.fly={x:48,y:7,z:19};
  return {version:4,physicsRevision:2,presentationRevision:1,blockWorldRevision:1,playerVisionRevision:1,active:hub.id,maps:[hub,forest,quarry,water,arena],log:[],round:1,turn:0,stressFixture:STRESS_FIXTURE,stressProfile:profile};

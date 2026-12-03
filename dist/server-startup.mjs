@@ -10,12 +10,20 @@ function dialog(title,description){
  d.append(h,p,status);document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
  return {d,status,close(){d.close();d.remove();}};
 }
+// The legacy server wizard is not the project catalog. Always provide
+// a safe exit, even before a legacy campaign exists or login succeeds.
+function startupNavigation(panel){
+ const row=document.createElement('div');row.className='row';row.style.marginTop='16px';
+ const projects=document.createElement('button');projects.type='button';projects.id='serverBackProjects';projects.textContent='Mes projets';projects.onclick=()=>location.assign('./projects.html');
+ const stress=document.createElement('button');stress.type='button';stress.id='serverStressTest';stress.textContent='Stress test';stress.onclick=()=>location.assign('./index.html?stress=1&run=1');
+ row.append(projects,stress);panel.d.append(row);
+}
 async function login(){
  let saved='';try{saved=sessionStorage.getItem('brume-server-access')||'';}catch{}
  if(saved){const api=createServerAPI({token:saved});try{return {token:saved,api,state:await api.load()};}catch(error){if(error.status!==401)throw error;try{sessionStorage.removeItem('brume-server-access');}catch{}}}
  const panel=dialog('Brume · stockage serveur','Saisissez la clé d’accès du serveur. Elle se trouve dans le fichier data/access-token de l’hôte, ou dans BRUME_TOKEN.');
  const form=document.createElement('form'),label=document.createElement('label'),input=document.createElement('input'),submit=document.createElement('button');
- label.textContent='Clé d’accès';input.type='password';input.required=true;input.autocomplete='current-password';input.id='serverAccessToken';if(document.querySelector('meta[name="brume-demo-admin"][content="true"]')){input.value='admin';label.textContent='Code serveur de test (admin)';}label.append(input);submit.textContent='Ouvrir Brume';submit.type='submit';submit.id='serverAccessSubmit';form.append(label,submit);panel.d.append(form);input.focus();
+ label.textContent='Clé d’accès';input.type='password';input.required=true;input.autocomplete='current-password';input.id='serverAccessToken';if(document.querySelector('meta[name="brume-demo-admin"][content="true"]')){input.value='admin';label.textContent='Code serveur de test (admin)';}label.append(input);submit.textContent='Ouvrir Brume';submit.type='submit';submit.id='serverAccessSubmit';form.append(label,submit);panel.d.append(form);startupNavigation(panel);input.focus();
  return new Promise(resolve=>{form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;panel.status.textContent='Connexion…';try{const token=input.value.trim(),api=createServerAPI({token}),state=await api.load();try{sessionStorage.setItem('brume-server-access',token);}catch{}panel.close();resolve({token,api,state});}catch(error){panel.status.textContent=error.message;submit.disabled=false;}};});
 }
 async function selectCampaign(api,state,readLocal){
@@ -30,6 +38,7 @@ async function selectCampaign(api,state,readLocal){
   add('Copier ce navigateur','serverCopyLocal',async()=>{const local=await readLocal();try{if(!local.exists||local.loaded.recovered)throw Error('Aucune campagne locale valide. Depuis GitHub Pages, exportez d’abord votre campagne.');const images=createLocalImageStorage(indexedDB);return await buildCampaignBundle(local.loaded.world,id=>images.get(id));}finally{local.storage?.dispose?.();}});
   if(!replace)add('Démarrer la démonstration','serverStartDemo',()=>buildCampaignBundle(W.defaultWorld(),()=>null));
   else add('Ouvrir sans remplacer','serverKeepCampaign',()=>null);
+  startupNavigation(panel);
  });
 }
 export async function startServerStorage(readLocal){
