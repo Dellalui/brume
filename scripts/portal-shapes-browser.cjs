@@ -36,6 +36,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     results.push({shape,pitch,origin,inside,outside,holes,leaks,center:at(0,0),corner:at(.76,.76)});
     scene.remove(model);surface.geometry.dispose();surface.material.dispose();
    }
+   // A deferred capture stays attached to its own aperture, even while
+   // the viewing camera moves. Test the actual GLSL sampling, not just
+   // the JavaScript cache flag.
+   const model=createPortalModel({w:2,height:2,d:.24,portalConfig:{shape:'gate'}});
+   model.position.set(0,-1,0);scene.add(model);scene.updateMatrixWorld(true);
+   const surf=model.userData.portalSurface,u=surf.material.uniforms;
+   const pattern=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255]),2,2);
+   pattern.minFilter=pattern.magFilter=T.NearestFilter;pattern.needsUpdate=true;
+   u.hasView.value=1;u.destination.value=pattern;u.captureRect.value.set(0,0,1,1);u.viewBlend.value=1;u.proximity.value=0;
+   const move=x=>{camera.position.set(x,0,5);camera.lookAt(x,0,0);camera.updateMatrixWorld(true);};
+   const sample=()=>{
+    gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    const p=surf.localToWorld(new T.Vector3(.4,.25,0)).project(camera),x=Math.floor((p.x*.5+.5)*n),y=Math.floor((p.y*.5+.5)*n);
+    return [...pixels.slice((y*n+x)*4,(y*n+x)*4+4)];
+   };
+   move(0);u.captureViewProjection.value.multiplyMatrices(camera.matrixWorldInverse,surf.matrixWorld).premultiply(camera.projectionMatrix);
+   const original=sample();move(.8);const wrong=sample();u.captureCached.value=1;const cached=sample();
+   const delta=(a,b)=>a.slice(0,3).reduce((s,v,i)=>s+Math.abs(v-b[i]),0);
+   if(delta(original,cached)>12||delta(original,wrong)<80||cached[3]<245)throw Error('Cached aperture projection '+JSON.stringify({original,wrong,cached}));
+   // An uncovered old crop must not stretch its boundary texel.
+   u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;const fallback=sample();
+   if(delta(uncovered,fallback)>3)throw Error('Cached aperture crop coverage '+JSON.stringify({uncovered,fallback}));
+   scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
    gpu.setRenderTarget(null);
    // Real GPU integration, not only a mocked scheduler: exercise a
    // shadowed foreground and a linear capture with real Three programs.
