@@ -83,3 +83,16 @@ hybrid.advance({map,edits,ids:ids.slice(0,4)},()=>{});
 assert.deepEqual(hybridWorkers.map(w=>!!w.messages[0].remote),[false,false,true,true],'keep nearest work local and never serialize all work on server');
 assert.equal(hybrid.stats().chunkLocalJobs,2);assert.equal(hybrid.stats().chunkRemoteJobs,2);hybrid.dispose();
 console.log('PASS: hybrid chunk worker pool preserves local capacity and uses remote cache in parallel.');
+
+// Role changes preserve already submitted work and reclaim idle slots.
+const elasticWorkers=[],elastic=createChunkWorkerPool(()=>{const w=new ManualWorker();elasticWorkers.push(w);return w},{count:1});
+const elasticJob={map,edits,ids:ids.slice(0,6)},elasticSeen=[];
+const accept=r=>elasticSeen.push(r.id);
+elastic.advance(elasticJob,accept);assert.equal(elastic.stats().chunkWorkers,1);
+elastic.setLimit(4);elastic.advance(elasticJob,accept);assert.equal(elastic.stats().chunkWorkerBusy,4);assert.equal(elastic.stats().chunkWorkerLimit,4);
+elastic.setLimit(1);assert.equal(elastic.stats().chunkWorkerLimit,1);assert.equal(elastic.stats().chunkWorkerBusy,4,'never terminate in-flight current results');
+for(const w of elasticWorkers)if(w.messages.length)w.complete();
+assert.equal(elastic.stats().chunkWorkers,1);assert.equal(elastic.stats().chunkWorkerReady,4);
+for(let i=0;i<30;i++){const status=elastic.advance(elasticJob,accept);for(const w of elasticWorkers)if(w.messages.length)w.complete();if(status==='done')break;}
+assert.deepEqual(elasticSeen,elasticJob.ids);assert.equal(new Set(elasticSeen).size,6);elastic.dispose();
+console.log('PASS: role-dependent worker budget grows lazily and retires only idle slots, preserving all chunk results.');

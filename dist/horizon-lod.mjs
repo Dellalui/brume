@@ -215,9 +215,9 @@ export function createHorizonLayer(scene,floorMaterial,wallMaterial,waterMateria
  }
  function prepare(opts,region,plan,key,radius,surfaceOnly=false){
   if(opts.map.terrainGenerator?.version!==5)return true;
-  // The secondary is hidden during its initial preparation. Release a
-  // previous map before staging, not at update() after staging is done.
-  if(opts.portalPreview&&state&&state.map!==opts.map)clear();
+  // A different map is behind the loading cover (or a hidden portal).
+  // Clear the old map before staging, never after the exact plan is ready.
+  if(state&&state.map!==opts.map)clear();
   if(stagedPlan?.plan!==plan||stagedPlan.key!==key)stagedPlan={plan,key,specs:plan.packedSectors||horizonSurfaceSpecs(plan,opts.map.environment?.season,radius,opts.localVideo?.terrainMesh==='greedy')};
   if(!surfaces.prepare(opts.map,key,stagedPlan.specs)){surfaces.advance(1,1.5);return false;}
   if(surfaceOnly)return true;

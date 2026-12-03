@@ -1,8 +1,9 @@
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {horizonTerrainKey} from './horizon-revisions.mjs';
 import {structuralBuildRevision} from './stream-revisions.mjs';
-// Initial load and teleports have a synchronous fallback. Ordinary edits
-// and movement keep the last coherent horizon until a worker result arrives.
+// With a V5 worker, initial loads and discontinuous jumps can stage the
+// first exact local horizon behind the loading cover. Legacy/no-worker
+// callers retain the synchronous fallback; ordinary flight retains its mesh.
 // Cooperative work: one indivisible chunk may exceed the soft budget, but
 // never start another one after the deadline or the per-frame chunk limit.
 // Prefer the next chunk in front of the camera, then expand in Manhattan
@@ -33,10 +34,10 @@ export function nextHorizonStage(current,target){
  return Math.min(target,Math.floor(current/step+1)*step);
 }
 let cacheSessionSerial=0;
-export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false}={}){
+export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false,asyncForeground=false}={}){
  let worker=null,unavailable=false,current=null,pending=null,ready=null,serial=0,submitted=0,completed=0,fallbacks=0,desired=null;
  let snapshotRevision=0,workerSnapshotId=null,snapshotFulls=0,snapshotReuses=0,postMs=0,postMaxMs=0;
- let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0,stageCommits=0,portalInitialStarts=0,portalInitialCommits=0;
+ let cacheSession=0,cachedSectors=new Map(),sectorCacheReuses=0,sectorTransferBytes=0,previewStarts=0,stageCommits=0,portalInitialStarts=0,portalInitialCommits=0,foregroundInitialStarts=0,foregroundInitialCommits=0,foregroundJumps=0,foregroundInitialWaitMs=0,foregroundInitialWaitMaxMs=0;
  let observed=null,recentChunks=new Set(),foregroundSkipped=false,refreshSubmitted=0,refreshPublished=0,refreshIntermediate=0,refreshPreemptions=0,foregroundYields=0,refreshLatencyMs=0,refreshMaxLatencyMs=0;
  function observe(opts){
   const m=opts.map,edit=opts.impactEdit,block=m.blockRevision||0,structural=structuralBuildRevision(m),epoch=opts.terrainEpoch;
@@ -93,6 +94,7 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   const m=opts.map;postMs=0;
   if(!region||!radius||!hasGeneratedTerrain(m)){if(current||worker)reset();desired=null;observed=null;recentChunks.clear();return {region,plan:null,terrainKey:null};}
   const priorDesired=desired;desired={map:m,origin:region.origin};
+  const jumpLimit=Math.max(64,(m.renderSettings?.far??80)*.8),jump=priorDesired?.map===m?Math.hypot(region.origin.x-priorDesired.origin.x,region.origin.y-priorDesired.origin.y):Infinity;
   const stable=observe(opts);
   // A new visible impact gets a frame without background horizon work.
   // Never yield twice in a row or postpone a real map/context transition.
@@ -111,7 +113,12 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
    // Do not generate even the first small horizon synchronously inside
    // the main scene's portal draw. Wait for the exact worker plan.
    if(opts.portalPreview===true&&m.terrainGenerator.version===5&&ensure()){
-    current={...current,key:null,initial:true};portalInitialStarts++;bootstrapping=true;return true;
+    current={...current,key:null,initial:true,initialKind:'portal',initialRadius:radius};portalInitialStarts++;bootstrapping=true;return true;
+   }
+   if(asyncForeground&&opts.portalPreview!==true&&m.terrainGenerator.version===5&&ensure()){
+    const first=progressive&&radius>=1024?Math.min(radius,Math.max(256,(m.renderSettings?.far??80)+32)):radius;
+    current={...current,key:null,initial:true,initialKind:'foreground',initialRadius:first,initialAt:performance.now()};
+    foregroundInitialStarts++;if(first<radius)previewStarts++;bootstrapping=true;return true;
    }
    if(progressive&&m.terrainGenerator.version===5&&radius>=1024&&ensure()){
     const preview=Math.min(radius,Math.max(256,(m.renderSettings?.far??80)+32));
@@ -123,7 +130,12 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
    // A portal handoff may expand a prepared local horizon. Preserve the
    // published mesh and grow through the normal staged worker path.
    current={...current,radius,renderRadius:current.renderRadius??current.radius};
-  }else if(current?.map!==m||current.radius!==radius||current.initial&&(current.region!==region||opts.portalPreview!==true)){if(!bootstrap())return {region,plan:null,terrainKey:key};}
+  }else if(current?.map!==m||current.radius!==radius||current.initial&&(current.initialKind==='portal'?(current.region!==region||opts.portalPreview!==true):opts.portalPreview===true)){if(!bootstrap())return {region,plan:null,terrainKey:key};}
+  // Detect discontinuous jumps before staging an old ready plan. A normal
+  // succession of camera chunks must not continually cancel initial work.
+  if(!bootstrapping&&asyncForeground&&opts.portalPreview!==true&&m.terrainGenerator.version===5&&current?.map===m&&priorDesired?.map===m&&jump>jumpLimit&&!current.region.cell(region.origin.x,region.origin.y)){
+   if(!bootstrap()){fallbacks++;return {region,plan:null,terrainKey:key};}foregroundJumps++;
+  }
   if(!ensure()){current=capture();return {region,plan:null,terrainKey:key};}
   let plan=null,preparing=false,publishedRefresh=false;
   const displayed=()=>current.renderRadius??radius;
@@ -144,27 +156,26 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
    if(!exact&&!intermediate)ready=null;
    else if((preparing=true,(ready.refresh?beforeRefresh:beforePublish)(ready.region,ready.plan,ready.key,ready.radius))){
     publishedRefresh=!!ready.refresh;if(publishedRefresh){refreshPublished++;if(!exact)refreshIntermediate++;refreshLatencyMs=performance.now()-ready.requestedAt;refreshMaxLatencyMs=Math.max(refreshMaxLatencyMs,refreshLatencyMs);}
-    if(current.initial)portalInitialCommits++;
+    if(current.initialKind==='portal')portalInitialCommits++;
+    if(current.initialKind==='foreground'){foregroundInitialCommits++;foregroundInitialWaitMs=performance.now()-current.initialAt;foregroundInitialWaitMaxMs=Math.max(foregroundInitialWaitMaxMs,foregroundInitialWaitMs);}
     current={map:m,key:ready.key,region:ready.region,radius,...(ready.radius<radius?{renderRadius:ready.radius}:{})};plan=ready.plan;ready=null;stageCommits++;
    }
   }
   // V5 staging can take several frames. Do not discard all the prepared
   // data and force a synchronous rebuild while the desired camera origin
   // is still inside the currently resident detailed region.
-  const jumpLimit=Math.max(64,(m.renderSettings?.far??80)*.8);
   // A slow worker may fall behind continuous flight. Distance from the
   // committed region alone is not a teleport: never turn normal movement
   // into a synchronous full-world plan. Keep the immediate fallback for
   // an actual discontinuous camera jump (and legacy terrain).
-  const jump=priorDesired?.map===m?Math.hypot(region.origin.x-priorDesired.origin.x,region.origin.y-priorDesired.origin.y):Infinity;
   const safeV5Wait=m.terrainGenerator.version===5&&(current.region.cell(region.origin.x,region.origin.y)||jump<=jumpLimit);
   if(!bootstrapping&&!current.initial&&!safeV5Wait&&Math.hypot(region.origin.x-current.region.origin.x,region.origin.y-current.region.origin.y)>jumpLimit){
    fallbacks++;if(!bootstrap())return {region,plan:null,terrainKey:key};plan=null;preparing=false;
   }
   refreshNeeded=!current.initial&&m.terrainGenerator.version===5&&currentTerrainKey()!==current.key;
-  const targetRegion=refreshNeeded?current.region:region;
-  const stageRadius=refreshNeeded?displayed():current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
-  const stageKey=refreshNeeded?currentTerrainKey():stageRadius===radius?key:horizonTerrainKey(opts,region,stageRadius);
+  const targetRegion=refreshNeeded||current.initial?current.region:region;
+  const stageRadius=current.initial?current.initialRadius:refreshNeeded?displayed():current.renderRadius?nextHorizonStage(current.renderRadius,radius):radius;
+  const stageKey=refreshNeeded?currentTerrainKey():stageRadius===radius&&targetRegion===region?key:horizonTerrainKey(opts,targetRegion,stageRadius);
   if(stageKey!==current.key&&!pending&&!ready&&!publishedRefresh){
    const reuseSnapshot=Number.isFinite(opts.terrainEpoch)&&workerSnapshotId===snapshotRevision;
    const snapshot=reuseSnapshot?null:{width:m.width,height:m.height,worldType:m.worldType,chunks:m.chunks,ground:m.ground||{},floor:m.floor||{},terrainGenerator:m.terrainGenerator,environment:{season:m.environment?.season}};
@@ -176,7 +187,7 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
   // The resident near terrain is already installed on a same-window
   // refresh. Do not make its publication wait for a complete prefetch.
   if(pending&&!pending.refresh&&!preparing&&!bootstrapping)preparePending(pending.region,pending.key,pending.radius);
-  return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius,...(current.initial?{waitingInitial:true}:{})};
+  return {region:current.region,plan,terrainKey:current.key,radius:current.renderRadius??radius,...(current.initial?{waitingInitial:true,...(current.initialKind==='foreground'?{waitingForeground:true}:{})}:{})};
  }
- return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerSnapshotFulls:snapshotFulls,horizonWorkerSnapshotReuses:snapshotReuses,horizonWorkerPostMs:postMs,horizonWorkerPostMaxMs:postMaxMs,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPortalInitialStarts:portalInitialStarts,horizonPortalInitialCommits:portalInitialCommits,horizonPortalInitialWaiting:Number(!!current?.initial),horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0,horizonRefreshSubmitted:refreshSubmitted,horizonRefreshPublished:refreshPublished,horizonRefreshIntermediate:refreshIntermediate,horizonRefreshPreemptions:refreshPreemptions,horizonForegroundYields:foregroundYields,horizonRefreshLatencyMs:refreshLatencyMs,horizonRefreshMaxLatencyMs:refreshMaxLatencyMs}),dispose:reset};
+ return {select,stats:()=>({horizonWorkerSubmitted:submitted,horizonWorkerSnapshotFulls:snapshotFulls,horizonWorkerSnapshotReuses:snapshotReuses,horizonWorkerPostMs:postMs,horizonWorkerPostMaxMs:postMaxMs,horizonWorkerCompleted:completed,horizonWorkerFallbacks:fallbacks,horizonWorkerBusy:!!pending,horizonWorkerReady:!!ready,horizonWorkerSectorReuses:sectorCacheReuses,horizonWorkerTransferBytes:sectorTransferBytes,horizonPortalInitialStarts:portalInitialStarts,horizonPortalInitialCommits:portalInitialCommits,horizonPortalInitialWaiting:Number(current?.initialKind==='portal'),horizonForegroundInitialStarts:foregroundInitialStarts,horizonForegroundInitialCommits:foregroundInitialCommits,horizonForegroundInitialWaiting:Number(current?.initialKind==='foreground'),horizonForegroundJumps:foregroundJumps,horizonForegroundInitialWaitMs:foregroundInitialWaitMs,horizonForegroundInitialWaitMaxMs:foregroundInitialWaitMaxMs,horizonPreviewStarts:previewStarts,horizonPreviewActive:Number(!!current?.renderRadius),horizonStageCommits:stageCommits,horizonStageRadius:current?.renderRadius??current?.radius??0,horizonTargetRadius:current?.radius??0,horizonRefreshSubmitted:refreshSubmitted,horizonRefreshPublished:refreshPublished,horizonRefreshIntermediate:refreshIntermediate,horizonRefreshPreemptions:refreshPreemptions,horizonForegroundYields:foregroundYields,horizonRefreshLatencyMs:refreshLatencyMs,horizonRefreshMaxLatencyMs:refreshMaxLatencyMs}),dispose:reset};
 }

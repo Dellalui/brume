@@ -211,3 +211,5 @@ Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, 
 **Stress V29 :** bouton discret dans le menu habituel, retour aux projets depuis l'assistant serveur, 24 explosions réparties + 24 effets superposés au même point + 12 destructions avec reconstruction au même point (standard). Aucun changement des routes ou sauvegardes normales.
 
 **Stress V30 :** sept cartes, dont deux terrains V5 vierges ; vol rapide de 1536 cases, retour sur les mêmes chunks, sauts de plusieurs milliers de cases, publication du sol, construction et impacts pendant le streaming, tempête sur eau naturelle. Le profil standard exécute les anciens scénarios puis ces 13 nouveaux scénarios.
+
+**Performance V31 :** premier horizon V5 préparé par worker pour les chargements/sauts, budget de workers restauré après promotion de portail ; macro V30 inchangée pour une comparaison reproductible.
