@@ -29,5 +29,14 @@ assert.equal(layer.details().planFallbacks,1);
 assert(render(fresh,'fresh-edited'));assert.deepEqual(state(root,layer),state(freshRoot,fresh));
 assert(layer.stats()<sites.length);
 assert.equal(layer.details().candidateChunkBuilds,16);assert.equal(layer.details().candidateChunkHits-hitsBefore,16,'live claims rechecked without resampling ground');
+// A completed plan may mask late promotions, but a removed claim must
+// force an exact rebuild so the previously excluded tree reappears.
+let slices=0;while(!prep('undo-claim'))assert(++slices<1000);
+const beforeUndo=layer.details().planFallbacks;
+delete map.naturalForest[forestChunkKey(claimed.x,claimed.y)];map.forestRevision++;
+assert(render(layer,'undo-claim'));
+assert.equal(layer.details().planFallbacks,beforeUndo+1);
+assert(render(fresh,'fresh-restored'));assert.deepEqual(state(root,layer),state(freshRoot,fresh));
+assert.equal(layer.stats(),sites.length);
 layer.dispose();fresh.dispose();
 console.log('PASS: partial forest plan resumes exactly, stale claims invalidate preparation, identical geometry and chunk candidate reuse.');

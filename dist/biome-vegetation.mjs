@@ -149,7 +149,7 @@ export function filterBiomeVegetationSites(map,candidates,origin,radius=320,maxS
  const iterator=filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon);let next;
  do{next=iterator.next()}while(!next.done);return next.value;
 }
-function* filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon){
+function* filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon,claimedSites=null){
  const x0=origin.x-radius,x1=origin.x+radius,y0=origin.y-radius,y1=origin.y+radius,occupied=new Set();
  let step=0;
  for(const o of map.objects||[]){
@@ -162,7 +162,9 @@ function* filterVegetationSlices(map,candidates,origin,radius,maxSites,horizon){
  for(const s of candidates){
   if(++step%256===0)yield;
   const {x,y}=s,k=Math.floor(x)+','+Math.floor(y);
-  if(!occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))&&!(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y))&&map.ground?.[k]===undefined&&!map.floor?.[k]&&!map.blocks?.[k])sites.push(s);
+  if(occupied.has(Math.floor(x/GRID)+','+Math.floor(y/GRID))||map.ground?.[k]!==undefined||map.floor?.[k]||map.blocks?.[k])continue;
+  if(isNaturalTreeKind(s.kind)&&forestSiteClaimed(map,x,y)){claimedSites?.push(s);continue;}
+  sites.push(s);
  }
  if(usesBlockTrees(map)||sites.length<=maxSites)return sites;
  if(!horizon)return sortSites(sites,origin).slice(0,maxSites);
@@ -357,7 +359,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   const {quality,clusterMode,adaptive}=settings,blocks=quality==='blocks',extreme=quality==='extreme',full=quality==='max'||adaptive,fixed=blocks||extreme||quality==='low'||full;
   const revision=map.forestRevision||0;let count=0,triangleCount=0;
   const source=candidates??(horizon?(yield* biomeVegetationCandidateSlices(map,rects,origin,radius,true)):(yield* candidateChunks.steps(map,rects,origin,radius)));
-  const filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon);
+  const claimedSites=[],filtered=yield* filterVegetationSlices(map,source,origin,radius,maxSites,horizon,claimedSites);
   yield;const sites=sortSites(filtered,origin);
   const budget=blocks||full?Infinity:(casts?BIOME_TREE_TRIANGLE_BUDGET.near:BIOME_TREE_TRIANGLE_BUDGET.far)*(quality==='high'?2:1),bins=new Map(),simpleBins=new Map();
   yield;
@@ -426,18 +428,26 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
    if(!bins.has(batchKey))bins.set(batchKey,{batchKey,template,anchor:sectorSize?{x:cell.x,y:cell.y}:origin,sites:[]});
    bins.get(batchKey).sites.push({...s,...(blocks?{angle:recipe.angle,z:Math.floor(s.z*2+1e-7)/2}:{}),scale:recipe.scale,widen:horizon&&!full&&!blocks?s.coverageScale||1:1});
   }
-  return {bins,simpleBins,count,triangleCount,full,revision};
+  return {bins,simpleBins,count,triangleCount,full,revision,claimedSites};
  }
  function cancelPreparation(){if(staged){planDiscards++;staged=null;}}
  // A paused generator may read map state after yielding. Resume only
  // the exact revision and scope; an edited or replaced map starts fresh.
  const planContext=(map,origin,radius,maxSites,casts,candidates,horizon)=>({map,forestRevision:map.forestRevision||0,blockRevision:map.blockRevision||0,structuralRevision:structuralBuildRevision(map),objects:map.objects,ground:map.ground,floor:map.floor,blocks:map.blocks,claims:map.naturalForest,generator:map.terrainGenerator,candidates,scope:JSON.stringify([origin.x,origin.y,radius,maxSites,casts,horizon])});
  const samePlan=(job,signature,context)=>!!job&&job.key===signature&&Object.keys(context).every(k=>job.context[k]===context[k]);
+ // A fully resolved plan owns immutable instance slots. A late promotion
+ // can safely mask those slots on commit instead of rebuilding/compacting
+ // them. Only monotonic claim additions are allowed: an unclaimed site
+ // that was excluded during planning needs a fresh plan (e.g. undo).
+ // An unfinished iterator must ALWAYS match the full context above.
+ const lateClaimsOnly=(job,signature,context)=>!!job?.result&&job.key===signature&&context.forestRevision>job.context.forestRevision&&
+  Object.keys(context).every(k=>k==='forestRevision'||k==='claims'||job.context[k]===context[k])&&
+  job.result.claimedSites.every(s=>forestSiteClaimed(context.map,s.x,s.y));
  function prepare(map,rects,origin,radius,maxSites,signature,casts=false,candidates=null,horizon=false,quality='normal',clusters='off',clock=()=>performance.now(),budgetMs=2,maxSlices=8){
   const settings=planSettings(quality,clusters,horizon,signature,map);
   if(previousMap===map&&key===settings.signature)return true;
   const context=planContext(map,origin,radius,maxSites,casts,candidates,horizon);
-  if(!samePlan(staged,settings.signature,context)){
+  if(!samePlan(staged,settings.signature,context)&&!lateClaimsOnly(staged,settings.signature,context)){
    cancelPreparation();staged={map,key:settings.signature,context,iterator:planForest(map,rects,origin,radius,maxSites,casts,candidates,horizon,settings),result:null};
   }
   if(staged.result)return true;
@@ -455,7 +465,7 @@ function createLegacyBiomeVegetation(parent,setupMaterial=null){
   if(signature===key&&previousMap===map)return syncClaims(map);
   const resolveStart=performance.now(),context=planContext(map,origin,radius,maxSites,casts,candidates,horizon);
   let plan;
-  if(samePlan(staged,signature,context)){
+  if(samePlan(staged,signature,context)||lateClaimsOnly(staged,signature,context)){
    if(staged.result)plan=staged.result;
    else{
     // Do not discard work already paid for on earlier streaming frames.
