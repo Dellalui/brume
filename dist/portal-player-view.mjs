@@ -60,11 +60,15 @@ export function createPortalPlayerViews(){
   selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
   const result=new Map();
   for(const {o,dest,frame} of selected.slice(0,PORTAL_PLAYER_LIMIT)){
-   const target=dest.target,settingsKey=JSON.stringify(settings),anchor=frame.observation?{x:Math.floor(frame.x/16)*16+8,z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame,key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
-   let entry=entries.get(o.id);
+   const target=dest.target,settingsKey=JSON.stringify(settings);let entry=entries.get(o.id);
+   // Match the resident-region hysteresis: walking across a chunk edge
+   // alone must not replace the public map and restart GPU preparation.
+   const oldAnchor=entry?.target===target?entry.anchor:null,keep=frame.observation&&oldAnchor?.observation&&Math.abs(frame.x-oldAnchor.x)<=12&&Math.abs(frame.z-oldAnchor.z)<=12;
+   const anchor=frame.observation?{x:keep?oldAnchor.x:Math.floor(frame.x/16)*16+8,z:keep?oldAnchor.z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame;
+   const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
    if(!entry||entry.target!==target||entry.key!==key){
     const projection=makeProjection(source,o,dest,frame,actor,settings,anchor);
-    entry={...projection,target,key,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
+    entry={...projection,target,key,anchor,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
     entries.set(o.id,entry);
    }
    const followMoved=!!frame.observation&&JSON.stringify(entry.frame)!==JSON.stringify(frame);entry.frame=frame;

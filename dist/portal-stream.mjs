@@ -77,7 +77,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const far=Math.max(16,Math.min(map.renderSettings?.far??80,32));
   const region=spare.portalRegion(map,exit,far);
   const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
-  const horizon=Math.max(map.width,map.height)<=64?0:player?64:desiredHorizon;
+  const horizon=Math.max(map.width,map.height)<=64?0:player||observation?64:desiredHorizon;
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)}:null;
@@ -87,7 +87,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   if(!same)stableCapture=null;
   // Geometry refresh is independent of perspective. The caller renders
   // the current transformed eye every frame, even between prep slices.
-  const due=!same||now-lastPrepared>=(observation?50:old?.ready?250:55);
+  const due=!same||now-lastPrepared>=(old?.ready?250:55);
   if(due){
    const before=clock();prepareCalls++;
    try{prepare(spare,{map,eye,region,horizon,epoch,opts,observation});spareObservation=observationKey;preparationKey=key;lastPrepared=clock();}

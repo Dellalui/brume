@@ -146,15 +146,13 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  // Keep view-dependent particles, billboards and lens buffers apart from the foreground.
  let portalVfx=null;
  function disposePortalVfx(){if(!portalVfx)return;portalVfx.visuals.group.removeFromParent();portalVfx.visuals.dispose();portalVfx.factory.dispose();portalVfx.depth?.dispose();portalVfx=null;}
- function updateObservation(eye,observation){
-  if(!last.portalObservation||last.portalObservation.actorId!==observation.actorId)return;
-  // Geometry maintenance is sliced, but actor transforms and the
-  // cutaway cone follow the current camera on every optical draw.
+ function updateObservation(eye,observation,pose,viewer){
+  if(!last.portalObservation||last.portalObservation.actorId!==observation.actorId||!pose||viewer?.id!==observation.actorId)return;
+  // The target, its moving optical plane and its cutaway share a single
+  // render-time pose. Static geometry preparation stays at its own rate.
   camera.copy(eye,false);camera.updateMatrixWorld(true);
-  const viewer=last.map.objects.find(o=>o.id===observation.actorId&&W.character(o));
-  if(!viewer)return;
-  if(observation.cutaway){const c=W.center(viewer),origin=cutUniforms.blockCutOrigin.value,direction=cutUniforms.blockCutDirection.value;origin.set(c.x,W.elevation(viewer,last.map)+.9,c.y);direction.copy(eye.position).sub(origin);cutUniforms.blockCutDistance.value=direction.length();direction.normalize();}
-  const item=cache.get(viewer.id);if(item?.root)updateObject(item.root,viewer,last);
+  if(observation.cutaway){const origin=cutUniforms.blockCutOrigin.value,direction=cutUniforms.blockCutDirection.value;origin.set(pose.x,pose.z+.9,pose.y);direction.copy(eye.position).sub(origin);cutUniforms.blockCutDistance.value=direction.length();direction.normalize();}
+  const item=cache.get(viewer.id);if(item?.root)updateObject(item.root,viewer,{...last,remotePoses:new Map([[viewer.id,pose]])});
  }
  function renderPortalCapture(renderer,eye,events,quality,{lightweight=false}={}){
   const time=performance.now()/1000;

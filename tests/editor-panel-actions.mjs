@@ -12,7 +12,7 @@ const fn=name=>{const line=lines.find(l=>l.startsWith('function '+name+'('));ass
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
 let worldType='limited',impactFlushes=0;const scheduled=[],camera={mode:'fly',angle:0,tilt:.45,fly:{x:4,y:5,z:6}};
 const c=vm.createContext({document,$,$$,syncDockState,playerCameraMode:()=> 'first',cameraFromHeading:a=>-a-Math.PI/4,canvasHUD:{schedule(){}},inventoryOpen:false,innerWidth:1600,viewMode:'mj',mode:'play',creativeReady:true,workspaceUI:{setFocus(){},refresh(){}},renderEffectLayer(){},schedule(){scheduled.push(1)},toggleInventory(){},localStorage:{removeItem(){}},toast(){},selected:()=>({id:'actor'}),actor:()=>({id:'actor',facing:0}),map:()=>({width:32,height:32,camera,worldType}),canvas:$('#map'),flushPendingThrownImpacts(){impactFlushes++},stopCreativeStroke(){},stopMovement(){},clearNavigationInput(){},recenterPlayer(){},renderCreative(){},refresh(){},setTool(){},setBuildTab(){},buildTab:'catalog',tool:'select',adding:null,drawBrush:null,dirty:false,W:{FX:{},TYPES:{},isInfiniteMap},structuredClone});
-vm.runInContext(['syncPanels','showPanel','closePanel','resetLayout','syncWorkspace','setView','setMode'].map(fn).join('\n'),c);
+vm.runInContext(['mjFollowing','syncPanels','showPanel','closePanel','resetLayout','syncWorkspace','setView','setMode'].map(fn).join('\n'),c);
 const run=s=>vm.runInContext(s,c);
 const panel=id=>document.getElementById(id);
 const open=id=>!panel(id).hidden;

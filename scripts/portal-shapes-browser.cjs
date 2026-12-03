@@ -76,11 +76,25 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    // An uncovered old crop must not stretch its boundary texel.
    u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;u.loading.value=1;const fallback=sample();
    if(delta(uncovered,fallback)>3||Math.abs(uncovered[3]-fallback[3])>3||uncovered[3]>=220)throw Error('Uncovered cached aperture becomes translucent mist '+JSON.stringify({uncovered,fallback}));
-   // A scrying window deliberately maps the target camera into local UVs,
-   // independent of source camera and the old spatial projection.
-   u.observationView.value=1;u.hasView.value=1;u.loading.value=0;u.captureCached.value=0;
-   move(0);const observed=sample();move(.8);const observedMoved=sample();u.captureCached.value=1;const observedCached=sample();
-   if(delta(observed,observedMoved)>12||delta(observed,observedCached)>12||observedCached[3]<245)throw Error('Observation UV independent from source eye '+JSON.stringify({observed,observedMoved,observedCached}));
+   // Observation now uses exactly the spatial window shader. Render two
+   // real depth layers through a moving observation plane, not a local-UV
+   // video quad, and verify that the near layer shifts more than the far.
+   const {observationPlane,portalViewMatrix,clipPortalProjection}=await import('/dist/portal-visuals.mjs');
+   const obsScene=new T.Scene();obsScene.background=new T.Color(0);
+   const plane=observationPlane({x:0,y:0,z:0,eyeHeight:1.3,heading:0}),source=new T.Matrix4(),flip=new T.Matrix4().makeRotationY(Math.PI);
+   const layer=(depth,y,color)=>{const mesh=new T.Mesh(new T.PlaneGeometry(.32,.24),new T.MeshBasicMaterial({color,side:T.DoubleSide}));const basis=new T.Matrix4().copy(plane).multiply(flip);mesh.position.set(0,y,-depth).applyMatrix4(basis);mesh.quaternion.setFromRotationMatrix(basis);obsScene.add(mesh);return mesh;};
+   const nearLayer=layer(2,.55,0xff0000),farLayer=layer(5,-.55,0x00ff00),sourceEye=new T.PerspectiveCamera(60,1,.05,60);
+   function depthSamples(x){
+    sourceEye.position.set(x,0,5);sourceEye.lookAt(x,0,0);sourceEye.updateMatrixWorld(true);
+    const eye=sourceEye.clone();portalViewMatrix(source,plane,sourceEye.matrixWorld).decompose(eye.position,eye.quaternion,eye.scale);eye.updateMatrixWorld(true);
+    if(!clipPortalProjection(eye,plane))throw Error('Observation plane failed clipping');
+    gpu.setRenderTarget(target);gpu.render(obsScene,eye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    let r=0,g=0,rc=0,gc=0;for(let iy=0;iy<n;iy++)for(let ix=0;ix<n;ix++){const i=(iy*n+ix)*4;if(pixels[i]>200&&pixels[i+1]<30){r+=ix;rc++;}if(pixels[i+1]>200&&pixels[i]<30){g+=ix;gc++;}}
+    if(!rc||!gc)throw Error('Observation depth layers not visible');return [r/rc,g/gc];
+   }
+   const p0=depthSamples(0),p1=depthSamples(.8),nearShift=Math.abs(p0[0]-p1[0]),farShift=Math.abs(p0[1]-p1[1]);
+   if(nearShift<farShift*1.2||farShift<4)throw Error('Real observation depth parallax '+JSON.stringify({p0,p1,nearShift,farShift}));
+   for(const mesh of [nearLayer,farLayer]){mesh.geometry.dispose();mesh.material.dispose();}
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
    gpu.setRenderTarget(null);
    // Real GPU integration, not only a mocked scheduler: exercise a

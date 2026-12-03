@@ -3,7 +3,7 @@ import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {configureNewPortal,PORTAL_SHAPES,insidePortal} from '../dist/portals.mjs';
 import {portalShapeRadius,portalShapeIndex,portalHalfWidth,portalHalfHeight} from '../dist/portal-shapes.mjs';
-import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach,portalRegionCoversExit} from '../dist/portal-visuals.mjs';
+import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach,portalRegionCoversExit,sampleObservationPose,observationPlane} from '../dist/portal-visuals.mjs';
 const map=W.newMap('m','Map',32,32);W.prepareBlocks(map);
 const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spawnX=18;o.spawnY=18;map.objects.push(o);
 for(const shape of PORTAL_SHAPES){
@@ -225,21 +225,40 @@ time+=16;r.prepare(g,cs,cam,op,cc,null,W,{prepareDestination:request});assert.eq
 r.dispose();for(const {root}of cc.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
 console.log('PASS: independent cached views across destinations, stable warmup ownership and revision invalidation.');
 
-// Observation renders from a moving character, not the source camera.
+// Observation has a genuine moving destination plane with optical parallax.
 {
  const source=W.newMap('obs-source','Source',64,64),dest=W.newMap('obs-dest','Dest',64,64);W.prepareBlocks(source);W.prepareBlocks(dest);
  const targetActor=W.newObject('npc',20,20,'observer-target'),gate=configureNewPortal(W.newObject('portal',8,8,'observer-gate'));
  gate.portalConfig={...gate.portalConfig,viewMode:'observe',followActorId:targetActor.id,followActorMap:dest.id,followCutaway:true};source.objects.push(gate);dest.objects.push(targetActor);
  const front=new T.Scene(),back=new T.Scene(),model=createPortalModel(gate);model.userData.object=gate;model.position.set(W.center(gate).x,0,W.center(gate).y);front.add(model);
  const cam=new T.PerspectiveCamera(60,4/3,.1,100);cam.position.set(model.position.x,1.5,model.position.z+5);cam.lookAt(model.position.x,1.5,model.position.z);cam.updateMatrixWorld(true);
- let clock=0,rt=null;const eyes=[];const gpu={isWebGLRenderer:true,autoClear:false,getDrawingBufferSize(v){v.set(800,600)},getRenderTarget(){return rt},setRenderTarget(v){rt=v},render(s,eye){assert.equal(s,back);eyes.push(eye.position.clone())}};
+ let clock=0,rt=null;const eyes=[];const gpu={isWebGLRenderer:true,autoClear:false,getDrawingBufferSize(v){v.set(800,600)},getRenderTarget(){return rt},setRenderTarget(v){rt=v},render(s,eye){assert.equal(s,back);const saved=eye.clone();saved.updateMatrixWorld(true);eyes.push(saved)}};
  const renderer=createPortalRenderer({clock:()=>clock}),cache=new Map([[gate.id,{root:model}]]),opts={map:source,portalWorldMaps:[source,dest],mode:'mj',localVideo:{portalQuality:'high',portalAdaptive:false}};
  const prep=({map,observation})=>({map,scene:back,cache:new Map(),ready:true,observationKey:JSON.stringify([observation.actorId,observation.level,!!observation.cutaway]),region:{cell:()=>true}});
  const frame=()=>renderer.prepare(gpu,front,cam,opts,cache,null,W,{prepareDestination:prep});
- frame();const u=model.userData.portalSurface.material.uniforms;assert.equal(u.hasView.value,1);assert.equal(u.observationView.value,1);assert.equal(renderer.hasInteractionWindows(),false);
- const tex=u.destination.value;targetActor.x+=.2;clock=200;frame();assert.equal(u.destination.value,tex);assert.equal(u.viewBlend.value,1);assert(eyes[1].x>eyes[0].x+.15);
- cam.position.x+=.2;cam.updateMatrixWorld(true);clock=220;frame();assert(eyes[2].distanceTo(eyes[1])<1e-6,'viewer motion does not steer observation camera');
+ frame();const u=model.userData.portalSurface.material.uniforms;assert.equal(u.hasView.value,1);assert.equal(renderer.hasInteractionWindows(),false);
+ const tex=u.destination.value;clock=200;frame();assert.equal(u.viewBlend.value,1);
+ const firstEye=eyes.at(-1),axis=firstEye.getWorldDirection(new T.Vector3()),near=firstEye.position.clone().addScaledVector(axis,6),far=firstEye.position.clone().addScaledVector(axis,12);
+ cam.position.x+=.2;cam.updateMatrixWorld(true);clock=216;frame();
+ const shifted=eyes.at(-1);assert(Math.abs(shifted.position.distanceTo(firstEye.position)-.2)<1e-6,'real viewer translation through the moving plane');
+ assert(Math.abs(near.clone().project(shifted).x-far.clone().project(shifted).x)>.015,'different depths move by different amounts');
+ assert.equal(u.destination.value,tex);assert.equal(u.viewBlend.value,1);
+ targetActor.x+=.2;targetActor.facing=Math.PI;clock=232;frame();const movingEye=eyes.at(-1),shift=movingEye.position.x-shifted.position.x;
+ assert(shift>.01&&shift<.15,'target movement is smoothed');assert(movingEye.quaternion.angleTo(shifted.quaternion)<1e-6,'character turn does not spin the observation camera');
+ for(let i=0;i<20;i++){clock+=16;frame();}
+ assert(Math.abs(eyes.at(-1).position.x-shifted.position.x-.2)<.01,'camera catches up without resetting the reveal');assert.equal(u.viewBlend.value,1);
  renderer.prepare(gpu,front,cam,{...opts,mode:'selected'},cache,null,W,{prepareDestination:prep});assert.equal(u.hasView.value,0,'no authorized grant, no observation');
  renderer.dispose();model.userData.portalSurface.geometry.dispose();model.userData.portalSurface.material.dispose();
- console.log('PASS: third-person observation follows target, independent of observer and without a remote edit window.');
+ console.log('PASS: observation follows a smoothed target, preserves true parallax and has no remote edit window.');
+}
+
+// Pure presentation smoothing is independent of native refresh cadence.
+{
+ const start={x:0,y:0,z:0,facing:0,eyeHeight:1.3},next={...start,x:1,facing:Math.PI};
+ const initial=sampleObservationPose(null,start,0),a=sampleObservationPose(initial,next,100);
+ let b=initial;for(let i=1;i<=10;i++)b=sampleObservationPose(b,next,i*10);
+ assert(Math.abs(a.x-b.x)<1e-10);assert.equal(a.heading,initial.heading);assert(Math.abs(a.facing-b.facing)<1e-10);
+ assert.equal(sampleObservationPose(a,{...next,x:20},116).x,20,'teleport snaps instead of flying through intervening terrain');
+ const plane=observationPlane(a),pos=new T.Vector3().setFromMatrixPosition(plane),target=new T.Vector3(a.x,a.z+a.eyeHeight,a.y);
+ assert(Math.abs(pos.distanceTo(target)-3.5)<1e-8);
 }

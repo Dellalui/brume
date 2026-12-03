@@ -46,8 +46,10 @@ console.log('PASS: player portal policy, local/MJ-controlled observer, same/cros
 p.portalConfig={...p.portalConfig,viewMode:'observe',followActorId:guest.id,followActorMap:b.id,followCutaway:true,viewAccess:'selected',viewActors:[alice.id]};
 assert.equal(resolvePortalDestination(world,a,p,W),null);assert(!portalPassageAllowed(p,'character'));assert(!portalPassageAllowed(p,'spell'));assert(!portalPassageAllowed(p,'projectile'));
 assert.equal(resolvePortalObservation(world,a,p,W).actor,guest);assert.deepEqual(portalHostTargets(a,[a,b]),[b]);assert(!Object.hasOwn(publicPortalConfig(p.portalConfig),'followActorId'));
-const observed=collect(alice,400).get(p.id);assert(observed);assert.equal(observed.frame.observation.actorId,guest.id);assert(observed.frame.observation.cutaway);assert(observed.map.objects.some(o=>o.id===guest.id));assert.equal(collect(bob,401).size,0);
+assert.equal(collect(bob,399).size,0);
+const observed=collect(alice,400).get(p.id);assert(observed);assert.equal(observed.frame.observation.actorId,guest.id);assert(observed.frame.observation.cutaway);assert(observed.map.objects.some(o=>o.id===guest.id));
 const beforeX=guest.x;guest.x+=.1;const observedAgain=collect(alice,402).get(p.id);assert.equal(observedAgain.map,observed.map);assert.equal(observedAgain.version,observed.version);assert(observedAgain.frame.x>observed.frame.x+.05);assert(observedAgain.map.objects.find(o=>o.id===guest.id).x>beforeX);
+guest.x=31.4;const edgeBefore=collect(alice,402.5).get(p.id);guest.x+=.2;const edgeAfter=collect(alice,402.7).get(p.id);assert.equal(edgeAfter.version,edgeBefore.version,'small movement across sector edge preserves snapshot');
 guest.secret=true;assert.equal(collect(alice,403).size,0,'secret actor immediately revokes observation');guest.secret=false;
 b.objects=b.objects.filter(o=>o!==guest);a.objects.push(guest);const relocated=resolvePortalObservation(world,a,p,W);assert.equal(relocated.target,a);assert.equal(portalHostTargets(a,[a,b]).length,0);
 assert(collect(alice,404).get(p.id));console.log('PASS: observation follows actor across worlds, public grants redact private configuration and deny traversal.');
