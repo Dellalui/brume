@@ -18,7 +18,7 @@ export const portalVertex=`
  }
 `;
 export const portalFragment=`
- uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend;
+ uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading;
  uniform vec3 tint;uniform sampler2D destination;
  uniform float captureAspect,proximity;
  uniform vec4 captureRect;
@@ -51,14 +51,28 @@ export const portalFragment=`
    float coverage=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
    col=mix(col,mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75)),viewBlend*coverage);
   }
-  gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity);
+  // A pending live capture is a translucent, flowing pearl membrane.
+  // Keep the exact aperture mask and bright rim; no extra texture or pass.
+  float membraneAlpha=1.;
+  if(loading>.001&&enabled>.5){
+   float t=elapsed*.9;
+   vec2 flow=p+vec2(.15*sin(3.*p.y-t),.12*sin(3.2*p.x+t*.7));
+   float wave=.5+.5*sin(6.*flow.y+2.*flow.x-2.*t);
+   float eddy=.5+.5*sin(4.*flow.x-3.*flow.y+t);
+   float mist=smoothstep(.15,.85,wave*.7+eddy*.3);
+   float shimmer=.5+.5*sin(t*1.6);
+   vec3 vapor=mix(tint*.24,pearl,.18+.48*mist+.24*rim);
+   col=mix(col,vapor,loading*.78);
+   membraneAlpha=mix(1.,mix(.30+.30*mist+.04*shimmer,.94,rim),loading);
+  }
+  gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity*membraneAlpha);
   #include <colorspace_fragment>
  }
 `;
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
@@ -190,7 +204,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const {root}of cache.values()){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
-   u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
+   u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());
@@ -235,6 +249,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   // Separate visible textures from the number of GPU captures submitted.
   // A budget stop reduces update frequency, not the number of openings.
   const visible=pixels&&screen.x>0&&screen.y>0?candidates.slice(0,MAX_VIEWS):[];
+  // Only eligible live apertures can be pending. Disabled, private and
+  // intentionally procedural-only portals retain their original look.
+  for(const c of visible)c.surface.material.uniforms.loading.value=1;
   primaryId=visible[0]?.o.id??null;
   const byId=new Map(visible.map(c=>[c.o.id,c]));
   for(const [id,v]of views){
@@ -357,6 +374,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    u.hasView.value=1;u.captureCached.value=Number(!isFresh);u.destination.value=v.texture.texture;
    u.captureViewProjection.value.copy(v.projection);u.captureRect.value.copy(v.rect);u.captureAspect.value=v.aspect;
    u.viewBlend.value=c.remote?Math.min(1,Math.max(0,(now-v.readyAt)/180)):1;
+   // Fade the mist with the first real capture, not a guessed timer.
+   // Cached complete views remain clear during later deferred refreshes.
+   u.loading.value=1-u.viewBlend.value;
    liveRoots.push(c.root);readyCount++;if(!isFresh)cachedCount++;
   }
   return active;
