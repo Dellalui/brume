@@ -18,7 +18,7 @@ export const portalVertex=`
  }
 `;
 export const portalFragment=`
- uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth;
+ uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend;
  uniform vec3 tint;uniform sampler2D destination;
  uniform float captureAspect,proximity;
  uniform vec4 captureRect;
@@ -46,7 +46,7 @@ export const portalFragment=`
    vec2 edgeRoom=max(vec2(0.),min(uv,1.-uv));
    refraction=clamp(refraction,-edgeRoom*.85,edgeRoom*.85);
    vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
-   col=mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75));
+   col=mix(col,mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75)),viewBlend);
   }
   gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity);
   #include <colorspace_fragment>
@@ -55,7 +55,7 @@ export const portalFragment=`
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
@@ -185,7 +185,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const {root}of cache.values()){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
-   u.hasView.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
+   u.hasView.value=0;u.viewBlend.value=1;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());
@@ -209,7 +209,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(rect&&c.liveView)interactionWindows.set(o.id,{map:dest.target,remote,ready:false});
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
-   if(!player&&remote&&prepareDestination&&c.automatic&&dist<24)preloads.push(candidate);
+   if(!player&&remote&&prepareDestination&&c.automatic&&dist<64)preloads.push(candidate);
    if(!rect||!c.liveView||area<16||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
    closest=Math.min(closest,dist);candidates.push(candidate);
   }
@@ -302,7 +302,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     viewRenders++;frameRenders++;viewPixels+=v.texture.width*v.texture.height;
     // Publish only the view rendered from THIS frame's eye. There is no
     // temporal cache of an old camera pose, even when quality is reduced.
-    const u=surface.material.uniforms;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);liveRoots.push(root);readyCount++;
+    const u=surface.material.uniforms;if(remote&&(v.lastReady===undefined||now-v.lastReady>300))v.readyAt=now;v.lastReady=now;u.viewBlend.value=remote?Math.min(1,(now-(v.readyAt??now))/180):1;u.hasView.value=1;u.destination.value=v.texture.texture;u.captureViewProjection.value.copy(pv);u.captureAspect.value=screen.x/screen.y;u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);liveRoots.push(root);readyCount++;
     const pickCamera=v.pickCamera??=new T.PerspectiveCamera();pickCamera.copy(virtual,false);pickCamera.updateMatrixWorld(true);
     interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?state?.ready===true:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
    }catch{viewFailures++;v.retryAt=now+1000;

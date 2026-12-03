@@ -9,7 +9,7 @@ const marker='if(!document.hidden&&(!scene.worldReady(map())||forestUpdate.pendi
 const paintTail=source.split('\n').find(l=>l.includes(marker));
 assert(paintTail,'paint must retain its visible-tab animation gate');
 const tail=paintTail.slice(paintTail.indexOf(marker),-1);
-const frames=[],state={pendingDraw:false,performance:{now:()=>1234},document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},pendingThrownImpacts:{size:0},blockEffectQueue:{size:0},blockActivations:{next:()=>Infinity},remotePoses:new Map(),livePings:[],PLAY_PING_MS:3500,map:()=>({}),scene:{worldReady:()=>true,hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:requestedAt=>{assert.equal(requestedAt,1234,'scheduled timestamp reaches paint')}}};
+const frames=[],state={pendingDraw:false,performance:{now:()=>1234},document:{hidden:false},nextEffectClockCheck:0,frameStart:1000,forestUpdate:{pending:false},transitioning:false,visionPending:false,throwQueue:{size:1},pendingThrownImpacts:{size:0},blockEffectQueue:{size:0},blockActivations:{next:()=>Infinity},remotePoses:new Map(),livePings:[],PLAY_PING_MS:3500,map:()=>({}),scene:{worldReady:()=>true,hasAnimation:()=>false},requestAnimationFrame:f=>frames.push(f),ensureEffectClock:()=>{},paint:requestedAt=>{assert.equal(requestedAt,1234,'scheduled timestamp reaches paint')}};
 vm.createContext(state);vm.runInContext(schedule,state);
 vm.runInContext(tail,state);vm.runInContext(tail,state);assert.equal(frames.length,1,'animation requests one native refresh');
 frames.shift()();state.throwQueue.size=0;vm.runInContext(tail,state);assert.equal(frames.length,0,'idle scene does not render');

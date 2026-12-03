@@ -624,7 +624,7 @@ function tryFlyPortal(previous,p,c,time){
  if(viewMode!=='mj'||c.mode!=='fly'||!previous)return false;
  const source=map(),exit=flyPortalCrossing(world,source,previous,p,c.angle,W,{tilt:c.tilt,roll:c.roll});
  if(!exit){pendingFlyPortal=null;return false;}
- const wait=portalHandoffWait(pendingFlyPortal,source,exit,time);
+ const wait=portalHandoffWait(pendingFlyPortal,source,exit,time,{warming:scene.portalDestinationWarming?.(exit.target)===true});
  const hold=()=>{Object.assign(p,portalWaitingPosition(previous,exit.hit));pendingFlyPortal=wait;schedule();
   if(time-flyPortalNoticeAt>1600){flyPortalNoticeAt=time;toast('Préparation de la destination du portail…');}
   return 'waiting';

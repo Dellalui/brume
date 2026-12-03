@@ -16,8 +16,8 @@ for(const mode of ['fly','third','first','tactical','fly']){
  map.camera.mode=mode;hero.x+=.25;hero.facing+=.15;const last=passes,draws=gpu.calls;
  r.render(opts);
  assert.equal(gpu.calls,draws+1);
- const basic=r.frameStats(),full=r.stats();assert.equal(basic.triangles,full.triangles);assert.equal(basic.calls,full.calls);assert.equal(basic.phaseMs,full.phaseMs);assert.deepEqual(Object.keys(basic).sort(),['calls','phaseMs','portalPrepareCalls','portalPrepareMs','portalRetainedHits','portalSecondaryChunks','portalSecondaryReady','portalSecondaryScenes','triangles']);
- for(const key of ['portalPrepareCalls','portalPrepareMs','portalRetainedHits','portalSecondaryChunks','portalSecondaryReady','portalSecondaryScenes']){assert.equal(basic[key],full[key]);assert.equal(basic[key],0,'no portal work without portals: '+key);}
+ const basic=r.frameStats(),full=r.stats();assert.equal(basic.triangles,full.triangles);assert.equal(basic.calls,full.calls);assert.equal(basic.phaseMs,full.phaseMs);assert.deepEqual(Object.keys(basic).sort(),['calls','phaseMs','portalGpuCaptureReady','portalGpuCompileBatches','portalGpuHandoffReady','portalGpuUploadBatches','portalGpuWarmFailures','portalGpuWarmMaxMs','portalGpuWarmMs','portalGpuWarmProgress','portalGpuWarmSlices','portalPrepareCalls','portalPrepareMs','portalRetainedHits','portalSecondaryChunks','portalSecondaryReady','portalSecondaryScenes','triangles']);
+ for(const key of ['portalGpuCaptureReady','portalGpuCompileBatches','portalGpuHandoffReady','portalGpuUploadBatches','portalGpuWarmFailures','portalGpuWarmMaxMs','portalGpuWarmMs','portalGpuWarmProgress','portalGpuWarmSlices','portalPrepareCalls','portalPrepareMs','portalRetainedHits','portalSecondaryChunks','portalSecondaryReady','portalSecondaryScenes']){assert.equal(basic[key],full[key]);assert.equal(basic[key],0,'no portal work without portals: '+key);}
  assert.equal(passes,last+1,'one scene-wide matrix pass per ordinary render');
  const root=r.debug().cache.get(hero.id).root;
  assert.equal(root.matrixWorld.elements[12],W.center(hero).x);
