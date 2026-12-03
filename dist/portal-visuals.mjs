@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js';
-import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,resolvePortalObservation,portalObservationKey,portalDestinationFrame} from './portals.mjs';
+import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,resolvePortalObservation,portalObservationKey,portalDestinationFrame,portalBodyContact} from './portals.mjs';
 import {actorRenderPose} from './play-presentation.mjs';
 import {routeMarkers,routeMarkerGeometry} from './path-markers.mjs';
 import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight} from './portal-shapes.mjs';
@@ -22,7 +22,7 @@ export const portalVertex=`
 export const portalFragment=`
  uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading,captureCached;
  uniform vec3 tint;uniform sampler2D destination;
- uniform float captureAspect,proximity;
+ uniform float captureAspect,proximity,highlight,bodyOverlap;
  uniform vec4 captureRect;
  varying vec2 vUv;varying vec4 vCaptureClip;
  ${portalShapeGLSL}
@@ -73,6 +73,12 @@ export const portalFragment=`
    col=mix(col,vapor,pending*.78);
    membraneAlpha=mix(1.,mix(.30+.30*mist+.04*shimmer,.94,rim),pending);
   }
+  // Tactical readability: only the membrane yields to an intersecting
+  // character. The true parallax capture and the shaped rim stay intact.
+  float emphasis=max(highlight,bodyOverlap);
+  float selectedRim=smoothstep(.87,.98,r);
+  col=mix(col,vec3(1.,.72,.27),selectedRim*emphasis*.86);
+  membraneAlpha=mix(membraneAlpha,max(.12,selectedRim*.96),bodyOverlap);
   gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity*membraneAlpha);
   #include <colorspace_fragment>
  }
@@ -80,7 +86,7 @@ export const portalFragment=`
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
@@ -234,6 +240,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const moving=eyeKnown&&previousEye.distanceToSquared(camera.position)>EYE_EPSILON2;
   previousEye.copy(camera.position);eyeKnown=true;
   const candidates=[],preloads=[],all=[],cacheEligible=new Map();const universe={maps:opts.portalWorldMaps||[map]},player=opts.mode!=='mj';
+  const followed=map.camera?.mode==='third'?(map.objects||[]).find(o=>W.character(o)&&o.id===(map.camera.followId||opts.selection)):null;
   const liveQuality=opts.localVideo?.portalAdaptive!==false||opts.localVideo?.portalQuality!=='minimal';
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
   const resident=(x,z)=>portalRegionCoversExit(region,map,x,z);
@@ -241,6 +248,13 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
    u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
+   u.highlight.value=Number(!!o&&(o.id===opts.portalHighlightId||o.id===opts.portalRoute?.portalId||o.id===opts.portalCrossingId||opts.mode==='mj'&&o.id===opts.selection));
+   const overlap=!!(o&&root.visible&&followed&&W.levelOf(followed)===W.levelOf(o)&&Math.abs(Math.sin(c.pitch))>=.5&&portalBodyContact(map,followed,o,W,{reach:.28,margin:.26,pose:opts.remotePoses?.get(followed.id)}));
+   u.bodyOverlap.value=Number(overlap);
+   // No opaque-depth disk can cover the tracked character. Ordinary
+   // terrain/actor depth tests still apply; the portal resumes depth
+   // writing on the very next frame after the overlap ends.
+   surface.material.depthWrite=(root.userData.alpha??1)>.55&&!overlap;
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());

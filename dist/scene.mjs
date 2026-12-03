@@ -1097,7 +1097,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  portalSceneMap=map;portalSceneEpoch=opts.terrainEpoch;portalSceneRevision=sceneRevision(map);portalSceneShadows=shadowsEnabled;portalSceneWantsShadows=shadowsEnabled;portalSceneHorizon=horizonDistance;
  }
  function pick(x,y,types,frontmost=false,maxDistance=Infinity,query=null){return withPickRange(maxDistance,()=>pickAt(x,y,types,frontmost,maxDistance,query))}
- function pickPortalPassage(x,y,maxDistance=Infinity){if(!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=true;try{const id=pick(x,y,null,true,maxDistance);return cache.get(id)?.root.userData.object?.type==='portal'?id:null;}finally{ray.portalEditPick=prev}}
+ function pickPortalPassage(x,y,maxDistance=Infinity){if(!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=false;try{const id=pick(x,y,null,true,maxDistance);return cache.get(id)?.root.userData.object?.type==='portal'?id:null;}finally{ray.portalEditPick=prev}}
  function pickPortalEditor(x,y,maxDistance=Infinity){if(last.mode!=='mj'||!camera)return null;const prev=ray.portalEditPick;ray.portalEditPick=true;try{return pick(x,y,['portal'],true,maxDistance)}finally{ray.portalEditPick=prev}}
  function pickAt(x,y,types,frontmost,maxDistance,query){if(!camera)return null;
   if(frontmost&&!query&&(exactConstructionGround()||exactConstructionVoxels())){query={};query.point=world(x,y,maxDistance,query)}

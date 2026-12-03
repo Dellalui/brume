@@ -47,6 +47,15 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
      else if(r>1.10&&alpha>8)mistLeaks++;
     }
     if(!mistInside||translucent<mistInside*.9||moving<mistInside*.2||mistLeaks)throw Error('Loading membrane '+JSON.stringify({shape,pitch,origin,mistInside,translucent,moving,mistLeaks}));
+    if(shape==='circle'&&pitch===.65&&origin===0){
+     u.loading.value=0;u.hasView.value=1;u.highlight.value=1;u.bodyOverlap.value=1;surface.material.depthWrite=false;
+     gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+     const center=at(0,0),rim=at(.96,0);
+     if(center[3]>60||rim[3]<130||rim[0]<=rim[2])throw Error('Tactical portal membrane and golden rim '+JSON.stringify({center,rim}));
+     u.bodyOverlap.value=0;surface.material.depthWrite=true;
+     gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+     if(at(0,0)[3]<245)throw Error('Ordinary highlighted portal must retain its live view opacity');
+    }
     scene.remove(model);surface.geometry.dispose();surface.material.dispose();
    }
    // A deferred capture stays attached to its own aperture, even while

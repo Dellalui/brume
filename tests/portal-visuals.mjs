@@ -263,3 +263,21 @@ console.log('PASS: independent cached views across destinations, stable warmup o
  const plane=observationPlane(a),pos=new T.Vector3().setFromMatrixPosition(plane),target=new T.Vector3(a.x,a.z+a.eyeHeight,a.y);
  assert(Math.abs(pos.distanceTo(target)-3.5)<1e-8);
 }
+
+// Presentation only: a tilted opening intersecting the followed actor
+// fades its membrane, keeps the golden rim and restores normal depth
+// after the actor moves away. No destination view is needed to highlight.
+{
+ const m=W.newMap('highlight','Highlight',32,32);W.prepareBlocks(m);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'flat-gate')),hero=W.newObject('hero',8.7,7.62,'followed');
+ hero.voxelZ=0;hero.bodyHeight=1.8;gate.portalConfig.pitch=Math.PI/2;gate.portalConfig.liveView=false;
+ m.objects.push(gate,hero);m.camera.mode='third';m.camera.followId=hero.id;
+ const s=new T.Scene(),r=createPortalModel(gate),c=W.center(gate);r.position.set(c.x,W.elevation(gate,m),c.y);r.userData.object=gate;r.userData.alpha=1;s.add(r);
+ const eye=new T.PerspectiveCamera(60,4/3,.1,100);eye.position.set(c.x,8,c.y+5);eye.lookAt(c.x,0,c.y);
+ const u=r.userData.portalSurface.material.uniforms,renderer=createPortalRenderer(),cached=new Map([[gate.id,{root:r}]]);
+ renderer.prepare(gpu,s,eye,{map:m,mode:'selected',portalHighlightId:gate.id,localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);
+ assert.equal(u.highlight.value,1);assert.equal(u.bodyOverlap.value,1);assert.equal(r.userData.portalSurface.material.depthWrite,false);assert.equal(u.hasView.value,0);
+ hero.x+=6;renderer.prepare(gpu,s,eye,{map:m,mode:'selected',localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);
+ assert.equal(u.highlight.value,0);assert.equal(u.bodyOverlap.value,0);assert(r.userData.portalSurface.material.depthWrite);renderer.dispose();r.userData.portalSurface.geometry.dispose();r.userData.portalSurface.material.dispose();
+}
+console.log('PASS: tactical highlight and no opaque horizontal membrane over the controlled actor.');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,normalizePortalVideo,resolvePortalObservation,portalPassageAllowed,resolvePortalDestination,portalLanding,portalApproachPath,portalEntryNear,portalBodyContact,portalFrame,walkThroughPortal,crossedPortal,portalPose,disconnectPortal,createPortalQualityController} from '../dist/portals.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 import {planPortalContinuation,portalContinuationPath} from '../dist/movement-target.mjs';
 const a=W.newMap('a','A',32,32),b=W.newMap('b','B',32,32),world={version:4,active:'a',maps:[a,b]};
@@ -73,3 +73,23 @@ console.log('PASS: pathfinding approach, near-threshold traversal, teleport-only
  gate.portalConfig.liveView=true;gate.spawnZ=5;assert.equal(planPortalContinuation(w,s,hero,gate,aim),null,'no path from an unsupported arrival');assert(!portalLanding(w,s,hero,gate,W).error,'air arrival remains traversable');
  gate.spawnZ=0;d.fog.push(W.cellKey(13,12));assert.equal(planPortalContinuation(w,s,hero,gate,aim),null);
 }
+
+// Horizontal portals preserve their configured altitude. A standing
+// character can enter a plane intersecting its body, but not a ceiling
+// far above its head or the empty corners of a round opening.
+{
+ const m=W.newMap('horizontal-source','Source',32,32),n=W.newMap('horizontal-dest','Destination',32,32),w={maps:[m,n]};
+ W.prepareBlocks(m);W.prepareBlocks(n);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'horizontal-gate')),hero=W.newObject('hero',4,8,'horizontal-hero');
+ hero.voxelZ=0;hero.bodyHeight=1.8;gate.portalConfig.pitch=Math.PI/2;gate.target=n.id;gate.spawnX=18;gate.spawnY=18;gate.spawnZ=0;m.objects.push(gate,hero);
+ const plan=portalApproachPath(w,m,hero,gate,W,{publicOnly:true});assert(!plan.error,plan.error);
+ const end=plan.path.at(-1),at={...hero,x:end.x,y:end.y,voxelZ:end.z??0};
+ assert(portalBodyContact(m,at,gate,W));assert(portalEntryNear(m,at,gate,W,{publicOnly:true}));
+ assert.equal(hero.x,4);const original=portalFrame(m,gate,W);
+ gate.baseZ=8;assert(!portalBodyContact(m,at,gate,W));assert(!portalEntryNear(m,at,gate,W,{publicOnly:true}));assert(portalApproachPath(w,m,hero,gate,W).error);
+ gate.baseZ=0;assert.equal(portalFrame(m,gate,W).y,original.y);
+ const corner={...at,x:W.center(gate).x+gate.w*.48-.5,y:W.center(gate).y+gate.height*.48-.5};
+ assert(!portalBodyContact(m,corner,gate,W));
+ gate.portalConfig.liveView=false;assert(!portalApproachPath(w,m,hero,gate,W).error);
+}
+console.log('PASS: horizontal aperture uses the character body and actual height, including teleport-only mode.');

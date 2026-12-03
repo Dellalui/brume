@@ -231,6 +231,20 @@ export function portalLanding(world,from,actor,portal,W,options={}){
  if(!landing)return {error:'Arrivee occupee ou inaccessible. Modifiez la destination du portail.'};
  return {...dest,landing,adjusted:landing.x!==x||landing.y!==y};
 }
+// Intersect the actual vertical character volume with the inclined
+// aperture. Keep the chosen altitude/pitch: a floating portal is valid,
+// but neither an unreachable ceiling nor a rectangle outside its contour
+// is a walkable entrance. The presentation may use a small visual margin.
+export function portalBodyContact(map,actor,portal,W,{reach=.10,margin=0,pose=null}={}){
+ const frame=portalFrame(map,portal,W),basis=portalBasis(frame),center=W.center(actor);
+ const height=actor.bodyHeight||actor.height||1.8,foot={x:pose?.x??center.x,y:pose?.z??W.elevation(actor,map),z:pose?.y??center.y};
+ const f=localVector(sub(foot,frame),basis),ny=basis.back.y;
+ const t=Math.abs(ny)>1e-6?clamp(-f.z/ny,0,height):clamp(-f.y/Math.max(.000001,basis.up.y),0,height);
+ const pos={x:foot.x,y:foot.y+t,z:foot.z},local=localVector(sub(pos,frame),basis);
+ if(Math.abs(local.z)>reach||!insidePortal(normalizePortalConfig(portal.portalConfig).shape,local.x/(portalHalfWidth(portal.w)+margin),local.y/(portalHalfHeight(portal.height)+margin)))return null;
+ const point={x:pos.x-basis.back.x*local.z,y:pos.y-basis.back.y*local.z,z:pos.z-basis.back.z*local.z};
+ return {point,distance:Math.abs(local.z),body:pos};
+}
 // Click-to-traverse uses a walkable approach to the actual aperture, not
 // a remote floor hit behind it. Never move or teleport the actor here.
 export function portalEntryNear(map,actor,portal,W,{publicOnly=false}={}){
@@ -238,6 +252,12 @@ export function portalEntryNear(map,actor,portal,W,{publicOnly=false}={}){
  const frame=portalFrame(map,portal,W),body=portalPose(map,actor,W),local=localVector(sub({x:body.x,y:body.z,z:body.y},frame),portalBasis(frame));
  const cell=W.center(actor);
  if(publicOnly&&(actor.secret||actor.visible===false||map.groups?.some(g=>g.id===actor.group&&(g.locked||g.visible===false))||map.fog?.includes(W.cellKey(cell.x,cell.y))||map.fog?.includes(W.cellKey(frame.x,frame.z))))return false;
+ if(Math.abs(Math.sin(frame.pitch))>=.7){
+  const contact=portalBodyContact(map,actor,portal,W);
+  if(!contact)return false;
+  const a={x:contact.body.x,y:contact.body.z},b={x:contact.point.x,y:contact.point.z};
+  return W.terrainLineClear(map,a,b,contact.body.y,contact.point.y)&&!W.sightHit(map,a,b,W.obstacles(map,'blocking',W.levelOf(actor)),actor.id,contact.body.y,contact.point.y);
+ }
  if(Math.abs(local.z)>.95||!insidePortal(normalizePortalConfig(portal.portalConfig).shape,local.x/portalHalfWidth(portal.w),local.y/portalHalfHeight(portal.height)))return false;
  if(Math.abs(local.z)<1e-5)return true;
  const normal=portalBasis(frame).back,point={x:body.x-normal.x*local.z,y:body.y-normal.z*local.z},z=body.z-normal.y*local.z;
@@ -252,10 +272,11 @@ export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,ma
   const destination={x:Math.floor(actor.x),y:Math.floor(actor.y),...(map.blocks?{z:W.elevation(actor,map)}:{})};return {destination,path:[destination]};
  }
  const candidates=[],radius=Math.min(8,Math.ceil(Math.hypot(portal.w||1,portal.height||1)/2+1)),cx=Math.floor(frame.x-(actor.w||1)/2),cy=Math.floor(frame.z-(actor.d||1)/2);
- const height=actor.bodyHeight||actor.height||1.8,base=W.elevation(portal,map)-(map.blocks?W.elevation(actor,map)-(actor.voxelZ??W.terrainSurface(actor,map)):0);
+ const height=actor.bodyHeight||actor.height||1.8,offset=map.blocks?W.elevation(actor,map)-(actor.voxelZ??W.terrainSurface(actor,map)):0,base=W.elevation(portal,map)-offset,normal=portalBasis(frame).back,inclined=Math.abs(normal.y)>=.7;
  for(let y=cy-radius;y<=cy+radius;y++)for(let x=cx-radius;x<=cx+radius;x++){
   if(!W.activeCell(map,x,y))continue;
-  const z=map.blocks?W.surfaceNear(map,x,y,base,1.05,height):undefined;if(map.blocks&&z===undefined)continue;
+  const px=x+(actor.w||1)/2,py=y+(actor.d||1)/2,planeY=inclined?frame.y-(normal.x*(px-frame.x)+normal.z*(py-frame.z))/normal.y:base;
+  const z=map.blocks?W.surfaceNear(map,x,y,inclined?planeY-offset-height*.5:base,inclined?height*.5+.10:1.05,height):undefined;if(map.blocks&&z===undefined)continue;
   const candidate={...actor,x,y,...(z===undefined?{}:{voxelZ:z})};
   delete candidate.travelZ;
   if(!portalEntryNear(map,candidate,portal,W,{publicOnly})||!W.cellFree(map,x,y,candidate))continue;

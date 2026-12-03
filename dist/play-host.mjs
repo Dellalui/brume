@@ -11,9 +11,11 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  let running=false,timer=null,flight=null,lastMap=null,lastStamp=null,result=null,queuedPings=[],lastListKey='',busy=false,initialized=false,lastPortalStamp=null,lastPortalActors=null,lastPortalAt=-Infinity;
  const links=new Map(),dialog=$('playSessionDialog'),status=t=>{$('playSessionStatus').textContent=t;};
  const call=(action,body={})=>api(action,{...body,host});
- function render(){
+ function render(forceSettings=false){
   if(!result||!dialog.open)return;
-  for(const k of ['health','bars','names'])$('play-'+k).checked=result.settings?.[k]!==false;
+  // An in-flight poll can finish while a checkbox mutation is waiting.
+  // Do not overwrite the user's optimistic state with the old response.
+  if(!busy||forceSettings)for(const k of ['health','bars','names'])$('play-'+k).checked=result.settings?.[k]!==false;
   const {map:m,actors}=getState(),heroes=(actors||m.objects).filter(o=>o.type==='hero'&&o.visible!==false&&!o.secret),stamp=JSON.stringify([result.invites,heroes.map(o=>[o.id,o.name]),m.id]);
   if(stamp===lastListKey)return;lastListKey=stamp;const root=$('playInviteList');root.replaceChildren();
   for(const g of result.invites||[]){
@@ -31,8 +33,8 @@ export function mountPlayHost({project,getState,onCommands,onPings,onStop}){
  function showLink(token){try{const url=inviteURL($('playAddress').value.trim(),token);$('playInviteLink').value=url;$('playLinkRow').hidden=false;$('playInviteLink').select();status('Lien prêt. Copiez-le et transmettez-le uniquement au joueur.');}catch(e){status(e.message);}}
  async function mutate(action,body){
   if(busy||!running)return;busy=true;
-  try{await flight;const next=await call(action,body);if(next.token){links.set(next.id,next.token);showLink(next.token);}if(action==='revoke'){links.delete(body.id);$('playInviteLink').value='';$('playLinkRow').hidden=true;}result={...result,...next};lastListKey='';render();if(!next.token)status('Session mise à jour.');}
-  catch(e){lastListKey='';render();status(e.message);}finally{busy=false;}
+  try{await flight;const next=await call(action,body);if(next.token){links.set(next.id,next.token);showLink(next.token);}if(action==='revoke'){links.delete(body.id);$('playInviteLink').value='';$('playLinkRow').hidden=true;}result={...result,...next};lastListKey='';render(true);if(!next.token)status('Session mise à jour.');}
+  catch(e){lastListKey='';render(true);status(e.message);}finally{busy=false;}
  }
  async function tick(){
   if(!running)return;
