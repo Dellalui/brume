@@ -2,6 +2,7 @@
 // stay unchanged. Never regenerate a tree from its seed: it may be damaged
 // or created by an older generator. Preserve all four IEEE754 numbers.
 export const SAVE_CODEC='tree-f64-v1';
+export const SAVE_CODEC_PAGED='tree-f64-paged-v2';
 const STRIDE=34,tips=['round','broken','taper'];
 function dense(a){return Array.isArray(a)&&Object.keys(a).length===a.length;}
 export function packTreeGraph(graph){

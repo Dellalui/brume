@@ -72,7 +72,8 @@ export function sparseChangedKeys(before,after){
 }
 // Undo snapshots keep a private persistent page directory. Hashing only
 // chooses a page; actual string keys and values are always compared exactly.
-// Save snapshots remain plain objects with their existing delta protocol.
+// Public/history snapshots remain plain objects. Worker save transport may
+// reuse these same immutable pages and decode them before any persistence.
 function undoPage(key){
  let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);
  return (h>>>0)%PAGE_COUNT;
@@ -101,13 +102,53 @@ export function sparseUndoSnapshot(table){
  undoPages+=changed.size;if(!base)undoBuilds++;
  return marker;
 }
-export function materializeSparseUndo(value){
- const data=undoTables.get(value);if(!data)return null;
- const entries=[];for(const page of data.pages)if(page)for(const e of page)entries.push(e);
- // Preserve the plain snapshot's insertion order, including deletions and
- // newly appended keys. The costly flatten is paid only when undoing.
+function materializePages(pages){
+ const entries=[];for(const page of pages)if(page)for(const e of page)entries.push(e);
+ // Preserve insertion order, including deletions and newly appended keys.
  entries.sort((a,b)=>a[1].order-b[1].order);
  const out={};for(const [k,e]of entries)put(out,k,typeof e.value==='object'?{...e.value}:e.value);
  return out;
+}
+export function materializeSparseUndo(value){
+ const data=undoTables.get(value);return data?materializePages(data.pages):null;
+}
+// This is an internal transport envelope, not a campaign field or disk
+// schema. Registered terrain dictionaries only contain numbers or voxel
+// columns, so the reserved envelope shape is not a valid live table.
+const saveViews=new WeakMap(),saveTag='brumeSparsePagesV1';
+export function sparseSaveSnapshot(table){
+ const marker=sparseUndoSnapshot(table);if(!marker)return null;
+ if(saveViews.has(marker))return saveViews.get(marker);
+ const pages=undoTables.get(marker).pages;
+ // Pages are owned by the persistent undo table. Every subsequent edit
+ // copies the affected Map and directory before writing, never this view.
+ const view=Object.freeze({[saveTag]:true,pages:Object.freeze(pages)});
+ saveViews.set(marker,view);return view;
+}
+const isSaveView=value=>plain(value)&&value[saveTag]===true&&Array.isArray(value.pages)&&value.pages.length===PAGE_COUNT;
+export function hasSparseSavePages(world){
+ return (world?.maps||[]).some(map=>Object.keys(kinds).some(field=>isSaveView(map?.[field])));
+}
+export function createSparseSaveDecoder(){
+ const cache=new WeakMap();
+ function decode(view){
+  if(cache.has(view))return cache.get(view);
+  for(const page of view.pages){
+   if(page===undefined)continue;
+   if(!(page instanceof Map))throw Error('Invalid sparse save page');
+   for(const [key,e]of page)if(typeof key!=='string'||!e||!Number.isSafeInteger(e.order)||e.order<0||!own(e,'value'))throw Error('Invalid sparse save entry');
+  }
+  const value=materializePages(view.pages);cache.set(view,value);return value;
+ }
+ return world=>{
+  if(!Array.isArray(world?.maps))return world;
+  let maps=null;
+  for(let i=0;i<world.maps.length;i++){
+   const map=world.maps[i];if(!map)continue;let next=null;
+   for(const field in kinds)if(isSaveView(map[field])){next??={...map};next[field]=decode(map[field]);}
+   if(next){maps??=world.maps.slice();maps[i]=next;}
+  }
+  return maps?{...world,maps}:world;
+ };
 }
 export function sparseHistoryStats(){return {historySparseBuilds:builds,historySparseHits:hits,historySparsePatchedKeys:patched,historySparseResets:resets,historySparseDeltaKeys:deltaKeys,historyUndoPageBuilds:undoBuilds,historyUndoPageHits:undoHits,historyUndoPagesCopied:undoPages,historyUndoKeysPatched:undoKeys};}

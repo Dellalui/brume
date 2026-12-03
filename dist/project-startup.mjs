@@ -5,7 +5,7 @@ import {createServerAPI,createRemoteWorldStorage} from './server-storage-client.
 import {createWorkerWorldStorage} from './world-save-client.mjs';
 import {createWorldStorage} from './world-storage.mjs';
 import {createLocalImageStorage,validateWorld} from './campaign-transfer.mjs';
-import {captureWorld,capture} from './history.mjs';
+import {capture} from './history.mjs';
 import {moduleWorkerURL} from './module-worker-url.mjs';
 
 async function acquireLocalLock(id){
@@ -20,7 +20,7 @@ async function acquireLocalLock(id){
 function localGuard(storage,check){
  let chain=Promise.resolve();
  const serial=fn=>{const job=chain.catch(()=>{}).then(async()=>{await check();return fn();});chain=job;return job;};
- return {kind:'project-local',load:()=>serial(()=>storage.load()),save(world){const snapshot=captureWorld(world,true);return serial(()=>storage.save(snapshot));},saveCamera(id,camera){const value=capture(camera,true);return serial(()=>storage.saveCamera(id,value));},saveForest(id,patch){const value=capture(patch,true);return serial(()=>storage.saveForest(id,value));},stats:()=>storage.stats?.(),dispose:()=>storage.dispose?.()};
+ return {kind:'project-local',load:()=>serial(()=>storage.load()),save(world){const prepared=storage.prepareSave(world);return serial(()=>storage.savePrepared(prepared));},saveCamera(id,camera){const value=capture(camera,true);return serial(()=>storage.saveCamera(id,value));},saveForest(id,patch){const value=capture(patch,true);return serial(()=>storage.saveForest(id,value));},stats:()=>storage.stats?.(),dispose:()=>storage.dispose?.()};
 }
 export async function startProjectStorage(server){
  const session=readProjectSession(server),projectId=sessionStorage.getItem(PROJECT_SELECTION_KEY);

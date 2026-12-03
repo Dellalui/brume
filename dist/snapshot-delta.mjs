@@ -1,5 +1,5 @@
-import {sparseChangedKeys} from './sparse-history.mjs';
-import {SAVE_CODEC,createCompactSaveCodec} from './compact-save.mjs';
+import {sparseChangedKeys,createSparseSaveDecoder} from './sparse-history.mjs';
+import {SAVE_CODEC,SAVE_CODEC_PAGED,createCompactSaveCodec} from './compact-save.mjs';
 // Immutable history snapshots share unchanged branches. Transport only
 // changes, including sparse deletes and reorderings of ID-keyed arrays.
 // A missing baseline is never silently interpreted as an empty world.
@@ -13,6 +13,16 @@ function idArray(a){
 }
 export function snapshotDelta(before,after){
  if(Object.is(before,after))return null;
+ // Persistent save pages are Maps of string keys to immutable entries.
+ // Changed pages compare only their own keys; unchanged pages are skipped
+ // by identity. No probabilistic equality or full-table spread is needed.
+ if(before instanceof Map||after instanceof Map){
+  if(!(before instanceof Map&&after instanceof Map))return {kind:'replace',value:after};
+  const edits=[],removed=[];
+  for(const [k,v]of after){if(typeof k!=='string')return {kind:'replace',value:after};if(!before.has(k)||!Object.is(before.get(k),v))edits.push([k,v]);}
+  for(const k of before.keys()){if(typeof k!=='string')return {kind:'replace',value:after};if(!after.has(k))removed.push(k);}
+  return edits.length||removed.length?{kind:'map',edits,removed}:null;
+ }
  if(!object(before)||!object(after)||before instanceof ArrayBuffer||after instanceof ArrayBuffer||ArrayBuffer.isView(before)||ArrayBuffer.isView(after)||Array.isArray(before)!==Array.isArray(after))return {kind:'replace',value:after};
  const array=Array.isArray(after);
  if(array&&(before.length!==after.length||before.some((o,i)=>typeof o?.id==='string'&&o.id!==after[i]?.id))){
@@ -30,6 +40,10 @@ export function snapshotDelta(before,after){
 export function applySnapshotDelta(before,delta){
  if(delta===null)return before;
  if(delta.kind==='replace')return delta.value;
+ if(delta.kind==='map'){
+  if(!(before instanceof Map))throw Error('Invalid save page baseline');
+  const next=new Map(before);for(const k of delta.removed)next.delete(k);for(const [k,v]of delta.edits)next.set(k,v);return next;
+ }
  if(delta.kind==='keyed'){
   const old=idArray(before);if(!old)throw Error('Invalid keyed snapshot baseline');
   const edits=new Map(delta.edits);
@@ -43,7 +57,7 @@ export function applySnapshotDelta(before,delta){
 }
 export function createSaveReceiver(storage){
  let baseline=null,id=null,codec=null;
- const decoder=createCompactSaveCodec({decode:true});
+ const decoder=createCompactSaveCodec({decode:true}),decodePages=createSparseSaveDecoder();
  return async function receive(message){
   const {op,world,mapId,camera,patch}=message;
   if(op==='save'||op==='delta'){
@@ -51,8 +65,9 @@ export function createSaveReceiver(storage){
    if(op==='delta'){if(id===null||message.baseId!==id||(message.codec??null)!==codec)throw Error('Snapshot baseline expired');next=applySnapshotDelta(baseline,message.delta);}
    else next=world;
    baseline=null;id=null;codec=null;
-   if(message.codec!=null&&message.codec!==SAVE_CODEC)throw Error('Unknown save codec');
-   const result=await storage.save(message.codec===SAVE_CODEC?decoder.transform(next):next);baseline=next;id=message.id;codec=message.codec??null;return result;
+   if(message.codec!=null&&message.codec!==SAVE_CODEC&&message.codec!==SAVE_CODEC_PAGED)throw Error('Unknown save codec');
+   const decoded=message.codec==null?next:decoder.transform(next);
+   const result=await storage.save(message.codec===SAVE_CODEC_PAGED?decodePages(decoded):decoded);baseline=next;id=message.id;codec=message.codec??null;return result;
   }
   // These checkpoints do not alter the last acknowledged transport
   // snapshot. Future deltas still reconstruct a complete current world.

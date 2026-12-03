@@ -1,6 +1,6 @@
-import {registerSparseHistory,sparseSnapshot,sparseUndoSnapshot,materializeSparseUndo} from './sparse-history.mjs';
+import {registerSparseHistory,sparseSnapshot,sparseUndoSnapshot,materializeSparseUndo,sparseSaveSnapshot} from './sparse-history.mjs';
 // History owns immutable snapshots; only changed branches allocate new nodes.
-const snapshots=new WeakMap(),undoSnapshots=new WeakMap(),undoRoots=new WeakMap(),immutableNaturalGraphs=new WeakSet();
+const snapshots=new WeakMap(),undoSnapshots=new WeakMap(),saveSnapshots=new WeakMap(),undoRoots=new WeakMap(),immutableNaturalGraphs=new WeakSet();
 // Promoted natural trees have packed primitive-only graphs. The live tree
 // may be replaced on damage, but a published graph must not be edited in
 // place. Share it safely across undo entries rather than cloning or scanning
@@ -21,6 +21,9 @@ function registerWorld(world){
  for(const map of world.maps||[])for(const o of map.objects||[])if(o.type==='tree'&&o.naturalTreeSite)sealNaturalGraph(o.treeGraph);
 }
 export function captureWorld(world,strict=false){registerWorld(world);return capture(world,strict);}
+// Worker transport only. Capture remains synchronous and immutable; large
+// registered dictionaries share their persistent page directory.
+export function captureSaveWorld(world,strict=false){registerWorld(world);return captureNode(world,strict,'save');}
 // Editor-only opaque undo roots. Never transmit these to persistence.
 export function captureUndoWorld(world,strict=false){
  registerWorld(world);const root=Object.freeze({});undoRoots.set(root,captureNode(world,strict,true));return root;
@@ -28,8 +31,8 @@ export function captureUndoWorld(world,strict=false){
 export function capture(value,strict=false){return captureNode(value,strict,false);}
 function captureNode(value,strict,undo){
  if(!value||typeof value!=='object'||immutableNaturalGraphs.has(value))return value;
- const sparse=undo?sparseUndoSnapshot(value):sparseSnapshot(value);if(sparse)return sparse;
- const memo=undo?undoSnapshots:snapshots,previous=memo.get(value),old=previous?.snapshot,array=Array.isArray(value);
+ const sparse=undo==='save'?sparseSaveSnapshot(value):undo?sparseUndoSnapshot(value):sparseSnapshot(value);if(sparse)return sparse;
+ const memo=undo==='save'?saveSnapshots:undo?undoSnapshots:snapshots,previous=memo.get(value),old=previous?.snapshot,array=Array.isArray(value);
  if(strict&&!array&&Object.getPrototypeOf(value)!==Object.prototype&&Object.getPrototypeOf(value)!==null)throw Error('Non-plain snapshot value');
  // The common unchanged plain-object path does not allocate a key array
  // or clone the old snapshot. Count keys as we verify every live field.
