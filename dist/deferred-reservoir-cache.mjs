@@ -2,7 +2,7 @@
 // Solid collision stays live; no derived lava can exist in the admitted state.
 // One in-flight snapshot, latest requested revision only, exact sync fallback.
 export function createDeferredReservoirCache({solve,generated,isLiquid,workerFactory,canReuseRemoval=()=>false,notify=()=>{},deferTask=(fn,ms)=>setTimeout(fn,ms),cancelTask=id=>clearTimeout(id),timeoutMs=10000}){
- let state=null,worker=null,active=null,scheduled=null,failed=false,serial=0,submitted=0,completed=0,dropped=0,fallbacks=0,published=0,proofReuses=0;
+ let state=null,worker=null,active=null,scheduled=null,failed=false,serial=0,submitted=0,completed=0,dropped=0,fallbacks=0,published=0,proofReuses=0,coldRejected=null,coldRequests=0,coldPublished=0,coldFallbacks=0,postMs=0,postMaxMs=0;
  const structural=m=>(m.buildRevision||0)-(m.forestBuildRevision||0);
  const context=(m,mode)=>JSON.stringify([mode,m.width,m.height,m.worldType,m.chunks.length,m.groups?.map(g=>[g.id,g.visible]),m.terrainGenerator,m.environment?.season]);
  const capture=(m,mode)=>({map:m,mode,context:context(m,mode),block:m.blockRevision||0,structural:structural(m),blocks:m.blocks,ground:m.ground,floor:m.floor,chunks:m.chunks,generator:m.terrainGenerator,objects:m.objects});
@@ -37,6 +37,7 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
    if(data.error||!onlyReservoir(data.result)){fail();return;}
    completed++;
    if(state===job.target&&same(state,capture(state.map,state.mode))&&state.pending){
+    if(state.result===null)coldPublished++;
     state.result=data.result;state.pending=false;
     state.proof=data.proof?.dependencies instanceof Set&&typeof data.proof.fixedStructures==='boolean'?data.proof:null;published++;
    }else dropped++;
@@ -52,14 +53,33 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
    if(failed||active||!state?.pending||!same(state,capture(state.map,state.mode)))return;
    const target=state,id=++serial;
    active={id,target,timeout:deferTask(fail,timeoutMs)};
+   const start=performance.now();
    try{worker.postMessage({id,map:target.map,mode:target.mode});submitted++;}catch{fail();}
+   finally{postMs=performance.now()-start;postMaxMs=Math.max(postMaxMs,postMs);}
   },0);
+ }
+ // A cold portal has no safe previous image of the destination. Wait for
+ // the exact source-free result before publishing or promoting that scene.
+ // Do not change collision policy: cold results are not waterOnly shortcuts.
+ function prepareCold(map,mode){
+  const next=capture(map,mode);
+  if(same(state,next)){
+   if(state.pending&&state.result===null&&!failed){pump();return true;}
+   return false;
+  }
+  if(failed||!generated(map)||same(coldRejected,next))return false;
+  let count=0;const ground=map.ground||{};
+  for(const key in ground)if(Object.hasOwn(ground,key)&&++count>=256)break;
+  // Small/dry unedited maps use the cheap exact synchronous path. Explicit
+  // sources (even hidden ones) retain the existing object identity semantics.
+  if(count<256||!noSources(map)||!ensure()){coldRejected=next;return false;}
+  coldRejected=null;state={...next,result:null,safe:undefined,pending:true};coldRequests++;pump();return true;
  }
  function get(map,W,mode,edit=null,defer=false){
   const next=capture(map,mode);
   if(same(state,next)){
    if(!state.pending)return state.result;
-   if(defer&&!failed){pump();return state.result;}
+   if(defer&&!failed&&state.result!==null){pump();return state.result;}
   }
   // A published worker result is authoritative. A subsequent verified
   // manual removal outside its exact dependencies needs no synchronous
@@ -68,7 +88,7 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
   if(state?.safe&&!state.pending&&state.proof&&edit?.manualRemoval&&validEdit(state,next,edit,true)&&canReuseRemoval({...state.proof,result:state.result},map,W,edit)){
    state={...next,result:state.result,safe:true,pending:false,proof:state.proof};proofReuses++;return state.result;
   }
-  if(defer&&!failed&&generated(map)&&validEdit(state,next,edit)&&(state.pending||state.result.cells.length>512||edit.changes.groundColumns.length>128)){
+  if(defer&&!failed&&state?.result&&generated(map)&&validEdit(state,next,edit)&&(state.pending||state.result.cells.length>512||edit.changes.groundColumns.length>128)){
    // First admission checks every explicit source, including hidden/blocked
    // sources. Subsequent verified removals cannot introduce a new source.
    const safe=state.safe??(onlyReservoir(state.result)&&noSources(map));
@@ -77,11 +97,19 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
     pump();return state.result;
    }
   }
+  if(state?.pending&&state.result===null&&same(state,next))coldFallbacks++;
   const result=solve(map,W,mode,edit);
   state={...next,result,safe:undefined,pending:false};
   return result;
  }
+ get.prepareCold=prepareCold;
+ get.dispose=()=>{
+  failed=true;if(scheduled!==null)cancelTask(scheduled);scheduled=null;
+  if(active)cancelTask(active.timeout);active=null;
+  if(worker){worker.onmessage=worker.onerror=worker.onmessageerror=null;worker.terminate();worker=null;}
+  state=coldRejected=null;
+ };
  get.waterOnly=map=>!!state?.safe&&state.mode==='mj'&&same(state,capture(map,'mj'));
- get.stats=()=>({liquidWorkerSubmitted:submitted,liquidWorkerCompleted:completed,liquidWorkerDropped:dropped,liquidWorkerPublished:published,liquidWorkerProofReuses:proofReuses,liquidWorkerFallbacks:fallbacks,liquidWorkerPending:Number(!!state?.pending)});
+ get.stats=()=>({liquidWorkerSubmitted:submitted,liquidWorkerCompleted:completed,liquidWorkerDropped:dropped,liquidWorkerPublished:published,liquidWorkerProofReuses:proofReuses,liquidWorkerFallbacks:fallbacks,liquidWorkerPending:Number(!!state?.pending),liquidWorkerColdRequests:coldRequests,liquidWorkerColdPublished:coldPublished,liquidWorkerColdFallbacks:coldFallbacks,liquidWorkerPostMs:postMs,liquidWorkerPostMaxMs:postMaxMs});
  return get;
 }
