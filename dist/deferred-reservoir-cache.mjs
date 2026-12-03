@@ -2,7 +2,7 @@
 // Solid collision stays live; no derived lava can exist in the admitted state.
 // One in-flight snapshot, latest requested revision only, exact sync fallback.
 export function createDeferredReservoirCache({solve,generated,isLiquid,workerFactory,canReuseRemoval=()=>false,notify=()=>{},deferTask=(fn,ms)=>setTimeout(fn,ms),cancelTask=id=>clearTimeout(id),timeoutMs=10000}){
- let state=null,worker=null,active=null,scheduled=null,failed=false,serial=0,submitted=0,completed=0,dropped=0,fallbacks=0,published=0,proofReuses=0,coldRejected=null,coldRequests=0,coldPublished=0,coldFallbacks=0,postMs=0,postMaxMs=0;
+ let state=null,worker=null,active=null,scheduled=null,failed=false,serial=0,submitted=0,completed=0,dropped=0,fallbacks=0,published=0,proofReuses=0,coldRejected=null,coldRequests=0,coldPublished=0,coldFallbacks=0,postMs=0,postMaxMs=0,frontierAdopted=0,frontierRejected=0,frontierAdoptMaxMs=0;
  const structural=m=>(m.buildRevision||0)-(m.forestBuildRevision||0);
  const context=(m,mode)=>JSON.stringify([mode,m.width,m.height,m.worldType,m.chunks.length,m.groups?.map(g=>[g.id,g.visible]),m.terrainGenerator,m.environment?.season]);
  const capture=(m,mode)=>({map:m,mode,context:context(m,mode),block:m.blockRevision||0,structural:structural(m),blocks:m.blocks,ground:m.ground,floor:m.floor,chunks:m.chunks,generator:m.terrainGenerator,objects:m.objects});
@@ -37,7 +37,17 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
    if(data.error||!onlyReservoir(data.result)){fail();return;}
    completed++;
    if(state===job.target&&same(state,capture(state.map,state.mode))&&state.pending){
-    if(state.result===null)coldPublished++;
+    if(state.result===null){
+     coldPublished++;
+     // The main solve cache must not be empty when this scene becomes the
+     // foreground. Adopt only the snapshot of this validated cold job.
+     if(typeof solve.adoptReservoirState==='function'){
+      const start=performance.now();let adopted=false;
+      try{adopted=solve.adoptReservoirState(state.map,state.mode,data.result,data.frontier,data.proof);}catch{}
+      frontierAdoptMaxMs=Math.max(frontierAdoptMaxMs,performance.now()-start);
+      if(adopted)frontierAdopted++;else frontierRejected++;
+     }
+    }
     state.result=data.result;state.pending=false;
     state.proof=data.proof?.dependencies instanceof Set&&typeof data.proof.fixedStructures==='boolean'?data.proof:null;published++;
    }else dropped++;
@@ -54,7 +64,7 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
    const target=state,id=++serial;
    active={id,target,timeout:deferTask(fail,timeoutMs)};
    const start=performance.now();
-   try{worker.postMessage({id,map:target.map,mode:target.mode});submitted++;}catch{fail();}
+   try{worker.postMessage({id,map:target.map,mode:target.mode,adoptFrontier:target.result===null});submitted++;}catch{fail();}
    finally{postMs=performance.now()-start;postMaxMs=Math.max(postMaxMs,postMs);}
   },0);
  }
@@ -110,6 +120,6 @@ export function createDeferredReservoirCache({solve,generated,isLiquid,workerFac
   state=coldRejected=null;
  };
  get.waterOnly=map=>!!state?.safe&&state.mode==='mj'&&same(state,capture(map,'mj'));
- get.stats=()=>({liquidWorkerSubmitted:submitted,liquidWorkerCompleted:completed,liquidWorkerDropped:dropped,liquidWorkerPublished:published,liquidWorkerProofReuses:proofReuses,liquidWorkerFallbacks:fallbacks,liquidWorkerPending:Number(!!state?.pending),liquidWorkerColdRequests:coldRequests,liquidWorkerColdPublished:coldPublished,liquidWorkerColdFallbacks:coldFallbacks,liquidWorkerPostMs:postMs,liquidWorkerPostMaxMs:postMaxMs});
+ get.stats=()=>({liquidWorkerSubmitted:submitted,liquidWorkerCompleted:completed,liquidWorkerDropped:dropped,liquidWorkerPublished:published,liquidWorkerProofReuses:proofReuses,liquidWorkerFallbacks:fallbacks,liquidWorkerPending:Number(!!state?.pending),liquidWorkerColdRequests:coldRequests,liquidWorkerColdPublished:coldPublished,liquidWorkerColdFallbacks:coldFallbacks,liquidWorkerPostMs:postMs,liquidWorkerPostMaxMs:postMaxMs,liquidWorkerFrontierAdopted:frontierAdopted,liquidWorkerFrontierRejected:frontierRejected,liquidWorkerFrontierAdoptMaxMs:frontierAdoptMaxMs});
  return get;
 }

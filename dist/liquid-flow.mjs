@@ -450,11 +450,15 @@ export function outsideRemovalDependencies(c,map,W,edit){
  return true;
 }
 export function createLiquidCache(){
- const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0,frontierBuilds=0,frontierPatches=0,frontierChecks=0,frontierDiffScans=0,frontierDiffReads=0,frontierDiffChanges=0;
+ const cache=new WeakMap();let solves=0,remoteReuses=0,stableResults=0,removalReuses=0,frontierBuilds=0,frontierPatches=0,frontierChecks=0,frontierDiffScans=0,frontierDiffReads=0,frontierDiffChanges=0,frontierAdoptions=0,frontierAdoptEntries=0;
+ const cacheKey=(map,mode)=>JSON.stringify([mode,map.width,map.height,map.worldType,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
+ function remember(map,mode,key,geometry,result,dependencies,frontierState,fixedStructures){
+  cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,frontier:frontierState?.candidates??null,frontierState,geometry,generator:map.terrainGenerator,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures,result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});
+ }
  const get=(map,W,mode,edit=null)=>{
   // The chunk list is append-only or replaced (chunk-index contract).
   // Avoid serializing the complete finite map's chunk list on every frame.
-  const key=JSON.stringify([mode,map.width,map.height,map.worldType,map.blockRevision,structuralBuildRevision(map),map.groups?.map(g=>[g.id,g.visible]),map.chunks.length,map.terrainGenerator]);
+  const key=cacheKey(map,mode);
   let c=cache.get(map);
   if(c?.key===key&&c.generator===map.terrainGenerator&&c.chunks===map.chunks&&c.ground===map.ground&&c.blocks===map.blocks)return c.result;
   const geometry=reservoirGeometryKey(map),sameGeometry=c?.geometry===geometry&&c.generator===map.terrainGenerator;
@@ -486,10 +490,30 @@ export function createLiquidCache(){
   // Never reuse across replaced chunks, visibility contexts or map geometry.
   const stableResult=!reuse&&sameGeometry&&c?.chunks===map.chunks&&c.mode===mode&&c.width===map.width&&c.height===map.height&&c.groupKey===JSON.stringify(map.groups?.map(g=>[g.id,g.visible]))&&c.generatorKey===JSON.stringify(map.terrainGenerator)&&(next.cells.length>0||next.irregular.length>0)&&sameLiquidResult(c.result,next);
   if(stableResult)stableResults++;
-  const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,frontier,frontierState,geometry,generator:map.terrainGenerator,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});return result;
+  const result=stableResult?c.result:next;
+  remember(map,mode,key,geometry,result,dependencies,frontierState,placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)));return result;
  };
  // The worker returns this proof only with the exact result it just
  // solved. Its dependency set includes rejected bank/outlet probes.
  get.proof=map=>{const c=cache.get(map);return c?{dependencies:c.dependencies,fixedStructures:c.fixedStructures}:null;};
- get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses,liquidFrontierBuilds:frontierBuilds,liquidFrontierPatches:frontierPatches,liquidFrontierChecks:frontierChecks,liquidFrontierDiffScans:frontierDiffScans,liquidFrontierDiffReads:frontierDiffReads,liquidFrontierDiffChanges:frontierDiffChanges});return get;
+ // A cold portal worker has already scanned the entire edited ground.
+ // Send its exact bank candidates AND value snapshot once, with the
+ // result/proof from that same revision. The receiver adopts the cloned
+ // Map/Set directly; no second terrain scan or coordinate conversion.
+ get.reservoirState=map=>{
+  const c=cache.get(map),f=c?.frontierState;
+  return f?{mapId:map.id,key:c.key,geometry:c.geometry,canonical:f.canonical,values:f.values,candidates:f.candidates}:null;
+ };
+ get.adoptReservoirState=(map,mode,result,snapshot,proof)=>{
+  if(!hasGeneratedTerrain(map)||!snapshot||snapshot.mapId!==map.id||snapshot.key!==cacheKey(map,mode)||snapshot.geometry!==reservoirGeometryKey(map)||
+   typeof snapshot.canonical!=='boolean'||!(snapshot.values instanceof Map)||!(snapshot.candidates instanceof Set)||
+   !(proof?.dependencies instanceof Set)||typeof proof.fixedStructures!=='boolean'||!Array.isArray(result?.cells)||!Array.isArray(result.irregular)||result.irregular.length||
+   !result.cells.every(b=>b.kind==='water'&&b.naturalSpill===true&&!b.source&&!b.object))return false;
+  // Called only after the scene's pending job has passed identity and
+  // revision checks. Rebind the structured clone to THIS generator object.
+  const frontierState={geometry:snapshot.geometry,generator:map.terrainGenerator,canonical:snapshot.canonical,values:snapshot.values,candidates:snapshot.candidates};
+  remember(map,mode,snapshot.key,snapshot.geometry,result,proof.dependencies,frontierState,proof.fixedStructures);
+  frontierAdoptions++;frontierAdoptEntries+=snapshot.values.size;return true;
+ };
+ get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses,liquidFrontierBuilds:frontierBuilds,liquidFrontierPatches:frontierPatches,liquidFrontierChecks:frontierChecks,liquidFrontierDiffScans:frontierDiffScans,liquidFrontierDiffReads:frontierDiffReads,liquidFrontierDiffChanges:frontierDiffChanges,liquidFrontierAdoptions:frontierAdoptions,liquidFrontierAdoptEntries:frontierAdoptEntries});return get;
 }

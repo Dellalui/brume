@@ -14,6 +14,12 @@ export function solveReservoirSnapshot(map,mode='mj'){
  }else{mirror=map;geometry=key;}
  return solve(mirror,W,mode);
 }
+// Only cold preparations need the complete frontier snapshot. Ordinary
+// background impact jobs keep their existing small result/proof protocol.
+export function solveReservoirJob({id,map,mode,adoptFrontier=false}){
+ const result=solveReservoirSnapshot(map,mode),proof=solve.proof(mirror);
+ return {id,result,proof,...(adoptFrontier?{frontier:solve.reservoirState(mirror)}:{})};
+}
 if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof document==='undefined'){
- self.onmessage=({data})=>{try{const result=solveReservoirSnapshot(data.map,data.mode);self.postMessage({id:data.id,result,proof:solve.proof(mirror)})}catch(error){self.postMessage({id:data.id,error:String(error)})}};
+ self.onmessage=({data})=>{try{self.postMessage(solveReservoirJob(data))}catch(error){self.postMessage({id:data.id,error:String(error)})}};
 }

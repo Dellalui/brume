@@ -103,7 +103,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
  }
  function secondaryLiquidStats(){
   const stats=spare?.frameStats?.()||{};
-  return {portalLiquidWorkerColdRequests:stats.liquidWorkerColdRequests||0,portalLiquidWorkerColdPublished:stats.liquidWorkerColdPublished||0,portalLiquidWorkerColdFallbacks:stats.liquidWorkerColdFallbacks||0,portalLiquidWorkerPending:stats.liquidWorkerPending||0,portalLiquidWorkerPostMaxMs:stats.liquidWorkerPostMaxMs||0};
+  return {portalLiquidWorkerColdRequests:stats.liquidWorkerColdRequests||0,portalLiquidWorkerColdPublished:stats.liquidWorkerColdPublished||0,portalLiquidWorkerColdFallbacks:stats.liquidWorkerColdFallbacks||0,portalLiquidWorkerPending:stats.liquidWorkerPending||0,portalLiquidWorkerPostMaxMs:stats.liquidWorkerPostMaxMs||0,portalLiquidWorkerFrontierAdopted:stats.liquidWorkerFrontierAdopted||0,portalLiquidWorkerFrontierRejected:stats.liquidWorkerFrontierRejected||0,portalLiquidWorkerFrontierAdoptMaxMs:stats.liquidWorkerFrontierAdoptMaxMs||0};
  }
  function canPromote(map,position,epoch){
   if(disposed)return false;
