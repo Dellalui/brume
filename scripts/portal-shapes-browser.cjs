@@ -1,0 +1,44 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+(async()=>{
+ const root=path.resolve(__dirname,'..'),errors=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/favicon.ico'){res.statusCode=204;return res.end();}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">');}
+  const file=path.resolve(root,'.'+decodeURIComponent(req.url.split('?')[0]));
+  if(!file.startsWith(root+path.sep)){res.statusCode=403;return res.end();}
+  try{res.setHeader('Content-Type','text/javascript');res.end(fs.readFileSync(file));}catch{res.statusCode=404;res.end();}
+ });
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+ try{
+  browser=await chromium.launch({executablePath:process.env.BRUME_CHROMIUM||execFileSync('which',['google-chrome'],{encoding:'utf8'}).trim(),headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+  const page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  const metrics=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createPortalModel}=await import('/dist/portal-visuals.mjs'),{PORTAL_SHAPES,portalShapeRadius}=await import('/dist/portal-shapes.mjs');
+   const n=192,gpu=new T.WebGLRenderer({alpha:true,antialias:false});gpu.setSize(n,n);gpu.setClearColor(0,0);
+   const target=new T.WebGLRenderTarget(n,n),scene=new T.Scene(),camera=new T.OrthographicCamera(-1.25,1.25,1.25,-1.25,.1,20);
+   const tex=new T.DataTexture(new Uint8Array([20,72,30,255]),1,1);tex.needsUpdate=true;
+   const pixels=new Uint8Array(n*n*4),results=[];
+   for(const shape of PORTAL_SHAPES)for(const pitch of [0,.65])for(const origin of [0,500000]){
+    const model=createPortalModel({w:2,height:2,d:.24,portalConfig:{shape,pitch,frameWidth:.075}}),surface=model.userData.portalSurface,u=surface.material.uniforms;
+    u.hasView.value=1;u.destination.value=tex;u.captureRect.value.set(0,0,1,1);u.proximity.value=.5;
+    model.position.set(origin,-1,origin);scene.add(model);scene.updateMatrixWorld(true);
+    camera.position.set(origin,0,origin+5);camera.lookAt(origin,0,origin);camera.updateMatrixWorld(true);
+    gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    let inside=0,outside=0,holes=0,leaks=0;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+     const px=((x+.5)/n*2-1)*1.25,py=((y+.5)/n*2-1)*1.25/Math.cos(pitch),r=portalShapeRadius(shape,px,py),alpha=pixels[(y*n+x)*4+3];
+     if(r<.90){inside++;if(alpha<245)holes++;}
+     else if(r>1.10){outside++;if(alpha>8)leaks++;}
+    }
+    const at=(x,y)=>{const ix=Math.floor((x/1.25*.5+.5)*n),iy=Math.floor((y*Math.cos(pitch)/1.25*.5+.5)*n);return [...pixels.slice((iy*n+ix)*4,(iy*n+ix)*4+4)];};
+    results.push({shape,pitch,origin,inside,outside,holes,leaks,center:at(0,0),corner:at(.76,.76)});
+    scene.remove(model);surface.geometry.dispose();surface.material.dispose();
+   }
+   gpu.setRenderTarget(null);target.dispose();tex.dispose();gpu.dispose();return results;
+  });
+  assert.equal(metrics.length,36);for(const r of metrics){assert(r.inside>300&&r.outside>300,JSON.stringify(r));assert.equal(r.holes,0,JSON.stringify(r));assert.equal(r.leaks,0,JSON.stringify(r));if(r.shape==='gate'){assert(r.corner[3]>245);assert(Math.abs(r.corner[0]-r.center[0])<50,'rectangular corner must not inherit elliptical whitening '+JSON.stringify(r));}}
+  assert.deepEqual(errors,[]);console.log('PASS: '+metrics.length+' actual WebGL2 portal masks, no internal holes or exterior leaks, inclined and far-world precision, corner glow.');
+ }finally{await browser?.close();await new Promise(r=>server.close(r));}
+})().catch(error=>{console.error(error);process.exitCode=1;});
