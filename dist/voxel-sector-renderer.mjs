@@ -61,7 +61,7 @@ export function packedVisiblePrefix(ranges,eye,full){
  return 0;
 }
 export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=()=>{},cluster=true,deferFar=false,preflight=null,workerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('voxel-sector-worker.mjs'),{type:'module'})}={}){
- const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0,backfaceTriangles=0,mirrorBackfaceTriangles=0;
+ const sectors=new Map(),materials=new Map(),ready=new Map();let liveKey=null,liveMap=null,worker=null,pending=null,serial=0,disabled=false,siteCount=0,reuses=0,builds=0,workerFallbacks=0,workerCancels=0,commits=0,activeCamera=null,cameraCalls=0,cameraTriangles=0,workerMs=0,backfaceTriangles=0,mirrorBackfaceTriangles=0;
  const inverse=new T.Matrix4(),eye=new T.Vector3(),shortened=new Set();let faces=0,bytes=0,batches=0,voxels=0,collisionBytes=0,deferredFaces=0,deferredGroups=0,stageSectors=0,occludedSectors=0,occludedTriangles=0,materialized=0,frustumGroups=0,frustumTriangles=0;
  const frustum=new T.Frustum(),wideFrustum=new T.Frustum(),proj=new T.Matrix4(),pv=new T.Matrix4(),frameHidden=[];let deferView=false;
  function setView(camera,enabled){parent.updateWorldMatrix(true,false);deferView=!!(deferFar&&enabled&&camera?.isPerspectiveCamera&&parent.matrixWorld.elements.every((v,i)=>v===(i%5===0?1:0)));if(!deferView)return;camera.updateMatrixWorld();frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));proj.copy(camera.projectionMatrix);proj.elements[0]*=.70;proj.elements[5]*=.70;wideFrustum.setFromProjectionMatrix(pv.multiplyMatrices(proj,camera.matrixWorldInverse));}
@@ -79,18 +79,20 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
  function discardReady(key){const r=ready.get(key);if(!r)return;for(const e of r.stage?.entries.values()||[])drop(e);ready.delete(key);}
  function clearReady(){for(const key of ready.keys())discardReady(key);}
  function clear(){restoreHidden();setResidentTreeCollision(liveMap,sectors,null);setResidentVoxelCollision(liveMap,sectors,null);restoreRanges();for(const s of sectors.values())drop(s);sectors.clear();recount();liveKey=liveMap=null;siteCount=0;pending=null;clearReady();worker?.terminate();worker=null;}
- function fail(){worker?.terminate();worker=null;pending=null;disabled=true;workerFallbacks++;onReady();}
+ function cancelPreparation(abortWorker=false){clearReady();if(abortWorker&&pending){const old=worker;worker=null;pending=null;old?.terminate();workerCancels++;}}
+ function fail(){const old=worker;worker=null;pending=null;old?.terminate();disabled=true;workerFallbacks++;onReady();}
  function ensure(){
   if(disabled||worker)return worker;
   try{worker=workerFactory();if(!worker){disabled=true;return null;}
-   worker.onmessage=({data})=>{
-    if(!pending||data.id!==pending.id)return;
+   const w=worker;
+   w.onmessage=({data})=>{
+    if(worker!==w||!pending||data.id!==pending.id)return;
     if(data.error){fail();return;}
     const {key,map,count,casts}=pending;pending=null;
     discardReady(key);ready.set(key,{map,count,casts,plans:data.plans});while(ready.size>2)discardReady(ready.keys().next().value);
     workerMs=data.ms||0;onReady();
    };
-   worker.onerror=fail;worker.onmessageerror=fail;
+   w.onerror=w.onmessageerror=()=>{if(worker===w)fail();};
   }catch{fail();}
   return worker;
  }
@@ -209,7 +211,7 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
   }
  }
  function stats(){
-  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedVoxelFrustumGroups:frustumGroups,packedVoxelFrustumTriangles:frustumTriangles,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
+  return {count:siteCount,triangles:faces*2,models:0,modelBytes:0,idleModelBytes:0,modelEvictions:0,instanceBytes:bytes,batches,batchReuses:reuses,batchBuilds:builds,instanceWrites:0,clusterBatches:batches,adaptiveSwitches:0,planSlices:0,planCommits:commits,planFallbacks:workerFallbacks,planDiscards:0,planPending:!!pending,planFrameMs:0,residentTriangles:(faces-deferredFaces)*2,cameraTriangles,cameraCalls,fullTriangles:0,visibleClusters:0,packedVoxelSectors:sectors.size,packedVoxelFaces:faces,packedVoxelBytes:bytes,packedVoxelHalfCells:voxels,packedVoxelCollisionBytes:collisionBytes,packedVoxelWorkerMs:workerMs,packedVoxelWorkerCancels:workerCancels,packedVoxelDeferredGroups:deferredGroups,packedVoxelDeferredFaces:deferredFaces,packedVoxelDeferredBytes:deferredFaces*8,packedVoxelStageSectors:stageSectors,packedVoxelStagePending:[...ready.values()].reduce((n,r)=>n+(r.stage?r.plans.length-r.stage.cursor:0),0),packedVoxelOccludedSectors:occludedSectors,packedVoxelOccludedTriangles:occludedTriangles,packedVoxelMaterialized:materialized,packedVoxelFrustumGroups:frustumGroups,packedVoxelFrustumTriangles:frustumTriangles,packedBackfaceTriangles:backfaceTriangles,packedMirrorBackfaceTriangles:mirrorBackfaceTriangles};
  }
- return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation(){clearReady();},setView,viewManaged:()=>deferView,beginFrame(camera,height,profile,terrainHidden){restoreRanges();setView(camera,deferView);reveal(terrainHidden);activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreHidden();restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
+ return {prepare,commit,clear,isCurrent:(map,key)=>liveMap===map&&liveKey===key,cancelPreparation,setView,viewManaged:()=>deferView,beginFrame(camera,height,profile,terrainHidden){restoreRanges();setView(camera,deferView);reveal(terrainHidden);activeCamera=profile?camera:null;cameraCalls=cameraTriangles=backfaceTriangles=mirrorBackfaceTriangles=0;},endFrame(){restoreHidden();restoreRanges();activeCamera=null;},stats,pending:()=>!!pending,dispose(){clear();for(const m of materials.values())m.dispose();materials.clear();depth.dispose();distance.dispose();leafShadows.dispose();}};
 }

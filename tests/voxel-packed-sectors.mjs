@@ -64,3 +64,17 @@ assert.deepEqual(quads(flat),quads(clustered));assert.deepEqual(coverage(cluster
 assert(clustered[0].groups.every(g=>g.bounds[3]-g.bounds[0]<=16&&g.bounds[5]-g.bounds[2]<=16));
 assert(packVoxelSectors([],()=>null,wide,{size:128,known:flat.map(p=>[p.key,p.signature])}).every(p=>!p.reuse),'layout signature includes cluster policy');
 console.log('PASS: exact packed far clusters with identical quads, tighter bounds and no extra face bytes.');
+
+// A real jump must not wait for an obsolete distant forest computation.
+// Cancelling detached work preserves published geometry and collision;
+// late messages/errors from terminated workers cannot poison the new job.
+const abortWorkers=[],abortRoot=new T.Group(),abortLayer=createPackedVoxelLayer(abortRoot,null,()=>null,{workerFactory:()=>{const w={postMessage(q){this.sent=q},terminate(){this.dead=true}};abortWorkers.push(w);return w;}});
+assert(abortLayer.prepare(map,'published',[],solid,true,false));assert(abortLayer.commit(map,'published'));
+const publishedMesh=abortRoot.children[0];assert(!abortLayer.prepare(map,'old-flight',[],b,true,false,true));
+const oldWorker=abortWorkers[0],oldJob=oldWorker.sent;abortLayer.cancelPreparation(true);
+assert(oldWorker.dead);assert(!abortLayer.pending());assert(abortLayer.isCurrent(map,'published'));assert.equal(abortRoot.children[0],publishedMesh);assert.equal(abortLayer.stats().packedVoxelWorkerCancels,1);
+assert(!abortLayer.prepare(map,'new-destination',[],b,true,false,true));const newWorker=abortWorkers[1],newJob=newWorker.sent;
+oldWorker.onmessage({data:{id:oldJob.id,plans:[]}});oldWorker.onerror();assert(abortLayer.pending());assert(!newWorker.dead);assert.equal(abortLayer.stats().planFallbacks,0);
+newWorker.onmessage({data:{id:newJob.id,plans:packVoxelSectors([],()=>null,b,{size:32,known:newJob.known}),ms:1}});
+assert(abortLayer.prepare(map,'new-destination',[],b,true,false,true));assert(abortLayer.isCurrent(map,'published'));assert(abortLayer.commit(map,'new-destination'));assert(abortLayer.isCurrent(map,'new-destination'));abortLayer.dispose();
+console.log('PASS: obsolete packed-forest worker cancellation, stale-event isolation and unchanged atomic publication.');

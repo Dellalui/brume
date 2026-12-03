@@ -54,3 +54,7 @@ Chaque monde comporte entrée, vol, retour, sauts, contrôle de publication du c
 ## V31 — comparaison à scénario identique
 
 Fixture et macro 4 inchangées. Le moteur prépare le premier horizon V5 via worker, y compris lors d'un saut distant ou d'une restauration d'historique ; une couverture de chargement protège la transition jusqu'au premier plan exact. Les scènes promues depuis un portail retrouvent le budget de workers du premier plan. La sonde ne considère pas les images d'attente comme caméra rendue. Mesurer les temps CPU, les attentes de publication et les positions sans terrain en plus des FPS. Le rendu GPU, les portails non générés et le découplage proche/lointain restent à traiter.
+
+## V32 — priorité au terrain pendant le déplacement
+
+Macro et fixture 4 identiques. Les tâches voxel obsolètes sont annulées lors d'un saut, les expansions lointaines peuvent céder à un recentrage au même rayon, et les préparations proches/lointaines se chevauchent. Les compteurs de cancellation, recentrage et préparation détaillée des portails doivent être comparés au rapport V31, en particulier les centres publiés, le temps de publication après le dernier saut et le pire intervalle. Les FPS calculés sur les callbacks de chargement ne sont pas un substitut à la disponibilité de la scène.

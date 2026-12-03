@@ -21,3 +21,18 @@ const e=at(16384);allow=false;select(e);const w=workers.at(-1),old=w.sent.id;opt
 scheduler.dispose();
 const noWorker=createHorizonScheduler(()=>null,()=>{},{progressive:true,asyncForeground:true});result=noWorker.select(opts,a,1024);assert(!result.waitingForeground);assert.equal(result.terrainKey,horizonTerrainKey(opts,a,1024));noWorker.dispose();
 console.log('PASS: async foreground exact first horizon, continuous motion, jump cancellation, revision safety and workerless fallback.');
+
+// Continuous flight must prioritize a same-radius detailed recenter over
+// an obsolete expansion. It must never decrease the already published radius.
+const movingWorkers=[],obsolete=[];
+const moving=createHorizonScheduler(()=>{const w={postMessage(q){this.sent=q},terminate(){this.dead=true}};movingWorkers.push(w);return w},()=>{},{progressive:true,asyncForeground:true,onObsolete:reason=>obsolete.push(reason)});
+const r1=at(4128),r2=at(4160),r3=at(4192),r4=at(4224);
+assert(moving.select(opts,a,1024).waitingForeground);reply(movingWorkers[0]);
+assert.equal(moving.select(opts,a,1024).radius,256);assert.equal(movingWorkers[0].sent.radius,512);
+const expansionWorker=movingWorkers[0];moving.select(opts,r1,1024);const recenter=moving.select(opts,r2,1024);
+assert(expansionWorker.dead);assert.equal(recenter.radius,256);assert.equal(movingWorkers[1].sent.radius,256);assert.equal(movingWorkers[1].sent.region.origin.x,r2.origin.x);assert.deepEqual(obsolete,['bootstrap','movement']);
+// A recenter is never preempted by successive ordinary moves; it can finish.
+moving.select(opts,r3,1024);moving.select(opts,r4,1024);assert(!movingWorkers[1].dead);assert.equal(movingWorkers.length,2);
+reply(expansionWorker);assert.equal(moving.select(opts,r4,1024).region,a);
+reply(movingWorkers[1]);const published=moving.select(opts,r4,1024);assert.equal(published.region,r2);assert.equal(published.radius,256);assert.equal(published.plan,plan);assert.equal(moving.stats().horizonMovementPreemptions,1);assert(moving.stats().horizonMovementRecenters>=1);
+moving.dispose();console.log('PASS: outdated expansion yields to exact same-radius recenter without cancelling successive movement.');
