@@ -30,7 +30,7 @@ export async function startProjectStorage(server){
   project=await createProjectAPI({token:session.token}).get(projectId);
   const api=createServerAPI({token:session.token,projectId});
   const factory=()=>{const worker=new Worker(moduleWorkerURL('server-save-worker.mjs'),{type:'module'});worker.postMessage({init:true,token:session.token,baseURL:location.origin,projectId});return worker;};
-  storage=createWorkerWorldStorage(undefined,{factory,fallbackFactory:()=>createRemoteWorldStorage(api)});storage.kind='server';storage.chunkServer={token:session.token,baseURL:location.origin,projectId};images=api.images;
+  storage=createWorkerWorldStorage(undefined,{factory,recoverLocalDelta:false,fallbackFactory:()=>createRemoteWorldStorage(api)});storage.kind='server';storage.chunkServer={token:session.token,baseURL:location.origin,projectId};images=api.images;
  }else{
   const catalog=createLocalProjectCatalog(indexedDB),check=()=>catalog.get(session.profile,projectId);
   project=await check();await acquireLocalLock(projectId);

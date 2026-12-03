@@ -46,4 +46,8 @@ const checks=waiting.map(p=>assert.rejects(p,/Storage worker failed/));
 broken.onerror({preventDefault(){}});await Promise.all(checks);
 assert.equal(fallbackCalls,0);assert.equal(failing.stats().queueDepth,0);
 failing.dispose();
-console.log('PASS: ordered immutable save queue, delta reuse across busy saves and checkpoints, load barrier, exact retry and fatal failure isolation.');
+// A remote writer must not retry a delta after an ambiguous crash.
+let remoteFallbacks=0;const remoteWorker={postMessage(q){if(q.op==='delta')queueMicrotask(()=>this.onerror({message:'remote crash',preventDefault(){}}));else queueMicrotask(()=>this.onmessage({data:{id:q.id,result:{changed:1}}}));},terminate(){}};
+const remote=createWorkerWorldStorage(null,{factory:()=>remoteWorker,recoverLocalDelta:false,fallbackFactory:()=>{remoteFallbacks++;return {save:async()=>({})}}});
+await remote.save(world);m.camera.x=5;await assert.rejects(remote.save(world),/remote crash/);assert.equal(remoteFallbacks,0);remote.dispose();
+console.log('PASS: ordered immutable save queue, delta reuse across busy saves and checkpoints, load barrier, exact retry, fatal failure isolation and no ambiguous remote replay.');

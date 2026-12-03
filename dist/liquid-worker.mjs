@@ -15,5 +15,5 @@ export function solveReservoirSnapshot(map,mode='mj'){
  return solve(mirror,W,mode);
 }
 if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof document==='undefined'){
- self.onmessage=({data})=>{try{self.postMessage({id:data.id,result:solveReservoirSnapshot(data.map,data.mode)})}catch(error){self.postMessage({id:data.id,error:String(error)})}};
+ self.onmessage=({data})=>{try{const result=solveReservoirSnapshot(data.map,data.mode);self.postMessage({id:data.id,result,proof:solve.proof(mirror)})}catch(error){self.postMessage({id:data.id,error:String(error)})}};
 }

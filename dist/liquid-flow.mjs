@@ -65,8 +65,12 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
     }
   }
  }
- const generated=hasGeneratedTerrain(map),spillEdits=generated?new Set(Object.keys(map.ground||{})):null;
- if(!sources.length&&!irregular.length&&!finiteSources.length&&!spillEdits?.size)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
+ const generated=hasGeneratedTerrain(map),groundEdits=map.ground||{};
+ // A supplied exact frontier already replaces the global seed scan. Do
+ // not allocate a second set of every excavation just to test membership.
+ const spillEdits=generated?(frontier??Object.keys(groundEdits)):null;
+ let hasSpillEdits=false;if(generated)for(const k in groundEdits)if(Object.hasOwn(groundEdits,k)){hasSpillEdits=true;break;}
+ if(!sources.length&&!irregular.length&&!finiteSources.length&&!hasSpillEdits)return {cells:[],irregular:[],generated:0,limited:false,sourceCount:0,activeSources:0,passiveSources:0,queueVisits:0};
  const solidColumns=new Map(),groundCache=new Map();
  const ground=(x,y)=>{const k=col(x,y);if(!groundCache.has(k))groundCache.set(k,W.groundAt(map,x,y));return groundCache.get(k);};
  const blockedSpans=(x,y)=>{
@@ -102,7 +106,7 @@ export function deriveLiquids(map,W,mode='mj',limit=MAX_FLOW_CELLS,dependencies=
  const naturalColumns=new Map(),naturalAt=(x,y)=>{
   const k=col(x,y);if(!naturalColumns.has(k))naturalColumns.set(k,generatedGroundValue(map,x,y));return naturalColumns.get(k);
  };
- const spill=spillEdits?.size?deriveReservoirFlood({edits:frontier??spillEdits,active,naturalAt,canSeed:(wx,wy,dx,dy)=>spillEdits.has(col(dx,dy))&&naturalAt(dx,dy).height<naturalTerrainAt(map,dx,dy).height-EPS,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
+ const spill=hasSpillEdits?deriveReservoirFlood({edits:spillEdits,active,naturalAt,canSeed:(wx,wy,dx,dy)=>Object.prototype.propertyIsEnumerable.call(groundEdits,col(dx,dy))&&naturalAt(dx,dy).height<naturalTerrainAt(map,dx,dy).height-EPS,blockedAt:(x,y)=>[...blockedSpans(x,y),...finiteSlots.column(x,y).map(r=>[r.lo,r.hi]),...sourceSlots.column(x,y).map(r=>[r.lo,r.hi])],limit,touch}):null;
  const spillSlots=spill?createLiquidRuns(spill.cells):null;
  const naturalOccupied=(x,y,z)=>{if(!generated)return false;const g=naturalAt(x,y);return g.water!==null&&z<g.water-EPS&&z+.5>g.height+EPS;};
  const fluidEmpty=(x,y,z)=>terrainEmpty(x,y,z)&&!spillSlots?.at(x,y,z)&&!naturalOccupied(x,y,z);
@@ -426,7 +430,7 @@ function outsideSourceDependencies(c,added,W){
 // terrain-only removal outside those dependencies cannot alter the old
 // solution, unless it creates a NEW implicit-reservoir seed. Check the
 // edited bank and all four neighbours against the current natural head.
-function outsideRemovalDependencies(c,map,W,edit){
+export function outsideRemovalDependencies(c,map,W,edit){
  const changes=edit.changes;
  if(!c?.dependencies||!c.fixedStructures||!changes||(changes.objects?.length!==0&&!(edit.impactOnly&&edit.removedTreesOnly))||!Array.isArray(changes.voxels)||!Array.isArray(changes.groundColumns)||changes.groundColumns.length!==changes.ground||c.result.limited||c.result.finite||c.result.irregular.length||!c.result.cells.length||c.result.queueVisits>=c.result.sourceCount+MAX_FLOW_CELLS*8)return false;
  const keys=new Set(changes.groundColumns);
@@ -472,7 +476,7 @@ export function createLiquidCache(){
    // the exact height table; do not make a rejected impact or a solid-only
    // edit resample every old excavation. The actual solver still runs
    // synchronously whenever its previous dependency proof is unavailable.
-   const local=placement||exactImpact&&sameRemovalContext&&Array.isArray(edit.changes.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground;
+   const local=placement||sameRemovalContext&&(exactImpact||edit.manualRemoval)&&Array.isArray(edit.changes?.groundColumns)&&edit.changes.groundColumns.length===edit.changes.ground;
    const columns=local?(placement?[]:[...edit.changes.groundColumns,...(edit.changes.addedVoxels||[]).map(id=>id.split(',').slice(0,2).join(','))]):null;
    frontierState=updateReservoirFrontier(map,W,c?.frontierState,columns,geometry);frontier=frontierState.candidates;
    frontierChecks+=frontierState.checked;if(frontierState.incremental)frontierPatches++;else frontierBuilds++;
@@ -484,5 +488,8 @@ export function createLiquidCache(){
   if(stableResult)stableResults++;
   const result=stableResult?c.result:next;cache.set(map,{key,chunks:map.chunks,ground:map.ground,blocks:map.blocks,objects:map.objects,floor:map.floor,dependencies,frontier,frontierState,geometry,generator:map.terrainGenerator,objectCount:map.objects.length,generatorKey:JSON.stringify(map.terrainGenerator),fixedStructures:placement?c.fixedStructures:map.objects.every(o=>!(o.type==='block'||o.type==='build_door'||W.isSegment?.(o))||Number.isFinite(o.baseZ)),result,mode,width:map.width,height:map.height,groupKey:JSON.stringify(map.groups?.map(g=>[g.id,g.visible])),blockRevision:map.blockRevision||0,buildRevision:map.buildRevision||0,structuralRevision:structuralBuildRevision(map)});return result;
  };
+ // The worker returns this proof only with the exact result it just
+ // solved. Its dependency set includes rejected bank/outlet probes.
+ get.proof=map=>{const c=cache.get(map);return c?{dependencies:c.dependencies,fixedStructures:c.fixedStructures}:null;};
  get.stats=()=>({liquidSolves:solves,liquidRemoteReuses:remoteReuses,liquidStableResults:stableResults,liquidRemovalReuses:removalReuses,liquidFrontierBuilds:frontierBuilds,liquidFrontierPatches:frontierPatches,liquidFrontierChecks:frontierChecks,liquidFrontierDiffScans:frontierDiffScans,liquidFrontierDiffReads:frontierDiffReads,liquidFrontierDiffChanges:frontierDiffChanges});return get;
 }

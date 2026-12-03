@@ -52,7 +52,7 @@ import {vfxDimensions,vfxExtent} from './vfx-dimensions.mjs';
 import {createThrowVisuals} from './throw-visuals.mjs';
 import {blockCutAlpha,blockCutShader} from './block-visibility.mjs';
 import {liquidMediumAt} from './liquid-medium.mjs';
-import {isLiquid,deriveLiquids,liquidMeshData,liquidMeshSectors,createLiquidCache,liquidVolumeStats} from './liquid-flow.mjs';
+import {isLiquid,deriveLiquids,liquidMeshData,liquidMeshSectors,createLiquidCache,liquidVolumeStats,outsideRemovalDependencies} from './liquid-flow.mjs';
 import {createDeferredReservoirCache} from './deferred-reservoir-cache.mjs';
 import {createLiquidPublication} from './liquid-publication.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
@@ -140,7 +140,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
  surfaces.apply(horizonWallMaterial,{kind:'dirt',face:'side',projection:'box',farTexture:true,wallCover:true});spatialLights.apply(horizonWallMaterial);
  let reliefCameraTriangles=0,reliefCameraCalls=0;
  function reliefMetrics(){let resident=0,source=0,batches=0;for(const {mesh}of reliefBatches.values())if(mesh.parent===reliefGroup){resident+=forestDrawTriangles(mesh,mesh.geometry);source+=mesh.userData.reliefSourceTriangles||forestDrawTriangles(mesh,mesh.geometry);batches++;}return {reliefResidentTriangles:resident,reliefSourceTriangles:source,reliefCameraTriangles,reliefCameraCalls,reliefActiveBatches:batches};}
- const reliefGroup=new T.Group(),farLiquidGroup=new T.Group();reliefGroup.name='Relief en blocs';farLiquidGroup.name='Liquides distants';scene.add(reliefGroup,farLiquidGroup);let reliefKey='',reliefMap=null;const blockGeo=new T.BoxGeometry(1,1,1),reliefBatches=new Map(),faceGeometries=new Map(),earthWallGeometries=new Map(),transparentBatches=new Map(),earthBatches=new Map(),crystalPlans=new Map();const blockMaterials=new Map(),liquidMaterials=new Map(),liquidPickMaterial=new T.MeshBasicMaterial({visible:false}),syncLiquidCache=createLiquidCache(),liquidCache=createDeferredReservoirCache({solve:syncLiquidCache,generated:hasGeneratedTerrain,isLiquid,workerFactory:liquidWorkerFactory,notify:()=>last.onAssetReady?.()});
+ const reliefGroup=new T.Group(),farLiquidGroup=new T.Group();reliefGroup.name='Relief en blocs';farLiquidGroup.name='Liquides distants';scene.add(reliefGroup,farLiquidGroup);let reliefKey='',reliefMap=null;const blockGeo=new T.BoxGeometry(1,1,1),reliefBatches=new Map(),faceGeometries=new Map(),earthWallGeometries=new Map(),transparentBatches=new Map(),earthBatches=new Map(),crystalPlans=new Map();const blockMaterials=new Map(),liquidMaterials=new Map(),liquidPickMaterial=new T.MeshBasicMaterial({visible:false}),syncLiquidCache=createLiquidCache(),liquidCache=createDeferredReservoirCache({solve:syncLiquidCache,generated:hasGeneratedTerrain,isLiquid,canReuseRemoval:outsideRemovalDependencies,workerFactory:liquidWorkerFactory,notify:()=>last.onAssetReady?.()});
  const naturalWaterMaterial=createNaturalOceanMaterial(fogUniforms.cloudTime,applyTacticalFog),smoothHorizonMaterial=new T.MeshStandardMaterial({roughness:1}),screenWaterPass=createScreenWaterPass(naturalWaterMaterial);
  // A portal is a separate camera and framebuffer, not another simulation tick.
  // Keep view-dependent particles, billboards and lens buffers apart from the foreground.

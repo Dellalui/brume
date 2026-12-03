@@ -37,7 +37,7 @@ export async function startServerStorage(readLocal){
  const factory=()=>{const worker=new Worker(moduleWorkerURL('server-save-worker.mjs'),{type:'module'});worker.postMessage({init:true,token,baseURL:location.origin});return worker;};
  // A failure in a worker may fall back to the same API only. Never save a
  // server campaign to localStorage or silently accept a changed revision.
- let storage=createWorkerWorldStorage(undefined,{factory,fallbackFactory:()=>createRemoteWorldStorage(api)}),world;
+ let storage=createWorkerWorldStorage(undefined,{factory,recoverLocalDelta:false,fallbackFactory:()=>createRemoteWorldStorage(api)}),world;
  try{world=await storage.load();}catch(error){storage.dispose();storage=createRemoteWorldStorage(api);world=await storage.load();}
  if(!world)throw Error('Campagne serveur absente');
  storage.kind='server';storage.chunkServer={token,baseURL:location.origin};

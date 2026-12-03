@@ -1,0 +1,14 @@
+# V26 — preuve hydraulique et reprise de sauvegarde
+
+Base : `ba62b91d5552dd8e76d08a05d94be57a416adb21`. Capture V25 du 3 décembre 2026 à 18:50:26 UTC. Fenêtre de 2437 images : 81,22 FPS, P95 27,3 ms, P99 52,2 ms, maximum 331,8 ms. Les actions et les cartes diffèrent des captures précédentes. La petite carte sans génération (image 168, 368 triangles) a un pic de rendu WebGL de 329,4 ms et GPU 297,4 ms : cause GPU/pilote/compilation non établie. La carte générée (image 3535) a un blocage de 181,9 ms dont 135,2 ms dans les liquides et 25,8 ms dans le relief. Le solveur synchrone a dû réconcilier un état ancien après des publications worker : compteur de diff 365409 lectures, 28 changements, résultat identique. Ce compteur cumulé et le code indiquent un chemin évitable, pas une preuve que les lectures expliquent à elles seules les 135,2 ms.
+
+Sauvegardes : 1 envoi complet / 22 différentiels sur 23, préparation CPU maximale mesurée 1 ms, capture 0,7 ms, delta 0,6 ms, envoi maximal 39 ms, file 207,8 ms maximum. La CI V25 passe le nouveau test d'ordre, mais échoue au test persistence.mjs (reprise locale après crash pendant un delta, 235/236). Pas de déploiement Pages V25 confirmé.
+
+## Correctifs
+
+- Le worker de liquides renvoie la preuve de dépendances de son résultat exact (y compris les sondes rejetées). Après publication d'un réservoir sans source explicite, une destruction manuelle vérifiée hors de ces dépendances et sans nouvelle amorce peut conserver ce résultat sans réconcilier le cache synchrone ancien. Les éditions intersectant les dépendances, les preuves absentes, les révisions inconnues et les états encore en cours continuent à utiliser le chemin exact existant. Pas de report de l'hydraulique manuelle ni de réduction de qualité.
+- Le solveur avec frontière exacte ne recrée plus un Set de toutes les clés du sol pour les tests d'appartenance. Les journaux manuels vérifiés peuvent aussi alimenter la mise à jour locale de la frontière.
+- Rétablissement de la reprise du delta local en cas de panne du worker, avec décodage du transport avant stockage. La file rejette les anciennes opérations en attente et les nouvelles opérations ne dépassent pas la reprise. Les deux chemins serveur désactivent la reprise automatique d'un delta après panne ambiguë. Le test existant de récupération locale reste inchangé.
+- Compteur liquidWorkerProofReuses. Régression dédiée avec réservoir de plus de 512 cellules, preuve publiée, suppressions manuelles éloignées et modification intersectant le réservoir. L'égalité complète avec le solveur de référence est vérifiée par le test.
+
+Aucun gain matériel revendiqué. La prochaine capture doit isoler le compteur de preuve, le délai de sauvegarde et les gros pics sol (72,8 ms), streaming (55 ms) et rendu WebGL. Le problème des pics GPU sur petite carte reste distinct. Profil : `v26-reservoir-proof-and-save-recovery`.

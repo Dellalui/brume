@@ -7,8 +7,8 @@ import {SAVE_CODEC,SAVE_CODEC_PAGED,createCompactSaveCodec} from './compact-save
 // Keep the existing IndexedDB schema and legacy fallback. A failed worker
 // rejects all outstanding promises; the next operation opens a fresh
 // writer, never an old cache that could resurrect deleted records.
-export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(moduleWorkerURL('world-save-worker.mjs'),{type:'module'}),fallbackFactory=()=>createWorldStorage(indexedDB)}={}){
- let worker=null,fallback=null,serial=0,failed=false,baseline=null,fullSends=0,deltaSends=0,deltaFallbacks=0;
+export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(moduleWorkerURL('world-save-worker.mjs'),{type:'module'}),fallbackFactory=()=>createWorldStorage(indexedDB),recoverLocalDelta=true}={}){
+ let worker=null,fallback=null,serial=0,failed=false,recoverableFailure=false,baseline=null,fullSends=0,deltaSends=0,deltaFallbacks=0;
  let captureMs=0,captureMaxMs=0,deltaMs=0,deltaMaxMs=0,postMs=0,postMaxMs=0,pagedSends=0;
  // The worker already serializes writes. Keep immutable requests here
  // until the preceding acknowledgement, so a busy writer does not force
@@ -16,8 +16,8 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
  // share the same order; no operation is dropped or coalesced.
  const queue=[];let running=false,queuePeak=0,queuedFullSaves=0,queueWaitMaxMs=0;
  const pending=new Map(),encoder=createCompactSaveCodec(),fallbackDecoder=createCompactSaveCodec({decode:true}),decodePages=createSparseSaveDecoder();
- function fail(error){
-  const w=worker;worker=null;failed=true;baseline=null;w?.terminate();
+ function fail(error,recover=false){
+  const w=worker;worker=null;failed=true;recoverableFailure=recover;baseline=null;w?.terminate();
   for(const p of pending.values())p.reject(error);pending.clear();
   for(const p of queue.splice(0))p.reject(error);
  }
@@ -29,8 +29,8 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
     const p=pending.get(data.id);if(!p)return;pending.delete(data.id);
     if(data.error)p.reject(Error(data.error));else p.resolve(data.result);
    };
-   worker.onerror=event=>{event.preventDefault?.();fail(Error(event.message||'Storage worker failed'));};
-   worker.onmessageerror=()=>fail(Error('Storage worker response could not be decoded'));
+   worker.onerror=event=>{event.preventDefault?.();fail(Error(event.message||'Storage worker failed'),true);};
+   worker.onmessageerror=()=>fail(Error('Storage worker response could not be decoded'),true);
   }
  }catch{worker=null;failed=true;}
  function drain(){
@@ -41,7 +41,8 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
   catch(error){finish(false,error);}
  }
  function ordered(run,full=false){
-  if(failed||!worker){try{return Promise.resolve(run());}catch(error){return Promise.reject(error);}}
+  // Even after a local worker crash, a newly accepted operation must
+  // not overtake recovery of the previous acknowledged baseline.
   return new Promise((resolve,reject)=>{
    if(running&&full)queuedFullSaves++;
    queue.push({run,resolve,reject,at:performance.now()});queuePeak=Math.max(queuePeak,queue.length+(running?1:0));drain();
@@ -70,7 +71,7 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
   if(delta){const start=performance.now();change=snapshotDelta(previous.snapshot,snapshot);deltaMs=performance.now()-start;deltaMaxMs=Math.max(deltaMaxMs,deltaMs);}
   const job=delta?request('delta',{baseId:previous.id,delta:change},codec):request('save',snapshot,codec),id=serial;
   return Promise.resolve(job).then(result=>{if(id===serial&&!pending.size&&!failed&&worker)baseline={id,snapshot,codec};return result;},error=>{
-   if(id===serial&&!pending.size){baseline=null;if(delta&&!failed&&worker){deltaFallbacks++;return sendSnapshot(snapshot,false,codec);}}
+   if(id===serial&&!pending.size){baseline=null;if(delta&&((!failed&&worker)||(recoverLocalDelta&&recoverableFailure))){deltaFallbacks++;return sendSnapshot(snapshot,false,codec);}}
    throw error;
   });
  }
@@ -83,7 +84,7 @@ export function createWorkerWorldStorage(indexedDB,{factory=()=>new Worker(modul
  }
  function savePrepared({snapshot,codec}){return ordered(()=>sendSnapshot(snapshot,true,codec),true);}
  function save(world){
-  if(failed||!worker)return request('save',world);
+  if(failed||!worker){let owned;try{owned=running?structuredClone(world):world;}catch(error){return Promise.reject(error);}return ordered(()=>request('save',owned),true);}
   let prepared;try{prepared=prepareSave(world);}
   catch{
    // Rare unsupported snapshot values still use structured clone. Own
