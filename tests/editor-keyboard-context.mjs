@@ -5,16 +5,19 @@ import {normalizeSettings,controlAction,historyShortcut} from '../dist/settings-
 const source=fs.readFileSync(new URL('../dist/editor.mjs',import.meta.url),'utf8');
 const start=source.indexOf('function keyDown(e){'),end=source.indexOf('function editingTarget(target)',start);
 assert(start>=0&&end>start);
+const helperStart=source.indexOf('function setPendingFlyPortal(wait){'),helperEnd=source.indexOf('function tryFlyPortal(',helperStart);
+assert(helperStart>=0&&helperEnd>helperStart);
 const canvas={},document={pointerLockElement:canvas,body:{dataset:{worldLoading:'false'}}},camera={mode:'fly'};
 const controls=normalizeSettings({controls:{layout:'azerty'}}).controls;
 const undo=[],redo=[],actions=[],flyKeys=new Set(),pressedActions=new Map();
 let saves=0;
+const overlay={active:false,hidden:'true',classList:{toggle(name,on){assert.equal(name,'active');overlay.active=on;}},setAttribute(name,value){assert.equal(name,'aria-hidden');overlay.hidden=value;}};
 const context=vm.createContext({
  canvas,document,viewMode:'mj',mode:'build',map:()=>({camera}),preferences:{get:()=>({controls})},
  controlAction,historyShortcut,navigationAction:e=>{const action=controlAction(e,controls);return ['forward','back','left','right','up','down','boost'].includes(action)?action:null},
  settingsMenu:null,canvasHUD:null,workspaceUI:{handleKey(e){if(e.ctrlKey&&e.key==='s'){saves++;e.preventDefault();return true}return false}},
- $:()=>null,editingTarget:t=>['INPUT','TEXTAREA','SELECT'].includes(t?.tagName)||t?.isContentEditable,
- creativeActive:()=>true,inventoryOpen:false,flyKeys,pressedActions,flyFrame:0,flyTime:0,
+ $:id=>id==='#portalPreparation'?overlay:null,editingTarget:t=>['INPUT','TEXTAREA','SELECT'].includes(t?.tagName)||t?.isContentEditable,
+ creativeActive:()=>true,inventoryOpen:false,flyKeys,pressedActions,flyFrame:0,flyTime:0,pendingFlyPortal:null,
  requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
  clearNavigationInput(){flyKeys.clear();pressedActions.clear()},
  restore(from,to){actions.push(from===undo?'undo':'redo')},undo,redo,
@@ -22,7 +25,7 @@ const context=vm.createContext({
  openCreativeSettings(){throw Error('modified recipe key must not open')},
  setTool(){throw Error('modified select key must not change tool')}
 });
-vm.runInContext(source.slice(start,end),context);
+vm.runInContext(source.slice(helperStart,helperEnd)+source.slice(start,end),context);
 function down(key,code,opts={}){
  const event={key,code,target:{tagName:'CANVAS'},preventDefault(){this.defaultPrevented=true},...opts};
  context.event=event;vm.runInContext('keyDown(event)',context);return event;
@@ -39,7 +42,7 @@ assert(down('s','KeyS',{ctrlKey:true}).defaultPrevented);
 assert(flyKeys.has('back'));assert.equal(saves,0);
 down('r','KeyR',{ctrlKey:true});down('1','Digit1',{ctrlKey:true});
 up('z','KeyW');assert(!flyKeys.has('forward'));assert(flyKeys.has('boost'));
-up('s','KeyS');up('Control','ControlLeft');assert.equal(flyKeys.size,0);
+up('s','KeyS');vm.runInContext('setPendingFlyPortal({id:"portal"})',context);assert(overlay.active);up('Control','ControlLeft');assert.equal(flyKeys.size,0);assert.equal(context.pendingFlyPortal,null);assert(!overlay.active);assert.equal(overlay.hidden,'true');
 // Releasing capture returns the same chord to the editor.
 document.pointerLockElement=null;
 down('z','KeyW',{ctrlKey:true});down('z','KeyW',{ctrlKey:true,repeat:true});

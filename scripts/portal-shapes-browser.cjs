@@ -69,8 +69,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    const delta=(a,b)=>a.slice(0,3).reduce((s,v,i)=>s+Math.abs(v-b[i]),0);
    if(delta(original,cached)>12||delta(original,wrong)<80||cached[3]<245)throw Error('Cached aperture projection '+JSON.stringify({original,wrong,cached}));
    // An uncovered old crop must not stretch its boundary texel.
-   u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;const fallback=sample();
-   if(delta(uncovered,fallback)>3)throw Error('Cached aperture crop coverage '+JSON.stringify({uncovered,fallback}));
+   u.captureRect.value.set(0,0,.4,1);const uncovered=sample();u.hasView.value=0;u.loading.value=1;const fallback=sample();
+   if(delta(uncovered,fallback)>3||Math.abs(uncovered[3]-fallback[3])>3||uncovered[3]>=220)throw Error('Uncovered cached aperture becomes translucent mist '+JSON.stringify({uncovered,fallback}));
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
    gpu.setRenderTarget(null);
    // Real GPU integration, not only a mocked scheduler: exercise a

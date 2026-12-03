@@ -18,7 +18,7 @@ export const portalVertex=`
  }
 `;
 export const portalFragment=`
- uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading;
+ uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading,captureCached;
  uniform vec3 tint;uniform sampler2D destination;
  uniform float captureAspect,proximity;
  uniform vec4 captureRect;
@@ -38,6 +38,8 @@ export const portalFragment=`
   float sheen=.5+.5*sin(elapsed+2.*p.x-p.y);
   vec3 pearl=mix(tint,vec3(1.),.78);
   vec3 col=mix(tint*.16,pearl,.12+(.28+.05*sheen)*fresnel+.22*rim);
+  float pending=loading;
+  if(hasView>.5&&captureCached>.5&&vCaptureClip.w<=.00001)pending=1.;
   if(hasView>.5&&enabled>.5&&vCaptureClip.w>.00001){
    vec2 uv=(vCaptureClip.xy/vCaptureClip.w*.5+.5-captureRect.xy)/captureRect.zw;
    // Refraction grows on approach and relaxes to the exact view at crossing.
@@ -50,11 +52,12 @@ export const portalFragment=`
    // Never stretch the last texel into a large stripe at the screen edge.
    float coverage=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
    col=mix(col,mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75)),viewBlend*coverage);
+   if(captureCached>.5)pending=max(pending,1.-coverage);
   }
   // A pending live capture is a translucent, flowing pearl membrane.
   // Keep the exact aperture mask and bright rim; no extra texture or pass.
   float membraneAlpha=1.;
-  if(loading>.001&&enabled>.5){
+  if(pending>.001&&enabled>.5){
    float t=elapsed*.9;
    vec2 flow=p+vec2(.15*sin(3.*p.y-t),.12*sin(3.2*p.x+t*.7));
    float wave=.5+.5*sin(6.*flow.y+2.*flow.x-2.*t);
@@ -62,8 +65,8 @@ export const portalFragment=`
    float mist=smoothstep(.15,.85,wave*.7+eddy*.3);
    float shimmer=.5+.5*sin(t*1.6);
    vec3 vapor=mix(tint*.24,pearl,.18+.48*mist+.24*rim);
-   col=mix(col,vapor,loading*.78);
-   membraneAlpha=mix(1.,mix(.30+.30*mist+.04*shimmer,.94,rim),loading);
+   col=mix(col,vapor,pending*.78);
+   membraneAlpha=mix(1.,mix(.30+.30*mist+.04*shimmer,.94,rim),pending);
   }
   gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity*membraneAlpha);
   #include <colorspace_fragment>
@@ -187,18 +190,22 @@ export function portalRegionCoversExit(region,map,x,z,margin=16){
 export function createPortalRenderer({clock=()=>performance.now()}={}){
  const adaptive=createPortalQualityController(),frustum=new T.Frustum(),pv=new T.Matrix4(),screen=new T.Vector2(),center=new T.Vector3(),rotation=new T.Quaternion(),scale=new T.Vector3(1,1,1),matrix=new T.Matrix4(),virtual=new T.PerspectiveCamera();
  const views=new Map(),interactionWindows=new Map(),warmAttempts=new Map();
- const MAX_VIEWS=4,WARM_DWELL=900,WARM_TIMEOUT=8000;
+ const MAX_VIEWS=4,WARM_DWELL=900,WARM_TIMEOUT=8000,EYE_EPSILON2=1e-6;
+ const previousEye=new T.Vector3();let eyeKnown=false;
  let warmChoice=null,cachedCount=0;
  const selectionBox=new T.Box3(),selectionHelper=new T.Box3Helper(selectionBox,0xffd681);selectionHelper.material.depthWrite=false;selectionHelper.material.toneMapped=false;
  let activeMap=null,viewRenders=0,viewPixels=0,costMs=0,preloadMs=0,budgetStops=0,quality='high',visibleCount=0,active=false,viewFailures=0,liveRoots=[],readyCount=0,frameRenders=0,drawCalls=0,triangles=0,closest=Infinity,primaryId=null;
  function forget(id){const v=views.get(id);if(v){v.texture?.dispose();views.delete(id);}}
- function release(){for(const id of views.keys())forget(id);interactionWindows.clear();warmAttempts.clear();warmChoice=null;liveRoots=[];readyCount=0;primaryId=null;cachedCount=0;}
+ function release(){for(const id of views.keys())forget(id);interactionWindows.clear();warmAttempts.clear();warmChoice=null;liveRoots=[];readyCount=0;primaryId=null;cachedCount=0;eyeKnown=false;}
  function prepare(gpu,world,camera,opts,cache,region,W,{exclude=[],previousCpu=0,priority=false,sky=null,prepareDestination=null,renderCapture=null,effectsFor=null}={}){
   interactionWindows.clear();const now=clock(),map=opts.map;costMs=preloadMs=budgetStops=0;viewPixels=0;visibleCount=0;active=false;liveRoots=[];readyCount=cachedCount=0;frameRenders=drawCalls=triangles=0;closest=Infinity;
   if(activeMap!==map){release();activeMap=map;}
   if(!camera)return false;
   camera.updateMatrixWorld(true);pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);
-  const candidates=[],preloads=[],all=[];const universe={maps:opts.portalWorldMaps||[map]},player=opts.mode!=='mj';
+  const moving=eyeKnown&&previousEye.distanceToSquared(camera.position)>EYE_EPSILON2;
+  previousEye.copy(camera.position);eyeKnown=true;
+  const candidates=[],preloads=[],all=[],cacheEligible=new Map();const universe={maps:opts.portalWorldMaps||[map]},player=opts.mode!=='mj';
+  const liveQuality=opts.localVideo?.portalAdaptive!==false||opts.localVideo?.portalQuality!=='minimal';
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
   const resident=(x,z)=>portalRegionCoversExit(region,map,x,z);
   for(const {root}of cache.values()){
@@ -232,8 +239,11 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    if(visible&&o.id===opts.portalCrossingId){u.loading.value=1;active=true;}
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
-   if(!player&&remote&&prepareDestination&&c.automatic&&dist<64)preloads.push(candidate);
-   if(!rect||!c.liveView||area<16||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
+   if(remote&&prepareDestination&&dist<64&&(!player&&c.automatic||c.liveView&&liveQuality))preloads.push(candidate);
+   if(!c.liveView||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
+   // Frustum visibility controls rendering, not the lifetime of an authorized capture.
+   cacheEligible.set(o.id,candidate);
+   if(!rect||area<16)continue;
    closest=Math.min(closest,dist);candidates.push(candidate);
   }
   quality=adaptive.select(opts.localVideo,now,previousCpu,visibleCount>0);
@@ -254,15 +264,21 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   // Only eligible live apertures can be pending. Disabled, private and
   // intentionally procedural-only portals retain their original look.
   for(const c of visible)c.surface.material.uniforms.loading.value=1;
-  primaryId=visible[0]?.o.id??null;
-  const byId=new Map(visible.map(c=>[c.o.id,c]));
+  primaryId=visible[0]?.o.id??(cacheEligible.has(primaryId)?primaryId:null);
+  const visibleIds=new Set(visible.map(c=>c.o.id));
   for(const [id,v]of views){
-   const c=byId.get(id);
-   if(!c||v.map!==c.dest.target||v.key!==c.key||!v.sourceMatrix.equals(c.surface.matrixWorld))forget(id);
+   const c=cacheEligible.get(id);
+   if(!pixels||!c||v.map!==c.dest.target||v.key!==c.key||!v.sourceMatrix.equals(c.surface.matrixWorld))forget(id);
+   else if(visibleIds.has(id))v.seenAt=now;
   }
+  // Keep the most recent offscreen captures in the existing four-target
+  // budget. Reserve slots for the current openings before allocating.
+  const parkedViews=[...views].filter(([id])=>!visibleIds.has(id)).sort((a,b)=>b[1].seenAt-a[1].seenAt);
+  for(const [id]of parkedViews.slice(Math.max(0,MAX_VIEWS-visible.length)))forget(id);
   const lastCapture=c=>views.get(c.o.id)?.lastReady??-Infinity;
   const urgent=c=>c.o.id===opts.portalCrossingId||c.approach>.2;
-  const chosen=visible.slice().sort((a,b)=>Number(urgent(b))-Number(urgent(a))||lastCapture(a)-lastCapture(b)||weighted(b)-weighted(a));
+  const movingPrimary=c=>moving&&c.o.id===primaryId;
+  const chosen=visible.slice().sort((a,b)=>Number(urgent(b))-Number(urgent(a))||Number(movingPrimary(b))-Number(movingPrimary(a))||lastCapture(a)-lastCapture(b)||weighted(b)-weighted(a));
   // One secondary scene remains the memory bound. Keep preparing the
   // selected destination across frames, then give other windows a turn.
   // Never oscillate the resident scene on every change in projected area.
@@ -272,10 +288,12 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   for(const id of warmAttempts.keys())if(!eligible.has(id))warmAttempts.delete(id);
   const crossing=preloads.find(c=>c.o.id===opts.portalCrossingId)||remoteVisible.find(c=>c.o.id===opts.portalCrossingId);
   const imminent=remoteVisible.find(c=>c.approach>.2);
-  let warm=crossing||imminent||null;
+  // Movement needs real parallax in the main window, not a time-sliced
+  // photograph while another destination owns the only spare scene.
+  let warm=crossing||imminent||(moving?remoteVisible[0]:null)||null;
   const parked=eligible.get(warmChoice?.id);
   if(!warm&&parked&&parked.dest.target===warmChoice.map&&parked.key===warmChoice.key&&
-      (warmCandidates.length===1||now-warmChoice.started<WARM_TIMEOUT&&(warmChoice.readyAt===null||now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
+      (!remoteVisible.length||warmCandidates.length===1||now-warmChoice.started<WARM_TIMEOUT&&(warmChoice.readyAt===null||now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
   if(!warm&&warmCandidates.length){
    warm=warmCandidates.slice().sort((a,b)=>(warmAttempts.get(a.o.id)??-Infinity)-(warmAttempts.get(b.o.id)??-Infinity)||lastCapture(a)-lastCapture(b)||a.dist-b.dist)[0];
   }
@@ -321,7 +339,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    const target=transformed(candidate);
    if(!clipPortalProjection(virtual,target))continue;
    cropPortalProjection(virtual,rect);
-   let v=views.get(o.id);if(!v){v={texture:null,retryAt:-Infinity,map:dest.target,key:candidate.key,sourceMatrix:surface.matrixWorld.clone(),projection:new T.Matrix4(),rect:new T.Vector4()};views.set(o.id,v);}
+   let v=views.get(o.id);if(!v){v={texture:null,retryAt:-Infinity,map:dest.target,key:candidate.key,sourceMatrix:surface.matrixWorld.clone(),projection:new T.Matrix4(),rect:new T.Vector4(),eye:new T.Vector3(),seenAt:now};views.set(o.id,v);}
    if(now<v.retryAt)continue;
    // Size the actual visible rectangle, not the whole display. Quantized
    // allocations and a shrink hysteresis prevent target reallocations
@@ -359,7 +377,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
     // refresh is deferred the image remains attached to its own opening,
     // not to the current screen or a different portal.
     if(v.lastReady===undefined)v.readyAt=now;
-    v.lastReady=now;v.projection.multiplyMatrices(camera.matrixWorldInverse,surface.matrixWorld).premultiply(camera.projectionMatrix);
+    v.lastReady=now;v.eye.copy(camera.position);v.projection.multiplyMatrices(camera.matrixWorldInverse,surface.matrixWorld).premultiply(camera.projectionMatrix);
     v.rect.set(rect.x,rect.y,rect.w,rect.h);v.aspect=screen.x/screen.y;fresh.add(o.id);
     const pickCamera=v.pickCamera??=new T.PerspectiveCamera();pickCamera.copy(virtual,false);pickCamera.updateMatrixWorld(true);
     interactionWindows.set(o.id,{map:dest.target,remote,ready:remote?state?.ready===true:true,revision:state?.revision,aimRay:state?.aimRay,camera:pickCamera});
@@ -379,10 +397,11 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // (or a one-frame preview just before the actual scene exchange).
    if(c.o.id===opts.portalCrossingId)continue;
    const blend=c.remote?Math.min(1,Math.max(0,(v.lastReady-v.readyAt)/180)):1;
-   // A cached image cannot advance the initial reveal. Near the opening
-   // it also cannot reproduce parallax; keep the membrane instead.
-   if(!isFresh&&(c.approach>.2||c.surface.geometry.userData.near||
-      blend<1&&!matrix.multiplyMatrices(camera.matrixWorldInverse,c.surface.matrixWorld).premultiply(camera.projectionMatrix).equals(v.projection)))continue;
+   // Rotation about the same eye keeps the geometric rays valid; a
+   // translated eye does not. Never pin a stale photograph to a portal
+   // while the camera advances, even after the initial fade completed.
+   // Preserve the texture and fade state so the next capture can resume.
+   if(!isFresh&&v.eye.distanceToSquared(camera.position)>EYE_EPSILON2)continue;
    u.hasView.value=1;u.captureCached.value=Number(!isFresh);u.destination.value=v.texture.texture;
    u.captureViewProjection.value.copy(v.projection);u.captureRect.value.copy(v.rect);u.captureAspect.value=v.aspect;
    u.viewBlend.value=blend;
@@ -393,5 +412,5 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   }
   return active;
  }
- return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
+ return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
 }

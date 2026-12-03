@@ -99,7 +99,7 @@ assert.equal(u(firstId).loading.value,0);assert.equal(u(secondId).loading.value,
 budgetTime+=16;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);
 assert.equal(budgetRender.stats().portalViewsReady,2);assert.equal(budgetRender.stats().portalCachedViews,1);assert.equal(u(firstId).destination.value,firstTexture);assert.equal(u(firstId).captureCached.value,1);assert.equal(u(firstId).loading.value,0,'a valid cached view must not look pending');assert.equal(u(secondId).loading.value,0);assert(!budgetRender.interactionWindow(firstId).ready,'cached image cannot authorize edits');assert(budgetRender.interactionWindow(secondId).ready);
 const saved=u(firstId).captureViewProjection.value.elements.slice();pairCamera.position.x+=.1;pairCamera.updateMatrixWorld(true);
-budgetTime+=16;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);assert.equal(budgetRender.stats().portalViewsReady,2);assert.notDeepEqual(u(firstId).captureViewProjection.value.elements,saved,'older view gets next refresh');
+budgetTime+=16;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true,portalTargetFps:60}},pairCache,null,W);assert.equal(budgetRender.stats().portalViewsReady,1,'an old crop cannot supply parallax from a translated eye');assert.notDeepEqual(u(firstId).captureViewProjection.value.elements,saved,'main opening gets a current projection while moving');assert.equal(u(secondId).hasView.value,0);assert.equal(u(secondId).loading.value,1);
 b.portalConfig.liveView=false;budgetRender.prepare(budgetGpu,pairScene,pairCamera,{...pairOpts,localVideo:{portalQuality:'ultra',portalAdaptive:true}},pairCache,null,W);assert.equal(u('b').hasView.value,0);assert.equal(u('b').destination.value,null);assert.equal(u('b').loading.value,0);b.portalConfig.liveView=true;
 budgetRender.dispose();
 pairRender.dispose();for(const {root}of pairCache.values())root.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose();}});
@@ -151,6 +151,23 @@ remoteRenderer.prepare(remoteGpu,sa,ca,{...remoteOpts,portalCrossingId:pa.id},re
 assert.equal(remoteDraws,5);assert.equal(remoteUniforms.hasView.value,0,'do not flash a fresh image just before the waiting crossing completes');
 remoteRenderer.prepare(remoteGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:incompleteDestination});
 assert.equal(remoteUniforms.hasView.value,1,'cancelling the crossing restores the established view');assert.equal(remoteUniforms.loading.value,0);
+// Looking away never allocates or resets an authorized recent view.
+let turnTime=0,turnDraws=0,turnReady=true,turnRequests=0;
+const turnRenderer=createPortalRenderer({clock:()=>turnTime});
+const turnGpu={...remoteGpu,render(s){assert.equal(s,sb);turnDraws++;}};
+const turnRequest=()=>{turnRequests++;return {...retainedDestination({map:mb,eye:ca,exit:{x:W.center(pb).x}}),ready:turnReady};};
+const turn=()=>turnRenderer.prepare(turnGpu,sa,ca,remoteOpts,remoteCache,null,W,{prepareDestination:turnRequest});
+turn();turnTime=200;turn();const heldTexture=remoteUniforms.destination.value;
+assert(heldTexture);assert.equal(remoteUniforms.viewBlend.value,1);assert.equal(turnDraws,2);
+ca.lookAt(cp.x,1.5,cp.y+12);ca.updateMatrixWorld(true);turnTime=4000;turn();
+assert.equal(turnRenderer.stats().portalVisible,0);assert.equal(turnRenderer.stats().portalResidentViewTargets,1);assert.equal(turnDraws,2,'no offscreen portal draw');assert.equal(turnRequests,3,'near destination stays prepared while turned away');
+ca.lookAt(cp.x,1.5,cp.y);ca.updateMatrixWorld(true);turnReady=false;turnTime=4016;turn();
+assert.equal(remoteUniforms.destination.value,heldTexture,'same eye immediately reuses its authorized capture');assert.equal(remoteUniforms.viewBlend.value,1,'turning does not restart the fade');assert.equal(remoteUniforms.captureCached.value,1);
+ca.position.z-=.1;ca.updateMatrixWorld(true);turnTime=4032;turn();
+assert.equal(remoteUniforms.hasView.value,0,'even a fully revealed cached image must not freeze on approach');assert.equal(remoteUniforms.loading.value,1);
+turnReady=true;turnTime=4048;turn();
+assert.equal(remoteUniforms.destination.value,heldTexture);assert.equal(remoteUniforms.viewBlend.value,1,'fresh parallax resumes without another load animation');assert.equal(turnDraws,3);
+ca.position.z+=.1;ca.updateMatrixWorld(true);turnRenderer.dispose();
 assert(!portalRegionCoversExit({cell:(x,z)=>x>=100&&x<132&&z>=100&&z<132},{width:4096,height:4096},130,115));
 assert(portalRegionCoversExit({cell:(x,z)=>x>=80&&x<160&&z>=80&&z<160},{width:4096,height:4096},120,120));
 // A guest grant deliberately carries a separate filtered map, even if the
