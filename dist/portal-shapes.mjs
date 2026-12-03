@@ -64,3 +64,20 @@ export const portalShapeGLSL=[
  'if(s=='+f(portalShapeIndex('bubble'))+'){float a=atan(p.y,p.x+.000011);return r/('+f(BUBBLE_BASE)+'+'+f(BUBBLE_3)+'*sin(3.*a+.7)+'+f(BUBBLE_5)+'*sin(5.*a-1.1));}',
  'return r;}'
 ].join('\n');
+
+export const isPortalItem=item=>item?.kind==='object'&&item.type==='portal';
+export const portalItemShape=item=>PORTAL_SHAPES[portalShapeIndex(item?.portalShape)];
+export const portalShapeName=shape=>PORTAL_SHAPE_OPTIONS[portalShapeIndex(shape)][1];
+export function cyclePortalShape(shape,delta){return PORTAL_SHAPES[(portalShapeIndex(shape)+Math.sign(delta)+PORTAL_SHAPES.length)%PORTAL_SHAPES.length];}
+// Cache a silhouette for both HUDs; no sampling in the frame loop.
+const iconCache=new Map();
+export function portalIconPoints(shape){
+ shape=PORTAL_SHAPES[portalShapeIndex(shape)];if(iconCache.has(shape))return iconCache.get(shape);
+ const left=[],right=[];
+ for(let i=0;i<=48;i++){
+  const y=-.999+1.998*i/48;let lo=Infinity,hi=-Infinity;
+  for(let j=0;j<=440;j++){const x=-1.1+j*.005;if(portalShapeContains(shape,x,y)){lo=Math.min(lo,x);hi=Math.max(hi,x);}}
+  if(lo<=hi){left.push([lo,y]);right.push([hi,y]);}
+ }
+ const points=left.concat(right.reverse());iconCache.set(shape,points);return points;
+}

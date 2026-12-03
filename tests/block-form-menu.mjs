@@ -8,3 +8,5 @@ assert(menu.show());const root=document.body.children[0];assert(!root.hidden);as
 assert(!menu.wheel({shiftKey:true,deltaY:1}));assert(menu.wheel({altKey:true,deltaY:1}));assert.equal(item.shape,'slab');assert.equal(item.material,'dirt');assert.equal(changes,1);assert.match(root.children[0].textContent,/2 \/ 40/);
 assert(menu.wheel({altKey:true,deltaY:-1}));assert.equal(item.shape,'box');menu.hide();assert(root.hidden);item={kind:'block',material:'water'};assert(!menu.show());assert(root.hidden);
 console.log('Alt menu: immediate open, material-preserving cycling, close and liquid gating OK');
+
+item={kind:'object',type:'portal',yaw:45};assert(menu.show());assert.match(root.children[0].textContent,/1 \/ 9/);assert(menu.wheel({altKey:true,deltaY:-1}));assert.equal(item.portalShape,'shatter');assert.equal(item.yaw,45);assert(menu.wheel({altKey:true,deltaY:1}));assert.equal(item.portalShape,'circle');menu.hide();

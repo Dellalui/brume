@@ -1,5 +1,5 @@
 // Persistent portals reuse the legacy passage object and target map fields.
-import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth} from './portal-shapes.mjs';
+import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth,portalItemShape} from './portal-shapes.mjs';
 export {PORTAL_SHAPES,PORTAL_SHAPE_OPTIONS} from './portal-shapes.mjs';
 export const PORTAL_QUALITIES=Object.freeze(['minimal','low','balanced','high','ultra']);
 export const PORTAL_QUALITY_OPTIONS=Object.freeze([['minimal','Minimal (surface seule)'],['low','Basse'],['balanced','Equilibree'],['high','Haute'],['ultra','Ultra']]);
@@ -25,8 +25,8 @@ export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
  return {portalQuality:PORTAL_QUALITIES.includes(v.portalQuality)?v.portalQuality:'high',portalAdaptive:v.portalAdaptive!==false,portalTargetFps:[30,50,60].includes(v.portalTargetFps)?v.portalTargetFps:50};
 }
-export function configureNewPortal(o){
- Object.assign(o,{name:'Portail',w:2.4,d:.24,height:3,shadow:false,blocking:false,blocksSight:false,portalConfig:normalizePortalConfig()});return o;
+export function configureNewPortal(o,item=null){
+ Object.assign(o,{name:'Portail',w:2.4,d:.24,height:3,shadow:false,blocking:false,blocksSight:false,portalConfig:normalizePortalConfig({shape:portalItemShape(item),viewAccess:'all'})});return o;
 }
 export function portalActive(map,o,publicOnly=false){
  return o?.type==='portal'&&normalizePortalConfig(o.portalConfig).enabled&&o.visible!==false&&
