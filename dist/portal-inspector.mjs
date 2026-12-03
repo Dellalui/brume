@@ -1,4 +1,4 @@
-import {normalizePortalConfig,portalActive,resolvePortalDestination,clearPortalLink,configureNewPortal} from './portals.mjs';
+import {normalizePortalConfig,portalActive,resolvePortalDestination,clearPortalLink,configureNewPortal,PORTAL_SHAPE_OPTIONS} from './portals.mjs';
 
 // Native form fields in the existing selection inspector. Nothing is
 // committed before Apply; destination names are DOM text, not HTML.
@@ -46,7 +46,9 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const rotation=field('Orientation du portail (°)',number('portalYaw',Math.round((o.facing||0)*180/Math.PI*10)/10,-36000,36000,.1));
  const pitch=field('Inclinaison verticale (°)',number('portalPitch',config.pitch*180/Math.PI,-90,90,.1));
  const rotationHelp=node('p','Anneau vert Y : orientation. Anneau rouge X : inclinaison verticale, jusqu’à une ouverture horizontale. Maj : pas de 15°.');rotationHelp.className='micro';root.append(rotationHelp);
- const shape=field('Forme',select('portalShape',[['circle','Cercle'],['arch','Arche'],['gate','Porte'],['rift','Faille']],config.shape));
+ const shape=field('Forme',select('portalShape',PORTAL_SHAPE_OPTIONS,config.shape));
+ const frameWidth=field('Épaisseur du bord lumineux',number('portalFrameWidth',config.frameWidth,.015,.2,.005));
+ const frameHelp=node('p','Le bord et la membrane suivent la même ouverture. La largeur et la hauteur définissent son enveloppe.');frameHelp.className='micro';root.append(frameHelp);
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
  const distortion=field('Distorsion optique',number('portalDistortion',config.distortion,0,1.5,.05));
  const intensity=field('Intensité lumineuse',number('portalIntensity',config.intensity,.1,2,.1));
@@ -65,12 +67,12 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const updateAccess=()=>{permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;};
  access.onchange=updateAccess;liveView.onchange=updateAccess;updateAccess();
  const read=()=>{
-  const values=[distortion,intensity,animation].map(n=>n.value.trim()===''?NaN:Number(n.value));
-  if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation][i].min)||n>Number([distortion,intensity,animation][i].max)))throw Error('Paramètres visuels hors limites.');
+  const values=[distortion,intensity,animation,frameWidth].map(n=>n.value.trim()===''?NaN:Number(n.value));
+  if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation,frameWidth][i].min)||n>Number([distortion,intensity,animation,frameWidth][i].max)))throw Error('Paramètres visuels hors limites.');
   if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
   const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
-  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2]})};
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,liveView:liveView.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;

@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {normalizePortalConfig,createPortalQualityController,PORTAL_PROFILES,resolvePortalDestination,portalDestinationFrame} from './portals.mjs';
+import {PORTAL_APERTURE_PAD,portalShapeIndex,portalShapeRadius,portalShapeContains,portalShapeGLSL,portalHalfWidth,portalHalfHeight} from './portal-shapes.mjs';
 
 export const portalVertex=`
  uniform mat4 captureViewProjection;
@@ -17,51 +18,57 @@ export const portalVertex=`
  }
 `;
 export const portalFragment=`
- uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView;
+ uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth;
  uniform vec3 tint;uniform sampler2D destination;
  uniform float captureAspect,proximity;
  uniform vec4 captureRect;
  varying vec2 vUv;varying vec4 vCaptureClip;
- float aperture(vec2 p){
-  if(shape>1.5&&shape<2.5)return max(abs(p.x),abs(p.y));
-  if(shape>.5&&shape<1.5)return p.y<0.?max(abs(p.x),abs(p.y)):length(p);
-  return length(p);
- }
+ ${portalShapeGLSL}
  void main(){
-  vec2 p=vUv*2.-1.;
-  float r=aperture(p);
-  float edge=.90909;
-  if(shape>2.5)edge+=.025*sin(13.*atan(p.y,p.x+.00001));
-  float aa=max(fwidth(r),.001);
-  float inner=1.-smoothstep(edge-aa,edge+aa,r);
+  vec2 p=(vUv*2.-1.)*${PORTAL_APERTURE_PAD.toFixed(2)};
+  float r=portalRadius(shape,p);
+  // One continuous membrane. Antialias only the silhouette; the halo
+  // is inside it, and follows precisely the same radius even at corners.
+  float aa=clamp(fwidth(r)*.65,.001,.04);
+  float inner=1.-smoothstep(1.-aa,1.+aa,r);
   if(inner<.005)discard;
-  float dome=sqrt(max(0.,1.-dot(p,p)/(edge*edge)));
+  float dome=sqrt(max(0.,1.-r*r));
   float fresnel=pow(1.-dome,3.);
+  float rim=smoothstep(1.-frameWidth,1.,r);
   float sheen=.5+.5*sin(elapsed+2.*p.x-p.y);
   vec3 pearl=mix(tint,vec3(1.),.78);
-  vec3 col=mix(tint*.16,pearl,.12+(.42+.08*sheen)*fresnel);
+  vec3 col=mix(tint*.16,pearl,.12+(.28+.05*sheen)*fresnel+.22*rim);
   if(hasView>.5&&enabled>.5&&vCaptureClip.w>.00001){
    vec2 uv=(vCaptureClip.xy/vCaptureClip.w*.5+.5-captureRect.xy)/captureRect.zw;
    // Refraction grows on approach and relaxes to the exact view at crossing.
    float pulse=4.*proximity*(1.-proximity);
-   vec2 refraction=p*dome*.075*pulse*distortion;
+   vec2 refraction=(p/${PORTAL_APERTURE_PAD.toFixed(2)})*dome*.075*pulse*distortion;
    vec2 edgeRoom=max(vec2(0.),min(uv,1.-uv));
    refraction=clamp(refraction,-edgeRoom*.85,edgeRoom*.85);
    vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
-   col=mix(through,pearl,clamp(fresnel*(.20+.50*pulse)*intensity*(1.-proximity),0.,.85));
+   col=mix(through,pearl,clamp((fresnel*(.18+.26*pulse)+rim*.26)*intensity*(1.-proximity),0.,.75));
   }
   gl_FragColor=vec4(col*mix(.45,1.,enabled),inner*opacity);
   #include <colorspace_fragment>
  }
 `;
-const shapes={circle:0,arch:1,gate:2,rift:3};
 export function createPortalModel(o){
- const c=normalizePortalConfig(o.portalConfig),w=Math.max(.2,o.w||1),h=Math.max(.1,o.height||1),d=Math.max(.06,Math.min(.5,o.d||.24)),group=new T.Group();
+ const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:shapes[c.shape]},hasView:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
- const surface=new T.Mesh(createApertureGeometry(w*1.10,h*1.10),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
+ const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
+ // The quad is intentionally larger than the silhouette for antialiasing.
+ // Filter raycast results with the same shape equation as traversal.
+ surface.raycast=function(raycaster,intersects){
+  const first=intersects.length;
+  T.Mesh.prototype.raycast.call(this,raycaster,intersects);
+  for(let j=intersects.length-1;j>=first;j--){
+   const uv=intersects[j].uv;
+   if(!uv||!portalShapeContains(c.shape,(uv.x*2-1)*PORTAL_APERTURE_PAD,(uv.y*2-1)*PORTAL_APERTURE_PAD))intersects.splice(j,1);
+  }
+ };
  group.add(surface);
  group.userData.portalSurface=surface;
  return group;
@@ -143,8 +150,8 @@ export function cropPortalProjection(camera,rect){
  camera.projectionMatrix.premultiply(crop);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();return camera;
 }
 export function portalApproach(localEye,width,height,shape){
- const x=Math.abs(localEye.x)/Math.max(.1,width/2),y=localEye.y/Math.max(.1,height/2);
- const r=shape==='gate'||shape==='arch'&&y<0?Math.max(x,Math.abs(y)):Math.hypot(x,y);
+ const x=localEye.x/portalHalfWidth(width),y=localEye.y/portalHalfHeight(height);
+ const r=portalShapeRadius(shape,x,y);
  const smooth=(a,b,t)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*(3-2*u);};
  return (1-smooth(.06,1.05,Math.abs(localEye.z)))*(1-smooth(.83,1.08,r));
 }
