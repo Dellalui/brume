@@ -49,7 +49,7 @@ for(const distance of [.005,.015,.04,.08])for(const yaw of [0,.45,1.0,1.5]){
 }
 c.position.set(500000,pa.height/2,500005);c.lookAt(500000,pa.height/2,500000);c.updateMatrixWorld(true);
 assert(!updatePortalAperture(surface,project()));assert.equal(g.drawRange.count,6);assert(surface.frustumCulled);
-assert(portalVertex.includes('vCaptureClip=gl_Position;'));assert(!portalVertex.includes('gl_FragDepth')&&!portalFragment.includes('gl_FragDepth'));
+assert(portalVertex.includes('vCaptureClip=captureCached>.5?captureViewProjection*p:gl_Position;'),'fresh captures use camera-relative clip coordinates; cached captures keep their original projection');assert(!portalVertex.includes('gl_FragDepth')&&!portalFragment.includes('gl_FragDepth'));
 c.position.set(6,7,10);c.lookAt(0,1.5,0);c.updateMatrixWorld(true);
 const ring=rotationRing(c,new T.Vector3(0,1.5,0),2,800,600,.5,'pitch'),point=ring.points[24],hit=ringAngle(ring,point.x,point.y,Math.PI/2);
 assert(hit&&Math.abs(rotationDelta(hit.angle,Math.PI/2))<.001);

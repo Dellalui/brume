@@ -34,6 +34,19 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     }
     const at=(x,y)=>{const ix=Math.floor((x/1.25*.5+.5)*n),iy=Math.floor((y*Math.cos(pitch)/1.25*.5+.5)*n);return [...pixels.slice((iy*n+ix)*4,(iy*n+ix)*4+4)];};
     results.push({shape,pitch,origin,inside,outside,holes,leaks,center:at(0,0),corner:at(.76,.76)});
+    // Real WebGL: pending mist must be translucent, move over time,
+    // and stay inside all the same projected aperture silhouettes.
+    u.hasView.value=0;u.loading.value=1;u.elapsed.value=0;
+    gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    const previous=pixels.slice();u.elapsed.value=1.5;
+    gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    let mistInside=0,translucent=0,moving=0,mistLeaks=0;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+     const px=((x+.5)/n*2-1)*1.25,py=((y+.5)/n*2-1)*1.25/Math.cos(pitch),r=portalShapeRadius(shape,px,py),i=(y*n+x)*4+3,alpha=pixels[i];
+     if(r<.75){mistInside++;if(alpha>35&&alpha<220)translucent++;if(Math.abs(alpha-previous[i])>8)moving++;}
+     else if(r>1.10&&alpha>8)mistLeaks++;
+    }
+    if(!mistInside||translucent<mistInside*.9||moving<mistInside*.2||mistLeaks)throw Error('Loading membrane '+JSON.stringify({shape,pitch,origin,mistInside,translucent,moving,mistLeaks}));
     scene.remove(model);surface.geometry.dispose();surface.material.dispose();
    }
    // A deferred capture stays attached to its own aperture, even while
