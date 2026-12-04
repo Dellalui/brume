@@ -3,7 +3,7 @@ import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {configureNewPortal,PORTAL_SHAPES,insidePortal} from '../dist/portals.mjs';
 import {portalShapeRadius,portalShapeIndex,portalHalfWidth,portalHalfHeight} from '../dist/portal-shapes.mjs';
-import {createPortalModel,createPortalRenderer,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach,portalRegionCoversExit,sampleObservationPose,observationPlane} from '../dist/portal-visuals.mjs';
+import {createPortalModel,createPortalRenderer,portalFragment,portalViewMatrix,clipPortalProjection,portalScreenRect,cropPortalProjection,portalApproach,portalRegionCoversExit,sampleObservationPose,observationPlane} from '../dist/portal-visuals.mjs';
 const map=W.newMap('m','Map',32,32);W.prepareBlocks(map);
 const o=configureNewPortal(W.newObject('portal',8,8,'p'));o.target=map.id;o.spawnX=18;o.spawnY=18;map.objects.push(o);
 for(const shape of PORTAL_SHAPES){
@@ -284,3 +284,32 @@ console.log('PASS: independent cached views across destinations, stable warmup o
  renderer.prepare(gpu,s,eye,{map:m,mode:'selected',portalHighlightIds:[gate.id],localVideo:{portalQuality:'minimal',portalAdaptive:false}},cached,null,W);assert.equal(u.highlight.value,1,'arrival flash highlights linked exit independently of hover');renderer.dispose();r.userData.portalSurface.geometry.dispose();r.userData.portalSurface.material.dispose();
 }
 console.log('PASS: tactical highlight and no opaque horizontal membrane over the controlled actor.');
+
+// Regression: the natural-water capture is drawn after the portal. The
+// spiral aperture must publish its actual depth, not just its color.
+// Verify both the procedural-only and live-view configurations, while
+// preserving normal fog fades and the expired-gate visibility contract.
+{
+ const m=W.newMap('rift-water','Rift water',32,32);W.prepareBlocks(m);
+ const gate=configureNewPortal(W.newObject('portal',8,8,'rift-water-gate'));
+ gate.w=gate.height=2;gate.portalConfig.riftUntil=Date.now()+9000;gate.portalConfig.riftDuration=10;gate.portalConfig.liveView=false;
+ const s=new T.Scene(),r=createPortalModel(gate),c=W.center(gate);r.position.set(c.x,W.elevation(gate,m),c.y);r.userData.object=gate;r.userData.alpha=1;s.add(r);m.objects.push(gate);
+ const eye=new T.PerspectiveCamera(60,4/3,.1,100);eye.position.set(c.x,1,c.y+5);eye.lookAt(c.x,1,c.y);eye.updateMatrixWorld(true);
+ const mesh=r.userData.portalSurface,material=mesh.material,renderer=createPortalRenderer(),cached=new Map([[gate.id,{root:r}]]);
+ const op={map:m,mode:'mj',localVideo:{portalQuality:'minimal',portalAdaptive:false}};
+ const frame=()=>renderer.prepare(gpu,s,eye,op,cached,null,W);
+ // Use the real preparation path, not just the material constructor.
+ material.depthWrite=false;frame();
+ assert(material.depthTest&&material.depthWrite,'visible rift writes depth so later ocean cannot cover it');
+ assert.equal(material.uniforms.riftStyle.value,1);
+ assert.equal(material.uniforms.riftProgress.value,1);
+ // The opaque interior still has depth even if a remote view is pending.
+ gate.target=m.id;gate.spawnX=18;gate.spawnY=18;gate.portalConfig.liveView=true;frame();
+ assert(material.depthTest&&material.depthWrite,'depth independent of destination texture readiness');
+ r.userData.alpha=.17;frame();assert(!material.depthWrite,'fog-faded gate must not invisibly occlude the world');
+ r.userData.alpha=1;frame();assert(material.depthWrite,'depth restored after fade');
+ gate.portalConfig.riftUntil=Date.now()-1;frame();assert(!mesh.visible,'expired gate writes neither color nor depth');
+ assert(portalFragment.includes('if(alpha<.005)discard;'),'transparent edge cannot write an invisible depth disk');
+ renderer.dispose();mesh.geometry.dispose();material.dispose();
+}
+console.log('PASS: spiral portal depth protects the aperture from later water draws, while transparent edges and faded gates preserve occlusion.');

@@ -38,6 +38,10 @@ export const portalFragment=`
    float a=atan(p.y,p.x+.000011),q=r/(.96*opened);
    float edge=1.+.045*sin(a*7.-elapsed*5.)+.026*sin(a*13.+elapsed*8.);
    if(q>edge+.09)discard;
+   // The aperture writes its real plane depth. Fully transparent edge
+   // fragments must never write an invisible disk into the depth buffer.
+   float alpha=(1.-smoothstep(edge-.025,edge+.09,q))*(1.-smoothstep(.985,1.,r));
+   if(alpha<.005)discard;
    float rim=smoothstep(.70,.96,q)*(1.-smoothstep(edge-.025,edge+.09,q));
    float spin=a*5.+q*15.-elapsed*9.;
    float strands=pow(.5+.5*sin(spin+.6*sin(a*3.-q*12.)),4.);
@@ -58,7 +62,6 @@ export const portalFragment=`
    }
    col=mix(col,vec3(.015,.009,.025),rim*.70);
    col+=rim*strands*vec3(.47,.40,.65)+rim*.12;
-   float alpha=(1.-smoothstep(edge-.025,edge+.09,q))*(1.-smoothstep(.985,1.,r));
    gl_FragColor=vec4(col,alpha*opacity*mix(1.,.35,bodyOverlap));
    #include <colorspace_fragment>
    return;
@@ -294,7 +297,10 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // No opaque-depth disk can cover the tracked character. Ordinary
    // terrain/actor depth tests still apply; the portal resumes depth
    // writing on the very next frame after the overlap ends.
-   surface.material.depthWrite=(root.userData.alpha??1)>.55&&!overlap&&!c.riftUntil;
+   // The natural ocean capture is drawn later (renderOrder 40).
+   // Its depth test must see the aperture, exactly like a normal portal.
+   // Keep ghost/fog fades and character-overlap exceptions unchanged.
+   surface.material.depthWrite=(root.userData.alpha??1)>.55&&!overlap;
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());
