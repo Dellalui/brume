@@ -3,8 +3,8 @@ import * as W from '../dist/world.mjs';
 import {createStressWorld,stressManifest,STRESS_MAPS as M,STRESS_MARKER,STRESS_DAM,STRESS_PROJECTILE_TARGET,stressVideo,createStressMemoryStorage,stressArenaTargets,STRESS_PROFILES,STRESS_REPEAT_TARGET,stressRepeatBlocks,STRESS_GENERATED_MAPS} from '../dist/stress-world.mjs';
 import {portalFrame,portalBasis,flyPortalCrossing,resolvePortalDestination} from '../dist/portals.mjs';
 import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
-import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence,runStressRepeat} from '../dist/stress-macro.mjs';
-import {createThrowQueue,applyImpactBatch,THROW_ITEMS} from '../dist/throw-effects.mjs';
+import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence,runStressRepeat,runStressCatalog,STRESS_CATALOG,STRESS_RIFT_MODES} from '../dist/stress-macro.mjs';
+import {createThrowQueue,applyImpactBatch,THROW_ITEMS,throwConfig} from '../dist/throw-effects.mjs';
 import {stressGeneratedPlan,stressRoutePoints,runGeneratedFlight,runGeneratedJumps,settleGenerated,findStressConstructionSite} from '../dist/stress-generated.mjs';
 import {sampleGeneratedTerrain} from '../dist/terrain-generator.mjs';
 const a=createStressWorld('quick'),b=createStressWorld('quick');assert.deepEqual(a,b,'every run starts from the same world');
@@ -92,3 +92,45 @@ for(const id of [M.forest,M.naturalForest]){const modern=a.maps.find(m=>m.id===i
 const probe={ground:()=>5,sampleTerrain:(x,y)=>({water:x===9?1:null}),block:p=>p.x===10&&p.y===10?'wood':null,placementError:p=>p.x===11?'tree collision':''};
 const chosen=findStressConstructionSite(probe,{x:10,y:10},'stone',{excavate:true});assert.deepEqual(chosen.target,{x:10,y:9,z:5});assert.equal(findStressConstructionSite(probe,{x:10,y:10},'glass').target.z,6);
 assert.throws(()=>findStressConstructionSite({...probe,block:()=> 'wood'},{x:10,y:10},'stone',{radius:2}),/Aucun emplacement/);
+
+ // Run the same real ray queue and fixture used by the browser catalog, with deterministic time.
+const catalogWorld=createStressWorld('quick'),catalogArena=catalogWorld.maps.find(m=>m.id===M.arena);
+const {makeRiftPortal,expireRiftPortals}=await import('../dist/rift-portals.mjs');
+assert.deepEqual(STRESS_CATALOG,THROW_ITEMS.filter(i=>!throwConfig(i).portalTransfer).map(i=>i.preset));
+assert.equal(STRESS_CATALOG.length,25);assert.equal(new Set(STRESS_CATALOG).size,25);
+assert.equal(STRESS_RIFT_MODES.length,5);
+const catalogResult=await runStressCatalog({async fireCatalog(preset){
+ const item=THROW_ITEMS.find(i=>i.preset===preset),queue=createThrowQueue('catalog-test'),events=[];let impacts=0,visuals=0;
+ const revision=catalogArena.blockRevision;
+ assert(queue.fire(catalogArena,true,{x:32.5,y:72.5,z:8},{x:0,y:0,z:-1},{...item,destroy:false,debrisEnabled:false},W,0));
+ for(let now=0;queue.size&&now<=20000;now+=50){
+  for(const event of queue.advance(catalogArena,true,now,(point,config,level,map)=>{impacts++;assert.equal(map,catalogArena);assert.equal(config.destroy,false);events.push({point,item:config,level,target:map});},{world:catalogWorld,presentFreshLayers:true}))if(Number.isFinite(event.firstVisualDueAt))visuals++;
+ }
+ assert.equal(queue.size,0,preset+' did not finish');assert.equal(impacts,1,preset+' impact count');assert(visuals>0,preset+' no visual event');
+ assert.equal(catalogArena.blockRevision,revision);
+ return {preset,visualSubmissions:visuals};
+}},STRESS_CATALOG);
+assert.equal(catalogResult.shots.length,25);
+await assert.rejects(runStressCatalog({fireCatalog:async()=>({preset:'wrong',visualSubmissions:0})},['blast']),/non confirmée/);
+const riftItem=THROW_ITEMS.find(i=>i.preset==='rift-transfer'),cam={...catalogArena.camera,mode:'fly',angle:-Math.PI*1.25,tilt:2/Math.hypot(8,2),fly:{x:32.5,y:2,z:68.5}};
+const wall=Date.now();
+for(const kind of STRESS_RIFT_MODES){
+ const target=kind==='linked'||kind==='map'?M.hub:M.arena,options={...riftItem,riftTargetMode:kind,riftShared:true,riftDuration:45,riftTargetMap:target,riftTargetPortal:'hub-arena',riftTargetX:33,riftTargetY:69,riftTargetZ:0};
+ let point=null,direction=null;
+ if(kind==='impact'){
+  const queue=createThrowQueue('rift-test');assert(queue.fire(catalogArena,true,{x:32.5,y:68.5,z:2},{x:0,y:8,z:-2},{...options,transferId:1},W,0));
+  for(let now=0;queue.size&&now<=2000;now+=20)queue.advance(catalogArena,true,now,(p,c)=>{point=p;direction=c.transferDirection;assert(c.portalTransfer);assert.equal(c.transferId,1);},{world:catalogWorld});
+  assert(point&&direction,'real rift ray hit');
+ }
+ const {portal,error}=makeRiftPortal(catalogWorld,catalogArena,cam,point,direction,options,'stress-rift-'+kind,wall,W,portalCameraPathClear);
+ assert(portal,error||kind);catalogArena.objects.push(portal);
+ if(kind==='none')assert(!resolvePortalDestination(catalogWorld,catalogArena,portal,W));
+ else{
+  const dest=resolvePortalDestination(catalogWorld,catalogArena,portal,W);assert.equal(dest?.target.id,target);
+  const f=portalFrame(catalogArena,portal,W),back=portalBasis(f).back,at=d=>({x:f.x+back.x*d,y:f.y+back.y*d,z:f.z+back.z*d});
+  const crossing=flyPortalCrossing(catalogWorld,catalogArena,at(.5),at(-.5),cam.angle,W);assert(crossing,kind+' traversal');assert.equal(crossing.target.id,target);
+  assert(portalCameraPathClear(catalogArena,at(.5),crossing.hit),kind+' entrance');assert(clipPortalCameraPath(crossing.target,crossing.entry,crossing.position),kind+' exit');
+ }
+ assert.deepEqual(expireRiftPortals(catalogWorld,wall+45000),[catalogArena]);assert(!catalogArena.objects.some(o=>o.id===portal.id));
+}
+console.log('PASS: full catalog ray impacts and five temporary rift modes on the real fixture.');

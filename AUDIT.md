@@ -58,3 +58,7 @@ Faire un nouvel audit après les changements importants de moteur ou de stockage
 ### V34 — Forêt organique et travail visuel sélectif (en validation)
 
 A-004 : génération cubique suspendue pour les nouvelles cartes, moteur historique conservé. A-005 : préchargement lointain hors vue restreint. A-015 : fixture organique et recherche de cible libre, mode historique reproductible. A-016 : horizon moyen progressif. Les échecs CI V33 (timeout Chromium et visibilité tempête multijoueur) ainsi que le plantage faible rapporté restent à reproduire et valider ; aucune clôture sans résultats.
+
+### V35 — portails et recettes de lancer (en validation)
+
+A-005/A-016 : pic de traversée 1680,3 ms, dont liquides 641,3 ms ; préparation distante 235,3 ms. Priorités de préparation, attente bornée et cache hydraulique exact à froid étendu au premier plan MJ libre. A-015 : 25 recettes et cinq modes de faille supplémentaires, diagnostics de passage. Aucune conclusion de performance ou de résolution complète des bugs visuels avant traces et tests.
