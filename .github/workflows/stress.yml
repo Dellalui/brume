@@ -1,24 +1,57 @@
 name: Stress lab (functional browser)
 on:
   workflow_dispatch:
+    inputs:
+      workload:
+        description: Charge déterministe
+        type: choice
+        options: [quick, standard]
+        default: standard
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dist/stress-*.mjs'
+      - 'dist/local-graphics-presets.mjs'
+      - 'dist/settings-store.mjs'
+      - 'dist/editor.mjs'
+      - 'dist/scene.mjs'
+      - 'dist/performance-trace.mjs'
+      - 'dist/projects.html'
+      - 'tests/*graphics*.mjs'
+      - 'tests/*shadow*.mjs'
+      - 'scripts/stress-browser.cjs'
+      - '.github/workflows/stress.yml'
   push:
     branches: [main]
     paths:
       - 'dist/stress-*.mjs'
+      - 'dist/local-graphics-presets.mjs'
+      - 'dist/settings-store.mjs'
       - 'dist/editor.mjs'
       - 'dist/scene.mjs'
       - 'dist/server-startup.mjs'
       - 'dist/projects.html'
       - 'dist/bootstrap.mjs'
+      - 'dist/performance-trace.mjs'
       - 'tests/stress-lab.mjs'
+      - 'tests/*graphics*.mjs'
+      - 'tests/*shadow*.mjs'
       - 'scripts/stress-browser.cjs'
       - '.github/workflows/stress.yml'
 permissions:
   contents: read
 jobs:
-  quick:
+  graphics:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        graphics: [low, medium, high, custom]
+    env:
+      BRUME_STRESS_GRAPHICS: ${{ matrix.graphics }}
+      BRUME_STRESS_WORKLOAD: ${{ inputs.workload || 'quick' }}
+      BRUME_STRESS_REPORT: brume-stress-browser.json
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -26,13 +59,13 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node tests/stress-lab.mjs
+      - run: node tests/stress-lab.mjs && node tests/local-graphics-presets.mjs && node tests/cold-shadow-pacing.mjs
       - name: Run isolated macro in Chromium
         shell: bash
         run: BRUME_CHROMIUM="$(command -v google-chrome)" npm run test:stress
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: brume-stress-quick-report
+          name: brume-stress-${{ matrix.graphics }}-${{ inputs.workload || 'quick' }}-report
           path: brume-stress-browser.json
           if-no-files-found: warn

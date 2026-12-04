@@ -49,3 +49,8 @@ P0 : protection des données ou blocage majeur à traiter avant de nouveaux trav
 6. Vérifier les liens et ne publier ni campagne personnelle ni secret. Les rapports restent dans Git, sans modifier inutilement le runtime.
 
 Faire un nouvel audit après les changements importants de moteur ou de stockage, et comparer les mêmes scénarios plutôt que les seuls FPS instantanés.
+
+### Suivi V33 (proposition de correction)
+
+- A-005/A-016 : réduction du lot de préchauffage des portails et étalement des ombres de démarrage à froid ; vérification navigateur et comparaison matérielle requises. Ne pas considérer les pics WebGL résolus avant mesure.
+- A-015 : matrice graphique faible/moyenne/élevée/personnalisée, charge indépendante, métadonnées et percentiles bas. CI fonctionnelle, pas de seuil FPS universel. A-007/A-017/A-020 restent ouverts ; aucune preuve de plateau RAM/VRAM.
