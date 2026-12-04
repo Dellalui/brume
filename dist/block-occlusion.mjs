@@ -23,7 +23,7 @@ function prepareBlockOcclusion(map,{region=null,slice=maxBlockHeight(map),mode='
  const boxes=[],grid=new Map(),partialGrid=new Map(),unitOwners=new Map(),groups=new Map(map.groups.map(g=>[g.id,g]));
  const add=b=>{
   b.unit=b.min.every((v,i)=>Math.abs(v-Math.round(v))<EPS&&Math.abs(b.max[i]-v-1)<EPS)?b.min.map(Math.round):null;
-  b.sector=sector(b.min[0],b.min[1]);boxes.push(b);
+  b.sector=sector(b.min[0],b.min[1]);b.restoreSeen=0;boxes.push(b);
   if(b.opaque&&b.unit){b.unitKey=key(...b.unit);append(unitOwners,b.unitKey,b)}
  };
  for(const [column,entries]of columns){
@@ -115,14 +115,108 @@ function forSectors(x0,y0,x1,y1,fn){
 // The one-cell halo includes all possible adjacent unit faces; arbitrary
 // placed volumes are indexed into every sector that their bounds overlap.
 export function createChunkOcclusionCache(){
- let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0,excavationUpdates=0,finalColumnPatches=0,gridPromotions=0;
+ let state=null,activeSectors=new Map(),indexBuilds=0,chunkBuilds=0,chunkHits=0,removalUpdates=0,removedBoxes=0,invalidatedChunks=0,placementUpdates=0,addedBoxes=0,dependencyRefreshes=0,excavationUpdates=0,finalColumnPatches=0,gridPromotions=0,restorePass=0,restoreReuses=0,restoreChanges=0;
  const context=map=>JSON.stringify([map.width,map.height,map.groups.map(g=>[g.id,g.visible]),map.chunks.length]);
  const revisionOf=(map,slice,mode,epoch)=>JSON.stringify([map.blockRevision,structuralBuildRevision(map),epoch,slice,mode,context(map)]);
  const matches=(s,map,slice,mode,epoch)=>s&&s.map===map&&s.revision===revisionOf(map,slice,mode,epoch)&&s.chunks===map.chunks&&s.blocks===map.blocks&&s.objects===map.objects;
+ // A restored editor world owns new dictionaries, but normally changes
+ // very few volumes. Compare against the actual indexed geometry, not
+ // map revisions, a hash, or the previous (possibly mutated) live map.
+ // Only finite, complete indices and small exact voxel diffs are admitted.
+ const RESTORE_LIMIT=256;
+ const equalBox=(a,b)=>a&&a.opaque===b.opaque&&a.cutout===b.cutout&&a.canHide===b.canHide&&a.min.every((v,i)=>v===b.min[i]&&a.max[i]===b.max[i]);
+ function restoreIndex(s,map,slice,mode,revision,scopeKey){
+  if(!s||s.map===map||typeof map.id!=='string'||s.map.id!==map.id||s.scopeKey!==null||scopeKey!==null||
+   W.isInfiniteMap(map)||W.isInfiniteMap(s.map)||s.slice!==slice||s.mode!==mode||s.contextKey!==context(map)||!s.uniqueVoxels)return null;
+  // Placed volumes can cover arbitrarily many cells, and their elevation
+  // can depend on ground. Recompute them exactly; any difference takes
+  // the existing conservative full-index path.
+  const placed=prepareBlockOcclusion(map,{slice,mode,columns:[]}).boxes;
+  if(placed.length!==s.placedById.size||placed.some(b=>!equalBox(s.placedById.get(b.id),b))||new Set(placed.map(b=>b.id)).size!==placed.length)return null;
+  const stamp=++restorePass,removed=[],newColumns=[],groups=new Map(map.groups.map(g=>[g.id,g]));
+  let matched=0;
+  const blocks=map.blocks||{};
+  for(const column in blocks){
+   if(!Object.hasOwn(blocks,column))continue;
+   const comma=column.indexOf(','),x=Number(column.slice(0,comma)),y=Number(column.slice(comma+1));
+   if(!Number.isInteger(x)||!Number.isInteger(y)||column!==x+','+y)return null;
+   if(!W.activeCell(map,x,y))continue;
+   const entries=blocks[column];if(!entries||typeof entries!=='object')return null;
+   for(const base in entries){
+    if(!Object.hasOwn(entries,base))continue;
+    const z=+base,kind=entries[base],def=W.BLOCKS[kind];
+    if(!Number.isFinite(z)||String(z)!==base)return null;
+    const id=column+','+base;
+    if(!def||z>=slice||groups.get(map.blockGroups?.[id])?.visible===false)continue;
+    const h=map.blockHeights?.[id]===.5?.5:1,b=s.voxelById.get(id);
+    if(b){
+     if(b.restoreSeen===stamp)return null;
+     b.restoreSeen=stamp;matched++;
+     if(b.min[0]===x&&b.min[1]===y&&b.min[2]===z&&b.max[0]===x+1&&b.max[1]===y+1&&b.max[2]===z+h&&b.opaque===(def.opaque&&def.opacity===1)&&b.cutout===isVoxelFoliage(kind)&&b.canHide)continue;
+     removed.push(b);
+    }
+    newColumns.push([column,{[base]:kind}]);
+    if(removed.length+newColumns.length>RESTORE_LIMIT)return null;
+   }
+  }
+  if(matched!==s.voxelById.size)for(const b of s.voxelById.values())if(b.restoreSeen!==stamp){
+   removed.push(b);if(removed.length+newColumns.length>RESTORE_LIMIT)return null;
+  }
+  const additions=newColumns.length?prepareBlockOcclusion(map,{slice,mode,columns:newColumns,objects:[]}).boxes:[];
+  if(additions.length!==newColumns.length)return null;
+  const changed=[...removed,...additions];
+  if(changed.length){
+   // No live index mutation until the complete comparison has passed.
+   const changedGroups=new Set(),removedByGroup=new Map();
+   for(const b of removed){
+    s.index.remove(b);s.voxelById.delete(b.id);
+    const g=s.groups.get(b.sector);if(g){let set=removedByGroup.get(g);if(!set)removedByGroup.set(g,set=new Set());set.add(b);changedGroups.add(g);}
+   }
+   for(const [g,set]of removedByGroup)g.boxes=g.boxes.filter(b=>!set.has(b));
+   if(additions.some(b=>!s.index.canInsert(b))){s.index.enableGrid();gridPromotions++;}
+   for(const b of additions){
+    s.index.insert(b);s.voxelById.set(b.id,b);
+    let g=s.groups.get(b.sector);
+    if(!g)s.groups.set(b.sector,g={boxes:[],variants:new Map()});
+    g.boxes.push(b);changedGroups.add(g);
+   }
+   // Recompute only changed group bounds. Rebuild the small dependency
+   // graph over sectors, never the unchanged per-voxel spatial index.
+   for(const [id,g]of s.groups)if(changedGroups.has(g)){
+    if(!g.boxes.length){s.groups.delete(id);continue;}
+    g.min=[Infinity,Infinity];g.max=[-Infinity,-Infinity];g.renderSectors=new Set();
+    for(const b of g.boxes){
+     g.renderSectors.add(sector((b.min[0]+b.max[0])/2,(b.min[1]+b.max[1])/2));
+     for(let a=0;a<2;a++){g.min[a]=Math.min(g.min[a],b.min[a]);g.max[a]=Math.max(g.max[a],b.max[a]);}
+    }
+   }
+   s.voxelSectors=new Set();for(const [id,g]of s.groups)if(g.boxes.some(b=>b.voxel))s.voxelSectors.add(id);
+   s.voxelDependents=new Map();s.placedDependents=new Map();
+   let invalidated=0;
+   const equal=(a,b)=>a&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+   for(const g of s.groups.values()){
+    const x0=g.min[0]-1-EPS,y0=g.min[1]-1-EPS,x1=g.max[0]+1+EPS,y1=g.max[1]+1+EPS;
+    const voxels=[],placed=new Set();
+    forSectors(x0,y0,x1,y1,k=>{
+     if(s.voxelSectors.has(k))voxels.push(k);
+     for(const b of s.placedSpatial.get(k)||[])if(b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0)placed.add(b);
+    });
+    const list=[...placed];
+    if(changedGroups.has(g)||!equal(g.voxelDeps,voxels)||!equal(g.placedDeps,list)||
+     changed.some(b=>b.min[0]<=x1&&b.max[0]>=x0&&b.min[1]<=y1&&b.max[1]>=y0)){g.variants.clear();invalidated++;}
+    g.voxelDeps=voxels;g.placedDeps=list;for(const k of voxels)append(s.voxelDependents,k,g);for(const b of list)append(s.placedDependents,b.id,g);
+   }
+   invalidatedChunks+=invalidated;
+  }
+  s.map=map;s.chunks=map.chunks;s.blocks=map.blocks;s.objects=map.objects;s.revision=revision;
+  s.fixedElevation=map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ));
+  restoreReuses++;restoreChanges+=changed.length;return s;
+ }
  function prepare(map,slice,mode,epoch,scope=null){
   const revision=revisionOf(map,slice,mode,epoch);
   const scopeKey=scope?[...scope].sort().join(';'):null;
   if(matches(state,map,slice,mode,epoch)&&state.scopeKey===scopeKey)return state;
+  const restored=restoreIndex(state,map,slice,mode,revision,scopeKey);if(restored)return restored;
   let columns;
   if(scope){columns=[];for(const id of scope){const [cx,cy]=id.split(',').map(Number);for(let y=cy*SECTOR;y<(cy+1)*SECTOR;y++)for(let x=cx*SECTOR;x<(cx+1)*SECTOR;x++){const k=x+','+y,c=map.blocks?.[k];if(c)columns.push([k,c]);}}}
   const index=prepareBlockOcclusion(map,{slice,mode,...(scope?{columns}:{})}),groups=new Map(),voxelSectors=new Set(),voxelById=new Map(),placedById=new Map(),placedSpatial=new Map(),voxelDependents=new Map(),placedDependents=new Map();
@@ -141,8 +235,9 @@ export function createChunkOcclusionCache(){
    g.voxelDeps=voxels;g.placedDeps=[...placed];for(const k of voxels)append(voxelDependents,k,g);for(const box of placed)append(placedDependents,box.id,g);
   }
   indexBuilds++;
+  const uniqueVoxels=index.boxes.length===voxelById.size+placedById.size;
   index.boxes.length=0; // groups own the live boxes; do not retain removed geometry globally
-  return state={map,revision,slice,mode,scopeKey,scope:scope?new Set(scope):null,chunks:map.chunks,blocks:map.blocks,objects:map.objects,index,groups,voxelById,placedById,voxelSectors,placedSpatial,voxelDependents,placedDependents,fixedElevation:map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ))};
+  return state={map,revision,slice,mode,contextKey:context(map),uniqueVoxels,scopeKey,scope:scope?new Set(scope):null,chunks:map.chunks,blocks:map.blocks,objects:map.objects,index,groups,voxelById,placedById,voxelSectors,placedSpatial,voxelDependents,placedDependents,fixedElevation:map.objects.every(o=>o.type!=='block'||Number.isFinite(o.baseZ))};
  }
  function collect(map,{region=null,objects=map.objects,slice=maxBlockHeight(map),mode='mj',epoch=0}={}){
   const s=prepare(map,slice,mode,epoch,map.terrainGenerator?.treeMode==='blocks'&&region?.chunks?region.chunks:null),activeObjects=new Set(objects.map(o=>o.id)),activeVoxel=k=>!region||region.chunks.has(k),active=b=>b.voxel?activeVoxel(b.sector):activeObjects.has(b.id);
@@ -329,5 +424,5 @@ export function createChunkOcclusionCache(){
   for(const g of dirty){g.variants.clear();for(const id of g.renderSectors)sectors.add(id)}
   s.revision=revisionOf(map,s.slice,s.mode,epoch);placementUpdates++;invalidatedChunks+=dirty.size;onDirty?.(sectors);return true;
  }
- return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexedVoxels:state?.voxelById.size||0,occlusionIndexedSectors:state?.groups.size||0,occlusionScopedSectors:state?.scope?.size||0,occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes,occlusionExcavationUpdates:excavationUpdates,occlusionFinalColumnPatches:finalColumnPatches,occlusionGridPromotions:gridPromotions}),reset(){state=null;activeSectors=new Map()}};
+ return {collect,beginRemoval,finishRemoval,finishPlacement,sectorResults:()=>activeSectors,stats:()=>({occlusionIndexedVoxels:state?.voxelById.size||0,occlusionIndexedSectors:state?.groups.size||0,occlusionScopedSectors:state?.scope?.size||0,occlusionIndexBuilds:indexBuilds,occlusionChunkBuilds:chunkBuilds,occlusionChunkHits:chunkHits,occlusionRemovalUpdates:removalUpdates,occlusionRemovedBoxes:removedBoxes,occlusionPlacementUpdates:placementUpdates,occlusionAddedBoxes:addedBoxes,occlusionInvalidatedChunks:invalidatedChunks,occlusionDependencyRefreshes:dependencyRefreshes,occlusionExcavationUpdates:excavationUpdates,occlusionFinalColumnPatches:finalColumnPatches,occlusionGridPromotions:gridPromotions,occlusionRestoreReuses:restoreReuses,occlusionRestoreChanges:restoreChanges}),reset(){state=null;activeSectors=new Map()}};
 }

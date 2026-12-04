@@ -43,6 +43,8 @@ function restore(next){
 const changed=structuredClone(base);W.setBlock(changed,8,20,0,'wood');restore(changed);
 assert([...initial].some(([k,m])=>k.includes('2,1')&&meshes(r).get(k)===m),'unchanged sector keeps its GPU mesh across a new map object');
 assert(r.stats().reliefRestoreReuses>initialStats.reliefRestoreReuses);
+assert(r.stats().occlusionRestoreReuses>initialStats.occlusionRestoreReuses,'same-id restoration adopts the existing occlusion index');
+assert.equal(r.stats().occlusionIndexBuilds,initialStats.occlusionIndexBuilds,'unchanged occupancy does not rebuild the index');
 assert(r.stats().reliefFaceCacheHits>initialStats.reliefFaceCacheHits);
 restore(structuredClone(base));restore(structuredClone(changed));
 const other=structuredClone(base);other.id='other-relief';const last=meshes(r);restore(other);
