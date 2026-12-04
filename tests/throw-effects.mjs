@@ -14,7 +14,7 @@ const at={x:2000.5,y:2000.5,z:.5},before=JSON.stringify(map),plan=planImpact(map
 assert(applyImpact(map,plan,W)>=3);assert.equal(W.blockAt(map,2000,2000,.5),'stone');assert.equal(W.blockAt(map,3000,3000,0),'stone');assert(map.objects.some(o=>o.id==='npc'));assert(map.objects.some(o=>o.id==='locked'));assert(map.objects.some(o=>o.id==='group'));assert.equal(W.groundAt(map,2000,2000),0);
 assert.equal(planImpact(map,at,{power:6,destroy:false},W).voxels.length,0);
 assert.equal(throwConfig({power:999}).radius,MAX_RADIUS);
-assert.equal(PRESETS.length,25);assert.equal(THROW_ITEMS.length,25);
+assert.equal(PRESETS.length,26);assert.equal(THROW_ITEMS.length,26);assert(PRESETS.some(p=>p.id==='rift-transfer'));
 const dense=W.newMap('dense','Dense',32,32);W.prepareBlocks(dense);for(let x=9;x<=21;x++)for(let y=9;y<=21;y++)for(let z=0;z<12;z++)W.setBlock(dense,x,y,z,'glass');
 const large=planImpact(dense,{x:16,y:16,z:6},{power:6},W);assert(large.limited);assert.equal(large.voxels.length+large.ground.length+large.objects.length,impactRemovalLimit(6));
 const crater=W.newMap('crater','Crater',32,32);W.prepareBlocks(crater);

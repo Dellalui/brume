@@ -5,7 +5,8 @@ import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs
 import {throwConfig,createThrowQueue,applyImpactBatch,THROW_ITEMS,renderableImpacts} from '../dist/throw-effects.mjs';
 import {createRiftTransfer,createRiftWarp,findRiftLanding,riftCrossing,riftDuration,RIFT_OPEN_MS,RIFT_PREVIEW_MS,RIFT_CROSS_MS,RIFT_ARRIVAL_MS} from '../dist/rift-transfer.mjs';
 import {createRiftVisual} from '../dist/rift-visuals.mjs';
-import {makeRiftPortal,expireRiftPortals,riftPortalChoices,rebaseRiftExpiries} from '../dist/rift-portals.mjs';
+import {createPortalModel,portalFragment} from '../dist/portal-visuals.mjs';
+import {makeRiftPortal,expireRiftPortals,riftPortalChoices,riftMapChoices,riftDestinationMode,rebaseRiftExpiries,RIFT_HEIGHT} from '../dist/rift-portals.mjs';
 import {configureNewPortal,portalActive,portalPassageAllowed,portalViewAllowed,portalLanding,applyPortalLanding,resolvePortalDestination,normalizePortalConfig,portalFrame,activeRiftPortals} from '../dist/portals.mjs';
 import {publicGeometry,publicActor,playSettings} from '../dist/play-protocol.mjs';
 import {packLiveImpacts} from '../dist/play-presentation.mjs';
@@ -17,7 +18,7 @@ W.setBlock(map,20,8,4,'stone');
 const item=THROW_ITEMS.find(i=>i.preset==='rift-transfer');assert(item);
 const config=throwConfig({...item,destroy:true,debrisEnabled:true,impactDelay:10});
 assert(config.portalTransfer);assert.equal(config.destroy,false);assert.equal(config.debrisEnabled,false);assert.equal(config.impactDelay,0);
-assert.equal(config.riftDuration,10);assert.equal(config.riftShared,true);assert.equal(throwConfig({kind:'throw',preset:'blast',portalTransfer:true}).id,'rift-transfer');assert.equal(throwConfig({...item,riftDuration:24}).riftDuration,24);assert.equal(riftDuration(0),1);assert.equal(riftDuration(300),120);
+assert.equal(config.riftDuration,10);assert.equal(config.riftTargetMode,'none');assert.equal(config.riftShared,true);assert.equal(throwConfig({kind:'throw',preset:'blast',portalTransfer:true}).id,'rift-transfer');assert.equal(throwConfig({...item,riftDuration:24}).riftDuration,24);assert.equal(riftDuration(0),1);assert.equal(riftDuration(300),120);
 assert.equal(RIFT_PREVIEW_MS,10000);assert(RIFT_OPEN_MS<=300&&RIFT_CROSS_MS<=260&&RIFT_ARRIVAL_MS<=350);
 const before=structuredClone(map.camera),blocksBefore=structuredClone(map.blocks);
 const ctrl=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath}),queue=createThrowQueue();
@@ -70,7 +71,7 @@ destination.baseZ=0;map.objects.push(destination);
 const wallClock=Date.now(),options={riftDuration:25,riftTargetMode:'linked',riftTargetMap:map.id,riftTargetPortal:destination.id,riftShared:true};
 assert(riftPortalChoices(world,W,true).some(p=>p.portalId===destination.id));
 const result=makeRiftPortal(world,map,map.camera,{x:20,y:8.5,z:4.25},dir,options,'temporary',wallClock,W,portalCameraPathClear);
-assert(!result.error,result.error);const source=result.portal;map.objects=[...map.objects,source];map.buildRevision=(map.buildRevision||0)+1;
+assert(!result.error,result.error);const source=result.portal;assert.equal(source.height,2);assert.equal(source.w,2);assert.equal(source.portalConfig.pitch,0);map.objects=[...map.objects,source];map.buildRevision=(map.buildRevision||0)+1;
 assert.equal(source.targetPortal,destination.id);assert.equal(source.target,map.id);assert.equal(destination.targetPortal,undefined,'destination never gains a backlink');
 assert.equal(source.portalConfig.riftUntil,wallClock+25000);assert.equal(normalizePortalConfig(source.portalConfig).riftDuration,25);
 assert.equal(source.secret,false);assert(portalActive(map,source,true));assert(portalPassageAllowed(source,'character'));assert(!portalPassageAllowed(source,'projectile'));
@@ -93,6 +94,36 @@ destination.secret=true;assert(makeRiftPortal(world,map,map.camera,{x:20,y:8.5,z
 assert.equal(activeRiftPortals(map).length,1);assert.deepEqual(expireRiftPortals(world,wallClock+25001),[map]);assert(!map.objects.includes(source));assert(map.objects.includes(destination));
 const expired={...source,portalConfig:{...source.portalConfig,riftUntil:Date.now()-1}};assert(!portalActive(map,expired));assert(!portalPassageAllowed(expired,'character'));
 
+// The same destination fields as a standard portal: finite map coordinates
+// are 1-based, infinite coordinates are relative to the spawn origin.
+const other=W.newMap('another','Autre monde',64,64);W.prepareBlocks(other);other.objects=[];
+world.maps.push(other);
+const modes={riftDuration:10,riftShared:true},now2=Date.now();
+const make=(opts,id='test-gate')=>makeRiftPortal(world,map,map.camera,null,null,{...modes,...opts},id,now2,W,portalCameraPathClear);
+assert.equal(RIFT_HEIGHT,2);
+assert.equal(riftDestinationMode({}), 'none');
+assert.equal(riftDestinationMode({riftTargetMode:'linked',riftTargetMap:other.id}), 'none');
+assert.equal(riftDestinationMode({riftTargetMode:'coordinates',riftTargetMap:other.id,riftTargetX:10}), 'none');
+const decorative=make({riftTargetMode:'none'}).portal;
+assert(decorative);assert.equal(decorative.target,'');assert.equal(decorative.height,2);assert(!decorative.portalConfig.liveView);assert(!decorative.portalConfig.automatic);assert(!portalPassageAllowed(decorative,'character'));
+assert.equal(resolvePortalDestination(world,map,decorative,W),null);
+const blank=make({riftTargetMode:'linked',riftTargetMap:other.id}).portal;assert.equal(blank.target,'');
+const mapGate=make({riftTargetMode:'map',riftTargetMap:other.id,riftTargetYaw:90}).portal;assert(mapGate);assert.equal(mapGate.target,other.id);assert.equal(mapGate.spawnX,W.mapSpawn(other).x);assert.equal(mapGate.spawnFacing,Math.PI/2);
+const coords=make({riftTargetMode:'coordinates',riftTargetMap:other.id,riftTargetX:11,riftTargetY:13,riftTargetZ:0,riftTargetYaw:-90,riftTargetPitch:15}).portal;
+assert(coords);assert.equal(coords.spawnX,10);assert.equal(coords.spawnY,12);assert.equal(coords.spawnZ,0);assert.equal(coords.spawnFacing,Math.PI*1.5);assert(Math.abs(coords.portalConfig.exitPitch-Math.PI/12)<1e-8);
+const dest=resolvePortalDestination(world,map,coords,W);assert.equal(dest.target,other);assert.equal(dest.x,10);assert.equal(dest.y,12);
+const ground=make({riftTargetMode:'coordinates',riftTargetMap:other.id,riftTargetX:11,riftTargetY:13}).portal;assert(ground);assert(!Object.hasOwn(ground,'spawnZ'));
+assert(make({riftTargetMode:'coordinates',riftTargetMap:other.id,riftTargetX:0,riftTargetY:13}).error);
+assert(make({riftTargetMode:'map',riftTargetMap:'removed'}).error);
+const remotePortal=configureNewPortal(W.newObject('portal',25,25,'remote-gate'));other.objects.push(remotePortal);
+const remoteGate=make({riftTargetMode:'linked',riftTargetMap:other.id,riftTargetPortal:remotePortal.id}).portal;assert(remoteGate);assert.equal(resolvePortalDestination(world,map,remoteGate,W).linked,remotePortal);
+assert(riftMapChoices(world,W).some(m=>m.id===other.id&&m.minX===1&&m.maxX===64));
+map.objects=[...map.objects,decorative];map.buildRevision++;
+const publicDecor=publicGeometry(map).objects.find(o=>o.id===decorative.id);assert(publicDecor);assert(!publicDecor.target);assert(!publicDecor.portalConfig.passCharacters);
+const model=createPortalModel(decorative),surface2=model.userData.portalSurface;assert.equal(surface2.material.uniforms.riftStyle.value,1);assert.equal(surface2.position.y,1);
+assert(portalFragment.includes('float spin=a*5.+q*15.-elapsed*9.')&&portalFragment.includes('captureViewProjection[0]*delta.x'),'original spiral and exact projection');
+surface2.geometry.dispose();surface2.material.dispose();
+map.objects=map.objects.filter(o=>o!==decorative);map.buildRevision++;
 // Real Three camera/projection and render target objects, mock GPU only.
 const camera=new T.PerspectiveCamera(75,16/9,.05,180);camera.position.set(5.5,4.25,8.5);camera.rotation.set(0,-Math.PI/2,0,'YXZ');camera.updateMatrixWorld(true);
 const remote=new T.Scene(),excluded=new T.Group();remote.add(excluded);

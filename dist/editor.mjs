@@ -24,7 +24,7 @@ import {canControlHero,PLAY_PING_MS,validPoint,allowedPoint} from './play-protoc
 import {applyWalkFrame,walkMotion} from './play-motion.mjs';
 import {createWalkCollisionIndex,portalCameraPathClear,clipPortalCameraPath} from './navigation.mjs';
 import {createRiftTransfer,createRiftWarp} from './rift-transfer.mjs';
-import {makeRiftPortal,expireRiftPortals,riftPortalChoices} from './rift-portals.mjs';
+import {makeRiftPortal,expireRiftPortals,riftPortalChoices,riftMapChoices,riftDestinationMode} from './rift-portals.mjs';
 import {rotationDelta,snapPortalAngle} from './portal-gizmo.mjs';
 import {actorRenderPose,createRemotePresentation,createLiveImpactFeed} from './play-presentation.mjs';
 import {mergePings} from './play-overlay.mjs';
@@ -1050,7 +1050,7 @@ function syncThrowSettings(item){
  const cfg=throwConfig(item);$('#throwPower').value=String(cfg.power);$('#throwDamageStrength').value=String(cfg.damageStrength);$('#throwImpactDelay').value=String(cfg.impactDelay);$('#throwDebris').checked=cfg.debrisEnabled;setText($('#throwDamageBudget'),'Budget : '+impactRemovalLimit(cfg.radius).toLocaleString('fr-FR')+' éléments maximum par impact.');$('#throwDestroy').checked=cfg.destroy;$('#throwVisualScale').value=String(cfg.visualScale);$('#throwVisualQuality').value=cfg.visualQuality;setText($('#throwVisualScaleValue'),Math.round(cfg.visualScale*100)+' %');setText($('#throwRadius'),cfg.radius+' cases de rayon');setText($('#throwName'),cfg.name);$('#throwRange').value=cfg.range;$('#throwSpeed').value=cfg.speed;renderThrowComposer();
 }
 function renderThrowComposer(){
- throwComposer??=createThrowComposer($('#throwComposer'),{getItem:heldItem,getSaved:()=>world.throwPresets||[],getRiftPortals:shared=>riftPortalChoices(world,W,shared),onChange(){queueSave();creativePreview();renderCreative()},onSave(p){remember();world.throwPresets??=[];const id=p.id||uid(),preset={id,name:p.name,layers:structuredClone(p.layers),settings:{...p.settings}},index=world.throwPresets.findIndex(v=>v.id===id);if(index<0)world.throwPresets.push(preset);else world.throwPresets[index]=preset;heldItem().recipeId=id;heldItem().name=p.name;queueSave();inventoryKey='';renderCreative();toast('Preset enregistré dans votre monde.')},onDelete(id){if(!confirm('Supprimer ce preset ? Les créneaux équipés gardent leur copie.'))return;remember();world.throwPresets=(world.throwPresets||[]).filter(p=>p.id!==id);heldItem().recipeId=null;queueSave();inventoryKey='';renderCreative()},onSoundPreview(layer,cfg){gameAudio.unlock();gameAudio.previewImpact({...cfg,...layer,id:layer.kind,radius:cfg.radius*layer.size,soundVisualRadius:cfg.radius*layer.size*cfg.visualScale})},onPreview(){if(throwConfig(heldItem()).portalTransfer){toast('Équipez la faille et tirez au viseur pour ouvrir son aperçu.');return;}const rect=canvas.getBoundingClientRect();fireFromView(rect.width/2,rect.height/2,{...heldItem(),destroy:false})}});throwComposer.render();
+ throwComposer??=createThrowComposer($('#throwComposer'),{getItem:heldItem,getSaved:()=>world.throwPresets||[],getRiftPortals:shared=>riftPortalChoices(world,W,shared),getRiftMaps:()=>riftMapChoices(world,W),onChange(){queueSave();creativePreview();renderCreative()},onSave(p){remember();world.throwPresets??=[];const id=p.id||uid(),preset={id,name:p.name,layers:structuredClone(p.layers),settings:{...p.settings}},index=world.throwPresets.findIndex(v=>v.id===id);if(index<0)world.throwPresets.push(preset);else world.throwPresets[index]=preset;heldItem().recipeId=id;heldItem().name=p.name;queueSave();inventoryKey='';renderCreative();toast('Preset enregistré dans votre monde.')},onDelete(id){if(!confirm('Supprimer ce preset ? Les créneaux équipés gardent leur copie.'))return;remember();world.throwPresets=(world.throwPresets||[]).filter(p=>p.id!==id);heldItem().recipeId=null;queueSave();inventoryKey='';renderCreative()},onSoundPreview(layer,cfg){gameAudio.unlock();gameAudio.previewImpact({...cfg,...layer,id:layer.kind,radius:cfg.radius*layer.size,soundVisualRadius:cfg.radius*layer.size*cfg.visualScale})},onPreview(){if(throwConfig(heldItem()).portalTransfer){toast('Équipez la faille et tirez au viseur pour ouvrir son aperçu.');return;}const rect=canvas.getBoundingClientRect();fireFromView(rect.width/2,rect.height/2,{...heldItem(),destroy:false})}});throwComposer.render();
 }
 // The temporary source-side approach does not move the canonical camera.
 // A real aperture capture prepares the destination in the spare portal core.
@@ -1063,20 +1063,21 @@ function riftOverlay(now){
   const label=document.createElement('span');Object.assign(label.style,{background:'rgba(18,9,38,.85)',padding:'9px 14px',borderRadius:'8px',border:'1px solid #9473d8',textAlign:'center'});riftHud.append(label);document.body.append(riftHud);
  }
  const rect=canvas.getBoundingClientRect();Object.assign(riftHud.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px',display:'flex'});riftHud.hidden=false;
- const label=rift.busy()?'Traversée…':rift.opened()?(rift.ready?'Faille ouverte · '+(rift.remaining(now)/1000).toFixed(1)+' s · Avancez librement · Clic droit / Échap : fermer':'Préparation de la destination…'):shared?'Faille '+(shared.portalConfig.passCharacters===false?'privée':'partagée')+' · '+Math.max(0,(shared.portalConfig.riftUntil-Date.now())/1000).toFixed(1)+' s · Traversez avant la fermeture':'';
+ const label=rift.busy()?'Traversée…':rift.opened()?(rift.ready?'Faille ouverte · '+(rift.remaining(now)/1000).toFixed(1)+' s · Avancez librement · Clic droit / Échap : fermer':'Préparation de la destination…'):shared?'Faille '+(!shared.target?'visuelle':shared.portalConfig.passCharacters===false?'privée':'partagée')+' · '+Math.max(0,(shared.portalConfig.riftUntil-Date.now())/1000).toFixed(1)+' s'+(shared.target?' · Traversez avant la fermeture':' · Sans destination'):'';
  setText(riftHud.firstElementChild,label);
 }
 function cancelRift(){const active=rift.active;rift.reset();if(!active)return;if(riftHud){riftHud.hidden=true;riftHud.style.display='none';}creativeAimDirty=true;schedule();}
+function openRift(options,point=null,direction=null){
+ if(activeTemporaryRift(map())){cancelRift();toast('Une faille temporaire est déjà ouverte sur cette carte.');return false;}
+ const result=makeRiftPortal(world,map(),map().camera,point,direction,options,uid(),Date.now(),W,portalCameraPathClear);
+ rift.reset();
+ if(result.error){toast(result.error);schedule();return false;}
+ map().objects=[...map().objects,result.portal];temporaryRiftChanged(map());pruneRifts(true);queueSave();
+ toast(!result.portal.target?'Faille visuelle ouverte.':'Faille '+(options.riftShared?'partagée':'privée')+' ouverte.');schedule();return true;
+}
 function startRiftImpact(point,item,target,now){
  if(target!==map()||!creativeActive()||document.hidden||document.pointerLockElement!==canvas||!rift.acceptsImpact(map(),item.transferId))return;
- if(activeTemporaryRift(map())){cancelRift();toast('Une faille temporaire est déjà ouverte sur cette carte.');return;}
- // Publish even a private rift as a visible world aperture. The
- // destination and permission to traverse remain independently gated.
- const result=makeRiftPortal(world,map(),map().camera,point,item.transferDirection,item,uid(),Date.now(),W,portalCameraPathClear);
- rift.reset();
- if(result.error){toast(result.error);schedule();return;}
- map().objects=[...map().objects,result.portal];temporaryRiftChanged(map());pruneRifts(true);queueSave();
- toast('Faille '+(item.riftShared?'partagée':'privée')+' ouverte.');schedule();
+ openRift(item,point,item.transferDirection);
 }
 function finishRift(result){
  if(!result)return;
@@ -1112,11 +1113,18 @@ function renderRiftFrame(opts){
  scene.render({...opts,riftTransferVisual:visual});
 }
 function fireFromView(x,y,item){
- const ray=scene.interactionRay(x,y);if(!ray||ray.map!==map()||rift.active)return false;
+ if(rift.active)return false;
  const cfg=throwConfig(item),now=performance.now();
  if(cfg.portalTransfer){
   if(!creativeActive()||map().camera.mode!=='fly'||document.hidden)return false;
-  if(activeTemporaryRift(map()))return false;const id=rift.arm(map(),ray.direction,now,cfg.range?cfg.range/cfg.speed*1000+1800:30000,cfg);if(id===null)return false;item={...item,transferId:id};
+  if(activeTemporaryRift(map()))return false;
+  // Fixed destinations are configuration, not a fictitious collision on
+  // the source chart. An unconfigured gate is a purely optical effect.
+  if(riftDestinationMode(cfg)!=='impact')return openRift(cfg);
+ }
+ const ray=scene.interactionRay(x,y);if(!ray||ray.map!==map())return false;
+ if(cfg.portalTransfer){
+  const id=rift.arm(map(),ray.direction,now,cfg.range?cfg.range/cfg.speed*1000+1800:30000,cfg);if(id===null)return false;item={...item,transferId:id};
  }
  if(!throwQueue.fire(map(),true,ray.origin,ray.direction,item,W,now)){if(cfg.portalTransfer)cancelRift();return false;}
 if(cfg.soundEnabled&&cfg.flightSound)playWorldSound('launch',ray.origin,{volume:cfg.soundVolume*.7,range:cfg.soundRange||48});

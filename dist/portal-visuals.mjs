@@ -22,13 +22,47 @@ export const portalVertex=`
 export const portalFragment=`
  uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading,captureCached;
  uniform vec3 tint;uniform sampler2D destination;
- uniform float captureAspect,proximity,highlight,bodyOverlap,riftStyle;
+ uniform float captureAspect,proximity,highlight,bodyOverlap,riftStyle,riftProgress;
+ uniform mat4 captureViewProjection;
  uniform vec4 captureRect;
  varying vec2 vUv;varying vec4 vCaptureClip;
  ${portalShapeGLSL}
  void main(){
   vec2 p=(vUv*2.-1.)*${PORTAL_APERTURE_PAD.toFixed(2)};
   float r=portalRadius(shape,p);
+  // Translation rifts use the original torn spiral, not the standard
+  // pearlescent bubble. The live capture still uses the shared projection.
+  if(riftStyle>.5){
+   float opened=smoothstep(0.,1.,riftProgress);
+   if(opened<.003||r>1.)discard;
+   float a=atan(p.y,p.x+.000011),q=r/(.96*opened);
+   float edge=1.+.045*sin(a*7.-elapsed*5.)+.026*sin(a*13.+elapsed*8.);
+   if(q>edge+.09)discard;
+   float rim=smoothstep(.70,.96,q)*(1.-smoothstep(edge-.025,edge+.09,q));
+   float spin=a*5.+q*15.-elapsed*9.;
+   float strands=pow(.5+.5*sin(spin+.6*sin(a*3.-q*12.)),4.);
+   float theta=a+(1.-opened)*2.8*(1.-q)*(1.-q)+.55*rim*sin(spin);
+   float radius=r*(1.-.17*rim*strands);
+   vec2 warped=vec2(cos(theta),sin(theta))*radius;
+   // The two-block aperture has one world unit per normalized axis.
+   // Adjust its homogeneous capture coordinate, including perspective
+   // and cached capture, rather than stretching an arbitrary UV crop.
+   vec2 delta=warped-p;
+   vec4 clip=vCaptureClip+captureViewProjection[0]*delta.x+captureViewProjection[1]*delta.y;
+   vec3 col=vec3(.025,.018,.036)+strands*vec3(.15,.12,.19);
+   if(hasView>.5&&enabled>.5&&clip.w>.00001){
+    vec2 uv=(clip.xy/clip.w*.5+.5-captureRect.xy)/captureRect.zw;
+    vec3 remote=texture2D(destination,clamp(uv,vec2(.001),vec2(.999))).rgb;
+    float border=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
+    col=mix(col,remote,smoothstep(0.,.04,border)*(1.-.44*rim)*viewBlend);
+   }
+   col=mix(col,vec3(.015,.009,.025),rim*.70);
+   col+=rim*strands*vec3(.47,.40,.65)+rim*.12;
+   float alpha=(1.-smoothstep(edge-.025,edge+.09,q))*(1.-smoothstep(.985,1.,r));
+   gl_FragColor=vec4(col,alpha*opacity*mix(1.,.35,bodyOverlap));
+   #include <colorspace_fragment>
+   return;
+  }
   // One continuous membrane. Antialias only the silhouette; the halo
   // is inside it, and follows precisely the same radius even at corners.
   float aa=clamp(fwidth(r)*.65,.001,.04);
@@ -49,7 +83,7 @@ export const portalFragment=`
    vec2 refraction=(p/${PORTAL_APERTURE_PAD.toFixed(2)})*dome*.075*pulse*distortion;
    vec2 edgeRoom=max(vec2(0.),min(uv,1.-uv));
    refraction=clamp(refraction,-edgeRoom*.85,edgeRoom*.85);
-   vec2 rp=uv-refraction;if(riftStyle>.5){float a=atan(p.y,p.x),twist=.8*sin(a*5.+r*13.-elapsed*9.)*smoothstep(.38,1.,r);rp+=vec2(-p.y,p.x)*twist*.16;}vec3 through=texture2D(destination,clamp(rp,vec2(.001),vec2(.999))).rgb;
+   vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
    // A previous crop may not contain newly exposed portions of the aperture.
    // Never stretch the last texel into a large stripe at the screen edge.
    float edge=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
@@ -75,7 +109,7 @@ export const portalFragment=`
   }
   // Tactical readability: only the membrane yields to an intersecting
   // character. The true parallax capture and the shaped rim stay intact.
-  if(riftStyle>.5){float a=atan(p.y,p.x),spiral=pow(.5+.5*sin(a*5.+r*15.-elapsed*9.),3.);col=mix(col,vec3(.055,.032,.09)+spiral*vec3(.6,.48,.86),rim*.85);}float emphasis=max(highlight,bodyOverlap);
+  float emphasis=max(highlight,bodyOverlap);
   float selectedRim=smoothstep(.87,.98,r);
   float gold=smoothstep(.70,.91,r)*emphasis;
   col=mix(col,vec3(1.,.64,.12),gold*.97);
@@ -87,7 +121,7 @@ export const portalFragment=`
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0},riftStyle:{value:Number(!!c.riftUntil)}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0},riftStyle:{value:Number(!!c.riftUntil)},riftProgress:{value:1}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;
@@ -244,13 +278,14 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   const followed=map.camera?.mode==='third'?(map.objects||[]).find(o=>W.character(o)&&o.id===(map.camera.followId||opts.selection)):null;
   const liveQuality=opts.localVideo?.portalAdaptive!==false||opts.localVideo?.portalQuality!=='minimal';
   if(gpu.getDrawingBufferSize)gpu.getDrawingBufferSize(screen);else screen.set(1,1);
-  const resident=(x,z)=>portalRegionCoversExit(region,map,x,z);
+  const resident=(x,z)=>portalRegionCoversExit(region,map,x,z),wallTime=Date.now();
   // The scene already prunes its cache each frame. Reuse that ordered portal-only list.
   for(const {root}of portalEntries??cache.values()){
    portalRootVisits++;
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
-   if(c.riftUntil){surface.visible=c.riftUntil>Date.now();if(!surface.visible){updatePortalAperture(surface,null);continue;}}
+   u.riftStyle.value=Number(!!c.riftUntil);u.riftProgress.value=1;
+   if(c.riftUntil){surface.visible=c.riftUntil>wallTime;if(!surface.visible){updatePortalAperture(surface,null);continue;}const remaining=c.riftUntil-wallTime;u.riftProgress.value=Math.max(0,Math.min(1,(c.riftDuration*1000-remaining)/220,remaining/250));}
    u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
    const nearby=!!(o&&root.visible&&followed&&W.levelOf(followed)===W.levelOf(o)&&portalPassageAllowed(o,'character')&&portalBodyContact(map,followed,o,W,{reach:.85,margin:.15,pose:opts.remotePoses?.get(followed.id)}));
    u.highlight.value=Number(!!o&&(nearby||o.id===opts.portalHighlightId||opts.portalHighlightIds?.includes(o.id)||o.id===opts.portalRoute?.portalId||o.id===opts.portalCrossingId||opts.mode==='mj'&&o.id===opts.selection));
@@ -259,7 +294,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // No opaque-depth disk can cover the tracked character. Ordinary
    // terrain/actor depth tests still apply; the portal resumes depth
    // writing on the very next frame after the overlap ends.
-   surface.material.depthWrite=(root.userData.alpha??1)>.55&&!overlap;
+   surface.material.depthWrite=(root.userData.alpha??1)>.55&&!overlap&&!c.riftUntil;
    if(!root.visible||!o){updatePortalAperture(surface,null);continue;}
    root.updateWorldMatrix(true,true);
    const eye=camera.position.clone().applyMatrix4(surface.matrixWorld.clone().invert());

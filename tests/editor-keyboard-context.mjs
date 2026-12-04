@@ -19,7 +19,7 @@ const context=vm.createContext({
  $:id=>id==='#portalPreparation'?overlay:null,editingTarget:t=>['INPUT','TEXTAREA','SELECT'].includes(t?.tagName)||t?.isContentEditable,
  mjFollowing:()=>context.viewMode==='mj'&&camera.mode==='third',chooseCamera(){followExits++;camera.mode='fly';},
  creativeActive:()=>true,inventoryOpen:false,flyKeys,pressedActions,flyFrame:0,flyTime:0,pendingFlyPortal:null,
- requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
+ rift:{busy:()=>false,opened:()=>false},cancelRift(){},requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
  clearNavigationInput(){flyKeys.clear();pressedActions.clear()},
  restore(from,to){actions.push(from===undo?'undo':'redo')},undo,redo,
  equipSlot(){throw Error('modified hotbar key must not equip')},

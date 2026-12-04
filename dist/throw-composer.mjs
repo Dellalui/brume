@@ -2,7 +2,7 @@ import {RECIPE_PRESETS,EFFECT_TYPES,SHAPES,SOUND_PROFILES,SOUND_SIZES,normalizeL
 import {throwConfig,FLIGHT_STYLES} from './throw-effects.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {TERRAIN_PROFILES} from './impact-terrain-style.mjs';
-export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDelete,onPreview,onSoundPreview=()=>{},getRiftPortals=()=>[]}){
+export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDelete,onPreview,onSoundPreview=()=>{},getRiftPortals=()=>[],getRiftMaps=()=>[]}){
  const openLayers=new Map(),openPanels=new Map();
  const doc=root.ownerDocument,node=(tag,text)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;return e};
  const button=(text,fn)=>{const b=node('button',text);b.type='button';b.onclick=fn;return b};
@@ -13,16 +13,42 @@ export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDel
  function edit(fn){const item=getItem();if(item?.kind!=='throw')return;item.layers=throwConfig(item).layers;fn(item);item.layers=normalizeLayers(item.layers);onChange();render()}
  function render(){const item=getItem();root.replaceChildren();if(item?.kind!=='throw')return;const cfg=throwConfig(item),saved=getSaved(),all=[...RECIPE_PRESETS,...saved.map(p=>({...p,id:'saved:'+p.id}))];
   const head=node('div');head.className='composer-toolbar';
-  const library=select([['','Choisir un preset…'],...all.map(p=>[p.id,p.name])],'',id=>{const p=all.find(p=>p.id===id);if(!p)return;edit(o=>{o.layers=normalizeLayers(p.layers);o.name=p.name;o.recipeId=id.startsWith('saved:')?p.id.slice(6):null;o.preset=RECIPE_PRESETS.some(x=>x.id===p.id)?p.id:'blast';Object.assign(o,{portalTransfer:false,riftDuration:10,riftTargetMode:'impact',riftTargetMap:'',riftTargetPortal:'',riftShared:true},id.startsWith('saved:')?{}:{power:3,damageStrength:1,visualScale:1.25,impactDelay:0,debrisEnabled:true,destroy:true,terrainProfile:'auto',damageShape:undefined,portalTravelKind:'projectile'},feedbackSettings(p.settings),p.settings||{})})});library.setAttribute('aria-label','Bibliothèque de presets');head.append(library,button('Prévisualiser au viseur',onPreview));root.append(head);
+  const library=select([['','Choisir un preset…'],...all.map(p=>[p.id,p.name])],'',id=>{const p=all.find(p=>p.id===id);if(!p)return;edit(o=>{o.layers=normalizeLayers(p.layers);o.name=p.name;o.recipeId=id.startsWith('saved:')?p.id.slice(6):null;o.preset=RECIPE_PRESETS.some(x=>x.id===p.id)?p.id:'blast';Object.assign(o,{portalTransfer:false,riftDuration:10,riftTargetMode:'none',riftTargetMap:'',riftTargetPortal:'',riftTargetX:null,riftTargetY:null,riftTargetZ:null,riftTargetYaw:0,riftTargetPitch:0,riftTargetLevel:0,riftShared:true},id.startsWith('saved:')?{}:{power:3,damageStrength:1,visualScale:1.25,impactDelay:0,debrisEnabled:true,destroy:true,terrainProfile:'auto',damageShape:undefined,portalTravelKind:'projectile'},feedbackSettings(p.settings),p.settings||{})})});library.setAttribute('aria-label','Bibliothèque de presets');head.append(library,button('Prévisualiser au viseur',onPreview));root.append(head);
   root.append(field('Nom du preset',input('text',cfg.name,v=>edit(o=>o.name=v))));
-  const overview=node('p',`${cfg.radius} cases · Force ×${cfg.damageStrength} · ${cfg.impactDelay>0?cfg.impactDelay.toFixed(1)+' s de charge':'Impact immédiat'} · ${cfg.destroy?'Destruction active':'Aperçu visuel'}`);overview.className='throw-overview';root.append(overview);if(cfg.portalTransfer){const notice=node('p','Faille de translation : un trou noir voyage jusqu’au point visé puis disparaît. Tous les joueurs voient l’ouverture ; Passage partagé autorise également leur traversée et leur vue de la destination. Aucun retour ni dégât.');notice.className='micro';root.append(notice);const fields=node('div');fields.className='throw-grid';fields.append(field('Durée de la faille (s)',input('number',cfg.riftDuration,v=>edit(o=>o.riftDuration=v),1,120,1)),field('Destination',select([['impact','Point visé'],['linked','Portail existant']],cfg.riftTargetMode,v=>edit(o=>o.riftTargetMode=v))),field('Passage partagé',check(cfg.riftShared,v=>edit(o=>o.riftShared=v))));if(cfg.riftTargetMode==='linked'){const targets=getRiftPortals(cfg.riftShared),value=JSON.stringify([cfg.riftTargetMap,cfg.riftTargetPortal]);fields.append(field('Portail de destination',select([['','Choisir…'],...targets.map(p=>[JSON.stringify([p.mapId,p.portalId]),p.label])],value,v=>edit(o=>{const [m,p]=v?JSON.parse(v):['',''];o.riftTargetMap=m;o.riftTargetPortal=p;}))));}root.append(fields);}
+  const overview=node('p',`${cfg.radius} cases · Force ×${cfg.damageStrength} · ${cfg.impactDelay>0?cfg.impactDelay.toFixed(1)+' s de charge':'Impact immédiat'} · ${cfg.destroy?'Destruction active':'Aperçu visuel'}`);overview.className='throw-overview';root.append(overview);if(cfg.portalTransfer){
+   const notice=node('p','Faille de deux blocs : le tir au viseur lance un trou noir. Une destination fixe ouvre directement le portail. Sans cible, seule la faille visuelle apparaît. Aucun retour ni dégât.');notice.className='micro';root.append(notice);
+   const fields=node('div');fields.className='throw-grid';
+   fields.append(field('Durée de la faille (s)',input('number',cfg.riftDuration,v=>edit(o=>o.riftDuration=v),1,120,1)),
+    field('Destination',select([['none','Aucune (effet visuel)'],['impact','Point visé (projectile)'],['map','Point de départ d’un monde'],['coordinates','Coordonnées dans un monde'],['linked','Portail existant']],cfg.riftTargetMode,v=>edit(o=>{o.riftTargetMode=v;}))),
+    field('Passage partagé',check(cfg.riftShared,v=>edit(o=>o.riftShared=v))));
+   if(cfg.riftTargetMode==='linked'){
+    const targets=getRiftPortals(cfg.riftShared),value=cfg.riftTargetMap&&cfg.riftTargetPortal?JSON.stringify([cfg.riftTargetMap,cfg.riftTargetPortal]):'';
+    const choices=[['','Aucun portail'],...targets.map(p=>[JSON.stringify([p.mapId,p.portalId]),p.label])];
+    if(value&&!choices.some(([id])=>id===value))choices.push([value,'Portail indisponible']);
+    fields.append(field('Portail de destination',select(choices,value,v=>edit(o=>{const [m,p]=v?JSON.parse(v):['',''];o.riftTargetMap=m;o.riftTargetPortal=p;}))));
+   }else if(['map','coordinates'].includes(cfg.riftTargetMode)){
+    const maps=getRiftMaps(),target=maps.find(m=>m.id===cfg.riftTargetMap),choices=[['','Aucun monde'],...maps.map(m=>[m.id,m.label])];
+    if(cfg.riftTargetMap&&!target)choices.push([cfg.riftTargetMap,'Monde indisponible']);
+    fields.append(field('Monde de destination',select(choices,cfg.riftTargetMap,v=>edit(o=>{o.riftTargetMap=v;o.riftTargetPortal='';o.riftTargetX=o.riftTargetY=o.riftTargetZ=null;}))));
+    if(cfg.riftTargetMode==='coordinates'){
+     const optional=(label,key,min,max,step=1)=>{const e=input('number',cfg[key]??'',v=>edit(o=>o[key]=v),min,max,step);e.onchange=()=>edit(o=>o[key]=e.value.trim()===''?null:Number(e.value));return field(label,e);};
+     fields.append(optional('Arrivée X','riftTargetX',target?.minX??-262144,target?.maxX??262144),optional('Arrivée Y','riftTargetY',target?.minY??-262144,target?.maxY??262144));
+     if(!target||target.blocks)fields.append(optional('Altitude Z (vide : sol)','riftTargetZ',target?.minZ??-10000,target?.maxZ??10000,.1));
+     const hint=node('p',target?.relative?'X et Y relatifs au point de départ du monde (0, 0).':'X et Y commencent à 1, comme dans le portail de base.');hint.className='micro';fields.append(hint);
+    }
+    fields.append(field('Orientation du plan d’arrivée (°)',input('number',cfg.riftTargetYaw,v=>edit(o=>o.riftTargetYaw=v),-36000,36000,.1)),
+     field('Inclinaison du plan d’arrivée (°)',input('number',cfg.riftTargetPitch,v=>edit(o=>o.riftTargetPitch=v),-90,90,.1)),
+     field('Niveau d’arrivée',input('number',cfg.riftTargetLevel,v=>edit(o=>o.riftTargetLevel=v),0,1000,1)));
+   }
+   root.append(fields);
+  }
   const terrain=field('Profil de destruction du terrain',select(TERRAIN_PROFILES,cfg.terrainProfile,v=>edit(o=>o.terrainProfile=v)));root.append(terrain);const terrainHelp=node('p','Profil actif : '+(TERRAIN_PROFILES.find(([id])=>id===cfg.groundStyle)?.[1]||cfg.groundStyle)+'. La forme de la première couche limite toujours la zone. La taille visuelle reste indépendante.');terrainHelp.className='micro';root.append(terrainHelp);
   const panel=(name,key,content,initial=false)=>{const d=node('details');d.className='throw-section throw-fold';d.open=openPanels.get(key)??initial;d.ontoggle=()=>openPanels.set(key,d.open);d.append(node('summary',name),content);return d;};
   const flight=node('fieldset');flight.className='projectile-flight-card';flight.append(node('legend','Projectile en vol'));
   const flightGrid=node('div');flightGrid.className='effect-layer-grid';
   flightGrid.append(field('Style de vol',select(FLIGHT_STYLES,cfg.flightStyle,v=>edit(o=>o.flightStyle=v))),field('Type de passage portail',select([['projectile','Projectile'],['spell','Sort offensif']],cfg.portalTravelKind,v=>edit(o=>o.portalTravelKind=v))),field('Longueur de traînée (cases)',input('number',cfg.trailLength,v=>edit(o=>o.trailLength=v),0,24,.5)),field('Taille du projectile ×',input('number',cfg.flightSize,v=>edit(o=>o.flightSize=v),.25,3,.05)),field('Couleur du projectile',input('color',cfg.flightColor,v=>edit(o=>o.flightColor=v))));
   flight.append(flightGrid,button('Couleur automatique',()=>edit(o=>delete o.flightColor)));root.append(panel('Projectile : traînée, taille et couleur','flight',flight));
-  const settings=Object.fromEntries(['range','speed','power','damageStrength','impactDelay','debrisEnabled','destroy','terrainProfile','visualScale','visualQuality','flightStyle','trailLength','flightSize','portalTravelKind','portalTransfer','riftDuration','riftTargetMode','riftTargetMap','riftTargetPortal','riftShared'].filter(k=>cfg[k]!==undefined).map(k=>[k,cfg[k]]));settings.flightColor=item.flightColor||'';Object.assign(settings,feedbackSettings(cfg));
+  const settings=Object.fromEntries(['range','speed','power','damageStrength','impactDelay','debrisEnabled','destroy','terrainProfile','visualScale','visualQuality','flightStyle','trailLength','flightSize','portalTravelKind','portalTransfer','riftDuration','riftTargetMode','riftTargetMap','riftTargetPortal','riftTargetX','riftTargetY','riftTargetZ','riftTargetYaw','riftTargetPitch','riftTargetLevel','riftShared'].filter(k=>cfg[k]!==undefined).map(k=>[k,cfg[k]]));settings.flightColor=item.flightColor||'';Object.assign(settings,feedbackSettings(cfg));
   const feedback=node('fieldset');feedback.className='projectile-flight-card impact-feedback-card';feedback.append(node('legend','Secousses et sons à l’impact'));
   feedback.append(field('Tremblement de caméra',check(cfg.shakeEnabled,v=>edit(o=>o.shakeEnabled=v))));
   const shakeGrid=node('div');shakeGrid.className='effect-layer-grid';
