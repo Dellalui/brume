@@ -19,9 +19,10 @@ export function registerSparseHistory(world){
   if(!old)tables.set(table,{kind,snapshot:null,dirty:new Set(),undo:null,undoDirty:new Set()});
  }
 }
-export function resetSparseHistory(world){
- if(!worlds.has(world))return;
- for(const map of world.maps||[])for(const field in kinds){const table=map[field];if(table&&tables.delete(table))resets++;}
+export function resetSparseHistory(world,onlyMap=null){
+ if(!worlds.has(world)||onlyMap&&!(world.maps||[]).includes(onlyMap))return;
+ // A known single-map edit cannot invalidate other maps' immutable pages.
+ for(const map of onlyMap?[onlyMap]:(world.maps||[]))for(const field in kinds){const table=map[field];if(table&&tables.delete(table))resets++;}
 }
 export function markSparseKey(table,key){const entry=table&&tables.get(table);if(entry){const k=String(key);entry.dirty.add(k);if(entry.undo)entry.undoDirty.add(k);}}
 function column(value,old){
@@ -104,7 +105,7 @@ export function sparseUndoSnapshot(table){
 }
 function materializePages(pages,ordinal=null){
  const out={};
- const write=([k,e])=>{
+ const write=(k,e)=>{
   const v=typeof e.value==='object'?{...e.value}:e.value;
   // Own data properties must also be restored for reserved names.
   if(Object.hasOwn(Object.prototype,k))put(out,k,v);else out[k]=v;
@@ -116,16 +117,16 @@ function materializePages(pages,ordinal=null){
  if(Number.isSafeInteger(ordinal)&&ordinal>=0&&ordinal<=2000000){
   let count=0;for(const page of pages)if(page)count+=page.size;
   if(ordinal<=count*2+1024){
-   const ordered=new Array(ordinal);
-   for(const page of pages)if(page)for(const e of page)ordered[e[1].order]=e;
-   for(const e of ordered)if(e)write(e);
+   const orderedKeys=new Array(ordinal),orderedEntries=new Array(ordinal);
+   for(const page of pages)if(page)page.forEach((e,k)=>{orderedKeys[e.order]=k;orderedEntries[e.order]=e;});
+   for(let i=0;i<ordinal;i++)if(orderedEntries[i])write(orderedKeys[i],orderedEntries[i]);
    undoDenseRestores++;return out;
   }
  }
  const entries=[];for(const page of pages)if(page)for(const e of page)entries.push(e);
  // Preserve insertion order, including deletions and newly appended keys.
  entries.sort((a,b)=>a[1].order-b[1].order);
- for(const e of entries)write(e);
+ for(const [k,e]of entries)write(k,e);
  if(ordinal!==null)undoSortedRestores++;
  return out;
 }

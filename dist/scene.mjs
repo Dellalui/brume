@@ -37,7 +37,7 @@ import {createGroundEditIndexCache,groundChunkDescriptor} from './ground-rectang
 import * as T from './vendor/three.module.min.js';
 import {createPortalModel,createPortalRenderer,portalRegionCoversExit} from './portal-visuals.mjs';
 import {portalRayInteraction,portalViewAllowed,resolvePortalDestination,portalPassageAllowed,portalApertureRay,portalActive} from './portals.mjs';
-import {createPortalScenePool} from './portal-stream.mjs';
+import {portalArrivalReady,createPortalScenePool} from './portal-stream.mjs';
 import {createPortalGpuWarmup} from './portal-gpu-warmup.mjs';
 import {createPortalRotationGizmo} from './portal-gizmo.mjs';
 import {perspectiveCamera,sweepCameraMotion} from './navigation.mjs';
@@ -1209,7 +1209,13 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  return{render,pick,pickPortalPassage,pickPortalEditor,world,aimAt,portalAimAt,screen,projectPoint,interactionRay,
   portalRotationHit:(x,y)=>portalGizmo.hit(x,y),portalRotationAngle:(x,y,preferred,axis)=>portalGizmo.angle(x,y,preferred,axis),
   portalRegion:(map,position,far)=>createRenderRegion({position},map,{cache:regionCache,farOverride:far}),
-  portalSnapshot:()=>({aimRay,renderPortalCapture,updateObservation,preparing:portalInitialWaiting,eye:camera?.position,map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,shadowsEnabled:portalSceneShadows,wantsShadows:portalSceneWantsShadows,ready:!portalInitialWaiting&&!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap))&&(!hasGeneratedTerrain(portalSceneMap)||!portalSceneHorizon||horizon.readyFor(portalSceneMap)),region:portalInitialWaiting?null:renderRegion,scene,cache,portalEntries,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,riftVisual.group,environment.weather]}),
+  portalSnapshot:()=>{
+   const nearReady=!portalInitialWaiting&&!foregroundInitialWaiting&&!!portalSceneMap&&initialReadyMap===portalSceneMap&&!pendingReliefUploads.length&&!asyncRelief&&!nearSurfaces.pending()&&(!usesBlockTrees(portalSceneMap)||naturalVegetation.readyFor(portalSceneMap));
+   // The guard band must refer to committed terrain, not a speculative
+   // worker result. Organic foreground arrival need not await distant foliage.
+   const committedNear=nearReady&&(!hasGeneratedTerrain(portalSceneMap)||committedGround?.map===portalSceneMap&&renderRegion&&[...renderRegion.chunks].every(id=>committedGround.entries.has(id)));
+   return {aimRay,renderPortalCapture,updateObservation,preparing:portalInitialWaiting,eye:camera?.position,map:portalSceneMap,epoch:portalSceneEpoch,revision:portalSceneRevision,shadowsEnabled:portalSceneShadows,wantsShadows:portalSceneWantsShadows,nearReady:!!committedNear,ready:nearReady&&(!hasGeneratedTerrain(portalSceneMap)||!portalSceneHorizon||horizon.readyFor(portalSceneMap)),region:portalInitialWaiting?null:renderRegion,scene,cache,portalEntries,sky:environment.sky,exclude:[overlays,groundMarkers.group,sightOutline,ghost,fxFactory.burstBatch,effectsLayer,thrownVisuals.group,riftVisual.group,environment.weather]};
+  },
   setPortalActive(on,warm=false){chunkWorkers.setLimit(on?foregroundChunkWorkerCount:1);portalGizmo.clear();if(on){canvas.parentElement?.append(overlayCanvas);cameraKey='';voxelSortActive=null;shadowDirty=true;lightKey='';portalWarmUntil=warm?performance.now()+1500:0;portalShadowUntil=warm?performance.now()+2500:0;portalShadowPaced=warm;localShadows.clear();for(const l of [sun,farSun,...pointLights])l.shadow.needsUpdate=false;gpu.shadowMap.needsUpdate=false;portalWarmRegion=warm?renderRegion:null;portalWarmHorizon=warm?(last.portalHorizon??horizonRadius(last.map,last,camera)):0;}else{overlayCanvas.remove?.();portalWarmUntil=0;portalShadowUntil=0;portalShadowPaced=false;portalWarmRegion=null;cameraShake.clear();}},
  // Read-only stress probe. Check committed descriptors, not merely the
  // requested camera position or a worker's speculative chunk cache.
@@ -1288,9 +1294,8 @@ export function renderer(canvas,options={}){
   render(opts){if(disposed)return;gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
   canPromotePortalDestination:(map,position,epoch)=>pool.canPromote(map,position,epoch),
   portalDestinationWarming:map=>pool.warming(map),
-  // Cold portal transitions stay covered until the same detailed scene
-  // readiness used for warm handoffs is satisfied after a foreground draw.
-  portalWorldReady:map=>{const s=pool.active.portalSnapshot(),eye=s.eye;return s.map===map&&s.ready&&(!eye||portalRegionCoversExit(s.region,map,eye.x,eye.z));},
+  // Cold organic arrivals publish committed near terrain before optional distant detail.
+  portalWorldReady:map=>portalArrivalReady(pool.active.portalSnapshot(),map),
   promotePortalDestination:(map,position,epoch)=>pool.promote(map,position,epoch),
   stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats()}),
   frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats()}),

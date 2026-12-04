@@ -73,7 +73,8 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
   return programs;
  }
  function upload(scene,eye,list,lights){
-  const camera=eye.clone(),saved=[],intensities=[];
+  const camera=eye.clone(),saved=[],intensities=[],ranges=new Map();
+  const multiGeometry=new Set(list.filter(o=>Array.isArray(o.material)).map(o=>o.geometry));
   camera.layers.set(LAYER);
   try{
    for(const light of lights)if(light.castShadow&&light.shadow&&!light.shadow.map){intensities.push([light,light.shadow.intensity]);light.shadow.intensity=0;}
@@ -81,13 +82,21 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
     saved.push([o,o.layers.mask,o.frustumCulled,o.isInstancedMesh?o.count:null]);
     o.layers.enable(LAYER);
     if(!o.isLight)o.frustumCulled=false;
-    // Upload the real instance buffer without rasterizing thousands of
-    // redundant instances in the scratch framebuffer.
-    if(o.isInstancedMesh)o.count=Math.min(o.count,4);
+    // Attribute uploads use the actual buffers even for one triangle.
+    // Never rasterize a forest just to warm a 32px scratch target.
+    // Keep multi-material draw groups intact so all textures are touched.
+    if(o.isInstancedMesh)o.count=Math.min(o.count,1);
+    const g=o.geometry;
+    if(g?.setDrawRange&&!multiGeometry.has(g)&&!ranges.has(g)){
+     ranges.set(g,{...g.drawRange,instanceCount:g.isInstancedBufferGeometry?g.instanceCount:null});
+     g.setDrawRange(g.drawRange.start,Math.min(3,g.drawRange.count));
+     if(g.isInstancedBufferGeometry)g.instanceCount=Math.min(1,g.instanceCount);
+    }
    }
    gpu.render(scene,camera);
   }finally{
    for(const [o,mask,frustum,count]of saved){o.layers.mask=mask;o.frustumCulled=frustum;if(count!==null)o.count=count;}
+   for(const [g,r]of ranges){g.setDrawRange(r.start,r.count);if(r.instanceCount!==null)g.instanceCount=r.instanceCount;}
    for(const [light,intensity]of intensities)light.shadow.intensity=intensity;
   }
  }

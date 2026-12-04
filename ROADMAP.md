@@ -310,3 +310,7 @@ Priorité aux nouvelles forêts organiques, profils graphiques stables, publicat
 ### Suivi V35 — R01 / R10 (en validation)
 
 Préparation de portail prioritaire, arrivées froides hydrauliques et diagnostics de passage ; couverture de la totalité du catalogue et des failles dans le stress permanent. Validation Chromium, mesures matérielles et anomalie de tempête multijoueur encore ouvertes. Aucune case supplémentaire cochée sans validation.
+
+### Suivi V36 — R01 / R02 / R10 (en validation)
+
+Préparation organique proche et extension d'horizon, garde-fou de sortie, réduction de rasterisation du préchauffage, réinitialisation d'historique limitée aux cartes effectivement éditées sur chemins connus et stockage numérique du profileur. Reste à mesurer les passages, le tas et la RAM, profiler A/B, corriger la tempête multijoueur et les timeouts Chromium ; l'ordonnanceur global, la refonte hydraulique/ombres et l'annulation entièrement incrémentale ne sont pas déclarés terminés.

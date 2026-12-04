@@ -36,3 +36,13 @@ assert.deepEqual(materialize(captureUndoWorld(restored,true)),restored,'unknown 
 const plain=materialize(a);plain.maps[0].ground['0,0']=-4;enableSparseHistory(plain);
 assert.deepEqual(materialize(captureUndoWorld(plain,true)),plain,'ordinary materialize does not seed a stale directory');
 console.log('PASS: persistent undo pages, exact restoration, bounded page copies, independent plain save deltas and unknown-edit reset.');
+
+const left=W.newMap('left','Left',64,64),right=W.newMap('right','Right',64,64);W.prepareBlocks(left);W.prepareBlocks(right);
+left.ground={'1,1':-1};right.ground={'2,2':-2};const two=enableSparseHistory({maps:[left,right],active:left.id});
+const oldTwo=captureUndoWorld(two,true),baseTwo=sparseHistoryStats();
+left.ground['1,1']=-3;resetSparseHistory(two,left);
+const newTwo=captureUndoWorld(two,true),afterTwo=sparseHistoryStats();
+assert.equal(afterTwo.historyUndoPageBuilds-baseTwo.historyUndoPageBuilds,3,'only edited map tables rebuilt');
+assert.equal(materialize(oldTwo).maps[0].ground['1,1'],-1);assert.deepEqual(materialize(newTwo),two);
+assert.equal(materialize(newTwo).maps[1].ground['2,2'],-2);
+assert.deepEqual(Object.keys(materialize(newTwo).maps[0].ground),Object.keys(left.ground));
