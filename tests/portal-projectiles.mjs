@@ -54,3 +54,8 @@ a.portalConfig.passProjectiles=true;a.portalConfig.passOffensiveSpells=false;hit
 q.fire(m,true,from,dir,{...cfg,portalTravelKind:'spell'},W,0);q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,0);assert.equal(q.size,0);
 q.fire(m,true,from,dir,cfg,W,0);q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,1);assert.equal(hits[0].target,other);q.clear();
 console.log('PASS: independent projectile and offensive spell portal permissions.');
+
+// Translation belongs to the source map only. An ordinary linked portal
+// does not carry the local MJ camera or create an offscreen landing.
+hits.length=0;a.portalConfig.passProjectiles=true;
+assert(q.fire(m,true,from,dir,{...cfg,preset:'rift-transfer',transferId:9},W,0));q.advance(m,true,120,record,{world:universe});assert.equal(q.size,0);assert.equal(hits.length,0);

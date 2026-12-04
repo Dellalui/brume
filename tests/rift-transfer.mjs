@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
+import {throwConfig,createThrowQueue,applyImpactBatch,THROW_ITEMS} from '../dist/throw-effects.mjs';
+import {createRiftTransfer,findRiftLanding,RIFT_OPEN_MS,RIFT_PREVIEW_MS,RIFT_ARRIVAL_MS} from '../dist/rift-transfer.mjs';
+import {createRiftVisual} from '../dist/rift-visuals.mjs';
+import {fixture} from '../test-support/three-fixture.mjs';
+
+const map=W.newMap('rift','Rift test',64,64);W.prepareBlocks(map);map.objects=[];
+Object.assign(map.camera,{mode:'fly',fly:{x:5.5,y:4.25,z:8.5},angle:-3*Math.PI/4,tilt:0});
+W.setBlock(map,10,8,4,'stone');
+const item=THROW_ITEMS.find(i=>i.preset==='rift-transfer');assert(item);
+const config=throwConfig({...item,destroy:true,debrisEnabled:true,impactDelay:10});
+assert(config.portalTransfer);assert.equal(config.destroy,false);assert.equal(config.debrisEnabled,false);assert.equal(config.impactDelay,0);
+const before=structuredClone(map.camera),blocksBefore=structuredClone(map.blocks);
+const ctrl=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath}),queue=createThrowQueue();
+const dir={x:1,y:0,z:0},token=ctrl.arm(map,dir,0,2000);assert(token);
+assert.equal(ctrl.arm(map,dir,0),null,'single flight/transfer');
+assert(queue.fire(map,true,{x:5.5,y:8.5,z:4.25},dir,{...item,transferId:token,speed:100},W,0));
+let hitCount=0;queue.advance(map,true,100,(point,cfg,level,target)=>{
+ hitCount++;assert.equal(target,map);assert.equal(cfg.transferId,token);assert.equal(cfg.portalTransfer,true);assert.equal(cfg.destroy,false);
+ assert.equal(point.x,10);assert(ctrl.impact(target,cfg.transferId,point,cfg.transferDirection,map.camera,100));
+ assert.equal(applyImpactBatch(map,[{point,item:{...item,destroy:true}}],W).changed,false);
+});
+assert.equal(hitCount,1);assert.deepEqual(map.blocks,blocksBefore);
+assert.deepEqual(map.camera,before,'opening must not change the live camera');
+const opening=ctrl.visual(map,100+RIFT_OPEN_MS/2);
+assert(Math.abs(opening.center.x-before.fly.x-1.65)<1e-8);
+assert(Math.abs(opening.center.z-before.fly.z)<1e-8);assert.equal(opening.arrival,false);
+ctrl.tick(map,100+RIFT_OPEN_MS);
+assert.equal(ctrl.phase,'preview');assert(!ctrl.ready);
+assert.equal(ctrl.finish(map,600),null,'confirmation waits for the rendered destination');
+ctrl.markReady(map,700);assert.equal(ctrl.remaining(700),RIFT_PREVIEW_MS);
+const p=ctrl.camera(map).fly;assert(portalCameraPathClear(map,p,p));assert(p.x<10);
+ctrl.keys.add('forward');ctrl.tick(map,750);ctrl.keys.clear();
+assert(ctrl.camera(map).fly.x>p.x);assert.deepEqual(map.camera,before,'preview navigation is isolated');
+ctrl.look(40,20,{sensitivity:1});assert.notEqual(ctrl.camera(map).angle,before.angle);
+assert.equal(ctrl.tick(map,700+RIFT_PREVIEW_MS-1),null);
+const transfer=ctrl.tick(map,700+RIFT_PREVIEW_MS);
+assert(transfer.camera);assert(portalCameraPathClear(map,transfer.camera.fly,transfer.camera.fly));
+assert.deepEqual(map.camera,before,'caller commits the camera only after final validation');
+assert.equal(ctrl.phase,'arrival');assert.equal(ctrl.visual(map,5700).arrival,true);
+ctrl.tick(map,5700+RIFT_ARRIVAL_MS);assert(!ctrl.active);
+
+// Cancellation, old flight tokens, changed map and live obstruction.
+const id2=ctrl.arm(map,dir,7000);
+assert(!ctrl.impact(map,token,{x:10,y:8.5,z:4.25},dir,map.camera,7100));
+assert(ctrl.impact(map,id2,{x:10,y:8.5,z:4.25},dir,map.camera,7100));ctrl.reset();
+assert.deepEqual(map.camera,before);assert(!ctrl.active);
+const id3=ctrl.arm(map,dir,8000);assert(ctrl.impact(map,id3,{x:10,y:8.5,z:4.25},dir,map.camera,8100));
+ctrl.tick({...map},8200);assert(!ctrl.active);
+assert.equal(findRiftLanding(map,{x:10,y:8.5,z:4.25},dir,()=>false),null);
+let allowed=true;const guarded=createRiftTransfer({clear:()=>allowed,clip:(m,a,b)=>b});
+const id4=guarded.arm(map,dir,0);assert(guarded.impact(map,id4,{x:10,y:8.5,z:4.25},dir,map.camera,100));
+guarded.tick(map,100+RIFT_OPEN_MS);guarded.markReady(map,700);allowed=false;
+assert.deepEqual(guarded.finish(map,701),{cancelled:true});assert(!guarded.active);
+
+const visual=createRiftVisual();assert.equal(visual.group.children.length,0);
+assert(visual.update(opening,1));const mesh=visual.group.children[0];assert(mesh);
+assert.equal(mesh.castShadow,false);assert.equal(mesh.material.depthWrite,false);
+assert.equal(mesh.material.uniforms.progress.value,opening.progress);
+visual.update({...opening,arrival:true},2);assert.equal(visual.group.children[0],mesh);assert.equal(mesh.material.uniforms.arrival.value,1);
+visual.update(null,3);assert(!visual.group.visible);visual.dispose();assert.equal(visual.group.children.length,0);
+const {r}=fixture(),opts={map,mode:'mj',building:true,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[]};
+r.render({...opts,riftTransferVisual:opening});
+const group=r.debug().scene.getObjectByName('Faille de translation');assert(group?.visible);assert.equal(group.children.length,1);
+r.render(opts);assert(!group.visible);r.dispose();
+console.log('PASS: non-destructive rift projectile, exact five-second preview, isolated movement, safe commit/cancellation, bounded vortex and scene integration.');

@@ -18,7 +18,7 @@ export const MAX_RADIUS=24,BASE_IMPACT_REMOVALS=512,MAX_REMOVALS=8192,IMPACT_MS=
 export const impactRemovalLimit=radius=>Math.min(MAX_REMOVALS,Math.floor(BASE_IMPACT_REMOVALS*Math.max(1,(Math.min(MAX_RADIUS,Math.max(1,radius))/6)**2)));
 export function throwConfig(item){
  const preset=PRESETS.find(p=>p.id===item?.preset)||PRESETS[0];
- item={...preset.settings,...item};
+ item={...preset.settings,...item};const portalTransfer=item.portalTransfer===true;
  const power=Number.isFinite(Number(item?.power))?Math.max(1,Math.min(MAX_RADIUS,Math.round(Number(item.power)))):3;
  const visualScale=Number.isFinite(Number(item?.visualScale))?Math.max(.75,Math.min(MAX_VISUAL_SCALE,Number(item.visualScale))):1.25;
  const damageStrength=Number.isFinite(Number(item.damageStrength))?Math.max(.25,Math.min(8,Number(item.damageStrength))):1;
@@ -30,7 +30,7 @@ export function throwConfig(item){
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
  const terrainProfile=normalizeTerrainProfile(item.terrainProfile),groundStyle=terrainStyle(terrainProfile,preset.id,layers.find(l=>l.enabled)?.kind);
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay,debrisEnabled:item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,portalTravelKind:item.portalTravelKind==='spell'?'spell':'projectile',destroy:item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay:portalTransfer?0:impactDelay,portalTransfer,debrisEnabled:!portalTransfer&&item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,portalTravelKind:item.portalTravelKind==='spell'?'spell':'projectile',destroy:!portalTransfer&&item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -339,7 +339,7 @@ export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null)
  let changed=false,count=0,protectedCount=0,resistedCount=0,limited=0,destructive=0;const changes={voxels:[],objects:[],ground:0,groundColumns:[],addedVoxels:[],treesCut:[],treesRemoved:[]};let index=null;const impactEdits=[];
  for(const impact of impacts){
   const {point}=impact;let item=impact.item;
-  if(item.destroy===false)continue;
+  if(item.destroy===false||item.portalTransfer===true||item.preset==='rift-transfer'&&item.portalTransfer!==false)continue;
   destructive++;const t=metrics?performance.now():0;
   if(item.contact?.kind==='natural-tree'){
    const contact=materializeNaturalImpactSite(map,item.contact.site,item.contact.cell,point,()=>{if(!changed){beforeChange();changed=true;}},changes);
@@ -396,7 +396,7 @@ export function createThrowQueue(namespace='throw'){
    if(!crossing){p.travel=next;break;}
    // An interdicted shot dissipates at the aperture, never in the hidden
    // destination and never as an impact on unrelated source geometry.
-   if(!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
+   if(p.config.portalTransfer||!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
    p.from=toMap(crossing.entry);
@@ -406,13 +406,13 @@ export function createThrowQueue(namespace='throw'){
   }
   if(p.travel>=p.maximum)p.missed=true;
  }
- const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.contact?{contact:p.contact}:{})},p.level,p.map);
+ const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.config.portalTransfer?{portalTransfer:true,transferId:p.transferId,transferDirection:p.direction}:{}),...(p.contact?{contact:p.contact}:{})},p.level,p.map);
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
    const length=Math.hypot(direction.x,direction.y,direction.z);if(length<1e-8)return false;
    const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length},config=throwConfig(item),maximum=shotDistance(map,from,dir,config.range);
-   const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},direction:dir,W,maximum,travel:0,segmentStart:0,portalHops:0,config,layers:impactLayers(config),started:now,impactAt:null};
+   const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,transferId:config.portalTransfer?item.transferId:null,from:{...from},direction:dir,W,maximum,travel:0,segmentStart:0,portalHops:0,config,layers:impactLayers(config),started:now,impactAt:null};
    p.to=pointAt(p,maximum);p.duration=maximum/config.speed*1000;items.push(p);return true;
   },
   // Retain the explicit A-to-B recipe API for scripted effects and callers.
