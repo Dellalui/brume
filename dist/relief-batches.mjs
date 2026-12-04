@@ -39,7 +39,35 @@ export function mergeReliefFaces(cells,face){
  return out;
 }
 const planCost=p=>p.cells.length*(p.face===null?12:2);
-export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false,vertical=false,cutoutUnits=new Set()){
+// CPU-only cache of exact, ordinary voxel face plans. A sector's ordered
+// source cells AND its current six-face masks must match, including
+// coverage from neighboring sectors. Placed objects are never retained.
+export function createReliefPlanCache({budget=12*1024*1024,limit=256}={}){
+ const entries=new Map();let mapId=null,bytes=0,hits=0,misses=0,evictions=0;
+ const eligible=cells=>cells.length>0&&cells.every(c=>Object.keys(c).length===4&&
+  Object.hasOwn(c,'x')&&Object.hasOwn(c,'y')&&Object.hasOwn(c,'z')&&Object.hasOwn(c,'h')&&
+  Number.isFinite(c.x)&&Number.isFinite(c.y)&&Number.isFinite(c.z)&&Number.isFinite(c.h));
+ function remove(k){const e=entries.get(k);if(e){bytes-=e.bytes;entries.delete(k)}}
+ function get(k,cells,masks){
+  const e=entries.get(k);
+  if(!e||e.cells.length!==cells.length){misses++;return null;}
+  for(let i=0;i<cells.length;i++){const a=e.cells[i],b=cells[i];if(a.x!==b.x||a.y!==b.y||a.z!==b.z||a.h!==b.h||e.masks[i]!==masks[i]){misses++;return null;}}
+  entries.delete(k);entries.set(k,e);hits++;return e.plans;
+ }
+ function remember(k,cells,masks,plans){
+  // Signatures are already required for instance publication. Keep the
+  // same plans and signatures instead of serializing every face again.
+  const signed=plans.map(p=>({...p,signature:p.signature??reliefSignature(p.cells)}));
+  const size=256+k.length*2+cells.length*128+masks.length*8+signed.reduce((n,p)=>n+256+p.key.length*2+p.signature.length*2+p.cells.length*128,0);
+  remove(k);if(size>budget||limit<1)return signed;
+  while(entries.size&&(entries.size>=limit||bytes+size>budget)){remove(entries.keys().next().value);evictions++;}
+  entries.set(k,{cells,masks,plans:signed,bytes:size});bytes+=size;return signed;
+ }
+ function clear(){entries.clear();bytes=0;}
+ return {eligible,get,remember,select(id){if(mapId!==id){clear();mapId=id;}},clear,
+  stats:()=>({reliefFaceCacheHits:hits,reliefFaceCacheMisses:misses,reliefFaceCacheEvictions:evictions,reliefFaceCacheEntries:entries.size,reliefFaceCacheBytes:bytes})};
+}
+export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=false,vertical=false,cutoutUnits=new Set(),cache=null){
  const out=[];
  for(const [kind,cells] of groups){
   const bins=new Map(),split=chunked||cells.length>=96;
@@ -56,10 +84,12 @@ export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=
     for(let i=0;i<6;i++){const [dx,dy,dz]=FACE_DIRS[i];if(!covered((b.x+dx)+','+(b.y+dy)+','+(b.z+dz)))m|=1<<i}
     return m;
    };
-   const masks=list.map(mask),classic=[];
+   const masks=list.map(mask),classic=[],cacheKey=cache?.eligible(list)?JSON.stringify([prefix,greedy,solid,cutout]):null;
+   if(cacheKey!==null){const prior=cache.get(cacheKey,list,masks);if(prior){out.push(...prior);continue;}}
+   const emit=plans=>out.push(...(cacheKey===null?plans:cache.remember(cacheKey,list,masks,plans)));
    if(masks.every(m=>m===63))classic.push({key:prefix+'|box',kind,face:null,cells:list});
    else for(let face=0;face<6;face++){const visible=list.filter((_,i)=>masks[i]&(1<<face));if(visible.length)classic.push({key:prefix+'|'+face,kind,face,cells:visible})}
-   if(!greedy||cutaway||!solid||EXCLUDED.has(kind)||classic[0]?.face===null){out.push(...classic);continue;}
+   if(!greedy||cutaway||!solid||EXCLUDED.has(kind)||classic[0]?.face===null){emit(classic);continue;}
    // Keep irregular and placed blocks on their original faces. Sharing
    // the same face batch avoids extra draw calls for mixed geometry.
    const optimized=classic.map(p=>{
@@ -67,8 +97,8 @@ export function reliefPlan(groups,fullUnits,cutaway,opaque,chunked=false,greedy=
     const merged=mergeReliefFaces(candidates,p.face);
     return {...p,cells:[...other,...merged],sourceFaces:p.cells.length};
    });
-   if(optimized.reduce((n,p)=>n+planCost(p),0)<classic.reduce((n,p)=>n+planCost(p),0))out.push(...optimized);
-   else out.push(...classic);
+   if(optimized.reduce((n,p)=>n+planCost(p),0)<classic.reduce((n,p)=>n+planCost(p),0))emit(optimized);
+   else emit(classic);
   }
  }
  return out;

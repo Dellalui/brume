@@ -2,7 +2,7 @@ import {structuralBuildRevision} from './stream-revisions.mjs';
 import * as W from './world.mjs';
 import {hasGeneratedTerrain} from './terrain-generator.mjs';
 import {hasBlockForm} from './block-forms.mjs';
-import {reliefPlan,reliefSignature,reliefSlabPlans} from './relief-batches.mjs';
+import {reliefPlan,reliefSignature,reliefSlabPlans,createReliefPlanCache} from './relief-batches.mjs';
 import {hasTallTerrain} from './vertical-limits.mjs';
 import {isLiquid} from './liquid-flow.mjs';
 const sector=(x,y)=>Math.floor(x/16)+','+Math.floor(y/16);
@@ -11,7 +11,7 @@ const opaque=k=>W.BLOCKS[k]?.opaque&&W.BLOCKS[k]?.opacity===1;
 function add(groups,kind,cell){let cells=groups.get(kind);if(!cells)groups.set(kind,cells=[]);cells.push(cell)}
 // The exact same sector builder runs on the main thread and in the worker.
 export function buildReliefSector(src,args){
- const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById,greedy=false}=args;
+ const {map,occ,region,origin,size,cut,slice,mode,large,images,groupsById,greedy=false,faceCache=null}=args;
  const inWindow=(x,y)=>x>=origin.x&&y>=origin.y&&x<origin.x+size.x&&y<origin.y+size.y;
    const cells=new Map(),earth=src.preparedEarth||[];
    if(!src.preparedEarth)for(const [key,low]of src.earth){
@@ -35,15 +35,15 @@ export function buildReliefSector(src,args){
    }
    const solid=new Map([...cells].filter(([kind])=>!special.has(kind)));
    const vertical=large&&hasTallTerrain(map)?reliefSlabPlans(solid,occ.fullUnits||new Set(),cut,opaque,greedy,src.previousSlabs,occ.cutoutUnits):null;
-   const plans=vertical?.plans??(large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy,false,occ.cutoutUnits).map(plan=>({...plan,signature:reliefSignature(plan.cells)})):null);
+   const plans=vertical?.plans??(large?reliefPlan(solid,occ.fullUnits||new Set(),cut,opaque,true,greedy,false,occ.cutoutUnits,faceCache).map(plan=>plan.signature!==undefined?plan:{...plan,signature:reliefSignature(plan.cells)}):null);
  return {cells,earth,plans,slabs:vertical?.slabs,slabBuilds:vertical?.builds||0,slabHits:vertical?.hits||0};
 }
 // Retain the actual CPU face plans, not just the GPU instance buffers.
 // Only a verified destructive transaction may reuse plans across revisions.
 export function createReliefSectorPlans(){
- let state=null,builds=0,hits=0,slabBuilds=0,slabHits=0;
+ const faceCache=createReliefPlanCache();let state=null,builds=0,hits=0,slabBuilds=0,slabHits=0;
  function prepare(opts,scope,occ,region,origin,size,cut,edit,imageKey){
-  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map),greedy=opts.localVideo?.blockMesh==='greedy';
+  const map=opts.map,epoch=opts.terrainEpoch,slice=opts.blockSlice??W.maxBlockHeight(map),greedy=opts.localVideo?.blockMesh==='greedy';faceCache.select(map.id);
   // New and legacy maps may omit revision counters. Impact tokens use zero
   // for missing counters, so compare and store the same canonical values.
   const blockRevision=map.blockRevision||0,buildRevision=map.buildRevision||0,structuralRevision=structuralBuildRevision(map);
@@ -82,7 +82,7 @@ export function createReliefSectorPlans(){
    if(useLocal&&state.entries.get(k)?.slabs)src.previousSlabs=state.entries.get(k).slabs;
    entries.set(k,null);pending.push({key:k,src});
   }
-  return {base:state,map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById}};
+  return {base:state,map,epoch,blockRevision,buildRevision,structuralRevision,context,entries,earthTokens,wholeNatural,objectSectors,objectOrder,large,useLocal:!!useLocal,reused,pending,args:{map,occ,region,origin:{x:origin.x,y:origin.y},size:{x:size.x,y:size.y},cut,slice,mode:opts.mode,large,greedy,images:opts.images,groupsById,faceCache}};
  }
  function finish(job,results){
   if(job.base!==state||results.length!==job.pending.length)throw Error('Outdated relief sector result');
@@ -143,5 +143,5 @@ export function createReliefSectorPlans(){
   }
   return {map:snapshot,region:region?{chunks:[...region.chunks]}:null,origin,size,cut,slice,mode,large,greedy,imageIds:[...imageIds],tasks};
  }
- return {build,buildPrepared,prepare,finish,workerPayload,reset(){state=null},stats:()=>({reliefSectorBuilds:builds,reliefSectorHits:hits,reliefSlabBuilds:slabBuilds,reliefSlabHits:slabHits})};
+ return {build,buildPrepared,prepare,finish,workerPayload,reset(){state=null},stats:()=>({reliefSectorBuilds:builds,reliefSectorHits:hits,reliefSlabBuilds:slabBuilds,reliefSlabHits:slabHits,...faceCache.stats()})};
 }

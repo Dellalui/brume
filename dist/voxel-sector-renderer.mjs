@@ -154,6 +154,10 @@ export function createPackedVoxelLayer(parent,setupMaterial,recipeFor,{onReady=(
    if(!prepared.plans.some(p=>p.reuse&&sectors.get(p.key)?.signature!==p.signature))return stage?advanceStage(prepared):true;
    discardReady(key);
   }
+  // A repeated poll for the same in-flight input cannot benefit from
+  // another serialization and LRU lookup. A live near edit still takes
+  // the exact synchronous path; a different key may have a cached plan.
+  if(pending?.map===map&&pending.key===key&&(horizon||background))return false;
   const requestKey=!horizon&&nearPlanCache?nearPlanCache.key(recipeFor,sites,blocks,cluster):null;
   const cached=requestKey===null?null:nearPlanCache.get(requestKey);
   if(cached){const result={map,count:sites.length,casts,plans:cached};ready.set(key,result);while(ready.size>2)discardReady(ready.keys().next().value);return stage?advanceStage(result):true;}

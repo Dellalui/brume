@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import * as W from '../dist/world.mjs';
+import {blockObject} from '../dist/construction.mjs';
+import {fixture} from '../test-support/three-fixture.mjs';
+import {createReliefPlanCache,reliefPlan} from '../dist/relief-batches.mjs';
+import {buildBlockOcclusion,createChunkOcclusionCache} from '../dist/block-occlusion.mjs';
+
+const cache=createReliefPlanCache({budget:65536,limit:8}),cells=[{x:14,y:1,z:0,h:1},{x:15,y:1,z:0,h:1}];
+const build=(cs,units,cut=false,greedy=true,c=cache)=>reliefPlan(new Map([['stone',cs]]),units,cut,()=>true,true,greedy,false,new Set(),c);
+const occupied=new Set(['14,1,0','15,1,0']);
+const first=build(cells,occupied),second=build(structuredClone(cells),occupied);
+assert.equal(second[0],first[0],'exact face plans and signatures retained');
+const editedUnits=new Set([...occupied,'16,1,0']);
+assert.deepEqual(build(cells,editedUnits).map(({signature,...p})=>p),build(cells,editedUnits,false,true,null),'halo invalidates the plan');
+assert.deepEqual(build(cells,editedUnits,true).map(({signature,...p})=>p),build(cells,editedUnits,true,true,null),'cutaway exact');
+const placed=[{...cells[0],id:'placed',object:{id:'placed'}}],before=cache.stats().reliefFaceCacheEntries;
+assert.equal(build(placed,occupied)[0].cells[0],placed[0]);
+assert.equal(cache.stats().reliefFaceCacheEntries,before,'placed references are never cached');
+assert(cache.stats().reliefFaceCacheBytes<=65536);
+cache.select('other');assert.equal(cache.stats().reliefFaceCacheEntries,0);
+
+const map=W.newMap('restore-relief','Restore relief',96,96);W.prepareBlocks(map);map.objects=[];
+for(let x=8;x<56;x++)for(let y=16;y<32;y++)for(let z=0;z<4;z++)W.setBlock(map,x,y,z,'stone');
+map.objects.push(blockObject('stone',30,25,4,1,1,1,0,'placed'));
+Object.assign(map.camera,{mode:'fly',fly:{x:32,y:12,z:24},angle:0});
+const occ=buildBlockOcclusion(map),chunk=createChunkOcclusionCache();
+assert(occ.hiddenVoxels.has('10,20,1'),'interior full cube hidden');
+assert(!occ.hiddenVoxels.has('8,20,1'),'exposed boundary visible');
+assert(occ.fullUnits.has('10,20,1'),'public occupancy retains string keys');
+assert.deepEqual(chunk.collect(map),occ);
+const base=structuredClone(map),{r}=fixture(),opts={map,mode:'mj',building:true,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[]};
+const meshes=renderer=>new Map(renderer.debug().reliefGroup.children.filter(m=>m.userData.reliefBatch&&!m.userData.cutOverlay).map(m=>[m.userData.reliefBatch,m]));
+const snapshot=renderer=>[...meshes(renderer)].sort(([a],[b])=>a.localeCompare(b)).map(([k,m])=>[k,m.count,Array.from(m.instanceMatrix.array.slice(0,m.count*16)),m.userData.blocks.map(b=>[b.id??null,b.x,b.y,b.z,b.h,b.w??1,b.d??1,b.angle??0])]);
+r.render(opts);
+const initial=meshes(r),initialStats=r.stats();
+function restore(next){
+ opts.map=next;opts.terrainEpoch++;opts.lights=W.buildLights(next);r.render(opts);
+ const {r:fresh}=fixture();fresh.render(opts);
+ assert.deepEqual(snapshot(r),snapshot(fresh),'same exact face geometry as a fresh renderer');
+ for(const m of meshes(r).values())for(const cell of m.userData.blocks)if(cell.id!==undefined)assert.equal(cell.object,next.objects.find(o=>o.id===cell.id),'pick record rebound to restored object');
+ fresh.dispose();
+}
+const changed=structuredClone(base);W.setBlock(changed,8,20,0,'wood');restore(changed);
+assert([...initial].some(([k,m])=>k.includes('2,1')&&meshes(r).get(k)===m),'unchanged sector keeps its GPU mesh across a new map object');
+assert(r.stats().reliefRestoreReuses>initialStats.reliefRestoreReuses);
+assert(r.stats().reliefFaceCacheHits>initialStats.reliefFaceCacheHits);
+restore(structuredClone(base));restore(structuredClone(changed));
+const other=structuredClone(base);other.id='other-relief';const last=meshes(r);restore(other);
+assert([...meshes(r).values()].every(m=>![...last.values()].includes(m)),'different map id frees old relief residency');
+r.dispose();
+console.log('PASS: exact voxel face cache including halo/cutaway, exact occupancy, undo/redo buffer reuse and fresh picking metadata.');

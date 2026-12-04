@@ -9,6 +9,9 @@ const blocks=[{x:5,y:8,z:2,height:1,material:'stone'},{x:37,y:8,z:2,height:1,mat
 const map={},root=new T.Group(),mock={postMessage(q){this.sent=structuredClone(q)},terminate(){}};
 const layer=createPackedVoxelLayer(root,null,recipe,{nearPlanCache:cache,workerFactory:()=>mock});
 assert(!layer.prepare(map,'worker',[],blocks,true,false,true));
+const misses=cache.stats().packedVoxelPlanCacheMisses;
+for(let i=0;i<100;i++)assert(!layer.prepare(map,'worker',[],blocks,true,false,true));
+assert.equal(cache.stats().packedVoxelPlanCacheMisses,misses,'polling a submitted key does not repeat cache lookup');
 const q=mock.sent,plans=packVoxelSectors(q.sites,recipe,q.blocks,{size:q.size,known:q.known,cluster:q.cluster});
 mock.onmessage({data:{id:q.id,plans:structuredClone(plans),ms:2}});
 assert(layer.prepare(map,'worker',[],blocks,true,false,true));
