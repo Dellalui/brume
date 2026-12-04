@@ -39,10 +39,10 @@ export function publicGeometry(map,{region=null,portalLinks=true}={}){
  }
  const groups=(map.groups||[]).filter(g=>g.visible!==false),allowed=new Set(groups.map(g=>g.id)),hidden=new Set((map.groups||[]).filter(g=>g.visible===false).map(g=>g.id));
  out.groups=groups.map(g=>copyKeys(g,'id name color visible'));
- out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!hidden.has(o.group)&&(!region||region.object(o))).map(o=>{
+ out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!(Number.isFinite(o.portalConfig?.riftUntil)&&o.portalConfig.riftUntil<=Date.now())&&!hidden.has(o.group)&&(!region||region.object(o))).map(o=>{
    const pub=copyKeys(o,publicObjectKeys);
    if(o.type==='portal'&&o.portalConfig){
-    pub.portalConfig=publicPortalConfig(o.portalConfig);
+    pub.portalConfig=publicPortalConfig(o.portalConfig);const marker=pub.portalConfig.riftMarker;if(marker&&(map.fog?.includes(W.cellKey(marker.x,marker.y))||region&&!region.cell(marker.x,marker.y)))delete pub.portalConfig.riftMarker;
     if(portalLinks&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
    }
    return pub;

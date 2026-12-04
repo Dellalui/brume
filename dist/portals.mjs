@@ -20,7 +20,7 @@ export function normalizePortalConfig(raw={}){
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
   liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
-  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256)};
+  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftMarker&&[raw.riftMarker.x,raw.riftMarker.y,raw.riftMarker.z].every(Number.isFinite)?{riftMarker:{x:raw.riftMarker.x,y:raw.riftMarker.y,z:raw.riftMarker.z}}:{})}:{})};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -30,7 +30,7 @@ export function configureNewPortal(o,item=null){
  Object.assign(o,{name:'Portail',w:2.4,d:.24,height:3,shadow:false,blocking:false,blocksSight:false,portalConfig:normalizePortalConfig({shape:portalItemShape(item),viewAccess:'all'})});return o;
 }
 export function portalActive(map,o,publicOnly=false){
- return o?.type==='portal'&&normalizePortalConfig(o.portalConfig).enabled&&o.visible!==false&&
+ return o?.type==='portal'&&!(Number.isFinite(o.portalConfig?.riftUntil)&&o.portalConfig.riftUntil<=Date.now())&&normalizePortalConfig(o.portalConfig).enabled&&o.visible!==false&&
   !map.groups?.some(g=>g.id===o.group&&g.visible===false)&&(!publicOnly||!o.secret);
 }
 // Looking through and crossing are independent permissions. A player
@@ -42,7 +42,7 @@ export function portalViewAllowed(map,portal,actor){
 }
 export function portalPassageAllowed(portal,kind){
  const c=normalizePortalConfig(portal?.portalConfig);
- return c.enabled&&c.viewMode!=='observe'&&(kind==='character'?c.passCharacters:kind==='spell'?c.passOffensiveSpells:kind==='projectile'?c.passProjectiles:false);
+ return c.enabled&&!(Number.isFinite(c.riftUntil)&&c.riftUntil<=Date.now())&&c.viewMode!=='observe'&&(kind==='character'?c.passCharacters:kind==='spell'?c.passOffensiveSpells:kind==='projectile'?c.passProjectiles:false);
 }
 export function publicPortalConfig(raw){
  const {viewAccess,viewActors,followActorId,followActorMap,followCutaway,...config}=normalizePortalConfig(raw);
@@ -343,6 +343,7 @@ function portalIndex(map){
  if(old?.objects===map.objects&&old.rev===rev&&old.length===map.objects?.length)return old.portals;
  const portals=(map.objects||[]).filter(o=>o.type==='portal');portalIndexes.set(map,{objects:map.objects,rev,length:map.objects?.length,portals});return portals;
 }
+export function activeRiftPortals(map,now=Date.now()){return portalIndex(map).filter(o=>o.portalConfig?.riftUntil>now);}
 // Swept plane crossing, not a radius trigger. Standing still in an exit
 // never activates it. Hidden, unconfigured and legacy click-only passages
 // do not automatically transport actors.

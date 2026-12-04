@@ -22,7 +22,7 @@ export const portalVertex=`
 export const portalFragment=`
  uniform float elapsed,opacity,enabled,distortion,intensity,detail,shape,hasView,frameWidth,viewBlend,loading,captureCached;
  uniform vec3 tint;uniform sampler2D destination;
- uniform float captureAspect,proximity,highlight,bodyOverlap;
+ uniform float captureAspect,proximity,highlight,bodyOverlap,riftStyle;
  uniform vec4 captureRect;
  varying vec2 vUv;varying vec4 vCaptureClip;
  ${portalShapeGLSL}
@@ -49,7 +49,7 @@ export const portalFragment=`
    vec2 refraction=(p/${PORTAL_APERTURE_PAD.toFixed(2)})*dome*.075*pulse*distortion;
    vec2 edgeRoom=max(vec2(0.),min(uv,1.-uv));
    refraction=clamp(refraction,-edgeRoom*.85,edgeRoom*.85);
-   vec3 through=texture2D(destination,clamp(uv-refraction,vec2(.001),vec2(.999))).rgb;
+   vec2 rp=uv-refraction;if(riftStyle>.5){float a=atan(p.y,p.x),twist=.48*sin(a*5.+r*13.-elapsed*9.)*rim;rp+=vec2(-p.y,p.x)*twist*.18;}vec3 through=texture2D(destination,clamp(rp,vec2(.001),vec2(.999))).rgb;
    // A previous crop may not contain newly exposed portions of the aperture.
    // Never stretch the last texel into a large stripe at the screen edge.
    float edge=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
@@ -75,7 +75,7 @@ export const portalFragment=`
   }
   // Tactical readability: only the membrane yields to an intersecting
   // character. The true parallax capture and the shaped rim stay intact.
-  float emphasis=max(highlight,bodyOverlap);
+  if(riftStyle>.5){float a=atan(p.y,p.x),spiral=pow(.5+.5*sin(a*5.+r*15.-elapsed*9.),3.);col=mix(col,vec3(.055,.032,.09)+spiral*vec3(.6,.48,.86),rim*.85);}float emphasis=max(highlight,bodyOverlap);
   float selectedRim=smoothstep(.87,.98,r);
   float gold=smoothstep(.70,.91,r)*emphasis;
   col=mix(col,vec3(1.,.64,.12),gold*.97);
@@ -87,7 +87,7 @@ export const portalFragment=`
 export function createPortalModel(o){
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
- const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
+ const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0},riftStyle:{value:Number(!!c.riftUntil)}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});
  // The common inspector material handling expects a color on model materials.
  material.color=new T.Color(c.color);material.userData.portalSurface=true;
  const surface=new T.Mesh(createApertureGeometry(w*PORTAL_APERTURE_PAD,h*PORTAL_APERTURE_PAD),material);surface.position.y=h/2;surface.rotation.x=c.pitch;surface.name='Ouverture du portail';surface.userData.ownedGeometry=true;surface.userData.noShadow=true;

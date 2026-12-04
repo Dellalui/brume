@@ -68,7 +68,7 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
   if(!value.warp)releaseFrame();
   return true;
  }
- function capture(gpu,camera,opts,request){
+ function capture(gpu,camera,opts,request,events=[]){
   if(!current?.target||!mesh||!request||opts.mode!=='mj'||!opts.building){if(mesh)mesh.material.uniforms.hasView.value=0;return false;}
   const u=mesh.material.uniforms,rect=portalScreenRect(mesh,camera,.045);
   if(!rect){u.hasView.value=0;return false;}
@@ -102,7 +102,7 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;
    cropPortalProjection(virtual,rect);gpu.setRenderTarget(view);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,[],quality,{lightweight:true});else gpu.render(state.scene,virtual);
+   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,events,quality,{lightweight:true});else gpu.render(state.scene,virtual);
    projection.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld).premultiply(camera.projectionMatrix);
    u.captureMatrix.value.copy(projection);u.captureRect.value.set(rect.x,rect.y,rect.w,rect.h);
    u.destination.value=view.texture;u.hasView.value=1;lastCapture=now;return ready;
