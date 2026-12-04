@@ -116,7 +116,7 @@ export function createHorizonScheduler(factory,onReady=()=>{},{progressive=false
     current={...current,key:null,initial:true,initialKind:'portal',initialRadius:radius};portalInitialStarts++;bootstrapping=true;return true;
    }
    if(asyncForeground&&opts.portalPreview!==true&&m.terrainGenerator.version===5&&ensure()){
-    const first=progressive&&radius>=1024?Math.min(radius,Math.max(256,(m.renderSettings?.far??80)+32)):radius;
+    const first=progressive&&radius>256?Math.min(radius,Math.max(256,(m.renderSettings?.far??80)+32)):radius;
     current={...current,key:null,initial:true,initialKind:'foreground',initialRadius:first,initialAt:performance.now()};
     foregroundInitialStarts++;if(first<radius)previewStarts++;bootstrapping=true;return true;
    }

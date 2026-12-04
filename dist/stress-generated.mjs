@@ -71,3 +71,17 @@ export async function settleGenerated(api,p,signal){
  const probe=api.streamProbe(p);
  return {...probe,waitMs:api.now()-at};
 }
+
+export function findStressConstructionSite(api,origin,material='stone',{excavate=false,radius=12}={}){
+ const x0=Math.floor(origin.x),y0=Math.floor(origin.y),candidates=[];
+ for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++)if(dx*dx+dy*dy<=radius*radius)candidates.push({x:x0+dx,y:y0+dy,d:dx*dx+dy*dy});
+ candidates.sort((a,b)=>a.d-b.d||a.y-b.y||a.x-b.x);
+ for(const {x,y} of candidates){
+  const sample=api.sampleTerrain(x,y),ground=api.ground(x,y);
+  if(!Number.isFinite(ground)||sample.water!==null)continue;
+  const target={x,y,z:Math.ceil(ground)+(excavate?0:1)};
+  if(api.block(target)!==null||api.placementError(target,material))continue;
+  return {x,y,ground,target};
+ }
+ throw Error('Aucun emplacement généré libre dans le rayon de test');
+}

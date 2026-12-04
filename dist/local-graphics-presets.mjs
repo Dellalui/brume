@@ -6,9 +6,9 @@ import {LOD_LEVELS,FOREST_LOD_LEVELS,FOREST_CLUSTER_MODES,HORIZON_LEVELS,SHADOW_
 
 const common={terrainMesh:'greedy',terrainOcclusion:'on',waterDecor:'off',waterReflectionMethod:'ssr-ray',waterReflectionSharpness:'auto',waterReflectionCrop:'on',portalTargetFps:60,shadowPacing:true};
 export const LOCAL_GRAPHICS_PRESETS=Object.freeze({
- low:Object.freeze({...common,resolution:'0.5',effects:'low',portalQuality:'low',portalAdaptive:true,lod:'0.5',forestLOD:'low',forestClusters:'adaptive',blockMesh:'greedy',treePreview:'light',horizon:'16',shadowDistance:'128',waterReflection:'50',waterReflectionRate:'30'}),
- medium:Object.freeze({...common,resolution:'0.75',effects:'balanced',portalQuality:'balanced',portalAdaptive:true,lod:'1',forestLOD:'normal',forestClusters:'off',blockMesh:'greedy',treePreview:'light',horizon:'32',shadowDistance:'256',waterReflection:'75',waterReflectionRate:'60'}),
- high:Object.freeze({...common,resolution:'auto',effects:'auto',portalQuality:'ultra',portalAdaptive:false,lod:'max',forestLOD:'normal',forestClusters:'off',blockMesh:'classic',treePreview:'full',horizon:'64',shadowDistance:'512',waterReflection:'100',waterReflectionRate:'screen'})
+ low:Object.freeze({...common,resolution:'0.5',effects:'low',portalQuality:'low',portalAdaptive:true,lod:'0.5',forestLOD:'low',forestClusters:'128',blockMesh:'greedy',treePreview:'light',horizon:'16',shadowDistance:'128',waterReflection:'50',waterReflectionRate:'30'}),
+ medium:Object.freeze({...common,resolution:'0.75',effects:'balanced',portalQuality:'balanced',portalAdaptive:true,lod:'1',forestLOD:'normal',forestClusters:'128',blockMesh:'greedy',treePreview:'light',horizon:'32',shadowDistance:'256',waterReflection:'75',waterReflectionRate:'60'}),
+ high:Object.freeze({...common,resolution:'auto',effects:'auto',portalQuality:'ultra',portalAdaptive:false,lod:'max',forestLOD:'normal',forestClusters:'128',blockMesh:'classic',treePreview:'full',horizon:'64',shadowDistance:'512',waterReflection:'100',waterReflectionRate:'screen'})
 });
 export const GRAPHICS_PRESET_OPTIONS=[['low','Faible'],['medium','Moyenne'],['high','Élevée'],['custom','Personnalisée']];
 const values=a=>a.map(v=>[v,String(v)]);
