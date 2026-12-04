@@ -62,3 +62,7 @@ A-004 : génération cubique suspendue pour les nouvelles cartes, moteur histori
 ### V35 — portails et recettes de lancer (en validation)
 
 A-005/A-016 : pic de traversée 1680,3 ms, dont liquides 641,3 ms ; préparation distante 235,3 ms. Priorités de préparation, attente bornée et cache hydraulique exact à froid étendu au premier plan MJ libre. A-015 : 25 recettes et cinq modes de faille supplémentaires, diagnostics de passage. Aucune conclusion de performance ou de résolution complète des bugs visuels avant traces et tests.
+
+### V36 — portails progressifs et mémoire (en validation)
+
+A-005/A-016 : trace V35 14,64 s de disponibilité forêt, 1095 ms de blocage répété ; premier horizon organique réduit, garde-fou de terrain et préchauffage raster minimal. A-007/A-015 : pic tas 2,97 Go ; compteurs compacts sans perte, réinitialisations ciblées de l'historique et moins d'allocations d'entrées temporaires lors de restauration. Aucune conclusion de fuite ou de gains sans mesure. Les tests fonctionnels Chromium et l'anomalie tempête restent ouverts.

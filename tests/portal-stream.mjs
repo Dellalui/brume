@@ -125,3 +125,15 @@ console.log('PASS: observation has separate scene context and cannot be promoted
 const cpuPrimary=core('cpu-primary');cpuPrimary.install(a,cpuPrimary.portalRegion(a,p,80),5,true);
 let cpuReady=false;const cpuPool=createPortalScenePool(cpuPrimary,{clock:()=>100,make(){const x=core('cpu-spare'),snapshot=x.portalSnapshot;return {...x,portalSnapshot:()=>{const s=snapshot();return s?{...s,preparing:!cpuReady}:s;}};},prepare(x,{map,region,epoch}){x.install(map,region,epoch,cpuReady);}});
 cpuPool.begin(opts);assert(!cpuPool.request(req).ready);assert(cpuPool.warming(b));assert(!cpuPool.warming(c));assert(!cpuPool.canPromote(b,q,6));cpuPool.dispose();assert(!cpuPool.warming(b));
+
+// Progressive preview and arrival retain exact near terrain/guard band.
+const {portalPreviewHorizon,portalArrivalReady}=await import('../dist/portal-stream.mjs');
+const organic={...b,terrainGenerator:{version:5,treeMode:'organic'}},legacy={...b,terrainGenerator:{version:5,treeMode:'blocks'}};
+assert.equal(portalPreviewHorizon(organic,opts),64);assert.equal(portalPreviewHorizon(legacy,opts),128);assert.equal(portalPreviewHorizon({...organic,width:32,height:32},opts),0);
+const nearRegion=createRenderRegion({position:q},organic,{farOverride:32});
+assert(portalArrivalReady({map:organic,region:nearRegion,eye:q,nearReady:true,ready:false},organic));
+assert(!portalArrivalReady({map:organic,region:nearRegion,eye:q,nearReady:false,ready:true},organic));
+assert(!portalArrivalReady({map:organic,region:{cell:(x,z)=>x===q.x&&z===q.z},eye:q,nearReady:true},organic));
+assert(!portalArrivalReady({map:legacy,region:nearRegion,eye:q,nearReady:true,ready:false},legacy));
+assert(!portalArrivalReady({map:b,region:nearRegion,nearReady:true,ready:true},organic));
+console.log('PASS: bounded organic portal preview and committed near arrival, legacy readiness and guard band.');

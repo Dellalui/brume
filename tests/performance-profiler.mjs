@@ -84,3 +84,12 @@ for(let i=0;i<8;i++){throttled.poll();assert.equal(throttled.begin(102+i),false)
 assert.equal(throttled.stats().gpuPollSkipped,8);throttled.poll();assert(throttled.begin(110));throttled.end();throttled.dispose();
 
 const queued=createPerformanceTrace({observe:null});queued.configure(true);queued.record(0,4);queued.record(767,5,{}, {},10);assert.equal(queued.frames().at(-1).interval,767);queued.breakFrame();queued.record(2000,3,{}, {},11);assert.equal(queued.frames().at(-1).interval,null);
+
+// Exact numeric storage with bounded retention, schema changes, JSON and structured clone export.
+const packed=createPerformanceTrace({limit:256,observe:null});packed.configure(true);
+for(let i=0;i<400;i++){const c=Object.fromEntries(Array.from({length:300},(_,j)=>['c'+j,i+j/7]));if(i%2)c.flag=true;packed.record(i*16,2,{...c,profileFrame:i});}
+const packedReport=packed.report(),packedSummary=packed.report({includeFrames:false});
+assert.equal(packedReport.traceStorage.recordedCount,400);assert.equal(packedReport.traceStorage.retainedCount,256);assert(packedReport.traceStorage.truncated);assert.equal(packedReport.traceStorage.counterStorageBytes,(301*256+128)*8);
+assert.equal(packedReport.frames[0].frame,144);assert.equal(packedReport.frames.at(-1).counters.c299,399+299/7);assert.equal(packedReport.frames.at(-1).counters.flag,1);assert.equal(packedReport.frames.at(-2).counters.flag,undefined);
+assert.deepEqual(structuredClone(packedReport),packedReport);assert.deepEqual(JSON.parse(JSON.stringify(packedReport)),packedReport);assert.equal(packedSummary.frames.length,0);assert.deepEqual(packedSummary.summary,packedReport.summary);packed.reset();assert.equal(packed.report().traceStorage.counterStorageBytes,0);
+console.log('PASS: bounded numeric profiler storage, unchanged plain JSON export and schema transitions.');

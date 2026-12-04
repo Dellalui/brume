@@ -1,6 +1,6 @@
 import {GRAPHICS_PRESET_OPTIONS,GRAPHICS_FIELDS,localGraphicsPatch,writeStressGraphics} from './local-graphics-presets.mjs';
 import {THROW_ITEMS,throwConfig} from './throw-effects.mjs';
-import {summarizeFrames} from './performance-trace.mjs';
+import {summarizeFrames,forEachTraceCounter,exportTraceReport} from './performance-trace.mjs';
 import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets,STRESS_REPEAT_TARGET as R,stressRepeatBlocks,STRESS_GENERATED_MAPS} from './stress-world.mjs';
 
 import {poseGenerated,runGeneratedFlight,runGeneratedJumps,settleGenerated,findStressConstructionSite} from './stress-generated.mjs';
@@ -15,7 +15,7 @@ export function stressStageSummary(frames){
  for(const f of frames){
   const n=f.interval??0;if(n>16.7)slow.over16_7++;if(n>33.3)slow.over33_3++;if(n>50)slow.over50++;if(n>100)slow.over100++;if(n>200)slow.over200++;if(n>500)slow.over500++;if(n>1000)slow.over1000++;
   for(const [k,v]of Object.entries(f.phases||{}))if(Number.isFinite(v))phases[k]=Math.max(phases[k]||0,v);
-  for(const [k,v]of Object.entries(f.counters||{}))if(Number.isFinite(v))counters[k]=Math.max(counters[k]??-Infinity,v);
+  forEachTraceCounter(f,(k,v)=>{if(Number.isFinite(v))counters[k]=Math.max(counters[k]??-Infinity,v);});
  }
  return {...summarizeFrames(frames),slow,phaseMaxMs:phases,counterMax:counters};
 }
@@ -227,10 +227,10 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  function formatReport(report,full){
   if(full)return report;const {frames,spikes,...summary}=report;return summary;
  }
- function makeReport(full=false){
-  if(frozenReport)return formatReport(frozenReport,full);
-  const report=trace.report({seconds:3600,threshold:16.7,metadata:{...(initialMetadata||metadata()),stressFixture:stress.manifest.fixture,stressMacro:STRESS_MACRO}});
-  const all=report.frames,retained=all.length;
+ function makeReport(full=false,freeze=false){
+  if(frozenReport)return formatReport(full?exportTraceReport(frozenReport):frozenReport,full);
+  const report=trace.report({seconds:3600,threshold:16.7,includeFrames:full,rawFrames:freeze,metadata:{...(initialMetadata||metadata()),stressFixture:stress.manifest.fixture,stressMacro:STRESS_MACRO}});
+  const all=trace.frames(),retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
   const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,expectedShots:totalShots,shotsFired:shotCount,expectedCatalogShots:STRESS_CATALOG.length,catalogShots:steps.filter(s=>s.id.startsWith('17c3-')&&s.state==='passed').flatMap(s=>s.value?.shots||[]).length,expectedRifts:STRESS_RIFT_MODES.length,riftsPassed:steps.filter(s=>s.id.startsWith('17c4-')&&s.state==='passed').length,fixture:stress.manifest.fixture,macro:STRESS_MACRO,profile:stress.profile,trees:stress.trees,graphics:stress.graphics.mode,initialVideo:(initialMetadata||metadata()).video,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
   return formatReport({...report,stress:stressResult},full);
@@ -254,7 +254,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   setStatus('running');started=performance.now();
   try{configure();trace.pause(false);trace.reset();stress.frames=0;initialMetadata=metadata();initialViewport={width:innerWidth,height:innerHeight,dpr:devicePixelRatio};await runStressMacro(api,{profile:stress.profile,loops:stress.loops,signal:controller.signal,onStage,onShot:event=>{shotCount++;status.textContent='Explosion '+shotCount+'/'+totalShots+' · '+event.kind+' · '+event.preset;}});complete=true;const renderFailure=results.some(r=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures'].some(k=>(r.summary?.counterMax?.[k]||0)>0));setStatus(results.every(r=>r.state==='passed')&&!stress.errors.length&&!renderFailure?'passed':'failed');}
   catch(e){if(!controller.signal.aborted)stress.note('macro',e);setStatus(controller.signal.aborted?'stopped':'failed');}
-  finally{finished=performance.now();trace.pause(true);api.stopCapture();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;lockSettings(false);start.disabled=profile.disabled=trees.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;frozenReport=makeReport(true);}
+  finally{finished=performance.now();trace.pause(true);api.stopCapture();stress.running=false;stress.signal=null;stress.stage='hors macro';stop.disabled=true;lockSettings(false);start.disabled=profile.disabled=trees.disabled=loops.disabled=summaryButton.disabled=traceButton.disabled=false;const ok=results.filter(r=>r.state==='passed').length;status.textContent='Terminé : '+ok+'/'+results.length+' scénarios réussis · '+stress.errors.length+' erreur(s) navigateur · '+statusValue;frozenReport=makeReport(true,true);}
  }
  setStatus('idle');
  // Bootstrap calls this only after the actual editor initialization.

@@ -3,6 +3,19 @@
 // epoch checks, scheduling and atomic handoff, independently of WebGL.
 import {portalRegionCoversExit} from './portal-visuals.mjs';
 import {portalObservationKey} from './portals.mjs';
+import {usesBlockTrees} from './voxel-tree.mjs';
+// Organic V5 destinations initially show only the exact near window and a
+// small horizon. The foreground scheduler expands it after promotion.
+export function portalPreviewHorizon(map,opts,observation=null){
+ if(Math.max(map.width,map.height)<=64)return 0;
+ if(opts.mode!=='mj'||observation||map.terrainGenerator?.version===5&&!usesBlockTrees(map))return 64;
+ return opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
+}
+export function portalArrivalReady(state,map){
+ if(state?.map!==map||!state.region)return false;
+ const near=map.terrainGenerator?.version===5&&!usesBlockTrees(map)?state.nearReady??state.ready:state.ready;
+ return !!near&&(!state.eye||portalRegionCoversExit(state.region,map,state.eye.x,state.eye.z));
+}
 const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.editLevel||0,m.width,m.height].join(':');
 
 // Terrain epochs describe a map's content, not the player's chart. Keep
@@ -30,6 +43,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
  let active=primary,spare=null,requested=null,touched=-Infinity,lastPrepared=-Infinity,preparationKey='',disposed=false,retryMap=null,retryAt=-Infinity;
  let retained=null,foreground=null,retainedHits=0,prepareCalls=0,prepareMs=0,prepareMaxMs=0,prepareWaitingCalls=0,preparePhases=emptyPreparePhases(),gpuStatus=null,stableCapture=null,spareObservation='',residentRequest=null;
  const covers=(s,map,p)=>s?.map===map&&(s.region?.terrainView||s.region)?.cell(p.x,p.z)&&s.revision===revision(map);
+ const arrivalCovers=(s,map,p)=>covers(s,map,p)&&portalRegionCoversExit(s.region,map,p.x,p.z);
  function discard(){spare?.dispose?.();spare=null;retained=null;gpuStatus=null;stableCapture=null;spareObservation='';residentRequest=null;requested=null;preparationKey='';lastPrepared=-Infinity;}
  function begin(opts){
   requested=null;prepareMs=0;preparePhases=emptyPreparePhases();foreground={map:opts.map,epoch:opts.terrainEpoch,key:viewKey(opts.map,opts)};
@@ -80,8 +94,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // recenter it just because the watched actor crossed a chunk boundary.
   const reuse=observation&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
   const region=reuse?residentRequest.region:spare.portalRegion(map,exit,far);
-  const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
-  const horizon=Math.max(map.width,map.height)<=64?0:player||observation?64:desiredHorizon;
+  const horizon=portalPreviewHorizon(map,opts,observation);
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)}:null;
@@ -108,14 +121,14 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
  function canPromote(map,position,epoch){
   if(disposed)return false;
   const current=active.portalSnapshot(),next=spare?.portalSnapshot();
-  return covers(current,map,position)&&current.ready&&current.epoch===epoch||!spareObservation&&covers(next,map,position)&&next.ready&&next.epoch===epoch&&warmedFor(next);
+  return arrivalCovers(current,map,position)&&current.ready&&current.epoch===epoch||!spareObservation&&arrivalCovers(next,map,position)&&next.ready&&next.epoch===epoch&&warmedFor(next);
  }
  function promote(map,position,epoch){
   if(disposed)return false;
   const current=active.portalSnapshot();
-  if(covers(current,map,position)&&current.ready&&current.epoch===epoch)return true;
+  if(arrivalCovers(current,map,position)&&current.ready&&current.epoch===epoch)return true;
   const next=spare?.portalSnapshot();
-  if(spareObservation||!covers(next,map,position)||!next.ready||next.epoch!==epoch||!warmedFor(next))return false;
+  if(spareObservation||!arrivalCovers(next,map,position)||!next.ready||next.epoch!==epoch||!warmedFor(next))return false;
   active.setPortalActive(false);const previous=active;active=spare;spare=previous;
   retained=current?.ready&&foreground?.map===current.map&&foreground.epoch===current.epoch?{core:previous,map:current.map,epoch:current.epoch,key:foreground.key}:null;
   active.setPortalActive(true,true);gpuStatus=null;stableCapture=null;spareObservation='';residentRequest=null;touched=clock();preparationKey='';lastPrepared=-Infinity;requested=null;return true;
