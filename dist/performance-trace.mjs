@@ -12,7 +12,8 @@ export function summarizeFrames(frames){
  const avg=a=>a.length?a.reduce((n,v)=>n+v,0)/a.length:null;
  const interval=avg(intervals);intervals.sort((a,b)=>a-b);cpu.sort((a,b)=>a-b);gpu.sort((a,b)=>a-b);
  const at=(a,p)=>a.length?a[Math.max(0,Math.ceil(a.length*p)-1)]:null;
- return {count:frames.length,gpuCount:gpu.length,fps:interval>0?1000/interval:null,avgCPU:avg(cpu),avgGPU:avg(gpu),p50:at(intervals,.5),p95:at(intervals,.95),p99:at(intervals,.99),worst:intervals.at(-1)??null,cpuP95:at(cpu,.95),gpuP95:at(gpu,.95)};
+ const low=p=>{if(!intervals.length)return null;const t=avg(intervals.slice(-Math.max(1,Math.floor(intervals.length*p))));return t>0?1000/t:null;};
+ return {count:frames.length,intervalCount:intervals.length,gpuCount:gpu.length,fps:interval>0?1000/interval:null,low1Fps:low(.01),low01Fps:low(.001),avgCPU:avg(cpu),avgGPU:avg(gpu),p50:at(intervals,.5),p95:at(intervals,.95),p99:at(intervals,.99),worst:intervals.at(-1)??null,cpuP95:at(cpu,.95),gpuP95:at(gpu,.95)};
 }
 export function createPerformanceTrace({limit=PROFILER_LIMIT,clock=()=>performance.now(),observe=globalThis.PerformanceObserver}={}){
  limit=Math.max(1,Math.min(PROFILER_LIMIT,Math.floor(limit)||PROFILER_LIMIT));

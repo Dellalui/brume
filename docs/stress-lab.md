@@ -58,3 +58,21 @@ Fixture et macro 4 inchangées. Le moteur prépare le premier horizon V5 via wor
 ## V32 — priorité au terrain pendant le déplacement
 
 Macro et fixture 4 identiques. Les tâches voxel obsolètes sont annulées lors d'un saut, les expansions lointaines peuvent céder à un recentrage au même rayon, et les préparations proches/lointaines se chevauchent. Les compteurs de cancellation, recentrage et préparation détaillée des portails doivent être comparés au rapport V31, en particulier les centres publiés, le temps de publication après le dernier saut et le pire intervalle. Les FPS calculés sur les callbacks de chargement ne sont pas un substitut à la disponibilité de la scène.
+
+## Profils graphiques indépendants de la charge (V33)
+
+Le lancement depuis Mes projets ouvre la configuration avant la macro. La charge quick/standard conserve les fixtures et les trajectoires précédentes ; les trois profils graphiques sont indépendants de cette charge et ne simulent pas trois matériels physiques. Pour les comparer, garder le même profil de charge, les mêmes cycles, le même navigateur et la même fenêtre. Choisir Personnalisée pour modifier chaque réglage avant Démarrer. Les paramètres sont transportés dans l’URL du laboratoire et restent isolés de la campagne normale. Un lien explicite run=1 conserve le lancement automatique. Sans graphics, les liens historiques conservent leurs réglages de base, avec l’ordonnancement des ombres désormais activé par défaut.
+
+| Réglage | Faible | Moyenne | Élevée (base proche V32) |
+| --- | --- | --- | --- |
+| Résolution CSS | 0,5 | 0,75 | Auto |
+| Horizon | 16 | 32 | 64 |
+| Portails | Bas adaptatif | Équilibré adaptatif | Ultra fixe |
+| Ombres | 128 | 256 | 512 |
+| Reflets (intensité) | 50 % | 75 % | 100 % |
+| LOD forêt | Bas | Normal | Normal |
+| Clusters (exp.) | Adaptatif | Off | Off |
+
+Le rendu de décor réfléchi reste désactivé dans les trois presets, comme dans la trace standard V32 ; il peut être activé dans Personnalisée. Les rapports incluent la configuration réellement appliquée au démarrage, les 1 %/0,1 % low (inverse de la moyenne des images les plus lentes, au moins une image), le nombre d’intervalles mesurés et les seuils de 200/500/1000 ms par étape. Un résumé tronqué reste signalé. Les 1 % low de plusieurs étapes ne doivent pas être moyennés pour fabriquer un résultat global.
+
+CI : quick sur les trois profils et un scénario personnalisé, via Chromium/SwiftShader. Déclenchement manuel avec charge standard pour la matrice complète. Exemple local : BRUME_STRESS_WORKLOAD=standard BRUME_STRESS_GRAPHICS=low npm run test:stress. La CI valide la fonctionnalité, pas une cible de FPS sur un PC physique. Les mesures de matériel réel et d’usure restent à effectuer.

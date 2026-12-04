@@ -204,7 +204,7 @@ Le dépôt est public : ne jamais commiter de secrets, de sauvegardes personnell
 
 ## Banc de stress reproductible
 
-Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, ou `dist/?stress=1`. Les quatre cartes et la macro sont générées indépendamment de toute campagne. Voir [le protocole et les profils de test](docs/stress-lab.md). Pour une vérification navigateur : `npm run test:stress` (Chromium).
+Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, ou `dist/?stress=1`. Les sept cartes et la macro sont générées indépendamment de toute campagne. Choisissez d’abord la charge rapide/standard, puis Faible, Moyenne, Élevée ou Personnalisée (réglages individuels). Les profils graphiques personnels sont également disponibles dans les paramètres vidéo normaux. Voir [le protocole et les profils de test](docs/stress-lab.md). Pour une vérification navigateur : `npm run test:stress` (Chromium).
 
 **Stress V28 :** le bouton « Lancer le stress test » est accessible depuis l'accueil Mes projets, même sans connexion. La caméra se pilote seule, et l'arène dédiée lance 24 explosions périodiques en profil standard. Le résumé JSON est préférable à la trace brute pour une première analyse.
 
