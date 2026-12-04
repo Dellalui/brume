@@ -120,3 +120,8 @@ obsTime=760;obsPool.begin(opts);assert(obsPool.request({...req,observation,exit:
 const observedResident=obsPool.request({...req,observation,exit:{...q,x:q.x+10}}).region;obsTime+=16;obsPool.begin(opts);assert.equal(obsPool.request({...req,observation,exit:{...q,x:q.x+12}}).region,observedResident,'sector crossing does not change observation residency');
 obsTime+=16;obsPool.begin(opts);assert(obsPool.request(req).ready);assert(obsPool.canPromote(b,q,6));obsPool.dispose();
 console.log('PASS: observation has separate scene context and cannot be promoted.');
+
+// CPU/worker preparation is active warming, too: do not cold-fallback at 2s while an exact destination is still being built.
+const cpuPrimary=core('cpu-primary');cpuPrimary.install(a,cpuPrimary.portalRegion(a,p,80),5,true);
+let cpuReady=false;const cpuPool=createPortalScenePool(cpuPrimary,{clock:()=>100,make(){const x=core('cpu-spare'),snapshot=x.portalSnapshot;return {...x,portalSnapshot:()=>{const s=snapshot();return s?{...s,preparing:!cpuReady}:s;}};},prepare(x,{map,region,epoch}){x.install(map,region,epoch,cpuReady);}});
+cpuPool.begin(opts);assert(!cpuPool.request(req).ready);assert(cpuPool.warming(b));assert(!cpuPool.warming(c));assert(!cpuPool.canPromote(b,q,6));cpuPool.dispose();assert(!cpuPool.warming(b));

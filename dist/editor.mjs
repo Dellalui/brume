@@ -511,7 +511,7 @@ async function importSheet(file,o){if(!file)return;if(!['image/png','image/webp'
 let sheetApplying=false;
 async function applySpriteSheet(o){if(sheetApplying)return;let im=images.get(o.sheetId);if(!im){toast('Chargez d’abord une image source.');return}let conf;try{conf=sheetDraft(o);spriteRects(im.width,im.height,conf)}catch(e){toast(e.message);return}sheetApplying=true;$('#applySheet').disabled=true;let sourceMode=o.appearanceSource,sourceId=o.sheetId;try{let rects=spriteRects(im.width,im.height,conf),ids=[],limit=Math.min(768,Math.floor(Math.sqrt(16000000/rects.length)));for(let i=0;i<rects.length;i++){let r=rects[i],c=document.createElement('canvas'),scale=Math.min(1,limit/Math.max(r.w,r.h));c.width=Math.max(1,Math.round(r.w*scale));c.height=Math.max(1,Math.round(r.h*scale));c.getContext('2d').drawImage(im,r.x,r.y,r.w,r.h,0,0,c.width,c.height);let id=uid();await storeImage(id,c.toDataURL('image/png'));ids.push(id);await loadImage(id);if(i%8===0)await new Promise(resolve=>setTimeout(resolve,0))}if(!world.maps.some(m=>m.objects.includes(o))||o.sheetId!==sourceId||o.appearanceSource!==sourceMode)throw Error('La sélection source a changé. Relancez le découpage.');change(()=>{o.frameSets??={};o.frameSets[o.frameCount||1]={...o.frames};o.frames=Object.fromEntries(ids.map((id,i)=>[i,id]));o.frameCount=ids.length;o.imageId=ids[0];o.spriteConfigs??={};o.spriteConfigs[sourceMode]=conf;imageEdit={id:o.id,slot:ids.length===1?'base':'direction',frame:1};portraitAngle=0});toast(`${ids.length} direction(s) appliquée(s).`)}catch(e){toast('Découpage annulé : '+e.message)}finally{sheetApplying=false;if($('#applySheet'))$('#applySheet').disabled=false}}
 function openMaps(){renderMaps();const project=globalThis.brumesProject;$('#campaignStorageMode').textContent=(project?project.name+' · ':'')+(globalThis.brumesWorldStorage?.kind==='server'?'Stockage serveur SQLite':'Stockage navigateur autonome');$('#campaignImportServer').hidden=!!project||globalThis.brumesWorldStorage?.kind!=='server';$('#mapsDialog').showModal()}
-function switchMap(id,arrival=null,{allowCold=false,forceCold=false}={}){
+function switchMap(id,arrival=null,{allowCold=false,forceCold=false,diagnostic=null}={}){
  riftWarp.reset();cancelRift();
  const target=world.maps.find(m=>m.id===id);if(!target)return false;
  flushPendingThrownImpacts();if(!arrival)throwQueue.clear();
@@ -522,6 +522,7 @@ function switchMap(id,arrival=null,{allowCold=false,forceCold=false}={}){
  // Never consume the crossing during the warm wait. Once that bounded
  // wait expires, use the normal loading cover at the transformed pose.
  if(arrival&&!seamless&&!allowCold)return false;
+ if(diagnostic)diagnostic.handoff=seamless?'warm':'cold';
  if(!seamless)clearNavigationInput();
  world.active=id;if(arrival)applyFlyPortalCamera(map().camera,arrival);
  terrainEpoch=destinationEpoch;
@@ -712,7 +713,7 @@ function setPendingFlyPortal(wait){
  const overlay=$('#portalPreparation');
  if(overlay){overlay.classList.toggle('active',!!wait);overlay.setAttribute('aria-hidden',String(!wait));}
 }
-function tryFlyPortal(previous,p,c,time){
+function tryFlyPortal(previous,p,c,time,diagnostic=null){
  if(viewMode!=='mj'||c.mode!=='fly'||!previous)return false;
  const source=map(),exit=flyPortalCrossing(world,source,previous,p,c.angle,W,{tilt:c.tilt,roll:c.roll});
  if(!exit){setPendingFlyPortal(null);return false;}
@@ -733,14 +734,14 @@ function tryFlyPortal(previous,p,c,time){
  if(!teleportOnly&&exit.target!==source&&!scene.canPromotePortalDestination?.(exit.target,position,portalTerrainEpoch(exit.target))&&!wait.expired)return hold();
  stopCreativeStroke();closeContext();drawBrush=null;creativeAimDirty=true;
  if(exit.target!==source){
-  const switched=switchMap(exit.target.id,arrival,{allowCold:teleportOnly||wait.expired,forceCold:teleportOnly});
+  const switched=switchMap(exit.target.id,arrival,{allowCold:teleportOnly||wait.expired,forceCold:teleportOnly,diagnostic});
   if(!switched)return hold();
   if(exit.portal.portalConfig?.riftUntil){riftWarp.start();schedule();}
   setPendingFlyPortal(null);
   if(flyKeys.size&&!flyFrame)flyFrame=requestAnimationFrame(flyTick);
   return 'switched';
  }
- setPendingFlyPortal(null);if(!teleportOnly)scene.promotePortalDestination?.(source,position,terrainEpoch);
+ setPendingFlyPortal(null);if(!teleportOnly){const warm=scene.promotePortalDestination?.(source,position,terrainEpoch);if(diagnostic)diagnostic.handoff=warm?'warm-local':'local';}else if(diagnostic)diagnostic.handoff='cold-local';
  if(teleportOnly)worldLoading.begin(source,true,true);
  Object.assign(p,position);c.anchor={...p};c.angle=arrival.angle;c.tilt=arrival.tilt;c.roll=arrival.roll;portalCameraLeveler.reset();if(exit.portal.portalConfig?.riftUntil)riftWarp.start();queueSave(true);schedule();return 'crossed';
 }
@@ -1469,17 +1470,17 @@ if(stress){
   const f=portalFrame(source,o,W),back=portalBasis(f).back,at=d=>({x:f.x+back.x*d,y:f.y+back.y*d,z:f.z+back.z*d});
   const temporary=!!o.portalConfig?.riftUntil,approachFrames=temporary?8:stress.profile==='quick'?8:60,approachStart=temporary?1.3:8;
   await playStressPath({now:()=>performance.now(),frame},approachFrames,temporary||stress.profile==='quick'?400:2000,signal,(i,n)=>pose(at(approachStart-(approachStart-.5)*i/(n-1)),f));
-  const start=performance.now();let result;
+  const start=performance.now(),diagnostic={handoff:null};let result,waitingFrames=0;
   do{
    checkAbort(signal);if(map()!==source)throw Error('Carte source modifiée pendant l’approche');
    const c=source.camera,previous={...c.fly};Object.assign(c.fly,at(-.5));
-   result=tryFlyPortal(previous,c.fly,c,performance.now());if(result==='blocked'||!result)throw Error('Franchissement refusé : '+id);
-   if(result==='waiting'){if(performance.now()-start>15000){setPendingFlyPortal(null);throw Error('Portail bloqué en attente : '+id);}await frame(signal);}
+   result=tryFlyPortal(previous,c.fly,c,performance.now(),diagnostic);if(result==='blocked'||!result)throw Error('Franchissement refusé : '+id);
+   if(result==='waiting'){waitingFrames++;if(performance.now()-start>15000){setPendingFlyPortal(null);throw Error('Portail bloqué en attente : '+id);}await frame(signal);}
   }while(result==='waiting');
   if(map()!==dest.target)throw Error('Mauvaise destination : '+id);
   const exit=dest.linked?portalFrame(dest.target,dest.linked,W):null,p=map().camera.fly;
   if(!p||![p.x,p.y,p.z].every(Number.isFinite)||exit&&Math.hypot(p.x-exit.x,p.y-exit.y,p.z-exit.z)>4)throw Error('Position d’arrivée invalide : '+id);
-  await frame(signal);return {portal:id,source:source.id,target:dest.target.id,result,waitMs:performance.now()-start};
+  const waitMs=performance.now()-start;await frame(signal);await waitReady(signal);return {portal:id,source:source.id,target:dest.target.id,result,handoff:diagnostic.handoff,waitingFrames,waitMs,readyMs:performance.now()-start};
  }
  function edit(kind,p,material){
   requireStress();const m=map();remember();const token=kind==='place'?null:scene.beginRemovalEdit(m,terrainEpoch);
@@ -1504,18 +1505,18 @@ if(stress){
  async function fireCatalog(preset,signal){
   requireStress();checkAbort(signal);const m=map();if(m.id!=='stress-arena')throw Error('Catalogue hors arène');
   const item=THROW_ITEMS.find(i=>i.preset===preset);if(!item||throwConfig(item).portalTransfer)throw Error('Recette de test invalide : '+preset);
-  await api.waitEffects(signal);const marker={x:6,y:70,z:0},before=W.blockAt(m,marker.x,marker.y,marker.z),visuals=impactVisualSubmissions;
+  await api.waitEffects(signal);const marker={x:6,y:70,z:0},before=W.blockAt(m,marker.x,marker.y,marker.z),visuals=impactVisualSubmissions,revision=m.blockRevision||0,ground=W.groundAt(m,32,72);
   pose({x:32.5,y:8,z:72.5},{x:32.5,y:0,z:72.5});await frame(signal);
   const at=performance.now(),ray={map:m,origin:{x:32.5,y:72.5,z:8},direction:{x:0,y:0,z:-1}};
   if(!fireThrowRay(ray,{...item,destroy:false,debrisEnabled:false},undefined,at,true))throw Error('Lancer catalogue refusé : '+preset);
   await api.waitEffects(signal);await frame(signal);
-  if(impactVisualSubmissions<=visuals||W.blockAt(m,marker.x,marker.y,marker.z)!==before)throw Error('Effet absent ou terrain modifié : '+preset);
+  if(impactVisualSubmissions<=visuals||W.blockAt(m,marker.x,marker.y,marker.z)!==before||(m.blockRevision||0)!==revision||W.groundAt(m,32,72)!==ground)throw Error('Effet absent ou terrain modifié : '+preset);
   return {preset,at,confirmedAt:performance.now(),visualSubmissions:impactVisualSubmissions-visuals};
  }
  async function castStressRift(kind,signal){
   requireStress();checkAbort(signal);const source=map();if(source.id!=='stress-arena'||activeTemporaryRift(source))throw Error('Faille de test hors arène ou déjà ouverte');
   const base=THROW_ITEMS.find(i=>i.preset==='rift-transfer'),target=kind==='linked'||kind==='map'?'stress-hub':source.id;
-  const item={...base,riftTargetMode:kind,riftShared:true,riftDuration:kind==='none'?1:45,riftTargetMap:target,riftTargetPortal:'hub-arena',riftTargetX:33,riftTargetY:69,riftTargetZ:0};
+  const item={...base,riftTargetMode:kind,riftShared:true,riftDuration:kind==='none'?3:45,riftTargetMap:target,riftTargetPortal:'hub-arena',riftTargetX:33,riftTargetY:69,riftTargetZ:0};
   pose({x:32.5,y:2,z:68.5},{x:32.5,y:0,z:76.5});await frame(signal);
   let gate=null;const at=performance.now();
   try{
@@ -1524,7 +1525,7 @@ if(stress){
     if(!fireThrowRay(ray,item,undefined,at,true))throw Error('Projectile de faille refusé');
     await waitFor(()=>!!activeTemporaryRift(source),15000,signal,'Impact sans ouverture de faille');
    }else if(!openRift(throwConfig(item)))throw Error('Ouverture de faille refusée : '+kind);
-   gate=activeTemporaryRift(source);if(!gate)throw Error('Faille absente');
+   gate=activeTemporaryRift(source);if(!gate)throw Error('Faille absente');await frame(signal);
    if(kind==='none'){
     if(gate.target||gate.portalConfig.automatic||gate.portalConfig.liveView)throw Error('Faille visuelle traversable');
     await waitFor(()=>!source.objects.some(o=>o.id===gate.id),10000,signal,'Expiration naturelle absente');

@@ -316,3 +316,11 @@ console.log('PASS: spiral portal depth protects the aperture from later water dr
 
 const {shouldPreloadPortal}=await import('../dist/portal-visuals.mjs');
 assert(shouldPreloadPortal(15,false));assert(!shouldPreloadPortal(16,false));assert(!shouldPreloadPortal(40,false));assert(shouldPreloadPortal(40,true));assert(shouldPreloadPortal(40,false,true));assert(!shouldPreloadPortal(64,true));assert(!shouldPreloadPortal(NaN,true));
+
+const {portalWarmCandidates}=await import('../dist/portal-visuals.mjs');
+const distant={o:{id:'far'}},near={o:{id:'near'}},routeGate={o:{id:'route'}};
+assert.deepEqual(portalWarmCandidates([near],[distant,routeGate],null,'route'),[near,routeGate]);
+assert.deepEqual(portalWarmCandidates([near],[distant,routeGate],'far','route'),[near,distant,routeGate]);
+assert.deepEqual(portalWarmCandidates([near],[distant,near],null,null),[near]);
+assert.deepEqual(portalWarmCandidates([],[distant,near],null,null),[distant,near]);
+assert.deepEqual(portalWarmCandidates([near],[],'revoked','revoked'),[near]);

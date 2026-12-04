@@ -306,3 +306,7 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 ### Suivi V34 — R02 / R10 (en validation)
 
 Priorité aux nouvelles forêts organiques, profils graphiques stables, publication de l’horizon moyen en étapes et préchargement visuel des portails selon pertinence. Le mode cubique historique est maintenu sans migration. Les critères R10-07 et R10-12 ne sont pas déclarés terminés : validation des trois profils, activation sélective des effets et simulations, publication GPU et mesures de longue durée restent nécessaires.
+
+### Suivi V35 — R01 / R10 (en validation)
+
+Préparation de portail prioritaire, arrivées froides hydrauliques et diagnostics de passage ; couverture de la totalité du catalogue et des failles dans le stress permanent. Validation Chromium, mesures matérielles et anomalie de tempête multijoueur encore ouvertes. Aucune case supplémentaire cochée sans validation.
