@@ -3,6 +3,7 @@ import {LOCAL_GRAPHICS_PRESETS,GRAPHICS_FIELDS,localGraphicsPatch,readStressGrap
 import {stressVideo,createStressWorld} from '../dist/stress-world.mjs';
 import {createSettingsStore} from '../dist/settings-store.mjs';
 const base=stressVideo('standard');
+for(const mode of ['low','medium','high'])assert.equal(localGraphicsPatch(mode).forestClusters,'128','stable spatial batches, no experimental adaptive default');
 for(const [mode,patch] of Object.entries(LOCAL_GRAPHICS_PRESETS)){
  const params=new URLSearchParams({graphics:mode});
  const {video}=readStressGraphics(base,params);

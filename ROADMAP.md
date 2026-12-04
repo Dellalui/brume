@@ -302,3 +302,7 @@ Exemples de recettes : un joueur traverse une zone de pression et ferme un passa
 ## Vue Kanban GitHub (optionnelle)
 
 [Onglet Projects du dépôt](https://github.com/Dellalui/brume/projects) : GitHub permet un tableau Board, une vue Table et une vue Roadmap, avec statuts, priorités et champs personnalisés. Le projet peut être nommé « Brume — Avancement » et lié au dépôt. Le fichier ROADMAP.md fonctionne sans compte supplémentaire ni projet externe. Si un tableau Projects est créé plus tard, relier les issues aux IDs ci-dessus et désigner une source de vérité pour éviter un double suivi incohérent.
+
+### Suivi V34 — R02 / R10 (en validation)
+
+Priorité aux nouvelles forêts organiques, profils graphiques stables, publication de l’horizon moyen en étapes et préchargement visuel des portails selon pertinence. Le mode cubique historique est maintenu sans migration. Les critères R10-07 et R10-12 ne sont pas déclarés terminés : validation des trois profils, activation sélective des effets et simulations, publication GPU et mesures de longue durée restent nécessaires.

@@ -313,3 +313,6 @@ console.log('PASS: tactical highlight and no opaque horizontal membrane over the
  renderer.dispose();mesh.geometry.dispose();material.dispose();
 }
 console.log('PASS: spiral portal depth protects the aperture from later water draws, while transparent edges and faded gates preserve occlusion.');
+
+const {shouldPreloadPortal}=await import('../dist/portal-visuals.mjs');
+assert(shouldPreloadPortal(15,false));assert(!shouldPreloadPortal(16,false));assert(!shouldPreloadPortal(40,false));assert(shouldPreloadPortal(40,true));assert(shouldPreloadPortal(40,false,true));assert(!shouldPreloadPortal(64,true));assert(!shouldPreloadPortal(NaN,true));

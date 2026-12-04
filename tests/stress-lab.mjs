@@ -5,7 +5,7 @@ import {portalFrame,portalBasis,flyPortalCrossing,resolvePortalDestination} from
 import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
 import {stressStageSummary,runStressMacro,playStressPath,runStressExplosionSequence,runStressRepeat} from '../dist/stress-macro.mjs';
 import {createThrowQueue,applyImpactBatch,THROW_ITEMS} from '../dist/throw-effects.mjs';
-import {stressGeneratedPlan,stressRoutePoints,runGeneratedFlight,runGeneratedJumps,settleGenerated} from '../dist/stress-generated.mjs';
+import {stressGeneratedPlan,stressRoutePoints,runGeneratedFlight,runGeneratedJumps,settleGenerated,findStressConstructionSite} from '../dist/stress-generated.mjs';
 import {sampleGeneratedTerrain} from '../dist/terrain-generator.mjs';
 const a=createStressWorld('quick'),b=createStressWorld('quick');assert.deepEqual(a,b,'every run starts from the same world');
 assert.equal(a.maps.length,7);assert.equal(a.active,M.hub);assert.equal(stressManifest(a).maps.find(m=>m.id===M.quarry).voxels,4608);
@@ -84,3 +84,11 @@ const controller=new AbortController(),events=[];let ticks=0;
 await assert.rejects(runStressMacro({now:()=>ticks,mapId:()=>M.hub,waitReady:async()=>{},buildMode(){},pose(){},frame:async()=>{ticks++;controller.abort();}},{profile:'quick',signal:controller.signal,onStage:e=>events.push(e)}),/arrêté/);
 assert.equal(events[0].state,'running');assert.equal(events[1].state,'stopped');assert.equal(ticks,1);
 console.log('PASS: seven deterministic stress maps and long procedural routes, 48000 voxels, 180625 ground edits, portal geometry, actual arena impacts, paced camera and periodic shots, summary and cancellation.');
+
+// Organic by default, historical fixture still reproducible without touching campaigns.
+const oldForest=createStressWorld('quick',{trees:'blocks'});
+assert.equal(a.stressFixture,'brume-stress-5');assert.equal(oldForest.stressFixture,'brume-stress-4');
+for(const id of [M.forest,M.naturalForest]){const modern=a.maps.find(m=>m.id===id),old=oldForest.maps.find(m=>m.id===id);assert.equal(modern.terrainGenerator.treeMode,'organic');assert.equal(old.terrainGenerator.treeMode,'blocks');assert.equal(modern.terrainGenerator.seed,old.terrainGenerator.seed);assert.deepEqual(modern.ground,old.ground);}
+const probe={ground:()=>5,sampleTerrain:(x,y)=>({water:x===9?1:null}),block:p=>p.x===10&&p.y===10?'wood':null,placementError:p=>p.x===11?'tree collision':''};
+const chosen=findStressConstructionSite(probe,{x:10,y:10},'stone',{excavate:true});assert.deepEqual(chosen.target,{x:10,y:9,z:5});assert.equal(findStressConstructionSite(probe,{x:10,y:10},'glass').target.z,6);
+assert.throws(()=>findStressConstructionSite({...probe,block:()=> 'wood'},{x:10,y:10},'stone',{radius:2}),/Aucun emplacement/);
