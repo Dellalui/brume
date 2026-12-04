@@ -215,3 +215,5 @@ Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, 
 **Performance V31 :** premier horizon V5 préparé par worker pour les chargements/sauts, budget de workers restauré après promotion de portail ; macro V30 inchangée pour une comparaison reproductible.
 
 **Performance V32 :** annulation des maillages voxel obsolètes, priorité au recentrage sans réduction du rayon publié, préparation proche/lointaine concurrente et diagnostics portail détaillés. Macro V30 inchangée.
+
+**V34 (en validation) :** nouvelles cartes en arbres organiques uniquement ; cartes cubiques existantes conservées. Stress organique par défaut, ancien mode disponible en diagnostic. Groupes spatiaux fixes pour les trois profils, premier horizon moyen publié en deux étapes, préchauffage de portail hors vue limité à la proximité ou à une priorité explicite.

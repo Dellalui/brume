@@ -36,3 +36,7 @@ moving.select(opts,r3,1024);moving.select(opts,r4,1024);assert(!movingWorkers[1]
 reply(expansionWorker);assert.equal(moving.select(opts,r4,1024).region,a);
 reply(movingWorkers[1]);const published=moving.select(opts,r4,1024);assert.equal(published.region,r2);assert.equal(published.radius,256);assert.equal(published.plan,plan);assert.equal(moving.stats().horizonMovementPreemptions,1);assert(moving.stats().horizonMovementRecenters>=1);
 moving.dispose();console.log('PASS: outdated expansion yields to exact same-radius recenter without cancelling successive movement.');
+
+// Medium (512) now starts with the same bounded first stage as high (1024).
+const mediumWorkers=[],medium=createHorizonScheduler(()=>{const w={postMessage(q){this.sent=q},terminate(){}};mediumWorkers.push(w);return w},()=>{},{progressive:true,asyncForeground:true});
+assert(medium.select(opts,a,512).waitingForeground);assert.equal(mediumWorkers[0].sent.radius,256);assert.equal(mediumWorkers[0].sent.sectorRadius,512);reply(mediumWorkers[0]);const firstMedium=medium.select(opts,a,512);assert.equal(firstMedium.radius,256);assert.equal(mediumWorkers[0].sent.radius,512);medium.dispose();

@@ -54,3 +54,7 @@ Faire un nouvel audit après les changements importants de moteur ou de stockage
 
 - A-005/A-016 : réduction du lot de préchauffage des portails et étalement des ombres de démarrage à froid ; vérification navigateur et comparaison matérielle requises. Ne pas considérer les pics WebGL résolus avant mesure.
 - A-015 : matrice graphique faible/moyenne/élevée/personnalisée, charge indépendante, métadonnées et percentiles bas. CI fonctionnelle, pas de seuil FPS universel. A-007/A-017/A-020 restent ouverts ; aucune preuve de plateau RAM/VRAM.
+
+### V34 — Forêt organique et travail visuel sélectif (en validation)
+
+A-004 : génération cubique suspendue pour les nouvelles cartes, moteur historique conservé. A-005 : préchargement lointain hors vue restreint. A-015 : fixture organique et recherche de cible libre, mode historique reproductible. A-016 : horizon moyen progressif. Les échecs CI V33 (timeout Chromium et visibilité tempête multijoueur) ainsi que le plantage faible rapporté restent à reproduire et valider ; aucune clôture sans résultats.

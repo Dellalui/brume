@@ -344,7 +344,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    // Preload before the eye reaches the plane, including when the opening
    // is just offscreen or its optical surface is disabled by the user.
    // A per-portal teleport-only setting must not spend any preview budget.
-   if(c.liveView&&remote&&prepareDestination&&dist<64&&(!player&&c.automatic&&!observation||liveQuality))preloads.push(candidate);
+   if(c.liveView&&remote&&prepareDestination&&shouldPreloadPortal(dist,visible,o.id===opts.portalCrossingId||o.id===opts.portalRoute?.portalId||approach>.2)&&(!player&&c.automatic&&!observation||liveQuality))preloads.push(candidate);
    if(!c.liveView||Math.abs(eye.z)<1e-6||remote&&!prepareDestination)continue;
    // Frustum visibility controls rendering, not the lifetime of an authorized capture.
    cacheEligible.set(o.id,candidate);
@@ -563,3 +563,5 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
  }
  return {prepare,hasInteractionWindows:()=>interactionWindows.size>0,interactionWindow:id=>interactionWindows.get(id),reflectionExclude:()=>liveRoots,stats:()=>({portalRootVisits,portalQuality:quality,portalVisible:visibleCount,portalViewsReady:readyCount,portalCachedViews:cachedCount,portalResidentViewTargets:views.size,portalViewRenders:viewRenders,portalFrameRenders:frameRenders,portalViewPixels:viewPixels,portalDrawCalls:drawCalls,portalTriangles:triangles,portalViewFailures:viewFailures,portalCpuMs:costMs,portalPreloadMs:preloadMs,portalBudgetStops:budgetStops,portalClosest:Number.isFinite(closest)?closest:null}),dispose(){release();updateRoute(null);selectionHelper.geometry.dispose();selectionHelper.material.dispose();}};
 }
+
+export function shouldPreloadPortal(distance,visible,priority=false){return Number.isFinite(distance)&&distance>=0&&distance<64&&(visible||priority||distance<16);}
