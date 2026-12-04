@@ -1,3 +1,4 @@
+import {rebaseRiftExpiries} from '../dist/rift-portals.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {resolve} from 'node:path';
@@ -39,13 +40,13 @@ export function createPlayService(directory,projects,{now=Date.now}={}){
   if(input.map){
    const m=input.map;if(typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog))fail(400,'Carte live invalide');
    if(room.map?.id!==m.id){room.commands.clear();room.walks.clear();room.pings=[];room.effects=[];room.impactFeed?.clear();room.portalMaps=new Map();room.portalViewCaches=new Map();}
-   room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.sourcePortals=room.staticObjects.filter(o=>o.type==='portal');room.sight=createLiveSightIndex(room.staticObjects);room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
+   rebaseRiftExpiries(m,input.effectClock,now());room.map=m;room.staticObjects=m.objects.filter(o=>!W.character(o));room.sourcePortals=room.staticObjects.filter(o=>o.type==='portal');room.sight=createLiveSightIndex(room.staticObjects);room.geometry=publicGeometry(m);room.geometryImages=new Set(campaignImageIds(room.geometry.objects));room.mapVersion=randomBytes(16).toString('hex');
   }
   if(!room.map||input.mapId!==room.map.id)return {needMap:true};
   room.portalMaps??=new Map();room.portalViewCaches??=new Map();
   if(Object.hasOwn(input,'portalMaps')){
    if(!Array.isArray(input.portalMaps)||input.portalMaps.length>8||input.portalMaps.some(m=>!m||typeof m.id!=='string'||!Number.isFinite(m.width)||!Number.isFinite(m.height)||!Array.isArray(m.objects)||!Array.isArray(m.groups)||!Array.isArray(m.chunks)||!Array.isArray(m.fog)))fail(400,'Destinations de portails invalides');
-   room.portalMaps=new Map(portalHostTargets(room.map,input.portalMaps).map(m=>[m.id,{map:m,staticObjects:m.objects.filter(o=>!W.character(o))}]));
+   room.portalMaps=new Map(portalHostTargets(room.map,input.portalMaps).map(m=>{rebaseRiftExpiries(m,input.effectClock,now());return [m.id,{map:m,staticObjects:m.objects.filter(o=>!W.character(o))}];}));
   }
   if(Object.hasOwn(input,'portalActors')){
    if(!Array.isArray(input.portalActors)||input.portalActors.length>8)fail(400,'Personnages de portails invalides');

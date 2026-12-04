@@ -59,3 +59,10 @@ console.log('PASS: independent projectile and offensive spell portal permissions
 // does not carry the local MJ camera or create an offscreen landing.
 hits.length=0;a.portalConfig.passProjectiles=true;
 assert(q.fire(m,true,from,dir,{...cfg,preset:'rift-transfer',transferId:9},W,0));q.advance(m,true,120,record,{world:universe});assert.equal(q.size,0);assert.equal(hits.length,0);
+
+// A rift can target an existing aperture even if that aperture has no
+// outgoing link. It ends at the physical plane, with no residual impact.
+a.target='';delete a.targetPortal;hits.length=0;
+assert(q.fire(m,true,from,dir,{...cfg,preset:'rift-transfer',riftTargetMode:'linked',riftTargetMap:m.id,riftTargetPortal:a.id,transferId:10},W,0));
+visible=q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,1);assert.equal(hits[0].target,m);assert.equal(hits[0].item.transferId,10);assert(Math.abs(hits[0].point.x-source.x)<.001);assert.equal(visible.length,0);assert.equal(q.size,0);
+console.log('PASS: selected rift aperture consumes the travelling effect without an outgoing link or lingering black hole.');

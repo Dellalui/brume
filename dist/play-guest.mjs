@@ -1,3 +1,5 @@
+import {createRiftWarp} from './rift-transfer.mjs';
+import {rebaseRiftExpiries} from './rift-portals.mjs';
 import * as W from './world.mjs';
 import {renderer} from './scene.mjs';
 import {createPartyVisionCache} from './party-vision.mjs';
@@ -17,6 +19,7 @@ import {selfEffects,nearbyImpactTint} from './play-self-effects.mjs';
 const $=id=>document.getElementById(id),canvas=$('guestGame'),hud=$('guestHud'),ctx=hud.getContext('2d'),cover=$('guestCover');
 const fragment=new URLSearchParams(location.hash.slice(1));let token=fragment.get('invite');if(!token)try{token=sessionStorage.getItem('brume-guest-token');}catch{}
 const server=!!document.querySelector('meta[name="brume-storage"][content="server"]');
+const riftWarp=createRiftWarp();
 let api,scene=null,map=null,staticObjects=[],actor=null,state=null,knownMap=null,epoch=0,visionEpoch=0,cache=createPartyVisionCache(),lights=null,explored=new Set(),images=new Map(),loadingImages=new Map(),pings=[],measurement=null,tool='move',keys=new Set(),pendingFrame=false,transition=null,drag=null,stopped=false,polling=false,walkBusy=false,lastIntent='',noticeUntil=0,ready=false,visualActors=new Map(),portalViews=new Map(),portalHoverId=null,portalSelectedId=null,portalSelectedUntil=0;
 const prediction=createWalkPrediction(),videoDefaults=normalizeSettings({}).video;
 const resolutionSelect=$('guestResolution');
@@ -38,7 +41,7 @@ function syncSelfEffects(impacts=[]){
 }
 function message(text){$('guestNotice').textContent=text;$('guestNotice').hidden=false;noticeUntil=performance.now()+2400;schedule();}
 function clearKeys(){keys.clear();lastIntent='';schedule();}
-function waiting(title,detail){document.body.dataset.guestReady='false';delete document.body.dataset.guestMode;delete document.body.dataset.guestTransition;ready=false;prediction.reset();remoteImpacts=[];remoteFlights.clear();remoteImpactAt=0;lastHudKey='';selfEffectKey='';$('guestSelfFx').hidden=$('guestSelfImpact').hidden=true;guestHUD?.schedule();delete canvas.dataset.pose;lightKey='';state=null;actor=null;knownMap=null;map=null;visualActors.clear();portalViews.clear();staticObjects=[];pings=[];measurement=null;transition=null;cache.clear();explored.clear();images.clear();loadingImages.clear();clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();scene?.dispose();scene=null;$('guestCoverTitle').textContent=title;$('guestCoverText').textContent=detail;cover.hidden=false;$('guestTools').hidden=$('guestHelp').hidden=$('guestCrosshair').hidden=$('guestOptions').hidden=true;ctx.clearRect(0,0,hud.width,hud.height);}
+function waiting(title,detail){document.body.dataset.guestReady='false';delete document.body.dataset.guestMode;delete document.body.dataset.guestTransition;ready=false;riftWarp.reset();prediction.reset();remoteImpacts=[];remoteFlights.clear();remoteImpactAt=0;lastHudKey='';selfEffectKey='';$('guestSelfFx').hidden=$('guestSelfImpact').hidden=true;guestHUD?.schedule();delete canvas.dataset.pose;lightKey='';state=null;actor=null;knownMap=null;map=null;visualActors.clear();portalViews.clear();staticObjects=[];pings=[];measurement=null;transition=null;cache.clear();explored.clear();images.clear();loadingImages.clear();clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();scene?.dispose();scene=null;$('guestCoverTitle').textContent=title;$('guestCoverText').textContent=detail;cover.hidden=false;$('guestTools').hidden=$('guestHelp').hidden=$('guestCrosshair').hidden=$('guestOptions').hidden=true;ctx.clearRect(0,0,hud.width,hud.height);}
 function selectTool(t){tool=t;measurement=null;portalHoverId=portalSelectedId=null;portalSelectedUntil=0;for(const k of ['move','ping','measure'])$('guest'+k[0].toUpperCase()+k.slice(1)).classList.toggle('active',k===t);if(t!=='move'){clearKeys();if(document.pointerLockElement===canvas)document.exitPointerLock?.();}schedule();}
 function chooseMode(combat,initial=false){
  const c=map.camera,next=combat?'third':'first';if(c.mode===next)return;
@@ -66,7 +69,7 @@ function acceptPortalViews(next){
   let entry=portalViews.get(id);
   if(!entry||entry.version!==version){
    if(!packet.map){portalViews.delete(id);continue;}
-   entry={map:packet.map,objects:packet.map.objects.slice(),frame,version,actorVersion:-1,loadedAt:-Infinity};
+   rebaseRiftExpiries(packet.map,next.effectClock,Date.now());entry={map:packet.map,objects:packet.map.objects.slice(),frame,version,actorVersion:-1,loadedAt:-Infinity};
    portalViews.set(id,entry);changed.push(id);
   }
   seen.add(id);entry.frame=frame;if(packet.environment)entry.map.environment=packet.environment;if(packet.lighting)entry.map.lighting=packet.lighting;
@@ -91,16 +94,18 @@ function accept(next){
  if(next.status!=='ready'){if(map||!cover.hidden||ready)waiting(next.status==='offline'?'MJ hors ligne':'En attente de personnage',next.status==='offline'?'Le MJ doit ouvrir la session de la campagne.':'Bonjour '+next.name+'. Le maître du jeu doit vous attribuer un personnage avant de jouer.');return;}
  const self=next.actors.find(o=>o.id===next.actorId);if(!self){waiting('Personnage indisponible','Attendez une attribution valide.');return;}
  const newMap=!map||next.mapVersion!==knownMap||state?.actorId!==next.actorId,oldMap=map,oldCamera=map?.camera,oldActorId=state?.actorId;
+ const previousSelf=state?.actors?.find(o=>o.id===next.actorId),riftCrossed=!!previousSelf&&oldActorId===next.actorId&&Number.isSafeInteger(self.riftTransit)&&self.riftTransit>(previousSelf.riftTransit||0);
+ if(riftCrossed)riftWarp.start();else if(oldActorId!==next.actorId)riftWarp.reset();
  if(newMap){
   if(!next.map){knownMap=null;portalViews.clear();prediction.reset();schedule();return;}
-  const same=oldMap?.id===next.map.id&&oldActorId===next.actorId;
+  rebaseRiftExpiries(next.map,next.effectClock,Date.now());const same=oldMap?.id===next.map.id&&oldActorId===next.actorId;
   knownMap=next.mapVersion;epoch++;cache.clear();if(!same)portalViews.clear();
   if(same){Object.assign(oldMap,next.map);map=oldMap;map.camera=oldCamera;}else{prediction.reset();map=next.map;explored.clear();visualActors.clear();measurement=null;pings=[];ready=false;map.camera={...map.camera,mode:next.combat.active?'third':'first',angle:cameraFromHeading(self.facing||0),tilt:next.combat.active?.65:0,distance:5};transition=null;}
   staticObjects=next.map.objects;remoteImpacts=[];if(!same)remoteFlights.clear();
   if(!scene)scene=renderer(canvas);
  }
  state=next;const timestamp=performance.now(),seen=new Set(),free=!!next.walk&&!next.combat.active&&next.canMove;
- for(const o of next.actors){seen.add(o.id);let v=visualActors.get(o.id);if(!v){v={object:{...o},from:{x:o.x,y:o.y,voxelZ:o.voxelZ,facing:o.facing},to:o,at:timestamp,sampleAt:timestamp};visualActors.set(o.id,v);}else{const old=v.object,from={x:old.x,y:old.y,voxelZ:old.voxelZ,facing:old.facing};
+ for(const o of next.actors){seen.add(o.id);let v=visualActors.get(o.id);if(!v){v={object:{...o},from:{x:o.x,y:o.y,voxelZ:o.voxelZ,facing:o.facing},to:o,at:timestamp,sampleAt:timestamp};visualActors.set(o.id,v);}else{const old=v.object,source=riftCrossed&&o.id===self.id?o:old,from={x:source.x,y:source.y,voxelZ:source.voxelZ,facing:source.facing};
    // Repeated snapshots must not restart an in-progress interpolation.
    if(['x','y','voxelZ','facing'].some(k=>v.to[k]!==o[k])){v.from=from;v.duration=Math.max(16,Math.min(PLAY_INTERPOLATION_MAX_MS,timestamp-v.sampleAt));v.at=timestamp;}
    v.sampleAt=timestamp;v.to=o;Object.assign(old,o);if(!o.showHealth){delete old.hp;delete old.max;}if(!o.bodyCondition)delete old.bodyCondition;if(!o.wallet)delete old.wallet;old.x=from.x;old.y=from.y;old.facing=from.facing;if(from.voxelZ!==undefined)old.voxelZ=from.voxelZ;else delete old.voxelZ;}}
@@ -109,7 +114,7 @@ function accept(next){
  map.combat={active:next.combat.active,ids:next.combat.ids};map.environment=next.environment||map.environment;map.lighting=next.lighting||map.lighting;
  const clockOffset=Number.isFinite(next.effectClock)?Date.now()-next.effectClock:0;map.effectsVisible=next.effectsVisible!==false;map.effects=(next.effects||[]).map(e=>({...e,createdAt:e.createdAt+clockOffset,endsAt:e.endsAt===null?null:e.endsAt+clockOffset}));remoteImpacts=(next.impacts||[]).filter(e=>e.phase!=='flight');remoteFlights.update(next.impacts||[],timestamp);remoteImpactAt=timestamp;$('guestActorLevel').textContent=String(W.levelOf(self));
  chooseMode(next.combat.active,newMap&&oldMap?.id!==map.id);if(!next.canMove)clearKeys();
- if(free){prediction.reconcile(map,self,next.walk,newMap);if(prediction.pose)putWalkPose(actor,prediction.pose);}else{prediction.reset();delete map.camera.firstEye;}
+ if(free){prediction.reconcile(map,self,next.walk,newMap||riftCrossed);if(prediction.pose)putWalkPose(actor,prediction.pose);}else{prediction.reset();delete map.camera.firstEye;}
  const nextLightKey=JSON.stringify([knownMap,map.lighting,map.editLevel,next.actors.filter(o=>o.light||o.blocksSight).map(o=>[o.id,Math.round(o.x*2),Math.round(o.y*2),Math.round(W.elevation(o,map)*2),o.light,o.blocksSight])]);
  if(!lights||nextLightKey!==lightKey){lightKey=nextLightKey;lights=W.buildLights(map);}visionEpoch++;pings=mergePings(pings,next.pings);$('guestTools').hidden=$('guestHelp').hidden=false;
  $('guestStatus').textContent=self.name+' · '+(next.combat.active?'Tour '+next.combat.round+(next.canMove?' · À vous':' · Attendez votre tour'):'Exploration')+' · '+next.online+' connecté(s)';
@@ -124,13 +129,13 @@ function draw(){
  if(prediction.enabled&&ready&&!map.combat.active){const controls=walkControls();animating=prediction.advance(map,controls,now)||animating;if(prediction.pose)putWalkPose(actor,prediction.pose);const eye=prediction.motion?.crouched?W.eyeHeight(actor)*.68:undefined;if(eye!==undefined)map.camera.firstEye=eye;else delete map.camera.firstEye;}
  let sight=new Map(),display=new Map(),allowed=new Set(),vision=new Set(),pending=false;
  if(map.combat.active){const v=cache.collect(map,[actor],lights,epoch,{budgetMs:2,maxRays:96});sight=v.sight;display=v.display;allowed=v.allowed;vision=v.vision;pending=v.pending;for(const tiles of v.newlyExplored.values())for(const k of tiles)explored.add(k);visionEpoch++;}
- const liveImpacts=[...ageLiveImpacts(remoteImpacts,now-remoteImpactAt),...remoteFlights.sample(now)];scene.render({map,portalViews,portalHighlightId:map.camera.mode==='third'&&tool==='move'?(portalHoverId||(now<portalSelectedUntil?portalSelectedId:null)):null,liveImpacts,feedbackPreferences:{shake:$('guestShake').checked},selfEffectFeedback:$('guestSelfFeedback').checked,staticForestIndex:true,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
+ const liveImpacts=[...ageLiveImpacts(remoteImpacts,now-remoteImpactAt),...remoteFlights.sample(now)],riftTransferVisual=ready?riftWarp.sample(now):null;scene.render({map,portalViews,riftTransferVisual,portalHighlightId:map.camera.mode==='third'&&tool==='move'?(portalHoverId||(now<portalSelectedUntil?portalSelectedId:null)):null,liveImpacts,feedbackPreferences:{shake:$('guestShake').checked},selfEffectFeedback:$('guestSelfFeedback').checked,staticForestIndex:true,mode:'selected',selection:actor.id,observers:[actor],images,lights,vision,explored,sight,sightAllowed:allowed,sightDisplay:display,visionPending:pending,visionEpoch,visionKey:String(visionEpoch),terrainEpoch:epoch,building:false,showGrid:map.combat.active,showNames:state.settings.names,cutaway:map.combat.active,path:[],localVideo:localVideo(),onAssetReady:schedule,blockSlice:W.maxBlockHeight(map)});
  document.body.dataset.guestMode=map.camera.mode;if(walkDiagnostics){document.body.dataset.guestImpacts=String(liveImpacts.length);document.body.dataset.guestCharges=String(liveImpacts.filter(e=>e.phase==='charge').length);document.body.dataset.guestRenderedCharges=String(scene.debug?.().thrownVisuals.group.children.filter(root=>root.getObjectByName('Zone de charge')).length||0);const stats=scene.debug?.().thrownVisuals.stats();document.body.dataset.guestRenderedImpacts=String(stats?.active||0);document.body.dataset.guestRenderedFlights=String(stats?.flights||0);if(stats?.flights)flightFrames++;document.body.dataset.guestFlightFrames=String(flightFrames);document.body.dataset.guestEffects=String(map.effects?.length||0);const vfx=scene.debug?.();document.body.dataset.guestSelfFxCount=String(vfx?.selfFxCount||0);document.body.dataset.guestShakeMagnitude=String(vfx?.shakeMagnitude||0);document.body.dataset.guestVfxQuality=vfx?.vfxQuality||'';document.body.dataset.guestVfxParticles=String(vfx?.vfxStats?.ambient?.particles||0);document.body.dataset.guestVfxBatches=String(vfx?.vfxStats?.ambient?.uploads||0);document.body.dataset.guestTilt=String(map.camera.tilt);document.body.dataset.guestPending=String(prediction.pending);canvas.dataset.pose=JSON.stringify({x:actor.x,y:actor.y,z:actor.voxelZ});}document.body.dataset.guestTransition=String(!!transition);
  if(scene.worldReady(map)){ready=true;document.body.dataset.guestReady='true';cover.hidden=true;}else{ready=false;document.body.dataset.guestReady='false';cover.hidden=false;$('guestCoverTitle').textContent=map.name||'Chargement du monde';$('guestCoverText').textContent='Préparation de votre vue du monde…';}
  const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,r.width,r.height);
  syncGuestHud();syncSelfEffects(liveImpacts);const bars=guestBars();hud.setAttribute('aria-label',actor.name+(bars.length?' · '+bars.map(b=>b.name+' '+b.value+' / '+b.max).join(' · '):''));
  paintPlayOverlay(ctx,r.width,r.height,p=>scene.projectPoint(p),{pings,measurement,now});
- if(animating||pending||!ready||liveImpacts.length||scene.hasAnimation?.()||pings.some(p=>now-p.localAt<PLAY_PING_MS)||noticeUntil)schedule();
+ if(animating||pending||!ready||riftWarp.active||liveImpacts.length||scene.hasAnimation?.()||pings.some(p=>now-p.localAt<PLAY_PING_MS)||noticeUntil)schedule();
 }
 function schedule(){if(!pendingFrame){pendingFrame=true;requestAnimationFrame(draw);}}
 async function send(intent){try{await api('action',intent);}catch(e){message(e.message);}}

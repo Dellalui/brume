@@ -3,11 +3,12 @@ import * as T from '../dist/vendor/three.module.min.js';
 import * as W from '../dist/world.mjs';
 import {portalCameraPathClear,clipPortalCameraPath} from '../dist/navigation.mjs';
 import {throwConfig,createThrowQueue,applyImpactBatch,THROW_ITEMS,renderableImpacts} from '../dist/throw-effects.mjs';
-import {createRiftTransfer,findRiftLanding,riftCrossing,riftDuration,RIFT_OPEN_MS,RIFT_PREVIEW_MS,RIFT_CROSS_MS,RIFT_ARRIVAL_MS} from '../dist/rift-transfer.mjs';
+import {createRiftTransfer,createRiftWarp,findRiftLanding,riftCrossing,riftDuration,RIFT_OPEN_MS,RIFT_PREVIEW_MS,RIFT_CROSS_MS,RIFT_ARRIVAL_MS} from '../dist/rift-transfer.mjs';
 import {createRiftVisual} from '../dist/rift-visuals.mjs';
-import {makeRiftPortal,expireRiftPortals,riftPortalChoices} from '../dist/rift-portals.mjs';
-import {configureNewPortal,portalActive,portalPassageAllowed,portalLanding,resolvePortalDestination,normalizePortalConfig,portalFrame,activeRiftPortals} from '../dist/portals.mjs';
-import {publicGeometry} from '../dist/play-protocol.mjs';
+import {makeRiftPortal,expireRiftPortals,riftPortalChoices,rebaseRiftExpiries} from '../dist/rift-portals.mjs';
+import {configureNewPortal,portalActive,portalPassageAllowed,portalViewAllowed,portalLanding,applyPortalLanding,resolvePortalDestination,normalizePortalConfig,portalFrame,activeRiftPortals} from '../dist/portals.mjs';
+import {publicGeometry,publicActor,playSettings} from '../dist/play-protocol.mjs';
+import {packLiveImpacts} from '../dist/play-presentation.mjs';
 import {fixture} from '../test-support/three-fixture.mjs';
 
 const map=W.newMap('rift','Rift test',64,64);W.prepareBlocks(map);map.objects=[];
@@ -16,7 +17,7 @@ W.setBlock(map,20,8,4,'stone');
 const item=THROW_ITEMS.find(i=>i.preset==='rift-transfer');assert(item);
 const config=throwConfig({...item,destroy:true,debrisEnabled:true,impactDelay:10});
 assert(config.portalTransfer);assert.equal(config.destroy,false);assert.equal(config.debrisEnabled,false);assert.equal(config.impactDelay,0);
-assert.equal(config.riftDuration,10);assert.equal(throwConfig({...item,riftDuration:24}).riftDuration,24);assert.equal(riftDuration(0),1);assert.equal(riftDuration(300),120);
+assert.equal(config.riftDuration,10);assert.equal(config.riftShared,true);assert.equal(throwConfig({kind:'throw',preset:'blast',portalTransfer:true}).id,'rift-transfer');assert.equal(throwConfig({...item,riftDuration:24}).riftDuration,24);assert.equal(riftDuration(0),1);assert.equal(riftDuration(300),120);
 assert.equal(RIFT_PREVIEW_MS,10000);assert(RIFT_OPEN_MS<=300&&RIFT_CROSS_MS<=260&&RIFT_ARRIVAL_MS<=350);
 const before=structuredClone(map.camera),blocksBefore=structuredClone(map.blocks);
 const ctrl=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath}),queue=createThrowQueue();
@@ -24,15 +25,16 @@ const dir={x:1,y:0,z:0},token=ctrl.arm(map,dir,0,2000,{riftDuration:10});assert(
 assert.equal(ctrl.arm(map,dir,0),null);
 assert(!ctrl.acceptsImpact(map,token+1));assert(ctrl.acceptsImpact(map,token));
 assert(queue.fire(map,true,{x:5.5,y:8.5,z:4.25},dir,{...item,transferId:token,speed:100,riftDuration:24},W,0));
-let hitCount=0;queue.advance(map,true,200,(point,cfg,level,target)=>{
+const flights=queue.advance(map,true,50,()=>assert.fail('premature contact'));assert.equal(flights.length,1);assert.equal(flights[0].phase,'flight');assert.equal(packLiveImpacts(flights)[0].config.id,'rift-transfer');
+let hitCount=0;const atImpact=queue.advance(map,true,200,(point,cfg,level,target)=>{
  hitCount++;assert.equal(target,map);assert.equal(cfg.transferId,token);assert.equal(cfg.portalTransfer,true);assert.equal(cfg.destroy,false);assert.equal(cfg.riftDuration,24);
  assert.equal(point.x,20);assert(ctrl.impact(target,cfg.transferId,point,cfg.transferDirection,map.camera,200));
  assert.equal(applyImpactBatch(map,[{point,item:{...item,destroy:true}}],W).changed,false);
 });
-assert.equal(hitCount,1);assert.deepEqual(map.blocks,blocksBefore);assert.deepEqual(map.camera,before);
+assert.equal(hitCount,1);assert.deepEqual(atImpact,[],'no black hole left at contact');assert.equal(queue.size,0);assert.deepEqual(map.blocks,blocksBefore);assert.deepEqual(map.camera,before);
 const opening=ctrl.visual(map,200+RIFT_OPEN_MS/2);
 assert(Math.abs(opening.center.x-before.fly.x-1.65)<1e-8);
-assert(Math.abs(opening.center.z-before.fly.z)<1e-8);assert.equal(opening.marker.x,20);
+assert(Math.abs(opening.center.z-before.fly.z)<1e-8);assert.equal(opening.marker,undefined);
 assert(!riftCrossing(opening,{x:6,y:4.25,z:11},{x:8,y:4.25,z:11}));
 assert(!riftCrossing(opening,{x:8,y:4.25,z:8.5},{x:6,y:4.25,z:8.5}));
 assert(!ctrl.busy(),'normal navigation remains available during opening');
@@ -74,10 +76,19 @@ assert.equal(source.portalConfig.riftUntil,wallClock+25000);assert.equal(normali
 assert.equal(source.secret,false);assert(portalActive(map,source,true));assert(portalPassageAllowed(source,'character'));assert(!portalPassageAllowed(source,'projectile'));
 assert.equal(resolvePortalDestination(world,map,source,W,{publicOnly:true}).linked,destination);
 assert(Math.abs(portalFrame(map,source,W).x-aperture.center.x)<1e-8);
-const player=W.newObject('hero',6,8,'player');assert(!portalLanding(world,map,player,source,W,{publicOnly:true}).error);
+const player=W.newObject('hero',6,8,'player'),landing=portalLanding(world,map,player,source,W,{publicOnly:true});assert(!landing.error,landing.error);assert(landing.rift);assert.equal(player.riftTransit,undefined);applyPortalLanding(player,landing);assert(Number.isSafeInteger(player.riftTransit));assert.equal(publicActor(player,playSettings({}),true).riftTransit,player.riftTransit);assert.equal(publicActor(player,playSettings({}),false).riftTransit,undefined);
 const pub=publicGeometry(map).objects.find(o=>o.id===source.id);assert.equal(pub.targetPortal,destination.id);assert.equal(pub.portalConfig.riftUntil,source.portalConfig.riftUntil);
-assert(renderableImpacts({map,mode:'selected'}).some(e=>e.id==='rift-marker-'+source.id&&e.config.id==='blackhole'));
-assert(renderableImpacts({map,mode:'mj',riftAim:{x:10,y:10,z:0}}).some(e=>e.id==='rift-aim'&&e.config.id==='blackhole'));
+assert.deepEqual(renderableImpacts({map,mode:'selected'}),[],'no stationary hole in the player scene');
+assert.deepEqual(renderableImpacts({map,mode:'mj',riftAim:{x:10,y:10,z:0}}),[]);
+const privateResult=makeRiftPortal(world,map,map.camera,{x:20,y:8.5,z:4.25},dir,{...options,riftShared:false},'private',wallClock,W,portalCameraPathClear);
+assert(!privateResult.error,privateResult.error);const privateGate=privateResult.portal;
+map.objects=[...map.objects,privateGate];map.buildRevision++;
+const privatePublic=publicGeometry(map).objects.find(o=>o.id===privateGate.id);
+assert(privatePublic,'private passage must still publish its visible aperture');
+assert.equal(privatePublic.target,undefined);assert.equal(privatePublic.targetPortal,undefined);assert(!portalPassageAllowed(privateGate,'character'));assert(!portalViewAllowed(map,privateGate,player));
+map.objects=map.objects.filter(o=>o!==privateGate);map.buildRevision++;
+const clockMap={objects:[structuredClone(source)]};rebaseRiftExpiries(clockMap,wallClock,wallClock+1000000);assert.equal(clockMap.objects[0].portalConfig.riftUntil,wallClock+1025000);
+const warp=createRiftWarp();assert.equal(warp.sample(0),null);warp.start();assert.equal(warp.sample(1000).warp,1);assert.equal(warp.sample(1000+RIFT_ARRIVAL_MS/2).warp,.5);assert.equal(warp.sample(1000+RIFT_ARRIVAL_MS),null);assert(!warp.active);
 destination.secret=true;assert(makeRiftPortal(world,map,map.camera,{x:20,y:8.5,z:4.25},dir,options,'rejected',wallClock,W,portalCameraPathClear).error);destination.secret=false;
 assert.equal(activeRiftPortals(map).length,1);assert.deepEqual(expireRiftPortals(world,wallClock+25001),[map]);assert(!map.objects.includes(source));assert(map.objects.includes(destination));
 const expired={...source,portalConfig:{...source.portalConfig,riftUntil:Date.now()-1}};assert(!portalActive(map,expired));assert(!portalPassageAllowed(expired,'character'));
@@ -98,5 +109,15 @@ visual.update(null,3);assert(!visual.group.visible);assert.equal(uniforms.destin
 const {r}=fixture(),renderOpts={map,mode:'mj',building:true,images:new Map(),lights:W.buildLights(map),vision:new Set(),explored:new Set(),terrainEpoch:1,path:[]};
 r.render({...renderOpts,riftTransferVisual:{id:99,center:opening.center,pose:opening.pose,progress:.5,arrival:true,warp:0}});
 const group=r.debug().scene.getObjectByName('Faille de translation');assert(group?.visible);assert.equal(group.children.length,1);
-r.render(renderOpts);assert(!group.visible);r.dispose();
-console.log('PASS: free navigation, exact configurable expiry, no return, fast traversal, shared one-way linked portal permissions, black-hole markers and optical capture.');
+r.render(renderOpts);assert(!group.visible);
+// The actual projectile uses the real black-hole body and moves it in
+// the same renderer; no special body remains once the flight disappears.
+r.render({...renderOpts,thrownEffects:flights});
+const thrown=r.debug().thrownVisuals;
+assert(thrown.group.getObjectByName('Horizon des événements 3D'),'moving black-hole body');
+assert(thrown.optical.scene.getObjectByName('Lentille gravitationnelle 3D'),'moving gravitational lens');
+r.render(renderOpts);
+assert.equal(thrown.group.getObjectByName('Horizon des événements 3D'),undefined);
+assert.equal(thrown.optical.scene.getObjectByName('Lentille gravitationnelle 3D'),undefined);
+r.dispose();
+console.log('PASS: free navigation, exact configurable expiry, no return, fast traversal, shared one-way linked portal permissions, player-visible temporary portals, flight-only black hole, authoritative traversal receipt and optical capture.');

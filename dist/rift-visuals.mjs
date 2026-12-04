@@ -132,7 +132,7 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
       vec2 chroma=(uv-.5)*.021*s;
       vec3 c=vec3(texture2D(source,clamp(uv+chroma,vec2(0.),vec2(1.))).r,texture2D(source,clamp(uv,vec2(0.),vec2(1.))).g,texture2D(source,clamp(uv-chroma,vec2(0.),vec2(1.))).b);
       float core=(1.0-smoothstep(.04,.40,r))*s;float seam=pow(.5+.5*sin(a*5.0+r*18.0+twist),6.0)*falloff*s;
-      c*=1.0-.97*core;c+=vec3(.07,.045,.12)*seam;gl_FragColor=vec4(c,1.0);}
+      c*=1.0-.24*core;c+=vec3(.07,.045,.12)*seam;gl_FragColor=vec4(c,1.0);}
     `});
    const scene=new T.Scene(),camera=new T.Camera(),quad=new T.Mesh(new T.PlaneGeometry(2,2),material);quad.frustumCulled=false;scene.add(quad);screen={scene,camera,quad,material};
   }

@@ -49,7 +49,7 @@ export const portalFragment=`
    vec2 refraction=(p/${PORTAL_APERTURE_PAD.toFixed(2)})*dome*.075*pulse*distortion;
    vec2 edgeRoom=max(vec2(0.),min(uv,1.-uv));
    refraction=clamp(refraction,-edgeRoom*.85,edgeRoom*.85);
-   vec2 rp=uv-refraction;if(riftStyle>.5){float a=atan(p.y,p.x),twist=.48*sin(a*5.+r*13.-elapsed*9.)*rim;rp+=vec2(-p.y,p.x)*twist*.18;}vec3 through=texture2D(destination,clamp(rp,vec2(.001),vec2(.999))).rgb;
+   vec2 rp=uv-refraction;if(riftStyle>.5){float a=atan(p.y,p.x),twist=.8*sin(a*5.+r*13.-elapsed*9.)*smoothstep(.38,1.,r);rp+=vec2(-p.y,p.x)*twist*.16;}vec3 through=texture2D(destination,clamp(rp,vec2(.001),vec2(.999))).rgb;
    // A previous crop may not contain newly exposed portions of the aperture.
    // Never stretch the last texel into a large stripe at the screen edge.
    float edge=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
@@ -250,6 +250,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    portalRootVisits++;
    const surface=root.userData.portalSurface;if(!surface)continue;
    all.push(root);const u=surface.material.uniforms,o=root.userData.object,c=normalizePortalConfig(o?.portalConfig);
+   if(c.riftUntil){surface.visible=c.riftUntil>Date.now();if(!surface.visible){updatePortalAperture(surface,null);continue;}}
    u.hasView.value=0;u.captureCached.value=0;u.viewBlend.value=1;u.loading.value=0;u.destination.value=null;u.enabled.value=Number(c.enabled);u.opacity.value=root.userData.alpha??1;u.elapsed.value=now/1000*c.animation;u.proximity.value=0;
    const nearby=!!(o&&root.visible&&followed&&W.levelOf(followed)===W.levelOf(o)&&portalPassageAllowed(o,'character')&&portalBodyContact(map,followed,o,W,{reach:.85,margin:.15,pose:opts.remotePoses?.get(followed.id)}));
    u.highlight.value=Number(!!o&&(nearby||o.id===opts.portalHighlightId||opts.portalHighlightIds?.includes(o.id)||o.id===opts.portalRoute?.portalId||o.id===opts.portalCrossingId||opts.mode==='mj'&&o.id===opts.selection));

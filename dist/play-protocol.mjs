@@ -22,7 +22,7 @@ export function publicActor(o,settings,own=false){
  out.showHealth=health;
  if(health){out.hp=Number.isFinite(o.hp)?o.hp:20;out.max=Math.max(1,Number(o.max)||20);}
  out.bars=settings.bars&&Array.isArray(o.bars)?o.bars.filter(b=>b&&b.visible!==false).slice(0,32).map(b=>copyKeys(b,'name value max color visible')):[];
- if(own){out.wallet=walletValues(o).slice(0,64);if(settings.health)out.bodyCondition=bodyCondition(o);}
+ if(own){if(Number.isSafeInteger(o.riftTransit)&&o.riftTransit>0)out.riftTransit=o.riftTransit;out.wallet=walletValues(o).slice(0,64);if(settings.health)out.bodyCondition=bodyCondition(o);}
  if(!settings.names&&!own)out.name=W.TYPES[o.type]||'Personnage';
  return out;
 }
@@ -42,8 +42,8 @@ export function publicGeometry(map,{region=null,portalLinks=true}={}){
  out.objects=(map.objects||[]).filter(o=>!W.character(o)&&o.visible!==false&&!o.secret&&!(Number.isFinite(o.portalConfig?.riftUntil)&&o.portalConfig.riftUntil<=Date.now())&&!hidden.has(o.group)&&(!region||region.object(o))).map(o=>{
    const pub=copyKeys(o,publicObjectKeys);
    if(o.type==='portal'&&o.portalConfig){
-    pub.portalConfig=publicPortalConfig(o.portalConfig);const marker=pub.portalConfig.riftMarker;if(marker&&(map.fog?.includes(W.cellKey(marker.x,marker.y))||region&&!region.cell(marker.x,marker.y)))delete pub.portalConfig.riftMarker;
-    if(portalLinks&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
+    pub.portalConfig=publicPortalConfig(o.portalConfig);
+    if(portalLinks&&(!o.portalConfig.riftUntil||o.portalConfig.passCharacters!==false&&o.portalConfig.viewAccess==='all')&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true}))Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
    }
    return pub;
   });

@@ -4,7 +4,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {riftOptions} from './rift-portals.mjs';
-import {portalSegmentCrossing,portalPassageAllowed,activeRiftPortals} from './portals.mjs';
+import {portalSegmentCrossing,portalPassageAllowed,portalApertureRay,portalActive,normalizePortalConfig} from './portals.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
 import {impactVisualRadius,MAX_VISUAL_SCALE} from './vfx-dimensions.mjs';
 import {normalizeTerrainProfile,terrainStyle,excavationDepth,debrisMotion} from './impact-terrain-style.mjs';
@@ -31,7 +31,7 @@ export function throwConfig(item){
  const trailLength=Number.isFinite(Number(item?.trailLength))?Math.max(0,Math.min(24,Number(item.trailLength))):5,flightSize=Number.isFinite(Number(item?.flightSize))?Math.max(.25,Math.min(3,Number(item.flightSize))):1;
  const damageShape=SHAPES.some(s=>s.id===item?.damageShape)?item.damageShape:layers.find(l=>l.enabled)?.shape||'sphere';
  const terrainProfile=normalizeTerrainProfile(item.terrainProfile),groundStyle=terrainStyle(terrainProfile,preset.id,layers.find(l=>l.enabled)?.kind);
- return {...preset,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay:portalTransfer?0:impactDelay,portalTransfer,...(portalTransfer?riftOptions(item):{}),debrisEnabled:!portalTransfer&&item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,portalTravelKind:item.portalTravelKind==='spell'?'spell':'projectile',destroy:!portalTransfer&&item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
+ return {...preset,id:portalTransfer?'rift-transfer':preset.id,...feedbackSettings(item),name:String(item?.name||preset.name),power,radius:power,damageStrength,impactDelay:portalTransfer?0:impactDelay,portalTransfer,...(portalTransfer?riftOptions(item):{}),debrisEnabled:!portalTransfer&&item.debrisEnabled!==false,damageShape,terrainProfile,groundStyle,flightStyle,flightColor,trailLength,flightSize,portalTravelKind:item.portalTravelKind==='spell'?'spell':'projectile',destroy:!portalTransfer&&item?.destroy!==false,visualScale,range,speed,layers,duration:recipeDuration(layers),visualQuality:item?.visualQuality==='high'?'high':'auto'};
 }
 export function throwDistance(from,to){return Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)}
 export function inThrowRange(from,to,item){const range=throwConfig(item).range;return range===0||throwDistance(from,to)<=range+1e-6}
@@ -356,6 +356,8 @@ export function applyImpactBatch(map,impacts,W,beforeChange=()=>{},metrics=null)
  return {changed,count,protectedCount,resistedCount,limited,destructive,changes,impactEdits};
 }
 function impactLayers(config){
+ // The rift projectile is consumed on contact. Its aperture is the impact.
+ if(config.portalTransfer)return [];
  return config.layers.filter(l=>l.enabled).map(layer=>({id:layer.id,delay:layer.delay,duration:layer.duration,config:{...config,id:layer.kind,color:layer.color,shape:layer.shape,strength:layer.strength,radius:config.radius*layer.size,widthScale:layer.widthScale,heightScale:layer.heightScale,lift:layer.lift,soundVisualRadius:impactVisualRadius({...config,radius:config.radius*layer.size}),soundProfile:layer.soundProfile,soundSize:layer.soundSize,soundGain:layer.soundGain,soundDelay:layer.soundDelay,duration:layer.duration}}));
 }
 export function flightPosition(from,to,t,out={},linear=false){
@@ -388,7 +390,17 @@ export function createThrowQueue(namespace='throw'){
   let hops=0;
   while(p.travel+1e-8<Math.min(p.maximum,wanted)){
    const next=Math.min(p.maximum,wanted),from=pointAt(p,p.travel),to=pointAt(p,next),step=next-p.travel;
-   const crossing=portalSegmentCrossing(world,p.map,toScene(from),toScene(to),p.W);
+   let crossing=portalSegmentCrossing(world,p.map,toScene(from),toScene(to),p.W);
+   // A selected destination need not already have an outgoing link.
+   // Trace its actual aperture and keep the nearest contact; the normal
+   // solid collision test below still wins if a wall is in front.
+   if(p.config.portalTransfer&&p.config.riftTargetMode==='linked'&&p.config.riftTargetMap===p.map.id){
+    const portal=p.map.objects.find(o=>o.id===p.config.riftTargetPortal);
+    if(portalActive(p.map,portal)&&normalizePortalConfig(portal.portalConfig).viewMode==='spatial'){
+     const contact=portalApertureRay(p.map,portal,toScene(from),toScene(p.direction),step,p.W);
+     if(contact&&(!crossing||contact.t<=crossing.t))crossing={...contact,portal};
+    }
+   }
    const end=crossing?toMap(crossing.hit):to;
    const hit=traceProjectile(p.map,from,end,p.W);
    if(hit&&validImpact(p.map,hit.point,p.W)){
@@ -397,7 +409,11 @@ export function createThrowQueue(namespace='throw'){
    if(!crossing){p.travel=next;break;}
    // An interdicted shot dissipates at the aperture, never in the hidden
    // destination and never as an impact on unrelated source geometry.
-   if(p.config.portalTransfer||!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
+   if(p.config.portalTransfer){p.travel+=step*crossing.t;
+    if(p.config.riftTargetMode==='linked'&&p.config.riftTargetMap===p.map.id&&p.config.riftTargetPortal===crossing.portal.id){p.to=toMap(crossing.hit);p.impactAt=now;return;}
+    p.missed=true;return;
+   }
+   if(!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
    p.from=toMap(crossing.entry);
@@ -475,7 +491,7 @@ export function createThrowQueue(namespace='throw'){
      emit(p,{id:p.id+':'+layer.id,config:layer.config,position:p.to,tail:p.to,level:p.level,phase:'impact',age:elapsed,...(first?{firstVisualDueAt:p.impactAt+(fuse+layer.delay)*1000}:{})})
     }
    }
-   items=items.filter(p=>!p.missed&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000||presentFreshLayers&&now<(p.visualUntil||0)));
+   items=items.filter(p=>!p.missed&&!(p.config.portalTransfer&&p.notified)&&(p.impactAt===null||now-p.impactAt<(p.config.duration+(p.visualOnly?0:p.config.impactDelay))*1000||presentFreshLayers&&now<(p.visualUntil||0)));
    return visible;
   },
   clear(){items=[]},get size(){return items.length}
@@ -488,12 +504,6 @@ export function renderableImpacts(opts){
  const blocks=(opts.blockEffects||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&(opts.mode==='mj'||!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y))));
  // Session impacts are authorized by the server, not construction previews.
  const live=(opts.liveImpacts||[]).filter(p=>(p.level??0)===(opts.map.editLevel||0)&&!opts.map.fog?.includes(Math.floor(p.position.x)+','+Math.floor(p.position.y)));
- const markers=[],now=Date.now(),clock=opts.feedbackTime??performance.now();
- const marker=(id,p,level,age)=>{if(!p||![p.x,p.y,p.z].every(Number.isFinite)||level!==(opts.map.editLevel||0)||opts.mode!=='mj'&&opts.map.fog?.includes(Math.floor(p.x)+','+Math.floor(p.y)))return;
-  markers.push({id,phase:'impact',position:{x:p.x,y:p.y,z:p.z+.18},level,age:.9+.35*Math.sin(age*.0018),config:{id:'blackhole',color:'#b2a1ff',radius:.85,visualScale:1,shape:'sphere',duration:3,strength:1,visualQuality:'high'}});};
- if(opts.mode==='mj'&&opts.riftAim&&!opts.riftTransferVisual?.marker)marker('rift-aim',opts.riftAim,opts.map.editLevel||0,clock);
- if(opts.mode==='mj'&&opts.riftTransferVisual?.marker)marker('rift-impact-'+opts.riftTransferVisual.id,opts.riftTransferVisual.marker,opts.map.editLevel||0,clock);
- for(const o of activeRiftPortals(opts.map,now)){const c=o.portalConfig;if((opts.mode==='mj'||!o.secret)&&o.visible!==false&&!opts.map.groups?.some(g=>g.id===o.group&&g.visible===false))marker('rift-marker-'+o.id,c.riftMarker,o.level||0,clock);}
- return [...construction,...blocks,...live,...markers.slice(0,4)];
+ return [...construction,...blocks,...live];
 }
 export const THROW_ITEMS=PRESETS.map(p=>({kind:'throw',preset:p.id,name:p.name,power:3,destroy:true,impactDelay:0,...p.settings}));

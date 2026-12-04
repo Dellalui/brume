@@ -53,7 +53,7 @@ export function createRiftTransfer({clear,clip}){
   const target=landing?{...copy(camera),followId:null,mode:'fly',fly:landing,anchor:{...landing},tilt:.16,roll:0}:null;
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&riftPlaneAt(map,camera,clear);
   if(!portal){reset();return false;}
-  state={id,map,phase:'opening',at:now,target,portal,marker:{...point},duration:state.duration,readyAt:null,ready:false};return true;
+  state={id,map,phase:'opening',at:now,target,portal,duration:state.duration,readyAt:null,ready:false};return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
@@ -93,7 +93,7 @@ export function createRiftTransfer({clear,clip}){
  }
  function visual(map,now){
   if(state?.map!==map)return null;
-  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,marker:state.marker,progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
+  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
   if(state.phase==='arrival'){const progress=1-clamp((now-state.at)/RIFT_ARRIVAL_MS,0,1);return {...state.exit,id:state.id,arrival:true,progress,warp:progress};}
   return null;
  }
@@ -102,3 +102,7 @@ export function createRiftTransfer({clear,clip}){
   get ready(){return opened()&&state.readyAt!==null&&state.ready;}
  };
 }
+
+// Start on the first presented frame, not before a potentially slow scene
+// handoff. This warp is purely visual and does not lock navigation.
+export function createRiftWarp(){let pending=false,at=null;return {start(){pending=true;at=null;},reset(){pending=false;at=null;},get active(){return pending||at!==null;},sample(now){if(pending){pending=false;at=now;}if(at===null)return null;const t=clamp((now-at)/RIFT_ARRIVAL_MS,0,1);if(t>=1){at=null;return null;}return {arrival:true,warp:1-t};}};}

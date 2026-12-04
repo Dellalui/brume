@@ -28,7 +28,7 @@ export function createLiveFlightPresentation(){
    if(now>e.until)continue;
    if(e.event.flightFinished){
     if(e.at===null){e.at=now;played.set(e.key,e.until);}
-    if(now-e.at>e.duration+75)continue;
+    if(e.event.config.id==='rift-transfer'?now-e.at>=e.duration:now-e.at>e.duration+75)continue;
    }
    out.push({...e.event,position:position(e,now),age:0});
   }return out;

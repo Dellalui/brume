@@ -154,11 +154,11 @@ export const gravityFragment=`
 `;
 export function createOpticalEffects(){
  const scene=new T.Scene(),geometry=new T.PlaneGeometry(2,2),gravityGeometry=new T.SphereGeometry(1,40,28),gravityEntries=new Map(),pressureGeometry=new T.SphereGeometry(1,48,24,0,Math.PI*2,0,Math.PI/2),size=new T.Vector2(),entries=new Set(),frustum=new T.Frustum(),projection=new T.Matrix4();let target=null;
- function create(kind,color){if(kind==='blackhole')return createGravityLens(color);const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},sceneLinear:{value:0},resolution:{value:size},elapsed:{value:0},opacity:{value:0},strength:{value:1}},vertexShader:vertex,fragmentShader:lensFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide});
+ function create(kind,color,continuous=false){if(kind==='blackhole')return createGravityLens(color,continuous);const material=new T.ShaderMaterial({uniforms:{sceneColor:{value:null},sceneLinear:{value:0},resolution:{value:size},elapsed:{value:0},opacity:{value:0},strength:{value:1}},vertexShader:vertex,fragmentShader:lensFragment,toneMapped:false,transparent:true,depthTest:true,depthWrite:false,side:T.DoubleSide});
   const mesh=new T.Mesh(geometry,material);mesh.name='Distorsion du décor';mesh.visible=false;scene.add(mesh);entries.add(mesh);
   return {mesh,update(position,radius,age,duration,strength,camera,dimensions={widthScale:1,heightScale:1}){mesh.position.set(position.x,position.z+radius*.6*dimensions.heightScale,position.y);mesh.quaternion.copy(camera.quaternion);mesh.scale.set(radius*1.7*dimensions.widthScale,radius*1.7*dimensions.heightScale,1);const t=Math.max(0,Math.min(1,age/duration)),fade=Math.max(0,Math.min(1,.32+t*8,(1-t)*5));mesh.visible=fade>.001&&strength>0;material.uniforms.elapsed.value=age;material.uniforms.opacity.value=fade;material.uniforms.strength.value=strength;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose()}};
  }
- function createGravityLens(color){
+ function createGravityLens(color,continuous=false){
   const orientation=blackHoleDiscQuaternion();
   const u={sceneColor:{value:null},sceneLinear:{value:0},sceneDepth:{value:null},resolution:{value:size},localToView:{value:new T.Matrix4()},viewToLocal:{value:new T.Matrix4()},lensProjection:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()},
    discNormal:{value:new T.Vector3(0,1,0).applyQuaternion(orientation)},discX:{value:new T.Vector3(1,0,0).applyQuaternion(orientation)},discZ:{value:new T.Vector3(0,0,1).applyQuaternion(orientation)},tint:{value:new T.Color(color||'#ffbc78')},
@@ -176,7 +176,7 @@ export function createOpticalEffects(){
    u.inside.value=camera.isPerspectiveCamera&&eye.lengthSq()<1?1:0;
   };
   return {mesh,setBody(body){entry.body=body;},update(position,radius,age,duration,strength,_camera,dimensions={widthScale:1,heightScale:1}){
-   const a=age*3/Math.max(.001,duration),f=blackHoleFrame(a),scale=Math.max(.001,radius*f.size*BLACK_HOLE.lens);
+   const a=continuous?age:age*3/Math.max(.001,duration),f=blackHoleFrame(a,continuous),scale=Math.max(.001,radius*f.size*BLACK_HOLE.lens);
    mesh.position.set(position.x,position.z+radius*BLACK_HOLE.height*dimensions.heightScale,position.y);
    mesh.scale.set(scale*dimensions.widthScale,scale*dimensions.heightScale,scale*dimensions.widthScale);
    mesh.visible=f.visible&&strength>0;u.elapsed.value=a;u.opacity.value=f.opacity;u.strength.value=strength;

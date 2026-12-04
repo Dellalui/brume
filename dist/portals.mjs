@@ -20,7 +20,7 @@ export function normalizePortalConfig(raw={}){
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
   liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
-  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftMarker&&[raw.riftMarker.x,raw.riftMarker.y,raw.riftMarker.z].every(Number.isFinite)?{riftMarker:{x:raw.riftMarker.x,y:raw.riftMarker.y,z:raw.riftMarker.z}}:{})}:{})};
+  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10}:{})};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -68,6 +68,7 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
  if(portal.targetPortal){
   linked=target.objects.find(o=>o.id===portal.targetPortal);
   if(target===from&&linked?.id===portal.id||!portalActive(target,linked,publicOnly)||normalizePortalConfig(linked.portalConfig).viewMode==='observe')return null;
+  if(publicOnly&&portal.portalConfig?.riftUntil&&(!portalPassageAllowed(linked,'character')||normalizePortalConfig(linked.portalConfig).viewAccess!=='all'))return null;
   const c=W.center(linked),a=linked.facing||0,exit=Math.max(.85,(linked.d||.24)/2+.7);
   // Return on the outward side of the linked opening, not inside its plane.
   const planarExit=exit*Math.cos(portalPitch(linked.portalConfig?.pitch));
@@ -230,7 +231,7 @@ export function portalLanding(world,from,actor,portal,W,options={}){
  }else landing=W.landingAt(target,actor,x,y,level,precise?0:4);
  if(!landing)return {error:'Arrivee occupee ou inaccessible. Modifiez la destination du portail.'};
  const airborne=!!(target.blocks&&Number.isFinite(landing.z)&&W.actorSpaceFree?.(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025}));
- return {...dest,landing,airborne,adjusted:landing.x!==x||landing.y!==y};
+ return {...dest,landing,airborne,adjusted:landing.x!==x||landing.y!==y,...(portal.portalConfig?.riftUntil?{rift:true}:{})};
 }
 // Intersect the actual vertical character volume with the inclined
 // aperture. Keep the chosen altitude/pitch: a floating portal is valid,
@@ -325,6 +326,9 @@ export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,ma
 export function applyPortalLanding(actor,result){
  const {landing,target}=result;Object.assign(actor,{x:landing.x,y:landing.y,level:landing.level});
  delete actor.travelZ;if(target.blocks)actor.voxelZ=landing.z??0;else delete actor.voxelZ;
+ // A presentation-only receipt. It is emitted solely after a validated
+ // landing, and the session protocol sends it only to the owning player.
+ if(result.rift)actor.riftTransit=Math.max(Date.now(),(Number.isSafeInteger(actor.riftTransit)?actor.riftTransit:0)+1);
  return actor;
 }
 export function clearPortalLink(o){

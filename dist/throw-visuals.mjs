@@ -214,7 +214,7 @@ export function createThrowVisuals(factory){
   const active=new Set();camera.updateMatrixWorld();camera.getWorldQuaternion(cameraQ);camera.getWorldPosition(cameraWorld);frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const visible=[],distances=new Map();
   for(const p of list){const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config);bounds.center.set(p.position.x,p.position.z+d.lift,p.position.y);bounds.radius=p.phase==='flight'?Math.max(6,(p.config.trailLength??5)+3):Math.max(vfxVisualRadius(p.config)*(p.config.id==='nuclear'?4.5:4)+2,p.config.id==='nuclear'?nuclearWaveSpec(p.config).radius+2:0);if(frustum.intersectsSphere(bounds)){visible.push(p);distances.set(p,Math.hypot(p.position.x-camera.position.x,p.position.z-camera.position.y,p.position.y-camera.position.z))}}
-  flightCount=visible.filter(p=>p.phase==='flight').length;const priority=p=>p.phase==='impact'&&p.config.id==='nuclear'?3:p.phase==='impact'&&p.config.id==='storm'&&p.age<.65?2:p.phase==='charge'||p.phase==='impact'&&p.config.id==='blackhole'?1:0;visible.sort((a,b)=>priority(b)-priority(a)||((b.phase==='impact'&&b.config.id!=='nuclear'&&b.age<.12?1:0)-(a.phase==='impact'&&a.config.id!=='nuclear'&&a.age<.12?1:0))||distances.get(a)-distances.get(b));
+  flightCount=visible.filter(p=>p.phase==='flight').length;const priority=p=>p.phase==='flight'&&p.config.id==='rift-transfer'?4:p.phase==='impact'&&p.config.id==='nuclear'?3:p.phase==='impact'&&p.config.id==='storm'&&p.age<.65?2:p.phase==='charge'||p.phase==='impact'&&p.config.id==='blackhole'?1:0;visible.sort((a,b)=>priority(b)-priority(a)||((b.phase==='impact'&&b.config.id!=='nuclear'&&b.age<.12?1:0)-(a.phase==='impact'&&a.config.id!=='nuclear'&&a.age<.12?1:0))||distances.get(a)-distances.get(b));
   const detailLimit=quality==='minimal'?8:quality==='low'?16:quality==='high'?32:quality==='ultra'?40:24,fallback=visible.slice(detailLimit),legacyFallback=fallback.filter(p=>p.phase!=='impact'||p.config.id==='nuclear'),ordinaryFallback=fallback.filter(p=>p.phase==='impact'&&!['nuclear','blackhole'].includes(p.config.id)),gravityFallback=fallback.filter(p=>p.phase==='impact'&&p.config.id==='blackhole');
   if(legacyFallback.length){if(!proxy||proxy.instanceMatrix.count<legacyFallback.length){if(proxy){group.remove(proxy);proxy.dispose()}proxy=new T.InstancedMesh(proxyGeo,proxyMat,2**Math.ceil(Math.log2(legacyFallback.length)));proxy.name='Projectiles et impacts nucléaires simplifiés';proxy.instanceMatrix.setUsage(T.DynamicDrawUsage);proxy.frustumCulled=false}if(proxy.parent!==group)group.add(proxy);proxy.visible=true;proxy.count=legacyFallback.length;
    for(let i=0;i<legacyFallback.length;i++){const p=legacyFallback[i],progress=p.phase==='flight'?0:p.age/(p.config.duration||3),r=impactVisualRadius(p.config),fade=Math.max(.01,Math.sin(progress*Math.PI));const d=p.phase==='flight'?vfxDimensions(null):vfxDimensions(p.config),s=p.phase==='flight'?.13*(p.config.flightSize??1):r*fade*.65;dummy.position.set(p.position.x,p.position.z+d.lift+(p.phase==='flight'?0:r*.35*d.heightScale),p.position.y);dummy.rotation.set(0,0,0);dummy.scale.set(s*d.widthScale,s*d.heightScale,s*d.widthScale);dummy.updateMatrix();proxy.setMatrixAt(i,dummy.matrix);proxy.setColorAt(i,proxyColor.set(p.phase==='flight'?(p.config.flightColor||p.config.color):p.config.id==='blackhole'?'#151024':p.config.color))}uploadLiveAttribute(proxy.instanceMatrix,proxy.count);proxy.instanceColor.setUsage(T.DynamicDrawUsage);uploadLiveAttribute(proxy.instanceColor,proxy.count);
@@ -290,6 +290,16 @@ export function createThrowVisuals(factory){
    if(p.phase==='charge'){prepareCharge(e,p,r);continue;}
    if(kind==='debris'){debris(e,p,r);continue;}
    if(p.phase==='flight'){
+    if(kind==='rift-transfer'){
+     // A real moving 3D horizon and accretion disc, using the same
+     // bounded optical pass as the existing black-hole effect. No impact
+     // body survives after the projectile leaves the flight queue.
+     const radius=.55*(p.config.flightSize??1),color=p.config.flightColor||p.config.color;
+     if(!e.body){bodies??=createSpellBodies();e.body=bodies.create('blackhole',e.quality,'sphere',color,true);e.root.add(e.body.group);e.lens=optical.create('blackhole',color,true);e.lens.setBody(e.body);}
+     const pos={x:at.x,y:at.y,z:at.z-radius*BLACK_HOLE.height};e.root.position.y=pos.z;e.body.update(time,radius,close);
+     if(opticalSlots>0){e.lens.update(pos,radius,time,3,1,camera);opticalSlots--;}else e.lens.mesh.visible=false;
+     continue;
+    }
     prepareFlight(e,p);const size=p.config.flightSize??1,style=p.config.flightStyle||'orb';e.core.visible=e.halo.visible=true;e.core.scale.setScalar((.085+r*.035)*size);billboard(e.halo,(.5+r*.19)*size);
     if(e.trail){
      e.trail.visible=true;
