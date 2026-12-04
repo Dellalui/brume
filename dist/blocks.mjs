@@ -23,7 +23,17 @@ export function groundAt(map,x,y){
  return Number.isFinite(edit)?Math.max(minBlockHeight(map),Math.min(maxGroundHeight(map),edit)):naturalTerrainAt(map,x,y).height;
 }
 export const blockSize=(map,x,y,z)=>map.blockHeights?.[key(x,y)+','+z]===.5?.5:1;
-export function blockBase(map,x,y,z){let c=map.blocks?.[key(x,y)];if(!c)return null;for(let base of [Math.floor(z*2)/2,Math.floor(z*2)/2-.5])if(c[base]&&z>=base&&z<base+blockSize(map,x,y,base)-.00001)return base;return null}
+export function blockBase(map,x,y,z){
+ // The two possible half-grid bases are already ordered. Reuse the
+ // column key for height lookup; do not allocate a neighbor array or
+ // recompute the key for every visibility/collision sample.
+ const k=key(x,y),c=map.blocks?.[k];if(!c)return null;
+ let base=Math.floor(z*2)/2;
+ if(c[base]&&z>=base&&z<base+(map.blockHeights?.[k+','+base]===.5?.5:1)-.00001)return base;
+ base-=.5;
+ if(c[base]&&z>=base&&z<base+(map.blockHeights?.[k+','+base]===.5?.5:1)-.00001)return base;
+ return null;
+}
 export const blockAt=(map,x,y,z)=>{let base=blockBase(map,x,y,z);return base===null?null:map.blocks[key(x,y)][base]};
 export const solidAt=(map,x,y,z)=>z<groundAt(map,x,y)||!!BLOCKS[blockAt(map,x,y,z)]?.solid;
 export function blockHeight(map,x,y){let c=map.blocks?.[key(x,y)];if(!c)return Math.max(groundAt(map,x,y),...blockTops(map,x,y));return Math.max(groundAt(map,x,y),...blockTops(map,x,y),...Object.keys(c).filter(z=>BLOCKS[c[z]]?.solid).map(z=>Number(z)+blockSize(map,x,y,+z)))}

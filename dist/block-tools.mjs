@@ -86,15 +86,22 @@ export function blockLightSources(map,space=lightSpace(map),edit=null){
   const sources=[];let noEmitters=true;
   if(stillEmpty)emitterEmptyReuses++;
   else{emitterFullScans++;
-  for(const [k,column]of Object.entries(map.blocks||{})){
-   const [x,y]=k.split(',').map(Number),active=activeCell(map,x,y);
-   for(const [base,kind]of Object.entries(column)){
-    if(!BLOCKS[kind]?.emissive)continue;noEmitters=false;
+  // Most columns contain no emitters. Defer coordinate decoding and
+  // active-chunk lookup until the first emissive material. Preserve own
+  // property enumeration order and the proof for hidden/buried lamps.
+  const blocks=map.blocks||{};
+  for(const k in blocks){
+   if(!Object.hasOwn(blocks,k))continue;
+   const column=blocks[k];let x,y,active,decoded=false;
+   for(const base in column){
+    if(!Object.hasOwn(column,base))continue;
+    const kind=column[base],def=BLOCKS[kind];if(!def?.emissive)continue;noEmitters=false;
+    if(!decoded){[x,y]=k.split(',').map(Number);active=activeCell(map,x,y);decoded=true;}
     const z=+base,id=k+','+z;
     if(!active||space.hidden.has(map.blockGroups?.[id]))continue;
     const h=blockSize(map,x,y,z),position=exposedLightPosition(map,{x:x+.5,y:y+.5,z:z+h/2,h,liquid:kind==='lava'},space);
     if(!position)continue;
-    sources.push({...position,renderPosition:{x:x+.5,y:y+.5,z:z+h/2},power,radius,color:BLOCKS[kind].accent||BLOCKS[kind].top,block:true,owner:null,sourceId:'voxel:'+id,secondary:false});
+    sources.push({...position,renderPosition:{x:x+.5,y:y+.5,z:z+h/2},power,radius,color:def.accent||def.top,block:true,owner:null,sourceId:'voxel:'+id,secondary:false});
    }
   }
   }

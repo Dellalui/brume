@@ -11,7 +11,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const attenuation=(distance2,radius)=>Math.max(0,1-(distance2/(radius*radius))**2)**2/Math.max(.01,distance2);
 function rgb(source){const c=new T.Color(source.color||'#ffcf88');return [c.r*source.power*12,c.g*source.power*12,c.b*source.power*12]}
 export function buildSpatialLightGrid(sources,maxTextureSize=2048){
- const lights=sources.filter(valid).map(s=>({id:lightSourceId(s),p:[s.x,s.z??.85,s.y],radius:s.radius,color:rgb(s)}));
+ const lights=sources.filter(valid).map(s=>{const color=rgb(s);return {id:lightSourceId(s),p:[s.x,s.z??.85,s.y],radius:s.radius,color,peak:Math.max(...color)};});
  const width=Math.max(1,Math.min(512,Math.floor(maxTextureSize))),capacity=width*Math.max(1,Math.floor(maxTextureSize));
  if(!lights.length)return {data:new Float32Array(4),width:1,height:1,origin:[0,0,0],dimensions:[1,1,1],cell:MIN_CELL,sources:0,occupied:0,overflow:0};
  const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
@@ -23,12 +23,30 @@ export function buildSpatialLightGrid(sources,maxTextureSize=2048){
   const bins=new Map();
   for(const l of lights){
    const lo=l.p.map((v,a)=>clamp(Math.floor((v-l.radius-origin[a])/cell),0,dimensions[a]-1)),hi=l.p.map((v,a)=>clamp(Math.floor((v+l.radius-origin[a])/cell),0,dimensions[a]-1)),r2=l.radius*l.radius;
-   for(let z=lo[2];z<=hi[2];z++)for(let y=lo[1];y<=hi[1];y++)for(let x=lo[0];x<=hi[0];x++){
-    const at=[origin[0]+x*cell,origin[1]+y*cell,origin[2]+z*cell];
-    let nearest=0,mid=0;for(let a=0;a<3;a++){nearest+=(l.p[a]-clamp(l.p[a],at[a],at[a]+cell))**2;mid+=(l.p[a]-at[a]-cell*.5)**2}
-    if(nearest>=r2)continue;
-    const i=(z*ny+y)*nx+x;let list=bins.get(i);if(!list)bins.set(i,list=[]);
-    list.push({l,nearest,mid,score:Math.max(...l.color)*attenuation(nearest,l.radius)});
+   // A light intersects a Cartesian product of cell intervals. Compute
+   // the exact axis distances once per interval, not once per candidate.
+   const distances=(axis)=>{
+    const from=lo[axis],to=hi[axis],p=l.p[axis],o=origin[axis],nearest=[],mid=[];
+    for(let i=from;i<=to;i++){
+     const at=o+i*cell;nearest.push((p-clamp(p,at,at+cell))**2);mid.push((p-at-cell*.5)**2);
+    }
+    return {nearest,mid};
+   };
+   const dx=distances(0),dy=distances(1),dz=distances(2);
+   for(let z=lo[2];z<=hi[2];z++){
+    const nz2=dz.nearest[z-lo[2]],mz2=dz.mid[z-lo[2]];
+    if(nz2>=r2)continue;
+    for(let y=lo[1];y<=hi[1];y++){
+     const ny2=dy.nearest[y-lo[1]],my2=dy.mid[y-lo[1]],row=(z*ny+y)*nx;
+     if(ny2+nz2>=r2)continue;
+     for(let x=lo[0];x<=hi[0];x++){
+      const nearest=dx.nearest[x-lo[0]]+ny2+nz2;
+      if(nearest>=r2)continue;
+      const mid=dx.mid[x-lo[0]]+my2+mz2,i=row+x;
+      let list=bins.get(i);if(!list)bins.set(i,list=[]);
+      list.push({l,nearest,mid,score:l.peak*attenuation(nearest,l.radius)});
+     }
+    }
    }
   }
   let count=0,overflow=0;
@@ -42,7 +60,7 @@ export function buildSpatialLightGrid(sources,maxTextureSize=2048){
    const n=Math.min(DETAIL_LIGHTS,list.length),head=i*8;
    data[head]=offset;data[head+1]=n;
    for(let j=0;j<n;j++){
-    const {l}=list[j];data.set([...l.p,l.radius,...l.color,0],offset*4);offset+=2;
+    const {l}=list[j],at=offset*4;data[at]=l.p[0];data[at+1]=l.p[1];data[at+2]=l.p[2];data[at+3]=l.radius;data[at+4]=l.color[0];data[at+5]=l.color[1];data[at+6]=l.color[2];offset+=2;
    }
    // Pathological overlap does not switch the remaining sources off.
    // Fold their low-frequency diffuse contribution into this cell.
