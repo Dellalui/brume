@@ -20,6 +20,8 @@ on:
       - 'tests/*graphics*.mjs'
       - 'tests/*shadow*.mjs'
       - 'scripts/stress-browser.cjs'
+      - 'scripts/stress-watchdog.cjs'
+      - 'tests/stress-watchdog.mjs'
       - '.github/workflows/stress.yml'
   push:
     branches: [main]
@@ -37,13 +39,15 @@ on:
       - 'tests/*graphics*.mjs'
       - 'tests/*shadow*.mjs'
       - 'scripts/stress-browser.cjs'
+      - 'scripts/stress-watchdog.cjs'
+      - 'tests/stress-watchdog.mjs'
       - '.github/workflows/stress.yml'
 permissions:
   contents: read
 jobs:
   graphics:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.workload == 'standard' && 340 || 110 }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,8 +63,9 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node tests/stress-lab.mjs && node tests/local-graphics-presets.mjs && node tests/cold-shadow-pacing.mjs
+      - run: node tests/stress-watchdog.mjs && node tests/stress-lab.mjs && node tests/local-graphics-presets.mjs && node tests/cold-shadow-pacing.mjs
       - name: Run isolated macro in Chromium
+        timeout-minutes: ${{ inputs.workload == 'standard' && 320 || 100 }}
         shell: bash
         run: BRUME_CHROMIUM="$(command -v google-chrome)" npm run test:stress
       - uses: actions/upload-artifact@v4
@@ -68,4 +73,4 @@ jobs:
         with:
           name: brume-stress-${{ matrix.graphics }}-${{ inputs.workload || 'quick' }}-report
           path: brume-stress-browser.json
-          if-no-files-found: warn
+          if-no-files-found: error

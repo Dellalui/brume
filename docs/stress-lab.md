@@ -88,3 +88,18 @@ Macro brume-macro-6. Les 44 scénarios et 62 tirs standard précédents sont con
 ## V36 — même macro, mesure moins intrusive
 
 Le scénario brume-macro-6 et ses 54 étapes, 62 tirs, 25 recettes et cinq failles sont conservés pour permettre une comparaison. Les compteurs numériques des frames sont stockés en vecteurs Float64 à disposition partagée, sans réduction de précision ni suppression de compteurs ; les exports restent des objets JSON ordinaires. Le résumé ne reconstruit pas les 7200 dictionnaires de compteurs, et la capture figée garde les vecteurs jusqu'à un export complet. traceStorage indique les octets des vecteurs seuls, le nombre enregistré/conservé et la troncature ; summaryWindow.actualSeconds indique la durée réellement conservée. Ces octets ne mesurent ni le tas total ni la VRAM. Le test unitaire couvre les changements de disposition, l'éviction, le clone et l'export JSON. Les essais prolongés A/B avec et sans profileur restent nécessaires.
+
+### CI V36 : surveillance du rendu logiciel
+
+Le 4 décembre 2026, les quatre jobs quick ont atteint le plafond de 900 s alors que les frames continuaient. Le watchdog Node distingue désormais le plafond global, l'inactivité (180 s), une étape inchangée (600 s en quick, 1800 s en standard) et une sonde Chromium sans réponse (60 s). Les sondes sont séquentielles ; les frames attestent de l'activité, pas de l'achèvement d'une étape.
+
+Budgets initiaux en minutes (à calibrer sur des runs complets, ce ne sont pas des objectifs FPS) :
+
+| Charge | Low | Medium | High | Custom |
+| --- | ---: | ---: | ---: | ---: |
+| quick | 40 | 55 | 90 | 40 |
+| standard | 180 | 240 | 300 | 180 |
+
+La CI automatique conserve les quatre profils quick ; le déclenchement manuel standard conserve les quatre profils à 54 étapes (62 tirs). Quick compte 49 étapes (12 tirs), avec les mêmes catégories de scénarios. Les deux vérifient exactement l'ordre et l'identité des étapes, les 25 recettes et cinq failles, ainsi que les assertions existantes. Aucune réduction de résolution, d'horizon ou d'effets. Les plafonds du job et de l'étape Actions laissent du temps au diagnostic et au nettoyage. Un timeout, un statut non réussi, une erreur navigateur ou un rapport absent font échouer le job. Un diagnostic de secours est écrit atomiquement pendant la surveillance ; il ne constitue jamais un rapport complet.
+
+Variables optionnelles en secondes : `BRUME_STRESS_TIMEOUT_SEC`, `BRUME_STRESS_IDLE_SEC`, `BRUME_STRESS_STAGE_SEC`, `BRUME_STRESS_PROBE_SEC`. Les plafonds externes Actions restent applicables. Test du watchdog : `node tests/stress-watchdog.mjs`.
