@@ -82,7 +82,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const region=reuse?residentRequest.region:spare.portalRegion(map,exit,far);
   const desiredHorizon=opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
   const horizon=Math.max(map.width,map.height)<=64?0:player||observation?64:desiredHorizon;
-  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
+  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)}:null;
   }

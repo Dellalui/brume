@@ -1,10 +1,14 @@
 import {GRAPHICS_PRESET_OPTIONS,GRAPHICS_FIELDS,localGraphicsPatch,writeStressGraphics} from './local-graphics-presets.mjs';
+import {THROW_ITEMS,throwConfig} from './throw-effects.mjs';
 import {summarizeFrames} from './performance-trace.mjs';
 import {STRESS_FIXTURE,STRESS_MAPS as M,STRESS_ORIGIN as O,STRESS_MARKER as P,STRESS_DAM as D,STRESS_PROJECTILE_TARGET as T,STRESS_PROFILES,stressProfile,stressArenaTargets,STRESS_REPEAT_TARGET as R,stressRepeatBlocks,STRESS_GENERATED_MAPS} from './stress-world.mjs';
 
 import {poseGenerated,runGeneratedFlight,runGeneratedJumps,settleGenerated,findStressConstructionSite} from './stress-generated.mjs';
 
-export const STRESS_MACRO='brume-macro-5';
+export const STRESS_MACRO='brume-macro-6';
+export const STRESS_CATALOG=Object.freeze(THROW_ITEMS.filter(i=>!throwConfig(i).portalTransfer).map(i=>i.preset));
+export const STRESS_RIFT_MODES=Object.freeze(['none','impact','linked','map','coordinates']);
+export async function runStressCatalog(api,presets,signal){const shots=[];for(const preset of presets){aborted(signal);const shot=await api.fireCatalog(preset,signal);if(shot?.preset!==preset||!(shot.visualSubmissions>0))throw Error('Recette non confirmée : '+preset);shots.push(shot);}return {shots};}
 export const STRESS_GENERATED_STEPS=13;
 export function stressStageSummary(frames){
  const phases={},counters={},slow={over16_7:0,over33_3:0,over50:0,over100:0,over200:0,over500:0,over1000:0};
@@ -147,6 +151,8 @@ export async function runStressMacro(api,{profile='standard',loops=1,signal,onSt
  const repeat=STRESS_PROFILES[profile];
  await step('17c1-arene-vfx-point-fixe',async()=>{await ensure(M.arena);return runStressRepeat(api,{count:repeat.repeatVisualCount,intervalMs:repeat.repeatVisualIntervalMs,signal,onShot});});
  await step('17c2-arene-destruction-reconstruction',async()=>{await ensure(M.arena);return runStressRepeat(api,{count:repeat.repeatDamageCount,intervalMs:repeat.repeatDamageIntervalMs,destructive:true,signal,onShot});});
+ for(let offset=0;offset<STRESS_CATALOG.length;offset+=5)await step('17c3-catalogue-'+(offset/5+1),async()=>{await ensure(M.arena);return runStressCatalog(api,STRESS_CATALOG.slice(offset,offset+5),signal);});
+ for(const kind of STRESS_RIFT_MODES)await step('17c4-faille-'+kind,async()=>{await ensure(M.arena);return api.castStressRift(kind,signal);});
  await step('17d-arene-retour',async()=>{await ensure(M.arena);return await cross('arena-hub',M.hub);});
  for(let i=0;i<loops;i++)await step('18-portails-repetition-'+(i+1),async()=>{
   await ensure(M.hub);const trips=[];
@@ -208,7 +214,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,graphics,trees,loops);
  let controller=null,results=[],complete=false,started=null,finished=null,stage=null,stageFrameCount=0,statusValue='idle',frozenReport=null,initialMetadata=null,initialViewport=null,shotCount=0;
- const totalSteps=19+stress.loops+5+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4)+STRESS_GENERATED_STEPS,p=STRESS_PROFILES[stress.profile],totalShots=p.blastCount+p.repeatVisualCount+p.repeatDamageCount+STRESS_GENERATED_MAPS.length;const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
+ const totalSteps=19+stress.loops+5+Math.ceil(STRESS_PROFILES[stress.profile].blastCount/4)+STRESS_GENERATED_STEPS+Math.ceil(STRESS_CATALOG.length/5)+STRESS_RIFT_MODES.length,p=STRESS_PROFILES[stress.profile],totalShots=p.blastCount+p.repeatVisualCount+p.repeatDamageCount+STRESS_GENERATED_MAPS.length;const progress=doc.createElement('progress');progress.max=totalSteps;progress.value=0;progress.style.width='100%';
  const start=button(stress.auto?'Relancer le test':'Démarrer le test',()=>{const u=new URL(location.href);u.searchParams.set('stress','1');u.searchParams.set('profile',profile.value);u.searchParams.set('loops',loops.value);u.searchParams.set('trees',trees.value);u.searchParams.set('run','1');writeStressGraphics(u.searchParams,graphics.value,chosenVideo());location.assign(u.href);});
  const stop=button('Arrêter',()=>controller?.abort());stop.disabled=true;
  const download=(full)=>{
@@ -226,7 +232,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
   const report=trace.report({seconds:3600,threshold:16.7,metadata:{...(initialMetadata||metadata()),stressFixture:stress.manifest.fixture,stressMacro:STRESS_MACRO}});
   const all=report.frames,retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
-  const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,expectedShots:totalShots,shotsFired:shotCount,fixture:stress.manifest.fixture,macro:STRESS_MACRO,profile:stress.profile,trees:stress.trees,graphics:stress.graphics.mode,initialVideo:(initialMetadata||metadata()).video,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
+  const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,expectedShots:totalShots,shotsFired:shotCount,expectedCatalogShots:STRESS_CATALOG.length,catalogShots:steps.filter(s=>s.id.startsWith('17c3-')&&s.state==='passed').flatMap(s=>s.value?.shots||[]).length,expectedRifts:STRESS_RIFT_MODES.length,riftsPassed:steps.filter(s=>s.id.startsWith('17c4-')&&s.state==='passed').length,fixture:stress.manifest.fixture,macro:STRESS_MACRO,profile:stress.profile,trees:stress.trees,graphics:stress.graphics.mode,initialVideo:(initialMetadata||metadata()).video,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};
   return formatReport({...report,stress:stressResult},full);
  }
  globalThis.brumesStressReport=(full=false)=>makeReport(full);

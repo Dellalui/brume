@@ -389,10 +389,10 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   // selected destination across frames, then give other windows a turn.
   // Never oscillate the resident scene on every change in projected area.
   const remoteVisible=visible.filter(c=>c.remote);
-  const warmCandidates=remoteVisible.length?remoteVisible:preloads;
+  const warmCandidates=portalWarmCandidates(remoteVisible,preloads,opts.portalCrossingId,opts.portalRoute?.portalId);
   const eligible=new Map(warmCandidates.map(c=>[c.o.id,c]));
   for(const id of warmAttempts.keys())if(!eligible.has(id))warmAttempts.delete(id);
-  const crossing=preloads.find(c=>c.o.id===opts.portalCrossingId)||remoteVisible.find(c=>c.o.id===opts.portalCrossingId);
+  const crossing=eligible.get(opts.portalCrossingId);
   const imminent=remoteVisible.find(c=>c.approach>.2);
   // Movement needs real parallax in the main window, not a time-sliced
   // photograph while another destination owns the only spare scene.
@@ -401,9 +401,9 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
   // Do not throw away a half-built scene on small changes in projected
   // area during ordinary movement. Actual approach/crossing/route still
   // takes priority, and revoked or changed views cannot keep the slot.
-  let warm=crossing||remoteVisible.find(c=>c.o.id===opts.portalRoute?.portalId)||imminent||pendingChoice||(moving?remoteVisible[0]:null)||null;
+  let warm=crossing||eligible.get(opts.portalRoute?.portalId)||imminent||pendingChoice||(moving?remoteVisible[0]:null)||null;
   if(!warm&&parked&&parked.dest.target===warmChoice.map&&parked.key===warmChoice.key&&
-      (!remoteVisible.length||warmCandidates.length===1||now-warmChoice.started<WARM_TIMEOUT&&(warmChoice.readyAt===null||now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
+      (!remoteVisible.length||warmCandidates.length===1||(warmChoice.readyAt===null?now-warmChoice.started<WARM_TIMEOUT:now-warmChoice.readyAt<WARM_DWELL)))warm=parked;
   if(!warm&&warmCandidates.length){
    warm=warmCandidates.slice().sort((a,b)=>(warmAttempts.get(a.o.id)??-Infinity)-(warmAttempts.get(b.o.id)??-Infinity)||lastCapture(a)-lastCapture(b)||a.dist-b.dist)[0];
   }
@@ -565,3 +565,10 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
 }
 
 export function shouldPreloadPortal(distance,visible,priority=false){return Number.isFinite(distance)&&distance>=0&&distance<64&&(visible||priority||distance<16);}
+
+// A visible secondary aperture cannot starve the explicitly routed or crossing gate.
+export function portalWarmCandidates(visible,preloads,crossingId,routeId){
+ const chosen=new Map((visible.length?visible:preloads).map(c=>[c.o.id,c]));
+ for(const c of preloads)if(c.o.id===crossingId||c.o.id===routeId)chosen.set(c.o.id,c);
+ return [...chosen.values()];
+}
