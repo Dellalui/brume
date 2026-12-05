@@ -13,3 +13,5 @@ import {resolveTrinityMode} from '../dist/nexus-mode.mjs';
 assert.equal(resolveTrinityMode(''),'on');assert.equal(resolveTrinityMode('?trinity=off'),'off');assert.equal(resolveTrinityMode('?nexus=off'),'on');
 
 import {resolveFlowMode} from '../dist/nexus-mode.mjs';assert.equal(resolveFlowMode(''),'on');assert.equal(resolveFlowMode('?flow=off'),'off');
+
+import {resolveFlow3Mode} from '../dist/nexus-mode.mjs';assert.equal(resolveFlow3Mode(''),'on');assert.equal(resolveFlow3Mode('?flow3=off'),'off');
