@@ -13,13 +13,13 @@ const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
 // Normalized artistic time (3 seconds), not a physical blast simulation.
 // Dust follows the pressure front but remains visible after the brief flash.
 export function blastFront(age,v){
- const t=Math.max(0,age),expansion=1-Math.exp(-t*4.2);
- return {width:(.19+2.35*expansion)*v.spread,opacity:(.45+.55*smooth(0,.045,t))*(1-smooth(.34,1.30,t)),
-  opticalAlpha:smooth(0,.025,t)*(1-smooth(.20,.65,t))*.62,rotation:v.phase+t*.12};
+ const t=Math.max(0,age),expansion=1-Math.exp(-t*8);
+ return {width:(.19+2.35*expansion)*v.spread,opacity:(.45+.55*smooth(0,.045,t))*(1-smooth(.18,.92,t)),
+  opticalAlpha:smooth(0,.015,t)*(1-smooth(.12,.48,t))*.62,rotation:v.phase+t*.12};
 }
 
 // Independent authored dust trajectories, deterministic per event. Eight
-// outward billows and four inner wakes. No particle simulation or network state.
+// outward ground dust billows and four ascending soot wakes. No particle simulation or network state.
 export const BLAST_LOBES=12;
 export function blastLobes(v){
  let state=v.seed>>>0;
@@ -33,14 +33,16 @@ export function blastLobes(v){
  });
 }
 export function blastLobeFrame(l,age,f,out={}){
- const t=Math.max(0,age-l.delay),growth=1-Math.exp(-t*5);
+ const t=Math.max(0,age-l.delay),growth=1-Math.exp(-t*6);
  const travel=f.dustRadius*l.distance*(.32+.68*growth)*l.drift;
- const width=Math.max(.035,(.075+f.dustRadius*l.width)*(.30+.70*growth));
- const height=Math.max(.035,(.07+f.dustHeight*l.height*1.65)*(.38+.62*growth));
+ const width=Math.max(.035,(.075+f.dustRadius*l.width)*(.30+.70*growth)*(l.outer?1:.86));
+ const height=Math.max(.035,(.07+f.dustHeight*l.height*(l.outer?1.32:1.75))*(.38+.62*growth));
  const roll=Math.sin(l.roll+t*3.2)*.08*growth;
  out.x=l.dx*travel-l.dz*roll;out.z=l.dz*travel+l.dx*roll;
- out.y=height*(.60+l.lift+.20*Math.sin(l.roll+t*2.7));
- out.rx=width;out.ry=height;out.rz=width*l.depth;
+ // Dust remains ground-hugging and settles; the separate soot wakes lift.
+ const settle=1-smooth(.74,2.7,t)*.68;
+ out.y=l.outer?height*(.50+l.lift*.46+.14*Math.sin(l.roll+t*2.7))*settle:f.smokeRise*(.70+l.lift*.65)+height*.30;
+ out.rx=width;out.ry=height*(l.outer?settle:1);out.rz=width*l.depth;
  out.density=l.density*(.12+.88*growth)*(1-smooth(l.life*.62,l.life,t));
  out.tint=l.tint;
  return out;

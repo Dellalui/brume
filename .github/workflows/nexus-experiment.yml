@@ -1,13 +1,13 @@
 name: Nexus isolated experiment
 on:
   push:
-    branches: [experiment/nexus, perf/nexus-default, vfx/organic-blast, vfx/continuous-conventional-blast, vfx/rolling-blast-v3, vfx/dense-blast-v4]
+    branches: [experiment/nexus, perf/nexus-default, vfx/organic-blast, vfx/continuous-conventional-blast, vfx/rolling-blast-v3, vfx/dense-blast-v4, vfx/buoyant-blast-v5]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   experiment:
-    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default' || github.ref == 'refs/heads/vfx/organic-blast' || github.ref == 'refs/heads/vfx/continuous-conventional-blast' || github.ref == 'refs/heads/vfx/rolling-blast-v3' || github.ref == 'refs/heads/vfx/dense-blast-v4'
+    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default' || github.ref == 'refs/heads/vfx/organic-blast' || github.ref == 'refs/heads/vfx/continuous-conventional-blast' || github.ref == 'refs/heads/vfx/rolling-blast-v3' || github.ref == 'refs/heads/vfx/dense-blast-v4' || github.ref == 'refs/heads/vfx/buoyant-blast-v5'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -90,7 +90,7 @@ jobs:
           if-no-files-found: error
 
   blast-render:
-    if: github.ref == 'refs/heads/vfx/continuous-conventional-blast' || github.ref == 'refs/heads/vfx/rolling-blast-v3' || github.ref == 'refs/heads/vfx/dense-blast-v4'
+    if: github.ref == 'refs/heads/vfx/continuous-conventional-blast' || github.ref == 'refs/heads/vfx/rolling-blast-v3' || github.ref == 'refs/heads/vfx/dense-blast-v4' || github.ref == 'refs/heads/vfx/buoyant-blast-v5'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
