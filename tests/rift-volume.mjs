@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {createRiftTransfer,riftVolumeExit,translateRiftVolume,riftVolumeOptions,RIFT_OPEN_MS,RIFT_CROSS_MS,RIFT_ARRIVAL_MS} from '../dist/rift-transfer.mjs';
+import {activeRiftProtection,shieldStopsShot} from '../dist/rift-shield.mjs';
+const p=(x,y=0,z=0)=>({x,y,z}),map={editLevel:0},other={editLevel:0},center=p(10,4,20),camera={mode:'fly',fly:center,angle:.1,tilt:.2,roll:0},dir=p(1),impact=p(40,20,4);
+assert.equal(riftVolumeOptions({}).riftVolume,false);assert.equal(riftVolumeOptions({riftVolumeRadius:0}).riftVolumeRadius,1);
+for(const axis of ['x','y','z'])for(const sign of [-1,1]){const to={...center,[axis]:center[axis]+sign*30},expected={...center,[axis]:center[axis]+sign*10};assert.deepEqual(riftVolumeExit(center,10,center,to),expected);}
+assert.equal(riftVolumeExit(center,10,center,p(11,4,20)),null);
+assert.equal(riftVolumeExit(center,10,p(-1,4,20),center),null);
+assert.deepEqual(translateRiftVolume(p(12,5,21),center,p(100,50,80)),p(102,51,81));
+let blockExit=false;const ctrl=createRiftTransfer({clear:(_m,_from,to)=>!(blockExit&&to.x>45),clip:(_m,_a,b)=>b});
+const id=ctrl.arm(map,dir,0,2000,{riftVolume:true});assert(ctrl.impact(map,id,impact,dir,camera,100));
+const visual=ctrl.visual(map,200),dest=visual.target.fly;assert(visual.spherical);assert.deepEqual(visual.center,center);assert.equal(visual.radius,10);
+let protection=activeRiftProtection(map);assert(protection);assert.equal(protection.radius,10);assert.equal(activeRiftProtection(other),null);assert.equal(shieldStopsShot(protection,p(-5,20,4),p(10,20,4)),1/3);
+assert.equal(ctrl.tryMove(map,center,p(15,4,20),200),null);assert.equal(ctrl.tryMove(map,center,p(21,4,20),200).crossing,false);
+ctrl.tick(map,100+RIFT_OPEN_MS);ctrl.markReady(map,400);assert.equal(ctrl.remaining(400),25000);assert(activeRiftProtection(map).ready);
+blockExit=true;assert.equal(ctrl.tryMove(map,center,p(21,4,20),410).crossing,false);blockExit=false;
+const crossing=ctrl.tryMove(map,center,p(21,4,20),420,{...camera,angle:.9,tilt:-.1});assert(crossing.crossing);assert(Math.abs(crossing.position.x-19.92)<1e-8);
+ctrl.markReady(map,420+RIFT_CROSS_MS);const arrival=ctrl.tick(map,420+RIFT_CROSS_MS).camera;
+assert(Math.abs(arrival.fly.x-dest.x-10.08)<1e-8);assert.equal(arrival.angle,.9);assert.equal(arrival.tilt,-.1);assert.equal(activeRiftProtection(map),null);assert(!ctrl.visual(map,600).center);
+ctrl.tick(map,420+RIFT_CROSS_MS+RIFT_ARRIVAL_MS);assert(!ctrl.active);
+const again=ctrl.arm(map,dir,1000,2000,{riftVolume:true,riftVolumeProtect:false,riftVolumeOutgoing:false});assert(ctrl.impact(map,again,impact,dir,camera,1100));
+protection=activeRiftProtection(map);assert.equal(shieldStopsShot(protection,p(-5,20,4),p(10,20,4)),null);assert.equal(shieldStopsShot(protection,p(10,20,4),p(30,20,4)),0);
+ctrl.markReady(map,1400);assert.deepEqual(ctrl.tick(map,26400),{expired:true});assert.equal(activeRiftProtection(map),null);
+const last=ctrl.arm(map,dir,30000,2000,{riftVolume:true});assert(ctrl.impact(map,last,impact,dir,camera,30100));ctrl.reset();assert.equal(activeRiftProtection(map),null);
+console.log('PASS: six-axis spherical exit, blocked destination, readiness, offset and orientation, expiry, cancellation and protection switches.');
