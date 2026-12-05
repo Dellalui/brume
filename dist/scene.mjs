@@ -167,9 +167,9 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   if(observation.cutaway){const origin=cutUniforms.blockCutOrigin.value,direction=cutUniforms.blockCutDirection.value;origin.set(pose.x,pose.z+.9,pose.y);direction.copy(eye.position).sub(origin);cutUniforms.blockCutDistance.value=direction.length();direction.normalize();}
   const item=cache.get(viewer.id);if(item?.root)updateObject(item.root,viewer,{...last,remotePoses:new Map([[viewer.id,pose]])});
  }
- function renderPortalCapture(renderer,eye,events,quality,{lightweight=false}={}){
+ function renderPortalCapture(renderer,eye,events,quality,{lightweight=false,renderScene=(r,s,c)=>r.render(s,c)}={}){
   const time=performance.now()/1000;
-  if(!events?.length){if(portalVfx&&time-portalVfx.usedAt>15)disposePortalVfx();renderer.render(scene,eye);return;}
+  if(!events?.length){if(portalVfx&&time-portalVfx.usedAt>15)disposePortalVfx();renderScene(renderer,scene,eye);return;}
   if(!portalVfx){const factory=createEffects(createCanvas);portalVfx={factory,visuals:createThrowVisuals(factory),depth:null,usedAt:time};}
   const v=portalVfx;v.usedAt=time;
   const tier=['high','ultra'].includes(quality)?'high':'low';
@@ -178,7 +178,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   try{
    // Retain real impact particles/geometry, but avoid the extra scene
    // color/depth copy for a secondary window during an overloaded frame.
-   if(lightweight){renderer.render(scene,eye);return;}
+   if(lightweight){renderScene(renderer,scene,eye);return;}
    v.visuals.render(renderer,scene,eye,({needSceneDepth=false}={})=>{
     if(!needSceneDepth){renderer.render(scene,eye);return null;}
     v.depth??=createScreenWaterPass(naturalWaterMaterial);
