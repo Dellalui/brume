@@ -8,3 +8,6 @@ assert.equal(resolveNexusMode({stressMode:'off',search:'?nexus=on'}),'off');
 assert.equal(resolveNexusMode({override:'off',stressMode:'on',search:'?nexus=on'}),'off');
 assert.equal(resolveNexusMode({override:'on',search:'?nexus=off'}),'on');
 console.log('PASS: Nexus defaults to ON, explicit OFF and isolated stress policy preserved.');
+
+import {resolveTrinityMode} from '../dist/nexus-mode.mjs';
+assert.equal(resolveTrinityMode(''),'on');assert.equal(resolveTrinityMode('?trinity=off'),'off');assert.equal(resolveTrinityMode('?nexus=off'),'on');

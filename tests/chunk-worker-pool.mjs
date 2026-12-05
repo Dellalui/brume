@@ -5,7 +5,7 @@ import {groundChunkDescriptor,indexGroundEdits} from '../dist/ground-rectangles.
 import {buildNaturalChunk,chunkWorkerPayload,installNaturalChunk,naturalEarthColumns} from '../dist/chunk-worker-data.mjs';
 import {groundAt} from '../dist/blocks.mjs';
 import {activeCell} from '../dist/chunk-index.mjs';
-import {createChunkWorkerPool,chunkWorkerCount} from '../dist/chunk-worker-pool.mjs';
+import {createChunkWorkerPool,chunkWorkerCount,createChunkWorkMetrics} from '../dist/chunk-worker-pool.mjs';
 const x=131072,y=131072,id=x/16+','+y/16;
 const map={width:262144,height:262144,worldType:'infinite',chunks:[],ground:{[x+','+y]:-4,[(x-1)+','+y]:-3,'42,42':0},floor:{[(x+1)+','+y]:'#884422'},environment:{season:'winter'},terrainGenerator:normalizeGeneration({seed:'parallel-v5',version:5,originX:x,originY:y})};
 const edits=indexGroundEdits(map),payload=chunkWorkerPayload(map,id,edits);
@@ -65,7 +65,7 @@ function native(){
  const adapter={postMessage(m){thread.postMessage(m)},terminate(){return thread.terminate()}};
  thread.on('message',data=>adapter.onmessage?.({data}));thread.on('error',error=>adapter.onerror?.(error));threads.push(thread);return adapter;
 }
-const real=createChunkWorkerPool(native,{count:2}),realSeen=[];
+const metrics=createChunkWorkMetrics(),real=createChunkWorkerPool(native,{count:2,workMetrics:metrics}),realSeen=[];
 try{
  const job={map,edits,ids:ids.slice(0,4)};
  assert.equal(real.advance(job,r=>realSeen.push(r)),'pending');assert.equal(real.stats().chunkWorkerBusy,2);
@@ -74,6 +74,7 @@ try{
   assert(Date.now()<deadline,'worker execution timed out');await new Promise(r=>setTimeout(r,5));
  }
  assert.equal(realSeen.length,4);assert.equal(real.stats().chunkWorkerPeak,2);
+ const measured=metrics.stats();assert.equal(measured.chunkWorkSubmitted,4);assert.equal(measured.chunkWorkCompleted,4);assert.equal(measured.chunkWorkLocalMeasured,4);assert(measured.chunkWorkLocalMs>=0);assert(measured.chunkWorkLatencyMs>=0);
  for(const r of realSeen){const expected=buildNaturalChunk(chunkWorkerPayload(map,r.id,edits));assert.deepEqual(r,expected)}
 }finally{real.dispose();await Promise.all(threads.map(t=>t.terminate()))}
 console.log('PASS: parallel workers, exact terrain and halo transfer, bounded publication, stale cancellation, failure fallback and native thread execution.');

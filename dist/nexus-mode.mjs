@@ -6,3 +6,6 @@ export function resolveNexusMode({override,stressMode,search=''}={}){
  if(stressMode==='on'||stressMode==='off')return stressMode;
  return nexusMode(new URLSearchParams(search).get('nexus'));
 }
+
+// Independent switch for A/B against Nexus 04, without losing its cache.
+export function resolveTrinityMode(search=''){return new URLSearchParams(search).get('trinity')==='off'?'off':'on';}
