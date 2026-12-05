@@ -39,7 +39,7 @@ function batchFor(items,start,upload,maxObjects,maxBytes){
  }
  return list;
 }
-export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompile=1,maxUpload=8,maxBytes=2*1024*1024,onError=()=>{}}={}){
+export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompile=1,maxUpload=8,maxBytes=2*1024*1024,reusePlan=false,onError=()=>{}}={}){
  let jobs=new WeakMap(),target=null,disposed=false,slices=0,compileBatches=0,uploadBatches=0,failures=0,lastMs=0,maxMs=0,last=null;
  const supported=gpu?.isWebGLRenderer&&typeof gpu.compile==='function'&&typeof gpu.properties?.get==='function';
  const done={captureReady:true,handoffReady:true,progress:1,failed:false};
@@ -114,13 +114,14 @@ export function createPortalGpuWarmup(gpu,{clock=()=>performance.now(),maxCompil
   let job=jobs.get(scene);
   if(!job||job.map!==state.map||job.key!==key){
    const exclude=[...(state.exclude||[]),...[...(state.cache?.values()||[])].map(v=>v.root).filter(r=>r?.userData.portalSurface)];
-   const capture=collect(scene,eye,exclude),front=collect(scene,eye,[]);
+   const capture=collect(scene,eye,exclude),front=reusePlan?(player||retained?null:exclude.length?collect(scene,eye,[]):capture):collect(scene,eye,[]);
+   const captureReps=representatives(capture.objects);
    const capShadow=!!(retained&&state.shadowsEnabled),frontShadow=!!state.wantsShadows;
-   const phases=[{items:representatives(capture.objects),shadow:capShadow,screen:false,upload:false,exclude,lights:capture.lights},
-    {items:retained?representatives(capture.objects):capture.objects,shadow:capShadow,screen:false,upload:true,exclude,lights:capture.lights}];
+   const phases=[{items:captureReps,shadow:capShadow,screen:false,upload:false,exclude,lights:capture.lights},
+    {items:retained?(reusePlan?captureReps:representatives(capture.objects)):capture.objects,shadow:capShadow,screen:false,upload:true,exclude,lights:capture.lights}];
    const capturePhases=phases.length;
    if(!player&&!retained){
-    const reps=representatives(front.objects);
+    const reps=reusePlan&&front===capture?captureReps:representatives(front.objects);
     // Warm both outputs: the foreground may draw directly to sRGB or
     // through the linear water framebuffer. No actual canvas draw here.
     phases.push({items:reps,shadow:frontShadow,screen:true,upload:false,exclude:[],lights:front.lights},
