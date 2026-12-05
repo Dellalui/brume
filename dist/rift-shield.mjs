@@ -40,6 +40,6 @@ export function shieldProtects(shield,source,target,kind){
 }
 export function shieldAllowsActor(shield,actor,from,to){
  if(!shield||!actor||actor.type==='hero'||!['enemy','npc'].includes(actor.type))return true;
- if(shieldContains(shield,from))return !shieldContains(shield,to);
+ if(shieldContains(shield,from))return distance2(shield.center,to)>distance2(shield.center,from);
  return shieldEntry(shield,from,to)===null&&!shieldContains(shield,to);
 }
