@@ -26,20 +26,20 @@ export function blastLobes(v){
  const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
  return Array.from({length:BLAST_LOBES},(_,i)=>{
   const outer=i<8,angle=v.phase+(outer?i/8:(i-8)/4)*Math.PI*2+(rand()-.5)*.62;
-  return {outer,dx:Math.cos(angle),dz:Math.sin(angle),distance:outer?.56+.32*rand():.11+.28*rand(),
-   width:.16+.12*rand(),height:.28+.25*rand(),depth:.78+.55*rand(),
+  return {outer,dx:Math.cos(angle),dz:Math.sin(angle),distance:outer?.52+.24*rand():.08+.25*rand(),
+   width:outer?.24+.12*rand():.25+.13*rand(),height:.37+.27*rand(),depth:.84+.40*rand(),
    drift:.84+.30*rand(),roll:rand()*Math.PI*2,lift:.30+.46*rand(),
-   delay:rand()*.16,life:1.55+rand()*1.23,tint:rand(),density:.58+.42*rand()};
+   delay:rand()*.12,life:1.84+rand()*.94,tint:rand(),density:.58+.42*rand()};
  });
 }
 export function blastLobeFrame(l,age,f,out={}){
  const t=Math.max(0,age-l.delay),growth=1-Math.exp(-t*5);
- const travel=f.dustRadius*l.distance*(.78+.22*growth)*l.drift;
+ const travel=f.dustRadius*l.distance*(.32+.68*growth)*l.drift;
  const width=Math.max(.035,(.075+f.dustRadius*l.width)*(.30+.70*growth));
- const height=Math.max(.035,(.07+f.dustHeight*l.height*1.45)*(.38+.62*growth));
+ const height=Math.max(.035,(.07+f.dustHeight*l.height*1.65)*(.38+.62*growth));
  const roll=Math.sin(l.roll+t*3.2)*.08*growth;
  out.x=l.dx*travel-l.dz*roll;out.z=l.dz*travel+l.dx*roll;
- out.y=height*(.45+l.lift+.13*Math.sin(l.roll+t*2.7));
+ out.y=height*(.60+l.lift+.20*Math.sin(l.roll+t*2.7));
  out.rx=width;out.ry=height;out.rz=width*l.depth;
  out.density=l.density*(.12+.88*growth)*(1-smooth(l.life*.62,l.life,t));
  out.tint=l.tint;
