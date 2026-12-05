@@ -126,7 +126,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     // A black boundary must be opaque even if the remote capture is bright.
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
-    capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
+    near.position.set(-3,0,-4.3);capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
     boundaryUniforms.hasBoundary.value=0;boundaryUniforms.boundaryMap.value=null;blackMask.dispose();
     // Two objects at different depths must move by different amounts on
     // screen when the eye translates. Their world transforms stay fixed.
