@@ -22,7 +22,7 @@ import {mountCanvasHUD} from './canvas-hud.mjs';
 import {mountPlayHost} from './play-host.mjs';
 import {canControlHero,PLAY_PING_MS,validPoint,allowedPoint} from './play-protocol.mjs';
 import {applyWalkFrame,walkMotion} from './play-motion.mjs';
-import {createWalkCollisionIndex,portalCameraPathClear,clipPortalCameraPath} from './navigation.mjs';
+import {createWalkCollisionIndex,portalCameraPathClear,clipPortalCameraPath,portalSupportHeight} from './navigation.mjs';
 import {openRiftShield,activeRiftShield,shieldStopsShot,updateRiftShieldOwner,clearRiftShield} from './rift-shield.mjs';
 import {createRiftTransfer,createRiftWarp} from './rift-transfer.mjs';
 import {makeRiftPortal,expireRiftPortals,riftPortalChoices,riftMapChoices,riftDestinationMode} from './rift-portals.mjs';
@@ -83,7 +83,7 @@ let inventoryOpen=false,inventoryQuery='',inventoryFamily='all',contextState=nul
 function closeContext(){if(contextState){contextState=null;canvasHUD?.schedule()}}
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s),canvas=$('#map'),scene=requireWebGLScene(renderer(canvas)),uid=()=>crypto.randomUUID();
 const pendingThrownImpacts=createImpactFrameQueue(),throwQueue=createThrowQueue(),blockEffectQueue=createThrowQueue('block-impact'),blockActivations=createActivationQueue();
-const rift=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath});const riftWarp=createRiftWarp();let shieldExpiryTimer=null;let riftHud=null,riftExpiry=0,riftExpiryTimer=null,riftExpiryWorld=null,stressRiftShot=null;
+const rift=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath,surface:portalSupportHeight});const riftWarp=createRiftWarp();let shieldExpiryTimer=null;let riftHud=null,riftExpiry=0,riftExpiryTimer=null,riftExpiryWorld=null,stressRiftShot=null;
 const stress=globalThis.brumesStress||null,preferences=createSettingsStore(stress?.settingsStorage||localStorage);
 const stressFrameMaps=new WeakMap();let stressFrameSerial=0;// Legacy diagnostic links select the same local preference once. The
 // normal settings menu is authoritative after that, even on reload.
