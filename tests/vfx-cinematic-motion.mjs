@@ -42,7 +42,7 @@ for(const k of kinds){
  const core=body.group.getObjectByName('Noyau turbulent 3D');
  assert.equal(core.visible,!['storm','distortion','shockwave','blackhole'].includes(k));
  assert.equal(core.material.uniforms.gasVolume.value,['blast','fire','dust','toxic'].includes(k)?1:0);
- assert(core.instanceMatrix.array.every(Number.isFinite));body.dispose();
+ if(['blast','fire'].includes(k)){assert(!core.isInstancedMesh);assert(core.material.uniforms.boundsSize.value.toArray().every(Number.isFinite));}else assert(core.instanceMatrix.array.every(Number.isFinite));body.dispose();
 }
 bodies.dispose();
 const fx=createThrowVisuals({burst(){return{group:new T.Group(),update(){},dispose(){}}}}),camera=new T.PerspectiveCamera(60,1,.1,200);

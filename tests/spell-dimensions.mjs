@@ -38,7 +38,7 @@ for(const kind of EFFECT_TYPES.map(t=>t.id)){
    spell.update(.6,2);assert.equal(core.geometry,storage);spell.update(3,2);assert(!core.visible&&!disc.visible);spell.dispose();continue;
   }
   const core=spell.group.getObjectByName('Noyau turbulent 3D'),ring=spell.group.getObjectByName('Front de pression 3D');
-  const solidBody=!['storm','distortion','shockwave','blackhole'].includes(kind);assert.equal(core.visible,solidBody);assert.equal(core.material.uniforms.fade.value>0,solidBody);assert.equal(ring.visible,!['toxic','dust','storm','fire'].includes(kind));
+  const solidBody=!['storm','distortion','shockwave','blackhole'].includes(kind);assert.equal(core.visible,solidBody);assert.equal(core.material.uniforms.fade.value>0,solidBody);assert.equal(ring.visible,!['toxic','dust','storm'].includes(kind));
   if(kind==='nuclear'){
    assert(!core.isInstancedMesh,'continuous nuclear volume replaces the spherical instances');
    const u=core.material.uniforms,storage=core.geometry,center=u.boundsCenter.value,size=u.boundsSize.value;
@@ -46,6 +46,11 @@ for(const kind of EFFECT_TYPES.map(t=>t.id)){
    assert(values.every(Number.isFinite));
    if(quality==='balanced')matrices.add('volume:'+values.map(n=>n.toFixed(3)).join(','));
    spell.update(.6,2);assert.equal(core.geometry,storage,'no per-frame GPU allocation');assert.equal(u.boundsCenter.value,center);assert.equal(u.boundsSize.value,size);
+  }else if(['blast','fire'].includes(kind)){
+   assert(!core.isInstancedMesh);const u=core.material.uniforms,storage=core.geometry,center=u.boundsCenter.value,size=u.boundsSize.value;
+   const values=[...center.toArray(),...size.toArray(),u.heat.value,u.dustRadius.value,u.ballRadius.value];assert(values.every(Number.isFinite));
+   if(quality==='balanced')matrices.add('conventional:'+values.map(n=>n.toFixed(5)).join(','));
+   spell.update(.6,2);assert.equal(core.geometry,storage);assert.equal(u.boundsCenter.value,center);assert.equal(u.boundsSize.value,size);
   }else{
    assert(core.instanceMatrix.array.every(Number.isFinite));
    if(quality==='balanced')matrices.add(Array.from(core.instanceMatrix.array).map(n=>n.toFixed(3)).join(','));
