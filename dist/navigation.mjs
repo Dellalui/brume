@@ -137,6 +137,23 @@ function flyEmbedded(a,boxes){
 }
 // Teleport exits are checked locally; never sweep the entire distance
 // between worlds or let collision recovery accept an embedded endpoint.
+// Snapshot the same collision volumes once for a spherical boundary mask.
+// Bucket the horizontal footprint, including the camera safety radius.
+export function createPortalBoundaryQuery(map,center,extent){
+ const radius=.19,cell=2,bins=new Map();
+ const key=(x,z)=>x+','+z;
+ for(const box of boxesNear(map,center,extent+3,null)){
+  if(box.y+box.h+radius<center.y-extent||box.y-radius>center.y+extent)continue;
+  const ex=Math.abs(box.c)*box.w/2+Math.abs(box.s)*box.d/2+radius*2,ez=Math.abs(box.s)*box.w/2+Math.abs(box.c)*box.d/2+radius*2;
+  const x0=Math.floor(Math.max(center.x-extent,box.x-ex)/cell),x1=Math.floor(Math.min(center.x+extent,box.x+ex)/cell),z0=Math.floor(Math.max(center.z-extent,box.z-ez)/cell),z1=Math.floor(Math.min(center.z+extent,box.z+ez)/cell);
+  for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){const k=key(x,z);let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(box);}
+ }
+ const lo=W.minFlyHeight(map),hi=W.maxFlyHeight(map);
+ return p=>{
+  if(!p||![p.x,p.y,p.z].every(Number.isFinite)||p.y-radius<lo||p.y+radius>hi||!W.activeCell(map,p.x-radius,p.z-radius)||!W.activeCell(map,p.x-radius,p.z+radius)||!W.activeCell(map,p.x+radius,p.z-radius)||!W.activeCell(map,p.x+radius,p.z+radius))return false;
+  return clearPoint(p,bins.get(key(Math.floor(p.x/cell),Math.floor(p.z/cell)))||[],radius);
+ };
+}
 export function portalCameraPathClear(map,from,to){
  if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite))return false;
  const a=new T.Vector3(from.x,from.y,from.z),b=new T.Vector3(to.x,to.y,to.z),radius=.19;
