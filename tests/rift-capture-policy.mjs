@@ -13,3 +13,18 @@ test({age:17,distance:.1,cpuMs:10},false);test({age:34,distance:.1,cpuMs:10},tru
 test({age:17,distance:.1,quality:'low'},false);test({age:33,distance:.1,quality:'low'},true);
 test({age:16,adaptive:false,cpuMs:20},true);
 console.log('PASS: capture size, guard band, hardware cap, movement/rotation, idle and measured CPU pacing.');
+
+import {RIFT_CUBE_FACES,riftPanoramaSize,riftPanoramaDue} from '../dist/rift-capture-policy.mjs';
+assert.equal(riftPanoramaSize(1280,720),640);
+assert.equal(riftPanoramaSize(3840,2160,'high'),768);
+assert.equal(riftPanoramaSize(3840,2160,'ultra',512),512);
+assert.equal(riftPanoramaSize(1920,1080,'minimal'),256);
+assert.equal(new Set(RIFT_CUBE_FACES.map(([d])=>d.join(','))).size,6);
+for(const [d,up] of RIFT_CUBE_FACES){assert.equal(d.reduce((sum,v,i)=>sum+v*up[i],0),0);assert.equal(d.reduce((sum,v)=>sum+v*v,0),1);assert.equal(up.reduce((sum,v)=>sum+v*v,0),1);}
+assert(riftPanoramaDue({mask:0,age:0}));
+assert(riftPanoramaDue({mask:31,age:16}));
+assert(!riftPanoramaDue({mask:31,age:16,cpuMs:25}));
+assert(riftPanoramaDue({mask:31,age:16,cpuMs:25,adaptive:false}));
+assert(!riftPanoramaDue({mask:63,age:179}));
+assert(riftPanoramaDue({mask:63,age:180}));
+console.log('PASS: bounded six-face panorama, hardware limit and refresh independent of local motion.');
