@@ -1546,7 +1546,7 @@ if(stress){
    if(!crossing.seamless||rift.busy()||rift.active)throw Error('Franchissement non continu');finishRift(crossing);await frame(signal);await waitReady(signal);
    const p=source.camera.fly;if(Math.hypot(p.x-d.x,p.y-(d.y+r+.2),p.z-d.z)>.1)throw Error('Translation de la paroi incorrecte');
    if(scene.debug().scene.getObjectByName('Portail sphérique immersif')?.visible)throw Error('Sphère encore visible après translation');
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
