@@ -64,7 +64,7 @@ async function monitorStress(probe, limits, state, {
 }
 
 // Independent, ordered brume-macro-6 contract for one portal cycle.
-function expectedStageIds(workload,shield=false) {
+function expectedStageIds(workload,shield=false,volume=false) {
   assert(['quick','standard'].includes(workload));
   return [
     ...'01-demarrage 02-portails-multiples 03-portail-local-aller-retour 04-projectile-portail 05-foret-chargement 06-foret-streaming 07-foret-destructions 08-foret-retour 09-chantier-chargement 10-chantier-orbite 11-construction-annuler-refaire 12-chantier-impacts 13-chantier-retour 14-eau-chargement 15-eau-digue-reflets 16-eau-tempete 17-eau-retour 17a-arene-entree'.split(' '),
@@ -72,18 +72,18 @@ function expectedStageIds(workload,shield=false) {
     '17c-arene-verification','17c1-arene-vfx-point-fixe','17c2-arene-destruction-reconstruction',
     ...Array.from({length: 5}, (_, i) => '17c3-catalogue-'+(i+1)),
     ...['none','impact','linked','map','coordinates'].map(k => '17c4-faille-'+k),
-    ...(shield?['17c5-sphere-tp']:[]),'17d-arene-retour','18-portails-repetition-1',
+    ...(shield?['17c5-sphere-tp']:[]),...(volume?['17c6-portail-spherique']:[]),'17d-arene-retour','18-portails-repetition-1',
     ...['18a-foret-vierge','18b-atlas'].flatMap(prefix =>
       ['entree','vol-rapide','retour-chunks','sauts-lointains','publication','construction-impact'].map(s => prefix+'-'+s)),
     '18b-atlas-eau-naturelle-tempete','19-sauvegarde-integrite','20-verification-finale'
   ];
 }
 function assertCoverage(stress, workload) {
-  const count = (workload === 'quick' ? 49 : 54)+Number(stress.shield===true);
+  const count = (workload === 'quick' ? 49 : 54)+Number(stress.shield===true)+Number(stress.volume===true);
   assert.equal(stress.loops, 1);
   assert.equal(stress.expectedStages, count);
   assert.equal(stress.steps.length, count);
-  assert.deepEqual(stress.steps.map(s => s.id), expectedStageIds(workload,stress.shield===true));
+  assert.deepEqual(stress.steps.map(s => s.id), expectedStageIds(workload,stress.shield===true,stress.volume===true));
   for (const step of stress.steps) assert.equal(step.state, 'passed', step.id+': '+(step.error || step.state));
 }
 module.exports = {budgets, bounded, monitorStress, expectedStageIds, assertCoverage};

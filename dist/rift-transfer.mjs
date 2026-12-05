@@ -1,9 +1,14 @@
+import {setRiftPreviewShield,markRiftPreviewShieldReady,clearRiftPreviewShield} from './rift-shield.mjs';
 // A local, physical, two-sided MJ rift. The real camera remains at its
 // last committed pose while the source-side approach is being presented.
 export const RIFT_PREVIEW_MS=10000,RIFT_OPEN_MS=220,RIFT_CROSS_MS=180,RIFT_ARRIVAL_MS=280,RIFT_RADIUS=1.18;
 const finite=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const riftDuration=value=>Number.isFinite(Number(value))&&value!==''&&value!=null?clamp(Number(value),1,120):10;
+export function riftVolumeOptions(raw={}){
+ const n=(v,d,min,max)=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?clamp(Number(v),min,max):d;
+ return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false};
+}
 const copy=c=>({...c,fly:{...c.fly},anchor:c.anchor?{...c.anchor}:undefined});
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
@@ -37,35 +42,57 @@ export function riftCrossing(portal,from,to){
  const at=add(from,sub(to,from),-a/(b-a)),r=sub(at,portal.center);
  return dot(r,r)<=(portal.radius-.19)**2?at:null;
 }
+// Same world-axis translation on both sides; no hidden rotation or scaling.
+export function translateRiftVolume(point,source,destination){return add(destination,sub(point,source),1);}
+export function riftVolumeExit(center,radius,from,to){
+ if(!finite(center)||!finite(from)||!finite(to)||!(radius>0))return null;
+ const a=sub(from,center),b=sub(to,center),d=sub(to,from),rr=radius*radius;
+ if(dot(a,a)>rr+1e-7||dot(b,b)<rr-1e-7)return null;
+ const aa=dot(d,d),bb=dot(a,d),cc=dot(a,a)-rr;if(aa<1e-12)return null;
+ const disc=bb*bb-aa*cc;if(disc<0)return null;
+ const t=(-bb+Math.sqrt(disc))/aa;if(t< -1e-7||t>1+1e-7)return null;
+ return add(from,d,clamp(t,0,1));
+}
 export function createRiftTransfer({clear,clip}){
  let state=null,serial=0;
- const keys=new Set();
- function reset(){state=null;keys.clear();}
+ const keys=new Set(),protectionOwner={};
+ function reset(){clearRiftPreviewShield(protectionOwner);state=null;keys.clear();}
  const busy=()=>state?.phase==='crossing';
  const opened=()=>state?.phase==='opening'||state?.phase==='preview';
  function arm(map,direction,now,flightMs=12000,settings={}){
   if(state||!finite(direction)||!Number.isFinite(now))return null;
-  const id=++serial;state={id,map,phase:'flight',direction:{...direction},duration:riftDuration(settings.riftDuration)*1000,expires:now+clamp(flightMs,1000,30000)};return id;
+  const id=++serial,volume=riftVolumeOptions(settings);state={id,map,phase:'flight',direction:{...direction},volume,duration:(volume.riftVolume?volume.riftVolumeDuration:riftDuration(settings.riftDuration))*1000,expires:now+clamp(flightMs,1000,30000)};return id;
  }
  function impact(map,id,point,direction,camera,now){
   if(state?.phase!=='flight'||state.id!==id||state.map!==map)return false;
   const landing=now<=state.expires&&findRiftLanding(map,point,finite(direction)?direction:state.direction,clear);
   const target=landing?{...copy(camera),followId:null,mode:'fly',fly:landing,anchor:{...landing},tilt:.16,roll:0}:null;
-  const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&riftPlaneAt(map,camera,clear);
+  const volume=state.volume;
+  const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));
   if(!portal){reset();return false;}
-  state={id,map,phase:'opening',at:now,target,portal,duration:state.duration,readyAt:null,ready:false};return true;
+  state={id,map,phase:'opening',at:now,target,portal,volume,duration:state.duration,readyAt:null,ready:false};
+  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
-  state.ready=!!ready;
+  state.ready=!!ready;if(state.portal.spherical)markRiftPreviewShieldReady(protectionOwner,ready);
   if(ready){state.lastProof=now;if(state.readyAt===null)state.readyAt=now;}
  }
  const proof=now=>!!(state?.ready&&now-(state.lastProof??-Infinity)<600);
  // Movement is driven by the normal editor navigation loop. Only the
  // segment that intersects this aperture is consumed. Looking away,
  // walking around it, or expiration never resets the actual camera.
- function tryMove(map,from,to,now){
+ function tryMove(map,from,to,now,camera=null){
   if(state?.map!==map||!opened()||!finite(from)||!finite(to))return null;
+  if(state.portal.spherical){
+   const {center,radius}=state.portal,hit=riftVolumeExit(center,radius,from,to);if(!hit)return null;
+   const radial=sub(hit,center),near=add(center,radial,(radius-.08)/radius);
+   if(!clear(map,from,near)||!clear(map,near,near))return {position:from,crossing:false};
+   const exit=translateRiftVolume(add(center,radial,(radius+.08)/radius),center,state.target.fly);
+   const ready=proof(now)&&state.readyAt!==null&&now-state.readyAt<state.duration&&now-state.at>=RIFT_OPEN_MS&&clear(map,exit,exit);
+   if(ready){state.crossTarget={...copy(camera?.fly?camera:state.portal.pose),mode:'fly',followId:null,fly:exit,anchor:{...exit}};state.phase='crossing';state.at=now;}
+   return {position:near,crossing:ready};
+  }
   const hit=riftCrossing(state.portal,from,to);if(!hit)return null;
   const near=add(hit,riftAxes(state.portal.pose).forward,-.26);
   if(!clear(map,from,near)||!clear(map,near,near))return {position:from,crossing:false};
@@ -83,9 +110,10 @@ export function createRiftTransfer({clear,clip}){
    if(now-state.at<RIFT_CROSS_MS)return null;
    // Proof is still required, but a full-quality recapture is not a
    // prerequisite every frame during the very short transition.
-   if(!proof(now)||!clear(map,state.target.fly,state.target.fly)){reset();return {cancelled:true};}
-   const target=copy(state.target);
-   state={id:state.id,map,phase:'arrival',at:now,exit:{center:add(target.fly,riftAxes(target).forward,-.35),pose:target}};return {camera:target};
+   const destination=state.crossTarget||state.target;
+   if(!proof(now)||!clear(map,destination.fly,destination.fly)){reset();return {cancelled:true};}
+   const target=copy(destination);clearRiftPreviewShield(protectionOwner);
+   state={id:state.id,map,phase:'arrival',at:now,exit:state.portal.spherical?{}:{center:add(target.fly,riftAxes(target).forward,-.35),pose:target}};return {camera:target};
   }
   if(state.readyAt===null){if(now-state.at>15000){reset();return {cancelled:true};}return null;}
   if(now-state.readyAt>=state.duration){reset();return {expired:true};}
@@ -98,6 +126,7 @@ export function createRiftTransfer({clear,clip}){
   return null;
  }
  return {arm,impact,tick,tryMove,markReady,visual,reset,keys,busy,opened,acceptsImpact:(map,id)=>state?.phase==='flight'&&state.map===map&&state.id===id,
+  get spherical(){return !!state?.portal?.spherical;},get outgoing(){return !!state?.volume?.riftVolumeOutgoing;},
   get phase(){return state?.phase||'idle';},get active(){return !!state;},remaining(now){return opened()?(state.readyAt===null?state.duration:Math.max(0,state.duration-now+state.readyAt)):0;},
   get ready(){return opened()&&state.readyAt!==null&&state.ready;}
  };

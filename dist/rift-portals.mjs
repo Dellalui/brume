@@ -1,12 +1,12 @@
 import {normalizePortalConfig,portalActive,portalPassageAllowed,resolvePortalDestination} from './portals.mjs';
 import {shieldOptions} from './rift-shield.mjs';
-import {riftPlaneAt,findRiftLanding,riftDuration} from './rift-transfer.mjs';
+import {riftPlaneAt,findRiftLanding,riftDuration,riftVolumeOptions} from './rift-transfer.mjs';
 export const RIFT_HEIGHT=2;
 const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
 const degrees=v=>((v%360)+360)%360;
 export function riftOptions(item={}){
- const shield=shieldOptions(item);
- return {...shield,riftDuration:riftDuration(item.riftDuration),riftTargetMode:shield.riftShield?'impact':['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
+ const volume=riftVolumeOptions(item),shield=shieldOptions(item);if(volume.riftVolume)shield.riftShield=false;
+ return {...shield,...volume,riftDuration:riftDuration(item.riftDuration),riftTargetMode:shield.riftShield||volume.riftVolume?'impact':['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
   riftTargetMap:typeof item.riftTargetMap==='string'?item.riftTargetMap.slice(0,200):'',
   riftTargetPortal:typeof item.riftTargetPortal==='string'?item.riftTargetPortal.slice(0,200):'',
   riftTargetX:number(item.riftTargetX),riftTargetY:number(item.riftTargetY),riftTargetZ:number(item.riftTargetZ),

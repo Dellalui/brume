@@ -36,7 +36,7 @@ const {budgets,bounded,monitorStress,assertCoverage}=require('./stress-watchdog.
   await page.goto(base+'/dist/projects.html');
   const launch=await page.locator('#stressStartLogin').getAttribute('href');assert(launch&&launch.includes('stress=1')&&launch.includes('run=0'),'homepage exposes automatic stress test');
   assert(['quick','standard'].includes(workload));assert(['low','medium','high','custom'].includes(graphics));
-  const u=new URL(launch,base+'/dist/projects.html');u.searchParams.set('profile',workload);if(process.env.BRUME_STRESS_SHIELD==='on')u.searchParams.set('shield','on');u.searchParams.set('run','0');u.searchParams.delete('nexus');if(nexus==='off')u.searchParams.set('nexus','off');u.searchParams.set('loops','1');u.searchParams.set('graphics',graphics==='custom'?'medium':graphics);await page.goto(u.href);
+  const u=new URL(launch,base+'/dist/projects.html');u.searchParams.set('profile',workload);if(process.env.BRUME_STRESS_SHIELD==='on')u.searchParams.set('shield','on');if(process.env.BRUME_STRESS_VOLUME==='on')u.searchParams.set('volume','on');u.searchParams.set('run','0');u.searchParams.delete('nexus');if(nexus==='off')u.searchParams.set('nexus','off');u.searchParams.set('loops','1');u.searchParams.set('graphics',graphics==='custom'?'medium':graphics);await page.goto(u.href);
   await page.locator('#stressGraphics').waitFor();await page.locator('#stressGraphics').selectOption(graphics==='custom'?'medium':graphics);assert.equal(await page.locator('#stressNexus').inputValue(),nexus,'default or explicit OFF selected before user interaction');assert.equal(await page.locator('#map').getAttribute('data-nexus'),nexus,'actual renderer uses the requested mode');await page.locator('#stressNexus').selectOption(nexus);
   if(graphics==='custom'){await page.locator('#stressLab details summary').click();await page.locator('#stressVideo-resolution').selectOption('0.5');await page.locator('#stressVideo-shadowPacing').selectOption('false');assert.equal(await page.locator('#stressGraphics').inputValue(),'custom');}
   await Promise.all([page.waitForURL(url=>url.searchParams.get('run')==='1'),page.getByRole('button',{name:'Démarrer le test'}).click()]);
@@ -56,6 +56,7 @@ const {budgets,bounded,monitorStress,assertCoverage}=require('./stress-watchdog.
   assert.equal(report.stress.complete,true);
   assert.deepEqual(report.stress.errors,[]);
   assertCoverage(report.stress,workload);
+  if(process.env.BRUME_STRESS_VOLUME==='on'){const volume=report.stress.steps.find(s=>s.id==='17c6-portail-spherique');assert.equal(volume?.state,'passed');assert.equal(volume.value.crossed,true);assert.equal(volume.value.removedOnExit,true);assert.equal(volume.value.interior,true);assert.equal(volume.value.exterior,true);assert(volume.value.captures>0);}
   if(process.env.BRUME_STRESS_SHIELD==='on'){const shield=report.stress.steps.find(s=>s.id==='17c5-sphere-tp');assert.equal(shield?.state,'passed');assert.equal(shield.value.removedOnExit,true);assert.equal(shield.value.radius,10);}
   const storage=await bounded(()=>page.evaluate(()=>[localStorage.getItem('brumes-v4'),localStorage.getItem('brumes-settings-v1')]),60000,'STRESS_STORAGE_CHECK_TIMEOUT');
   assert.deepEqual(storage,['STRESS-SENTINEL','STRESS-SETTINGS-SENTINEL']);
