@@ -34,6 +34,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,size,size,buffer);
     let minX=size,minY=size,maxX=-1,maxY=-1,visible=0,red=0,hot=0,opaque=0,hash=0,lum=[];
     for(let i=0;i<buffer.length;i+=4){const r=buffer[i],g=buffer[i+1],b=buffer[i+2];hash=Math.imul(hash^r,16777619)^g;if(r+g+b<18)continue;const x=(i/4)%size,y=Math.floor(i/4/size);visible++;if(buffer[i+3]>=210)opaque++;lum.push(.2126*r+.7152*g+.0722*b);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);if(r>g*1.35&&r>b*1.7)red++;if(r>130&&g>75)hot++;}
+    // Count large opaque connected components without counting detached sparks.
+    const seen=new Uint8Array(size*size),todo=new Int32Array(size*size),components=[];
+    for(let i=0;i<seen.length;i++){if(seen[i]||buffer[i*4+3]<120)continue;let head=0,end=1;todo[0]=i;seen[i]=1;while(head<end){const k=todo[head++];for(const j of [k%size?k-1:-1,k%size<size-1?k+1:-1,k-size,k+size])if(j>=0&&j<seen.length&&!seen[j]&&buffer[j*4+3]>=120){seen[j]=1;todo[end++]=j;}}if(end>=32)components.push(end);}
+    components.sort((a,b)=>b-a);
+    const connectedFraction=(components[0]||0)/Math.max(1,components.reduce((s,n)=>s+n,0));
     lum.sort((a,b)=>a-b);const p10=lum[Math.floor(lum.length*.1)]||0,p90=lum[Math.floor(lum.length*.9)]||0;
     gpu.setRenderTarget(null);gpu.render(scene,camera);
     const png=gpu.domElement.toDataURL('image/png').split(',')[1];
@@ -41,7 +46,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     landscape.visible=false;gpu.setClearColor(0,0);camera.position.set(0,2.1,10);camera.lookAt(0,.65,0);
     const u=core?.material.uniforms,centers=u?.lobeCenter.value||[];
     const dustY=centers.slice(0,8).reduce((s,c)=>s+c.y,0)/8,smokeY=centers.slice(8).reduce((s,c)=>s+c.y,0)/4;
-    samples.push({dustY,smokeY,opaque,contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png,terrainPng});
+    samples.push({connectedFraction,components,dustY,smokeY,opaque,contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png,terrainPng});
    }
    try{
     for(const kind of ['blast','fire']){
@@ -70,6 +75,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     const flash=frames.find(s=>s.variant===v&&s.age===.12);
     assert(flash.hot>20,'brief luminous core: '+JSON.stringify(flash));
     assert(b.smokeY>a.smokeY&&b.smokeY>b.dustY,'rising visible volume inputs: '+JSON.stringify(b));
+    const middle=frames.find(s=>s.variant===v&&s.age===.8);
+    assert(middle.connectedFraction>.60,'dominant continuous cloud silhouette: '+JSON.stringify(middle));
     assert(b.opaque>25,'dense dust must obscure its background: '+JSON.stringify(b));
     assert(b.contrast>8&&b.coverage<.93,'dust has contrast and does not fill its entire projected rectangle: '+JSON.stringify(b));
     assert(c.visible===0,'expired effect must disappear: '+JSON.stringify(c));

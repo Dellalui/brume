@@ -34,7 +34,7 @@ const fragment=`
  uniform float dustHeight;uniform float dustAmount;uniform float heat;uniform float flash;
  uniform vec3 hotColor;
  uniform vec4 blastStyle;uniform float dustTint;
- uniform vec4 lobeCenter[12];uniform vec4 lobeShape[12];
+ uniform vec4 lobeCenter[12];uniform vec4 lobeShape[12];uniform float lobeMix[12];
  float hash3(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  // Value noise and its analytic gradient: directional lighting without
  // extra shadow rays or another eight hash evaluations per sample.
@@ -75,7 +75,8 @@ const fragment=`
   if(end<=start||fade<=.001)discard;
   float ds=(end-start)/steps,opacity=0.,first=-1.;vec3 accum=vec3(0.);
   // Stable per-pixel substep offset breaks up regularly spaced density slices.
-  float phase=.40+.20*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // A world-stable density field, with a non-periodic screen sampling offset.
+  float phase=.29+.42*hash3(vec3(floor(gl_FragCoord.xy),blastStyle.x));
   for(int i=0;i<32;i++){
    if(float(i)>=steps||opacity>.985)break;
    float t=start+(float(i)+phase)*ds;vec3 p=vOrigin+ray*t;
@@ -87,7 +88,7 @@ const fragment=`
    float radial=length(q.xz),angle=atan(q.z,q.x);
    float scallop=.58*sin(angle*5.+blastStyle.x)+.29*sin(angle*9.-blastStyle.x*.7)+.13*sin(angle*13.+elapsed);
    float ballW=max(.06,ballRadius*(1.+.17*scallop)),ballH=max(.06,capDepth);
-   vec3 ballCoord=vec3(q.x/ballW,(q.y-ballH*.65-ballLift)/ballH,q.z/(ballW*blastStyle.w));
+   vec3 ballCoord=vec3((q.x-.13*sin(blastStyle.x)*ballLift)/ballW,(q.y-ballH*.65-ballLift)/ballH,(q.z+.11*cos(blastStyle.x)*ballLift)/(ballW*blastStyle.w));
    float ballField=dot(ballCoord,ballCoord);
    if(ballField>2.&&radial>dustRadius*1.65+.35)continue;
    vec3 lightDir=normalize(vec3(-.57,.79,.23));
@@ -103,11 +104,11 @@ const fragment=`
    vec3 offset=vec3(blastStyle.x,blastStyle.x*.37,blastStyle.x*.71);
    // Warped, multiscale ridges carve sharp folds into the envelope.
    vec4 broad=noiseGradient(flow*(6.8*blastStyle.z)+offset);
-   vec4 grain=noiseGradient(flow*18.6+offset*.67+broad.yzw*.31);
+   vec4 grain=noiseGradient(flow*18.6+offset*.67+broad.yzw*.43);
    float fine=detail>2.5?noise3(flow*42.+offset+grain.yzw*.23):.5;
    float ridge=1.-abs(2.*grain.x-1.);
    float structure=broad.x*.52+grain.x*.29+fine*.10+ridge*.09;
-   float erosion=(.5-broad.x)*.69+(.5-grain.x)*.29+(.5-fine)*.16;
+   float erosion=(.5-broad.x)*.86+(.5-grain.x)*.36+(.5-fine)*.16;
    float clumps=smoothstep(.22,.68,structure);
    float gas=formation*(1.-smoothstep(.59,1.15,ballField+erosion*.76))*mix(.48,1.,clumps);
    float sum=0.,smokeSum=0.,shadowNear=0.,shadowFar=0.,tint=0.;vec3 normalSum=vec3(0.);
@@ -119,8 +120,11 @@ const fragment=`
     vec3 d=(q-c.xyz)*s.xyz;
     float field=dot(d,d);
     float m=c.w*(1.-smoothstep(.54,1.16,field+erosion));
-    float weight=j<8?dustAmount:smokeAmount;
-    if(j<8){sum+=m;tint+=m*s.w;}else smokeSum+=m;
+    // Continuous material transition: entrained dust in rising wakes,
+    // faint soot in the outward billows. No hard color boundary.
+    float sootPart=lobeMix[j],earthPart=1.-sootPart;
+    float weight=earthPart*dustAmount+sootPart*smokeAmount;
+    sum+=m*earthPart;tint+=m*earthPart*s.w;smokeSum+=m*sootPart;
     normalSum+=m*weight*d*s.xyz;
     if(detail>1.5){
      vec3 nearD=d+lightDir*s.xyz*.17;
@@ -132,7 +136,7 @@ const fragment=`
     }
    }
    float dust=dustAmount*min(1.75,sum)*mix(.53,1.15,clumps);
-   float smoke=smokeAmount*min(1.55,smokeSum)*mix(.40,1.05,clumps);
+   float smoke=smokeAmount*min(1.55,smokeSum)*mix(.32,1.10,clumps);
    float mass=gas+dust+smoke;
    if(mass<.002)continue;
    float extinction=gas*8.6+dust*11.4+smoke*8.1;
@@ -160,7 +164,9 @@ const fragment=`
    float illumination=heat*exp(-radial*radial/max(.08,ballW*ballW*.80))*.46;
    earth+=vec3(.62,.16,.022)*illumination*(.30+.70*shadow);
    // Soot cools toward charcoal gray; the earth below retains its red tint.
-   vec3 smokeColor=mix(vec3(.019,.017,.016),vec3(.25,.235,.22),shade);
+   vec3 smokeColor=mix(vec3(.019,.015,.013),vec3(.25,.22,.19),shade);
+   // Warm lower folds blend gradually into neutral upper soot.
+   smokeColor=mix(smokeColor,earth*.86,1.-smoothstep(.20,1.10,q.y));
    smokeColor+=vec3(.25,.075,.012)*heat*exp(-ballField*.9);
    vec3 color=(flame*gas*8.6+earth*dust*11.4+smokeColor*smoke*8.1)/max(.001,extinction);
    accum+=(1.-opacity)*stepAlpha*color;opacity+=(1.-opacity)*stepAlpha;
@@ -181,9 +187,9 @@ const fragment=`
 
 export function createConventionalCloud(geometry,quality,kind,color){
  const level=vfxProfile(quality).layers-1;
- const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capDepth:{value:.1},ballLift:{value:0},smokeAmount:{value:0},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},lobeCenter:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4())},lobeShape:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4(1,1,1,0))},gasVolume:{value:1}};
+ const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capDepth:{value:.1},ballLift:{value:0},smokeAmount:{value:0},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},lobeCenter:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4())},lobeShape:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4(1,1,1,0))},lobeMix:{value:new Float32Array(BLAST_LOBES)},gasVolume:{value:1}};
  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.FrontSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
- const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Détonation conventionnelle V5 — gaz ascendants et poussière rasante';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
+ const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Détonation conventionnelle V6 — volutes entraînées et transition continue';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
  const volumeToView=new T.Matrix4(),projected=Array.from({length:8},()=>new T.Vector4()),hit=new T.Vector4();
  mesh.onBeforeRender=(_renderer,_scene,camera)=>{
   volumeToView.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
@@ -204,7 +210,8 @@ export function createConventionalCloud(geometry,quality,kind,color){
    const l=blastLobeFrame(lobes[i],age,f,frameLobes[i]);
    uniforms.lobeCenter.value[i].set(l.x,l.y,l.z,l.density);
    uniforms.lobeShape.value[i].set(1/l.rx,1/l.ry,1/l.rz,l.tint);
-   if(l.density*(lobes[i].outer?f.dustAmount:f.smokeAmount)>.005){extent=Math.max(extent,Math.abs(l.x)+l.rx*1.35,Math.abs(l.z)+l.rz*1.35);top=Math.max(top,l.y+l.ry*1.35);}
+   uniforms.lobeMix.value[i]=l.mix;
+   if(l.density*((1-l.mix)*f.dustAmount+l.mix*f.smokeAmount)>.005){extent=Math.max(extent,Math.abs(l.x)+l.rx*1.35,Math.abs(l.z)+l.rz*1.35);top=Math.max(top,l.y+l.ry*1.35);}
   }
   const bottom=-.14;top+=.12;
   uniforms.boundsCenter.value.set(0,(top+bottom)*.5,0);uniforms.boundsSize.value.set(extent*2,top-bottom,extent*2);

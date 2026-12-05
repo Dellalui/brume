@@ -61,7 +61,13 @@ for(let i=0;i<256;i++){
  assert(f3.ballLift>f1.ballLift&&f3.heat===0&&f3.smokeAmount>0);
  const a=lobes.map(l=>blastLobeFrame(l,.38,f2)),b=lobes.map(l=>blastLobeFrame(l,1.4,f3));
  assert(b.slice(8).every((l,j)=>l.y>a[j+8].y),'all hot soot wakes rise');
- assert(Math.min(...b.slice(8).map(l=>l.y))>Math.max(...b.slice(0,8).map(l=>l.y)),'hot and heavy visual layers separate');
+ assert(Math.min(...b.slice(8).map(l=>l.y))>Math.max(...b.slice(0,8).map(l=>l.y)),'hot wake centers rise above heavy dust');
+ const lower=Math.min(...b.slice(8).map(l=>l.y-l.ry));
+ const upper=Math.max(...b.slice(0,8).map(l=>l.y+l.ry));
+ assert(lower<upper+.18,'transition envelopes remain vertically connected');
+ assert(b.slice(8).every(l=>l.mix>0&&l.mix<1),'rising wakes retain entrained dust');
+ assert(b.slice(0,8).every(l=>l.mix>=0&&l.mix<.13),'ground wakes retain mostly dust');
+ assert(Math.max(...b.slice(8).map(l=>l.y))-Math.min(...b.slice(8).map(l=>l.y))>.08,'no uniform floating cap');
  assert(blastFront(.12,v).width>f1.dustRadius,'pressure cue leads dust');
 }
 console.log('PASS: front-loaded expansion, rising soot, separate ground dust and cooling.');
