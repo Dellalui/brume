@@ -60,4 +60,21 @@ assert.equal(historyShortcut({key:'z',ctrlKey:true,altKey:true},{isMJ:true}),nul
 assert.equal(historyShortcut({key:'z',metaKey:true},{isMJ:true}),'undo');
 console.log('PASS: actual editor keyboard handler isolates captured AZERTY sprint from undo, redo, save and creative commands.');
 
-for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null,remote=false,continuation=null){if(mjFollowing()&&!remote','function startAim(o){if(mjFollowing()','function transit(o,portal,{remote=false,planned=false,continuation=null}={}){\n if(mjFollowing()&&!remote)return false','canvas.onpointerdown=e=>{\n if(rift.busy()||rift.opened()){e.preventDefault();if(e.button===2)cancelRift();return;}\n if(mjFollowing())','Observation MJ · '])assert(source.includes(marker),marker);
+for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null,remote=false,continuation=null){if(mjFollowing()&&!remote','function startAim(o){if(mjFollowing()','function transit(o,portal,{remote=false,planned=false,continuation=null}={}){\n if(mjFollowing()&&!remote)return false','Observation MJ · '])assert(source.includes(marker),marker);
+
+// Execute the real pointer guard, including the new optional spherical shots.
+const pointerStart=source.indexOf('canvas.onpointerdown=e=>{'),pointerEnd=source.indexOf(' if(mjFollowing())',pointerStart);
+assert(pointerStart>=0&&pointerEnd>pointerStart);
+let cancelled=0,shots=0,ordinary=0,item={kind:'throw',portalTransfer:false};
+const pointerCanvas={},rift={busy:()=>false,opened:()=>true,spherical:true,outgoing:true};
+const pointerContext=vm.createContext({canvas:pointerCanvas,rift,cancelRift(){cancelled++},heldItem:()=>item,throwConfig:i=>i,launchThrownEffect(){shots++},ordinary(){ordinary++}});
+vm.runInContext(source.slice(pointerStart,pointerEnd)+'ordinary();};',pointerContext);
+const click=button=>{const e={button,preventDefault(){this.prevented=true;}};pointerCanvas.onpointerdown(e);return e;};
+assert(click(0).prevented);assert.equal(shots,1);
+rift.outgoing=false;click(0);assert.equal(shots,1);
+rift.outgoing=true;rift.spherical=false;click(0);assert.equal(shots,1);
+rift.spherical=true;item={kind:'throw',portalTransfer:true};click(0);assert.equal(shots,1);
+item={kind:'throw',portalTransfer:false};click(2);assert.equal(cancelled,1);assert.equal(shots,1);
+rift.opened=()=>false;rift.busy=()=>true;click(0);assert.equal(shots,1);assert.equal(ordinary,0);
+rift.busy=()=>false;click(0);assert.equal(ordinary,1);
+console.log('PASS: actual pointer guard preserves cancellation, ordinary input, spherical shooting permission and transit lock.');
