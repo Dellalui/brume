@@ -38,6 +38,9 @@ assert.deepEqual(materialize(captureUndoWorld(plain,true)),plain,'ordinary mater
 console.log('PASS: persistent undo pages, exact restoration, bounded page copies, independent plain save deltas and unknown-edit reset.');
 
 const left=W.newMap('left','Left',64,64),right=W.newMap('right','Right',64,64);W.prepareBlocks(left);W.prepareBlocks(right);
+// Exercise all three registered sparse tables, including optional blockHeights.
+assert(W.setBlock(left,3,3,0,'stone',.5));assert(W.setBlock(right,4,4,0,'wood',.5));
+assert.equal(left.blockHeights['3,3,0'],.5);assert.equal(right.blockHeights['4,4,0'],.5);
 left.ground={'1,1':-1};right.ground={'2,2':-2};const two=enableSparseHistory({maps:[left,right],active:left.id});
 const oldTwo=captureUndoWorld(two,true),baseTwo=sparseHistoryStats();
 left.ground['1,1']=-3;resetSparseHistory(two,left);

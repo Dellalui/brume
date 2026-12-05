@@ -1,13 +1,13 @@
 name: Nexus isolated experiment
 on:
   push:
-    branches: [experiment/nexus]
+    branches: [experiment/nexus, perf/nexus-default]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   experiment:
-    if: github.ref == 'refs/heads/experiment/nexus'
+    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -21,6 +21,8 @@ jobs:
           node tests/chunk-worker-pool.mjs
           node tests/nexus-frame-budget.mjs
           node tests/portal-stream.mjs
+          node tests/nexus-mode.mjs
+          node tests/history-undo-pages.mjs
       - name: Package separate static test build
         if: always()
         run: git archive --format=zip --output=brume-nexus.zip HEAD dist

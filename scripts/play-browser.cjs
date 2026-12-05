@@ -19,6 +19,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const mj=await pageFor();await mj.goto(baseURL+'/dist/projects.html');await mj.locator('#profile').selectOption('alice');await mj.locator('#serverKey').fill(key);await mj.locator('#loginButton').click();
   await mj.getByRole('button',{name:'Ouvrir Partie réseau test',exact:true}).click();
   await mj.waitForFunction(()=>document.body.dataset.editorReady==='true'&&!document.querySelector('#app').inert,{}, {timeout:90000});
+  assert.equal(await mj.locator('#map').getAttribute('data-nexus'),'on','normal MJ renderer defaults to Nexus');
   await mj.locator('#playSessionButton').click();await mj.waitForFunction(()=>document.querySelector('#playSessionStatus').textContent.includes('Session active'));
   async function invite(name){
    const old=await mj.locator('#playInviteLink').inputValue();await mj.locator('#playGuestName').fill(name);await mj.getByRole('button',{name:'Créer une invitation',exact:true}).click();
@@ -27,6 +28,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   }
   const guestA=await invite('Invité A');await mj.getByLabel('Personnage de Invité A',{exact:true}).selectOption('a');
   await guestA.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});
+  assert.equal(await guestA.locator('#guestGame').getAttribute('data-nexus'),'on','normal guest renderer defaults to Nexus');
   assert.equal(await guestA.locator('body').getAttribute('data-guest-mode'),'first');assert.match(await guestA.locator('#guestHud').getAttribute('aria-label'),/PV 18 \/ 20.*Mana 7 \/ 10/);
   const guestB=await invite('Invité B');await mj.getByLabel('Personnage de Invité B',{exact:true}).selectOption('b');
   await guestB.waitForFunction(()=>document.body.dataset.guestReady==='true',{}, {timeout:90000});await mj.locator('#playClose').click();

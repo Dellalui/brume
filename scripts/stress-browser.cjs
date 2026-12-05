@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
 const {budgets,bounded,monitorStress,assertCoverage}=require('./stress-watchdog.cjs');
 (async()=>{
  const root=path.resolve(__dirname,'..'),errors=[];
- const workload=process.env.BRUME_STRESS_WORKLOAD||'quick',graphics=process.env.BRUME_STRESS_GRAPHICS||'medium',nexus=process.env.BRUME_STRESS_NEXUS==='on'?'on':'off';
+ const workload=process.env.BRUME_STRESS_WORKLOAD||'quick',graphics=process.env.BRUME_STRESS_GRAPHICS||'medium',nexus=process.env.BRUME_STRESS_NEXUS==='off'?'off':'on';
  const reportPath=process.env.BRUME_STRESS_REPORT||'brume-stress-browser.json';
  const watchdog={};
  let report=null, failure=null, exportAttempted=false, cleanupFailed=false, page;
@@ -36,8 +36,8 @@ const {budgets,bounded,monitorStress,assertCoverage}=require('./stress-watchdog.
   await page.goto(base+'/dist/projects.html');
   const launch=await page.locator('#stressStartLogin').getAttribute('href');assert(launch&&launch.includes('stress=1')&&launch.includes('run=0'),'homepage exposes automatic stress test');
   assert(['quick','standard'].includes(workload));assert(['low','medium','high','custom'].includes(graphics));
-  const u=new URL(launch,base+'/dist/projects.html');u.searchParams.set('profile',workload);u.searchParams.set('run','0');u.searchParams.set('nexus',nexus);u.searchParams.set('loops','1');u.searchParams.set('graphics',graphics==='custom'?'medium':graphics);await page.goto(u.href);
-  await page.locator('#stressGraphics').waitFor();await page.locator('#stressGraphics').selectOption(graphics==='custom'?'medium':graphics);await page.locator('#stressNexus').selectOption(nexus);
+  const u=new URL(launch,base+'/dist/projects.html');u.searchParams.set('profile',workload);u.searchParams.set('run','0');u.searchParams.delete('nexus');if(nexus==='off')u.searchParams.set('nexus','off');u.searchParams.set('loops','1');u.searchParams.set('graphics',graphics==='custom'?'medium':graphics);await page.goto(u.href);
+  await page.locator('#stressGraphics').waitFor();await page.locator('#stressGraphics').selectOption(graphics==='custom'?'medium':graphics);assert.equal(await page.locator('#stressNexus').inputValue(),nexus,'default or explicit OFF selected before user interaction');assert.equal(await page.locator('#map').getAttribute('data-nexus'),nexus,'actual renderer uses the requested mode');await page.locator('#stressNexus').selectOption(nexus);
   if(graphics==='custom'){await page.locator('#stressLab details summary').click();await page.locator('#stressVideo-resolution').selectOption('0.5');await page.locator('#stressVideo-shadowPacing').selectOption('false');assert.equal(await page.locator('#stressGraphics').inputValue(),'custom');}
   await Promise.all([page.waitForURL(url=>url.searchParams.get('run')==='1'),page.getByRole('button',{name:'Démarrer le test'}).click()]);
   const terminal=await monitorStress(()=>page.evaluate(()=>({

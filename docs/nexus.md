@@ -1,6 +1,6 @@
 # Nexus : expérience 01 — mutualisation exacte des résultats de chunks
 
-Branche isolée experiment/nexus, jamais déployée sur les Pages principales.
+Historique : expérience initiale sur experiment/nexus, fusionnée ensuite dans main.
 Hypothèse : une demande de préparation terrain V5 identique provenant d'une
 scène portail ou de la scène principale doit réutiliser le résultat déjà
 calculé plutôt que rappeler le worker. Le moteur possède déjà des caches
@@ -10,7 +10,7 @@ mécanismes sans les remplacer.
 ## Contrat et limites
 
 - Cache partagé par les deux cores du renderer, uniquement dans le laboratoire
-  isolé, activé par nexus=on. OFF conserve le chemin existant.
+  isolé à l'origine, activé par nexus=on. OFF conserve le chemin existant.
 - Identité exacte du payload existant (coordonnées, générateur et ordre des
   propriétés, limites, appartenance des chunks, modifications dans le halo
   d'une cellule et saison). Pas de hash approximatif, pas de réutilisation
@@ -80,3 +80,7 @@ Le renderer expérimental mesure le temps déjà dépensé dans l'image principa
 ## Validation avant fusion
 
 Le workflow de la branche exécute d'abord les quatre programmes ciblés (parité des chunks, workers, budget, portails), puis la suite npm test complète et huit tests Chromium (faible/moyen/élevé/personnalisé × OFF/ON), même macro rapide, sans publication sur Pages. Les reports sont exportés même en cas d'échec. Le rendu logiciel CI n'est pas une référence de FPS. Les tests longs et la mesure matérielle A/B standard restent à effectuer avant de déclarer les gains ou l'architecture complète validés. La fusion dans main est conditionnée à la fin du chantier et aux validations nécessaires.
+
+## Nexus 04 — activation par défaut (2026-12-05)
+
+Sur décision explicite de l'utilisateur, Nexus est activé dans le renderer MJ, invité et laboratoire, sans modification des formats ni des permissions. Le cache est local au renderer et libéré à sa destruction. `nexus=off` dans l'URL du jeu reste le mode témoin ; aucun paramètre de campagne n'est modifié. Les traces identifient le mode réellement utilisé. L'essai standard élevé A/B local a réussi 54/54 étapes dans chaque mode : 5 567 → 4 478 soumissions worker (-19,6 %), 205,69 → 204,38 FPS sur les 7 200 dernières images, pic de tas JS 906 → 1 159 Mo. Ce choix privilégie les économies de travail mesurées ; gain CPU net, mémoire après GC, tests longs et compatibilité en partie réelle restent à établir. La régression du test historique des pages d'annulation est corrigée en construisant réellement les trois tables attendues, y compris les hauteurs de demi-blocs, sans modifier l'assertion de trois reconstructions. Aucun changement de scénario : même macro A/B. Les tests navigateur vérifient le mode du renderer MJ/invité et du laboratoire.

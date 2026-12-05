@@ -6,6 +6,7 @@ import {createFrameObjectIndex} from './frame-object-index.mjs';
 import {createChunkWorkerPool,chunkWorkerCount as recommendedChunkWorkers} from './chunk-worker-pool.mjs';
 import {createNexusChunkCache} from './nexus-chunk-cache.mjs';
 import {createNexusFrameBudget} from './nexus-frame-budget.mjs';
+import {resolveNexusMode} from './nexus-mode.mjs';
 import {canRetainChunkPreparation,installNaturalChunk} from './chunk-worker-data.mjs';
 import {createSurfacePreflight} from './surface-preflight.mjs';
 import {createSurfaceSectors,createNearSurfacePlanner,surfaceSetKey} from './surface-sectors.mjs';
@@ -1266,12 +1267,14 @@ function sceneRevision(m){return [m.blockRevision||0,m.buildRevision||0,m.forest
 // the active core at the exact crossing. The previous core is retained
 // briefly for the return path; all editing APIs follow the active core.
 export function renderer(canvas,options={}){
- // Only the isolated stress fixture can enable Nexus. Both scene cores share
- // one exact CPU cache; this is never a new campaign data source.
- const nexusChunkCache=globalThis.brumesStress?.nexus==='on'&&globalThis.brumesWorldStorage?.kind==='stress'?createNexusChunkCache():null;
+ // One exact derived-data cache per renderer, shared only by its scene cores.
+ // No persistent data or cross-client cache. Keep explicit OFF for A/B.
+ const nexusMode=resolveNexusMode({override:options.nexus,stressMode:globalThis.brumesWorldStorage?.kind==='stress'?globalThis.brumesStress?.nexus:undefined,search:globalThis.location?.search||''});
+ const nexusChunkCache=nexusMode==='on'?createNexusChunkCache():null;
  const nexusFrameBudget=nexusChunkCache?createNexusFrameBudget():null;
  const groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),primary=sceneRenderer(canvas,{...options,nexusChunkCache,groundIndexes,nearVoxelPlans,managedGpu:true});
  if(primary.error)return primary;
+ if(canvas.dataset)canvas.dataset.nexus=nexusMode;
  const gpu=primary.debug().gpu,lightCache=new WeakMap(),gpuWarmup=createPortalGpuWarmup(gpu,{maxCompile:1,maxUpload:4,maxBytes:1024*1024,onError:(error,map)=>console.warn('[Brume] Préparation GPU du portail impossible : '+map.id,error)});
  const pool=createPortalScenePool(primary,{
   warmGpu:gpuWarmup.step,frameBudget:nexusFrameBudget,
@@ -1297,6 +1300,7 @@ export function renderer(canvas,options={}){
  });
  let disposed=false;
  const api={
+  nexusMode,
   render(opts){if(disposed)return;nexusFrameBudget?.beginFrame(opts.localVideo?.portalTargetFps);gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
   canPromotePortalDestination:(map,position,epoch)=>pool.canPromote(map,position,epoch),
   portalDestinationWarming:map=>pool.warming(map),
