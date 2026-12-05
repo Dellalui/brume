@@ -11,6 +11,9 @@ on:
     branches: [main]
     paths:
       - 'dist/stress-*.mjs'
+      - 'dist/rift-*.mjs'
+      - 'dist/throw-effects.mjs'
+      - 'tests/rift-*.mjs'
       - 'dist/local-graphics-presets.mjs'
       - 'dist/settings-store.mjs'
       - 'dist/editor.mjs'
@@ -27,6 +30,9 @@ on:
     branches: [main]
     paths:
       - 'dist/stress-*.mjs'
+      - 'dist/rift-*.mjs'
+      - 'dist/throw-effects.mjs'
+      - 'tests/rift-*.mjs'
       - 'dist/local-graphics-presets.mjs'
       - 'dist/settings-store.mjs'
       - 'dist/editor.mjs'
@@ -55,6 +61,8 @@ jobs:
     env:
       BRUME_STRESS_GRAPHICS: ${{ matrix.graphics }}
       BRUME_STRESS_NEXUS: 'on'
+      BRUME_STRESS_SHIELD: ${{ matrix.graphics == 'medium' && 'on' || 'off' }}
+      BRUME_STRESS_VOLUME: ${{ matrix.graphics == 'medium' && 'on' || 'off' }}
       BRUME_STRESS_WORKLOAD: ${{ inputs.workload || 'quick' }}
       BRUME_STRESS_REPORT: brume-stress-browser.json
     steps:
