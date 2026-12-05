@@ -210,7 +210,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const chosenVideo=()=>Object.fromEntries(GRAPHICS_FIELDS.map(([key,,options])=>[key,options.find(([v])=>String(v)===fields.get(key).value)?.[0]]));
  const lockSettings=locked=>{graphics.disabled=locked;for(const select of fields.values())select.disabled=locked;};
  const trees=choice([['organic','Arbres organiques'],['blocks','Blocs historiques (diagnostic)']],stress.trees);trees.setAttribute('aria-label','Génération des arbres');
- const nexus=choice([['off','Nexus OFF · témoin'],['on','Nexus ON · par défaut (04)']],stress.nexus);nexus.id='stressNexus';nexus.setAttribute('aria-label','Optimisation Nexus');
+ const nexus=choice([['off','Nexus OFF · témoin'],['on','Nexus ON · Trinity (par défaut)']],stress.nexus);nexus.id='stressNexus';nexus.setAttribute('aria-label','Optimisation Nexus');
  const loops=choice([['1','1 cycle'],['3','3 cycles']],String(stress.loops));loops.setAttribute('aria-label','Répétitions portails');
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,graphics,trees,loops,nexus);
@@ -230,7 +230,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  }
  function makeReport(full=false,freeze=false){
   if(frozenReport)return formatReport(full?exportTraceReport(frozenReport):frozenReport,full);
-  const report=trace.report({seconds:3600,threshold:16.7,includeFrames:full,rawFrames:freeze,metadata:{...(initialMetadata||metadata()),stressFixture:stress.manifest.fixture,stressMacro:STRESS_MACRO,nexus:stress.nexus,nexusBuild:'nexus-04-budget'}});
+  const report=trace.report({seconds:3600,threshold:16.7,includeFrames:full,rawFrames:freeze,metadata:{...(initialMetadata||metadata()),stressFixture:stress.manifest.fixture,stressMacro:STRESS_MACRO,nexus:stress.nexus}});
   const all=trace.frames(),retained=all.length;
   const steps=results.map(s=>{const f=all.filter(x=>x.context?.stressStage===s.id);return {...s,summary:f.length===s.recordedFrames?stressStageSummary(f):s.summary,retainedFrames:f.length};});
   const stressResult={schema:2,activeStage:stage,expectedStages:totalSteps,expectedShots:totalShots,shotsFired:shotCount,expectedCatalogShots:STRESS_CATALOG.length,catalogShots:steps.filter(s=>s.id.startsWith('17c3-')&&s.state==='passed').flatMap(s=>s.value?.shots||[]).length,expectedRifts:STRESS_RIFT_MODES.length,riftsPassed:steps.filter(s=>s.id.startsWith('17c4-')&&s.state==='passed').length,fixture:stress.manifest.fixture,macro:STRESS_MACRO,profile:stress.profile,trees:stress.trees,nexus:stress.nexus,graphics:stress.graphics.mode,initialVideo:(initialMetadata||metadata()).video,loops:stress.loops,manifest:stress.manifest,status:statusValue,complete,started,finished,startupMs:started===null?null:started-stress.started,steps,errors:stress.errors.slice(),recordedFrames:stress.frames,retainedFrames:retained,traceTruncated:stress.frames>retained,viewport:initialViewport||{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},storage:api.storageStats(),anomalies:steps.flatMap(s=>['portalViewFailures','chunkWorkerFailures','surfacePreflightFailures','portalGpuWarmFailures','liquidWorkerFallbacks','reliefWorkerFallbacks','saveWorkerFallback'].filter(k=>(s.summary?.counterMax?.[k]||0)>0).map(k=>({stage:s.id,counter:k,value:s.summary.counterMax[k]})))};

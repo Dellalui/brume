@@ -4,7 +4,16 @@ export function chunkWorkerCount(cores=globalThis.navigator?.hardwareConcurrency
  const n=Number.isFinite(cores)?Math.floor(cores):4;
  return Math.max(0,Math.min(4,n-2));
 }
-export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=()=>{},remote=null,nexus=null}={}){
+// Shared across scene roles, including the OFF control. Worker-reported
+// elapsed time excludes queue/transport, but is not OS thread CPU time.
+export function createChunkWorkMetrics(){
+ let submitted=0,completed=0,localMeasured=0,localMs=0,localMax=0,remoteMeasured=0,remoteMs=0,latencyMs=0;
+ return {submit(){submitted++;},complete(data,elapsed){completed++;if(Number.isFinite(elapsed)&&elapsed>=0)latencyMs+=elapsed;
+  if(Number.isFinite(data.buildMs)&&data.buildMs>=0){localMeasured++;localMs+=data.buildMs;localMax=Math.max(localMax,data.buildMs);}
+  if(Number.isFinite(data.remoteMs)&&data.remoteMs>=0){remoteMeasured++;remoteMs+=data.remoteMs;}
+ },stats:()=>({chunkWorkSubmitted:submitted,chunkWorkCompleted:completed,chunkWorkLocalMeasured:localMeasured,chunkWorkLocalMs:localMs,chunkWorkLocalMaxMs:localMax,chunkWorkRemoteMeasured:remoteMeasured,chunkWorkRemoteMs:remoteMs,chunkWorkLatencyMs:latencyMs})};
+}
+export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=()=>{},remote=null,nexus=null,workMetrics=null,clock=()=>performance.now()}={}){
  const clampLimit=n=>Math.max(0,Math.min(4,Math.floor(Number(n)||0))),slots=[];
  let limit=clampLimit(count),unavailable=false,current=null,serial=0,submitted=0,completed=0,applied=0,discarded=0,failures=0,peak=0,serverHits=0,serverMisses=0,serverFallbacks=0,localJobs=0,remoteJobs=0;
  function cancel(){if(current){discarded+=current.ready.length;for(const w of current.waiting)w.ticket?.cancel();current.waiting.clear();}current=null}
@@ -29,7 +38,7 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
     if(unavailable||!slots.includes(slot)||!slot.task)return;
     const task=slot.task;slot.task=null;
     if(data?.serial!==task.serial||data.error||!validNaturalChunk(data.result,task.id)){task.ticket?.finish(null);fail();return}
-    completed++;if(data.source==='server-hit')serverHits++;else if(data.source==='server-miss')serverMisses++;else if(data.source==='local-fallback')serverFallbacks++;
+    completed++;workMetrics?.complete(data,clock()-task.started);if(data.source==='server-hit')serverHits++;else if(data.source==='server-miss')serverMisses++;else if(data.source==='local-fallback')serverFallbacks++;
     // A canceled camera batch may still have produced an exact reusable result.
     // Never install it into the new batch, but retain it under its original payload.
     task.ticket?.finish(data.result);
@@ -60,7 +69,7 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
     onReady();
    });
    if(ticket&&!ticket.owner){waiter.ticket=ticket;batch.waiting.add(waiter);outstanding++;continue;}
-   const task={batch,id,serial:++serial,ticket};
+   const task={batch,id,serial:++serial,ticket,started:clock()};
    slot.task=task;
    // Keep the first wave and at least half the actual slots local. A
    // serialized cold SQLite worker can never monopolize browser progress.
@@ -68,7 +77,7 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
    const useRemote=!!remote&&slot.index>=Math.ceil(limit/2);
    try{
     const seedSamples=!useRemote?nexus?.seed(cached?.key):null;
-    slot.worker.postMessage({serial:task.serial,payload,...(useRemote?{remote}:{}),...(seedSamples?{seedSamples}:{})},seedSamples?[seedSamples.buffer]:[]);submitted++;outstanding++;if(useRemote)remoteJobs++;else localJobs++;}catch{fail();return 'unavailable'}
+    slot.worker.postMessage({serial:task.serial,payload,...(useRemote?{remote}:{}),...(seedSamples?{seedSamples}:{})},seedSamples?[seedSamples.buffer]:[]);submitted++;workMetrics?.submit();outstanding++;if(useRemote)remoteJobs++;else localJobs++;}catch{fail();return 'unavailable'}
   }
   peak=Math.max(peak,slots.filter(s=>s.task).length);
   if(cacheReady)onReady();

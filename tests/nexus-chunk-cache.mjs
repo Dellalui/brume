@@ -151,3 +151,26 @@ assert.equal(small.stats().nexusRawSamplePages,2);
 assert.deepEqual(small.seed(ek),expected.samples);
 small.clear();
 console.log('PASS: exact raw sample pages shared across local edits, seeded worker parity, generator isolation and eviction.');
+
+ // Same real generation results through a scan, repeat and cancellation.
+const selective=createNexusChunkCache({selective:true,maxEntries:8,probationLimit:2,historyLimit:32,victimLimit:2});
+const selectControl=setup(),selectPool=setup(selective);
+const scan=Array.from({length:20},(_,i)=>(8200+i)+',8192');
+assert.deepEqual(run(selectPool,map,scan.slice(0,2)),run(selectControl,map,scan.slice(0,2)));
+assert.deepEqual(run(selectPool,map,[scan[0]]),run(selectControl,map,[scan[0]]));
+assert.deepEqual(run(selectPool,map,scan.slice(2)),run(selectControl,map,scan.slice(2)));
+let ss=selective.stats();
+assert(ss.nexusAdmissionSkipped>0);assert(ss.nexusProbationEntries<=2);
+assert(ss.nexusAdmissionHistoryEntries<=32);assert(ss.nexusCacheEntries<=8);
+assert(ss.nexusStores<ss.nexusWorkerCompleted);
+const skipped=scan.find(id=>!selective.lookup(payload(map,id)).result);
+assert(skipped);
+assert.deepEqual(run(selectPool,map,[skipped]),run(selectControl,map,[skipped]));
+const before=selectPool.pool.stats().chunkWorkerSubmitted;
+assert.deepEqual(run(selectPool,map,[skipped]),run(selectControl,map,[skipped]));
+assert.equal(selectPool.pool.stats().chunkWorkerSubmitted,before,'repeated skipped chunk now resident');
+assert.deepEqual(run(selectPool,map,[scan[0]]),run(selectControl,map,[scan[0]]));
+ss=selective.stats();assert(ss.nexusAdmissionRepeated>0);assert(ss.nexusVictimChecks<=ss.nexusEvictions*2);
+selectPool.pool.dispose();selectControl.pool.dispose();selective.clear();
+assert.equal(selective.stats().nexusAdmissionHistoryEntries,0);assert.equal(selective.stats().nexusCacheEstimatedBytes,0);
+console.log('PASS: Trinity selective admission, bounded history and eviction effort, exact results and reuse after repeated access.');

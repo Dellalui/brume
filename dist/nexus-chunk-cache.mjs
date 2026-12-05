@@ -49,9 +49,25 @@ export function nexusChunkKey(payload){
   return v;
  })??null;}catch{return null;}
 }
-export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,clock=()=>performance.now(),policy='value'}={}){
- const entries=new Map(),flights=new Map(),samplePool=new Map();let bytes=0,requests=0,hits=0,misses=0,stores=0,evictions=0,rejected=0,lookupMs=0,storeMs=0,lookupMaxMs=0,storeMaxMs=0,peakBytes=0,leaseReads=0,sampleCopies=0,packedBytes=0,rawBytes=0,joined=0,coalesced=0,joinFailures=0,flightPeak=0,computeMs=0,computeCount=0,seedCopies=0,seedBytes=0,rawShares=0,rawMismatches=0;
- const remove=key=>{const entry=entries.get(key);if(!entry)return;entries.delete(key);bytes-=entry.bytes;rawBytes-=entry.rawBytes;
+export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,clock=()=>performance.now(),policy='value',selective=false,probationLimit=128,historyLimit=4096,victimLimit=16}={}){
+ const entries=new Map(),flights=new Map(),samplePool=new Map(),probation=new Set(),recent=new Set();
+ const coldLimit=Math.max(1,Math.min(maxEntries,Math.floor(probationLimit)||128));
+ const historyCap=Math.max(1,Math.min(16384,Math.floor(historyLimit)||4096));
+ const scanCap=Math.max(1,Math.min(64,Math.floor(victimLimit)||16));
+ let coldCandidates=0,admissionSkipped=0,admissionRepeated=0,admissionRotated=0,victimChecks=0,admissionMs=0;
+ // A hash is ONLY an admission hint, never a result identity or validity test.
+ function fingerprint(key){let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);return h>>>0;}
+ function admission(key){
+  const start=clock(),hash=fingerprint(key),seen=recent.has(hash);
+  recent.delete(hash);recent.add(hash);if(recent.size>historyCap)recent.delete(recent.values().next().value);
+  if(seen){admissionRepeated++;admissionMs+=Math.max(0,clock()-start);return 'repeat';}
+  coldCandidates++;
+  const decision=probation.size<coldLimit?'cold':coldCandidates%8===0?'rotate':'skip';
+  if(decision==='skip')admissionSkipped++;
+  admissionMs+=Math.max(0,clock()-start);return decision;
+ }
+ let bytes=0,requests=0,hits=0,misses=0,stores=0,evictions=0,rejected=0,lookupMs=0,storeMs=0,lookupMaxMs=0,storeMaxMs=0,peakBytes=0,leaseReads=0,sampleCopies=0,packedBytes=0,rawBytes=0,joined=0,coalesced=0,joinFailures=0,flightPeak=0,computeMs=0,computeCount=0,seedCopies=0,seedBytes=0,rawShares=0,rawMismatches=0;
+ const remove=key=>{const entry=entries.get(key);if(!entry)return;entries.delete(key);probation.delete(key);bytes-=entry.bytes;rawBytes-=entry.rawBytes;
   if(entry.sampleRef){if(--entry.sampleRef.refs===0){samplePool.delete(entry.sampleKey);packedBytes-=entry.packedBytes;}}else packedBytes-=entry.packedBytes;};
  function deliver(entry,lease){
   const result=structuredClone(entry.meta);
@@ -71,7 +87,7 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
    const key=nexusChunkKey(payload),entry=key===null?null:entries.get(key);
    if(!entry){misses++;return {key,result:null};}
    let result;try{result=deliver(entry,lease);}catch{remove(key);misses++;return {key,result:null};}
-   entry.uses++;entry.last=clock();entries.delete(key);entries.set(key,entry);hits++;return {key,result};
+   entry.uses++;probation.delete(key);entry.last=clock();entries.delete(key);entries.set(key,entry);hits++;return {key,result};
   }finally{const ms=Math.max(0,clock()-at);lookupMs+=ms;lookupMaxMs=Math.max(lookupMaxMs,ms);}
  }
  function store(key,result,{cost=1}={}){
@@ -79,6 +95,9 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
   const at=clock();
   try{
    if(entries.has(key))return true;
+   const decision=selective?admission(key):'legacy';
+   // Reject before copying metadata, packing samples or serializing results.
+   if(decision==='skip')return false;
    const {samples,...rest}=result,sk=samples?sampleKey(key):null,prior=sk?samplePool.get(sk):null;
    const match=!!prior&&sameSamples(prior.p,samples);
    if(prior&&!match)rawMismatches++;
@@ -86,14 +105,17 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
    const size=2*(key.length+JSON.stringify(rest).length)+pb+256;
    if(size>maxBytes){rejected++;return false;}
    const entry={meta:structuredClone(rest),p,bytes:size,packedBytes:pb,rawBytes:rb,uses:0,last:at,cost:Number.isFinite(cost)?Math.max(.01,cost):1};
-   // Benefit density with an age penalty. Bounded by maxEntries.
+   if(decision==='rotate'&&probation.size>=coldLimit){const oldest=probation.values().next().value;if(oldest!==undefined){remove(oldest);evictions++;admissionRotated++;}}
+   // Benefit density with an age penalty. Trinity examines a bounded prefix
+   // of the recency-ordered cache; legacy mode retains the full scan.
    // Worker elapsed time is a latency proxy, not measured CPU work.
    while(entries.size>=maxEntries||bytes+size>maxBytes){
     let victim=entries.keys().next().value;
     if(victim===undefined)break;
     if(policy==='value'){
      let score=Infinity;
-     for(const [k,v]of entries){
+     let checked=0;for(const [k,v]of entries){
+      if(selective&&checked>=scanCap)break;checked++;victimChecks++;
       const value=v.cost*(1+Math.min(v.uses,16))/(v.bytes*(1+Math.max(0,at-v.last)/5000));
       if(value<score){score=value;victim=k;}
      }
@@ -107,7 +129,7 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
     const ref=existing||{p,refs:0};if(!existing){samplePool.set(sk,ref);packedBytes+=pb;}else rawShares++;
     ref.refs++;entry.sampleRef=ref;entry.sampleKey=sk;
    }else packedBytes+=pb;
-   entries.set(key,entry);bytes+=size;rawBytes+=rb;peakBytes=Math.max(peakBytes,bytes);stores++;return true;
+   entries.set(key,entry);if(decision==='cold'||decision==='rotate')probation.add(key);bytes+=size;rawBytes+=rb;peakBytes=Math.max(peakBytes,bytes);stores++;return true;
   }catch{rejected++;return false;}
   finally{const ms=Math.max(0,clock()-at);storeMs+=ms;storeMaxMs=Math.max(storeMaxMs,ms);}
  }
@@ -143,8 +165,9 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
  }
  return {lookup,store,reserve,seed,clear(){
   for(const flight of flights.values())for(const listener of flight.listeners){joinFailures++;listener.receive(null);}
-  flights.clear();entries.clear();samplePool.clear();bytes=packedBytes=rawBytes=0;
+  flights.clear();entries.clear();samplePool.clear();probation.clear();recent.clear();bytes=packedBytes=rawBytes=0;
  },stats:()=>({
+  nexusTrinity:selective?1:0,nexusAdmissionSkipped:admissionSkipped,nexusAdmissionRepeated:admissionRepeated,nexusAdmissionRotated:admissionRotated,nexusAdmissionColdCandidates:coldCandidates,nexusAdmissionMs:admissionMs,nexusProbationEntries:probation.size,nexusAdmissionHistoryEntries:recent.size,nexusVictimChecks:victimChecks,
   nexusRequests:requests,nexusHits:hits,nexusMisses:misses,nexusSavedBuilds:hits+coalesced,nexusStores:stores,nexusEvictions:evictions,nexusRejected:rejected,nexusCacheEntries:entries.size,nexusCacheEstimatedBytes:bytes,nexusCachePeakEstimatedBytes:peakBytes,nexusLookupMs:lookupMs,nexusLookupMaxMs:lookupMaxMs,nexusStoreMs:storeMs,nexusStoreMaxMs:storeMaxMs,
   nexusLeaseReads:leaseReads,nexusSampleCopies:sampleCopies,nexusPackedSampleBytes:packedBytes,nexusUnpackedSampleBytes:rawBytes,nexusSampleBytesSaved:rawBytes-packedBytes,nexusJoined:joined,nexusCoalesced:coalesced,nexusJoinFailures:joinFailures,nexusFlights:flights.size,nexusFlightPeak:flightPeak,nexusWorkerElapsedMs:computeMs,nexusWorkerCompleted:computeCount,nexusRawSamplePages:samplePool.size,nexusRawSampleShares:rawShares,nexusRawSampleMismatches:rawMismatches,nexusSeedCopies:seedCopies,nexusSeedTransferBytes:seedBytes
  })};
