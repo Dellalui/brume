@@ -9,7 +9,7 @@ const gpu={autoClear:false,shadowMap:{enabled:true,autoUpdate:true,needsUpdate:t
 const v=createRiftVolumeVisual({clock:()=>clock}),opts={map,mode:'mj',building:true,localVideo:{portalQuality:'high'}},request=()=>({map,scene:remote,ready:true,handoffReady:true,revision:'1',epoch:1,exclude:[excluded]});
 assert(v.update(value,1));assert(v.capture(gpu,camera,opts,request));assert.equal(draws,1);
 const shell=v.group.getObjectByName('Surface dimensionnelle sphérique'),inner=v.group.getObjectByName('Vue intérieure sphérique');
-assert(!shell.visible&&inner.visible);assert.equal(shell.material.side,T.DoubleSide);assert(inner.material.uniforms.remote.value.isTexture);assert.equal(shell.material.uniforms.remote.value,inner.material.uniforms.remote.value);
+assert(!shell.visible&&inner.visible);assert(inner.material.depthTest&&inner.material.depthWrite&&!inner.material.transparent);assert.equal(inner.material.uniforms.proximity.value,0);assert.equal(shell.material.side,T.DoubleSide);assert(inner.material.uniforms.remote.value.isTexture);assert.equal(shell.material.uniforms.remote.value,inner.material.uniforms.remote.value);
 assert.equal(v.stats().riftVolumePixels,1024*576);assert.equal(target,null);assert(excluded.visible&&gpu.shadowMap.enabled&&gpu.info.autoReset&&!gpu.autoClear);
 clock=10;assert(v.capture(gpu,camera,opts,request));assert.equal(draws,1);
 clock=50;camera.position.x=25;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert(shell.visible&&!inner.visible);assert.equal(draws,2);
