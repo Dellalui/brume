@@ -459,7 +459,7 @@ export function createThrowQueue(namespace='throw'){
    const visible=[];
    const emit=(p,event)=>{if(p.map===map)visible.push(event);else if(remoteVisuals){let list=remoteVisuals.get(p.map);if(!list)remoteVisuals.set(p.map,list=[]);list.push(event);}};
    for(const p of items){
-    if(p.impactAt===null&&!p.direction){const shield=activeRiftShield(p.map,p.level);if(shield){const t=Math.max(0,Math.min(1,(now-p.started)/p.duration)),from=flightPosition(p.from,p.to,p.shieldProgress||0),to=flightPosition(p.from,p.to,t);if(shieldStopsShot(shield,from,to)!==null){p.missed=true;continue;}p.shieldProgress=t;}}
+    if(p.impactAt===null&&!p.direction){const t=Math.max(0,Math.min(1,(now-p.started)/p.duration)),shield=activeRiftShield(p.map,p.level);if(shield){const from=flightPosition(p.from,p.to,p.shieldProgress||0),to=flightPosition(p.from,p.to,t);if(shieldStopsShot(shield,from,to)!==null){p.missed=true;continue;}}p.shieldProgress=t;}
     if(p.impactAt===null&&p.direction){
      advanceRay(p,now,universe);
      if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.map===map&&p.travel>p.segmentStart){const tail=pointAt(p,Math.max(p.segmentStart,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id+(p.portalHops?':portal'+p.portalHops:''),config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
