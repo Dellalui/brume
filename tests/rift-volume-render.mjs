@@ -12,7 +12,7 @@ const v=createRiftVolumeVisual({clock:()=>clock}),opts={map,mode:'mj',building:t
 assert(v.update(value,1));
 const shell=v.group.getObjectByName('Surface dimensionnelle sphérique'),inner=v.group.getObjectByName('Vue intérieure sphérique');
 for(let i=0;i<6;i++){clock=i*16;assert.equal(v.capture(gpu,camera,opts,request),i===5);assert.equal(draws,i+1);assert.equal(inner.material.uniforms.faceMask.value,(1<<(i+1))-1);}
-assert.deepEqual(seen,[0,1,2,3,4,5]);assert(!shell.visible&&inner.visible);assert(inner.material.depthTest&&inner.material.depthWrite&&!inner.material.transparent);assert.equal(inner.material.uniforms.proximity.value,0);assert.equal(shell.material.side,T.DoubleSide);assert(inner.material.uniforms.remote.value.isCubeTexture);assert.equal(shell.material.uniforms.remote.value,inner.material.uniforms.remote.value);
+assert.deepEqual(seen,[0,1,2,3,4,5]);assert.equal(v.stats().riftVolumeFaces,6);assert(!shell.visible&&inner.visible);assert(inner.material.depthTest&&inner.material.depthWrite&&!inner.material.transparent);assert.equal(inner.material.uniforms.proximity.value,0);assert.equal(shell.material.side,T.DoubleSide);assert(inner.material.uniforms.remote.value.isCubeTexture);assert.equal(shell.material.uniforms.remote.value,inner.material.uniforms.remote.value);
 assert.equal(v.stats().riftVolumePixels,6*640*640);assert.equal(target,null);assert(excluded.visible&&gpu.shadowMap.enabled&&gpu.info.autoReset&&!gpu.autoClear);
 const panorama=inner.material.uniforms.remote.value;
 clock=96;camera.position.x+=2;camera.rotation.y=.4;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert.equal(draws,6,'local movement must not recapture destination');assert.equal(inner.material.uniforms.remote.value,panorama);
