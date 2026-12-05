@@ -17,3 +17,13 @@ Retain the stable omnidirectional near working set and existing forward-first ch
 ## V36 — publication initiale organique
 
 Une prévisualisation de portail V5 organique utilise un horizon exact de 64 cases et la région proche existante. Au franchissement la promotion conserve la région et le GPU prêt, puis le scheduler étend l'horizon local demandé. En arrivée froide, le contrôle du sol proche exige des chunks effectivement publiés, une région valide autour de la sortie, le relief sans travail de publication restant et une première image de la bonne carte. Le détail de végétation distante ne bloque plus ce contrôle organique. Aucun changement de collision ou d'autorité, aucune conversion des anciennes cartes. Le scheduler global de simulation et le découpage plus fin de toutes les publications restent à réaliser.
+
+## Nexus 01 (expérience isolée)
+
+Cache CPU exact des résultats worker de chunks V5 partagé entre les cores principaux et portails, opt-in stress uniquement. Identité du payload complet, LRU borné, clones et publication existante. Aucune modification du générateur ou des collisions. [Contrat et mesures](nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.
+
+**Nexus 04 (expérimental)** : budget CPU coopératif avant préparation optionnelle d'un portail, estimations mesurées et vieillissement borné ; les traversées urgentes restent prioritaires. Ne pas assimiler cette heuristique au scheduler global ni à la suppression des appels GPU bloquants. Validation A/B requise.

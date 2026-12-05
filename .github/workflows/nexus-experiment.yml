@@ -1,0 +1,82 @@
+name: Nexus isolated experiment
+on:
+  push:
+    branches: [experiment/nexus]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    if: github.ref == 'refs/heads/experiment/nexus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Exact parity and measured repeated chunk work
+        run: |
+          set -o pipefail
+          node tests/nexus-chunk-cache.mjs | tee nexus-results.txt
+          node tests/chunk-worker-pool.mjs
+          node tests/nexus-frame-budget.mjs
+          node tests/portal-stream.mjs
+      - name: Package separate static test build
+        if: always()
+        run: git archive --format=zip --output=brume-nexus.zip HEAD dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brume-nexus-experiment
+          path: |
+            brume-nexus.zip
+            nexus-results.txt
+          if-no-files-found: error
+
+  regression:
+    if: github.ref == 'refs/heads/experiment/nexus'
+    runs-on: ubuntu-latest
+    needs: experiment
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Complete automated regression suite
+        run: npm test
+      - name: Parse all shipped modules
+        run: for f in dist/*.mjs; do node --check "$f"; done
+  browser-ab:
+    if: github.ref == 'refs/heads/experiment/nexus'
+    runs-on: ubuntu-latest
+    needs: experiment
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        graphics: [low, medium, high, custom]
+        nexus: ['off', 'on']
+    env:
+      BRUME_STRESS_GRAPHICS: ${{ matrix.graphics }}
+      BRUME_STRESS_NEXUS: ${{ matrix.nexus }}
+      BRUME_STRESS_WORKLOAD: quick
+      BRUME_STRESS_REPORT: brume-nexus-browser.json
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Full quick functional macro (same fixture for both modes)
+        timeout-minutes: 100
+        run: BRUME_CHROMIUM="$(command -v google-chrome)" npm run test:stress
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexus-${{ matrix.graphics }}-${{ matrix.nexus }}-browser
+          path: brume-nexus-browser.json
+          if-no-files-found: error

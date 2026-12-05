@@ -54,6 +54,7 @@ jobs:
         graphics: [low, medium, high, custom]
     env:
       BRUME_STRESS_GRAPHICS: ${{ matrix.graphics }}
+      BRUME_STRESS_NEXUS: 'on'
       BRUME_STRESS_WORKLOAD: ${{ inputs.workload || 'quick' }}
       BRUME_STRESS_REPORT: brume-stress-browser.json
     steps:

@@ -1,0 +1,82 @@
+# Nexus : expérience 01 — mutualisation exacte des résultats de chunks
+
+Branche isolée experiment/nexus, jamais déployée sur les Pages principales.
+Hypothèse : une demande de préparation terrain V5 identique provenant d'une
+scène portail ou de la scène principale doit réutiliser le résultat déjà
+calculé plutôt que rappeler le worker. Le moteur possède déjà des caches
+d'index, des workers et un cache serveur : cette expérience complète ces
+mécanismes sans les remplacer.
+
+## Contrat et limites
+
+- Cache partagé par les deux cores du renderer, uniquement dans le laboratoire
+  isolé, activé par nexus=on. OFF conserve le chemin existant.
+- Identité exacte du payload existant (coordonnées, générateur et ordre des
+  propriétés, limites, appartenance des chunks, modifications dans le halo
+  d'une cellule et saison). Pas de hash approximatif, pas de réutilisation
+  entre révisions de payload différentes. Un changement distant ne doit pas
+  invalider le résultat. Les entrées non canoniques font un miss.
+- Résultats dérivés uniquement : samples Float64, rectangles et parois.
+  Clones à l'entrée/sortie, pas de mutation commune. Les résultats d'une
+  demande annulée sont conservés sans être installés dans la nouvelle scène.
+- LRU, 512 entrées et 32 Mio estimés au maximum (métadonnées sérialisées,
+  valeurs numériques, clé et allowance). Pas une mesure réelle du tas.
+- Budget de publication inchangé, même format de données et mêmes collisions.
+  Pas de persistance du cache, pas de partage entre campagnes ou utilisateurs.
+- Aucune déduplication des jobs simultanément en cours, aucun scheduler global,
+  aucune mutualisation GPU ou simulation approximative dans cette phase.
+
+## Protocole A/B
+
+Sur le même PC, navigateur, résolution, qualité, graine et profil standard :
+servir cette branche localement sur un port distinct (ex. python -m http.server
+8080 depuis la racine). Ouvrir dist/?stress=1&run=0&graphics=high&nexus=off,
+puis nexus=on. Le sélecteur Nexus est disponible dans le laboratoire. Faire
+au moins trois répétitions alternées avec rechargement complet entre essais.
+Conserver les 54 étapes, 62 tirs, 25 recettes et cinq failles, comparer les
+mêmes étapes et les mêmes traversées. Utiliser les résumés JSON, trace complète
+si anomalie. Mesurer aussi la RAM totale, la VRAM quand accessible et
+l'usage CPU/GPU, puis trois cycles et un test prolongé. Le cache est remis
+à zéro avec le renderer. Ne pas comparer des machines différentes.
+
+Compteurs : nexusRequests, nexusHits, nexusMisses, nexusSavedBuilds,
+nexusStores, nexusEvictions, nexusRejected, nexusCacheEntries,
+nexusCacheEstimatedBytes, nexusCachePeakEstimatedBytes, nexusLookupMs,
+nexusLookupMaxMs, nexusStoreMs, nexusStoreMaxMs. Les coûts sont en ms ; les
+totaux cumulatifs ne doivent pas être additionnés par étape. Comparer les
+coûts du cache aux calculs évités et au P99/P99.9. Les hits évitent une
+soumission worker, mais ne prouvent pas à eux seuls un gain de latence.
+
+Le test node tests/nexus-chunk-cache.mjs utilise le vrai générateur, un
+transport worker manuel déterministe, deux passes identiques et une mutation
+locale. Parité stricte, invalidation, annulation et budgets sont des assertions.
+Les temps de microbenchmark sont informatifs, pas une preuve de performance
+navigateur. Le workflow isolé fournit un ZIP statique et les résultats.
+Le draft PR déclenche les tests habituels avec Nexus activé dans la matrice
+navigateur. Aucune fusion avant décision explicite et preuves suffisantes.
+
+## Suite
+
+Étudier d'abord la rentabilité du cache : si les clonages coûtent plus que
+les calculs économisés, abandonner ou modifier ce prototype. Ensuite seulement,
+coalescence des jobs en cours, graphes de dépendances, budgets globaux,
+politique de cache pondérée, puis éventuel WebGPU/Rust. Conserver des fixtures
+JSON indépendantes du langage et la même précision numérique.
+
+## Nexus 02 — Lease / Factor / Entropy (prototype)
+
+Les huit valeurs continues restent Float64, les deux identifiants utilisent UInt8 (type eau +1, y compris -1). Pour 324 cellules, 25 920 -> 21 384 octets (-17,5 %), hors métadonnées. Le cache conserve le backing privé ; installNaturalChunk lit directement les valeurs. Les objets rectangles/parois restent clonés, car leur immuabilité générale n'est pas prouvée. Un appel externe à samples reçoit une copie défensive. Pas de SharedArrayBuffer requis. Les buffers sont libérés par le GC après la dernière référence ; le plafond du cache n'inclut pas les leases encore détenus après éviction.
+
+Les demandes simultanées identiques rejoignent un calcul en cours entre les cores. Une annulation retire le consommateur ; un échec ou la destruction du worker propriétaire libère les attentes et autorise un nouveau calcul. Aucun changement des formats de sauvegarde ou de transport serveur. Budget de publication inchangé. Le cache expérimente une éviction par densité de bénéfice (latence worker observée, fréquence bornée, taille et ancienneté), non une politique optimale démontrée. La latence worker inclut les files et ne mesure pas le CPU. Les compteurs nexusCoalesced, nexusJoined, nexusJoinFailures, nexusFlights, nexusLeaseReads, nexusSampleCopies, nexusSampleBytesSaved, nexusWorkerElapsedMs permettent de mesurer les compromis. ON active les trois mécanismes ensemble ; OFF reste le témoin. Les interrupteurs indépendants et les phases Lattice/Delta/Chronos/GPU/Prime restent à développer. Le test ajoute parité bit à bit des échantillons, absence de copie numérique sur installation, échec propriétaire et annulation. Aucun gain matériel présumé. La comparaison Nexus 01 ON (1930 hits / 6276 demandes, pic tas 1,387 Go) reste indicative en l'absence de OFF contrôlé.
+
+## Nexus 03 — Lattice/Delta, première séparation des dépendances
+
+La page naturelle brute est identifiée séparément par coordonnées du chunk et générateur V5 exact. Les variantes d'éditions locales conservent leurs rectangles/parois indépendants, mais partagent une page numérique si toutes les valeurs sont identiques. Une absence de résultat complet peut envoyer une copie de la page naturelle au worker local ; celui-ci prime son cache de cellules et recalcule les seuls dérivés sensibles aux modifications, puis retransfère le buffer. Les copies et transferts restent comptabilisés. L'identité de la graine, les hauteurs, le climat et les règles de collision ne changent pas. Le budget 32 Mio continue à comptabiliser conservativement la page par variante ; nexusPackedSampleBytes compte les pages physiques détenues par le cache, pas les leases évincés. Les compteurs nexusRawSamplePages, nexusRawSampleShares, nexusRawSampleMismatches, nexusSeedCopies et nexusSeedTransferBytes mesurent le mécanisme. Cette phase ne fusionne pas encore les halos entre chunks voisins et ne constitue pas un graphe global de dépendances. Les tests comparent le résultat du worker préalimenté au calcul intégral, vérifient l'isolation du générateur et les évictions. A/B navigateur indispensable : le préchargement ajoute un transfert aller et son coût peut dépasser les calculs évités.
+
+## Nexus 04 — budget temporel coopératif (premier sous-ensemble de Chronos/Prime)
+
+Le renderer expérimental mesure le temps déjà dépensé dans l'image principale avant d'accepter une tranche de préparation d'un portail. L'estimation par classe cold/warming/refresh est mise à jour après exécution. Une demande optionnelle trop tardive est différée, avec une dette plafonnée à 64 ms lors de demandes répétées. Traversée, route et approche imminente passent toujours ; les autres appelants, notamment les failles, gardent la priorité par défaut. La disponibilité, les autorisations, les collisions et la promotion ne changent pas. Une ancienne destination n'est pas exposée lors d'un report de la nouvelle. Le budget est une heuristique CPU coopérative, non un ordonnanceur global et non une garantie de durée WebGL. Les compteurs nexusBudget* mesurent demandes, reports, priorités, dette et coûts. Tests déterministes du budget et de son intégration au pool. Les tests navigateur et la comparaison contrôlée restent indispensables, car ce report peut allonger une préparation non urgente.
+
+## Validation avant fusion
+
+Le workflow de la branche exécute d'abord les quatre programmes ciblés (parité des chunks, workers, budget, portails), puis la suite npm test complète et huit tests Chromium (faible/moyen/élevé/personnalisé × OFF/ON), même macro rapide, sans publication sur Pages. Les reports sont exportés même en cas d'échec. Le rendu logiciel CI n'est pas une référence de FPS. Les tests longs et la mesure matérielle A/B standard restent à effectuer avant de déclarer les gains ou l'architecture complète validés. La fusion dans main est conditionnée à la fin du chantier et aux validations nécessaires.

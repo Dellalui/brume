@@ -103,3 +103,13 @@ Budgets initiaux en minutes (à calibrer sur des runs complets, ce ne sont pas d
 La CI automatique conserve les quatre profils quick ; le déclenchement manuel standard conserve les quatre profils à 54 étapes (62 tirs). Quick compte 49 étapes (12 tirs), avec les mêmes catégories de scénarios. Les deux vérifient exactement l'ordre et l'identité des étapes, les 25 recettes et cinq failles, ainsi que les assertions existantes. Aucune réduction de résolution, d'horizon ou d'effets. Les plafonds du job et de l'étape Actions laissent du temps au diagnostic et au nettoyage. Un timeout, un statut non réussi, une erreur navigateur ou un rapport absent font échouer le job. Un diagnostic de secours est écrit atomiquement pendant la surveillance ; il ne constitue jamais un rapport complet.
 
 Variables optionnelles en secondes : `BRUME_STRESS_TIMEOUT_SEC`, `BRUME_STRESS_IDLE_SEC`, `BRUME_STRESS_STAGE_SEC`, `BRUME_STRESS_PROBE_SEC`. Les plafonds externes Actions restent applicables. Test du watchdog : `node tests/stress-watchdog.mjs`.
+
+## Nexus 01 (branche expérimentale seulement)
+
+Sélecteur Nexus OFF/ON, URL nexus=off/on, identifié dans les métadonnées et le rapport. Même macro et mêmes profils, aucune modification des campagnes. [Protocole de comparaison](nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.
+
+**Nexus 04 (expérimental)** : budget CPU coopératif avant préparation optionnelle d'un portail, estimations mesurées et vieillissement borné ; les traversées urgentes restent prioritaires. Ne pas assimiler cette heuristique au scheduler global ni à la suppression des appels GPU bloquants. Validation A/B requise.

@@ -431,7 +431,7 @@ export function createPortalRenderer({clock=()=>performance.now()}={}){
    return target;
   }
   if(warm&&prepareDestination){
-   const before=clock();transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality,observation:warm.observation});preloadMs=clock()-before;
+   const before=clock();transformed(warm);warmState=prepareDestination({map:warm.dest.target,eye:virtual.clone(),exit:warm.dst,opts,quality,observation:warm.observation,urgent:urgent(warm)});preloadMs=clock()-before;
    if(warmState?.ready&&(warmState.handoffReady!==false||player)&&warmChoice.readyAt===null)warmChoice.readyAt=now;
    active=true;
   }

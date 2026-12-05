@@ -137,3 +137,13 @@ assert(!portalArrivalReady({map:organic,region:{cell:(x,z)=>x===q.x&&z===q.z},ey
 assert(!portalArrivalReady({map:legacy,region:nearRegion,eye:q,nearReady:true,ready:false},legacy));
 assert(!portalArrivalReady({map:b,region:nearRegion,nearReady:true,ready:true},organic));
 console.log('PASS: bounded organic portal preview and committed near arrival, legacy readiness and guard band.');
+
+const budgetPrimary=core('budget-primary');budgetPrimary.install(a,budgetPrimary.portalRegion(a,p,80),5,true);
+let allowBudget=false,budgetCalls=0,budgetRecorded=0;
+const budgetPool=createPortalScenePool(budgetPrimary,{clock:()=>0,make:()=>core('budget-spare'),frameBudget:{allow(_key,{urgent}){return urgent||allowBudget},record(){budgetRecorded++}},prepare(core,{map,region,epoch}){budgetCalls++;core.install(map,region,epoch,true);}});
+budgetPool.begin(opts);assert.equal(budgetPool.request({...req,urgent:false}),null);assert.equal(budgetCalls,0);assert(!budgetPool.canPromote(b,q,6));
+budgetPool.begin(opts);assert(budgetPool.request({...req,urgent:true}).ready);assert.equal(budgetCalls,1);assert.equal(budgetRecorded,1);assert(budgetPool.canPromote(b,q,6));
+budgetPool.begin(opts);assert.equal(budgetPool.request({...req,map:c,urgent:false}),null,'no old destination exposed when new work is deferred');
+allowBudget=true;budgetPool.begin(opts);assert(budgetPool.request({...req,map:c,urgent:false}).ready);assert.equal(budgetCalls,2);
+budgetPool.dispose();
+console.log('PASS: optional preparation respects budget without delaying urgent traversal or exposing a different destination.');

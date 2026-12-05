@@ -314,3 +314,13 @@ Préparation de portail prioritaire, arrivées froides hydrauliques et diagnosti
 ### Suivi V36 — R01 / R02 / R10 (en validation)
 
 Préparation organique proche et extension d'horizon, garde-fou de sortie, réduction de rasterisation du préchauffage, réinitialisation d'historique limitée aux cartes effectivement éditées sur chemins connus et stockage numérique du profileur. Reste à mesurer les passages, le tas et la RAM, profiler A/B, corriger la tempête multijoueur et les timeouts Chromium ; l'ordonnanceur global, la refonte hydraulique/ombres et l'annulation entièrement incrémentale ne sont pas déclarés terminés.
+
+### Expérience Nexus 01 (branche isolée, non validée)
+
+Mesurer les répétitions de préparation V5 et la rentabilité d'un cache CPU exact commun aux scènes. Contrôle OFF/ON, parité, coût de clonage et mémoire. Ne pas cocher de nouveaux objectifs R10 sans résultats navigateur et matériel. [Protocole](docs/nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( docs/nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.
+
+**Nexus 04 (expérimental)** : budget CPU coopératif avant préparation optionnelle d'un portail, estimations mesurées et vieillissement borné ; les traversées urgentes restent prioritaires. Ne pas assimiler cette heuristique au scheduler global ni à la suppression des appels GPU bloquants. Validation A/B requise.

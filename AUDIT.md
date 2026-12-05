@@ -66,3 +66,13 @@ A-005/A-016 : pic de traversée 1680,3 ms, dont liquides 641,3 ms ; préparation
 ### V36 — portails progressifs et mémoire (en validation)
 
 A-005/A-016 : trace V35 14,64 s de disponibilité forêt, 1095 ms de blocage répété ; premier horizon organique réduit, garde-fou de terrain et préchauffage raster minimal. A-007/A-015 : pic tas 2,97 Go ; compteurs compacts sans perte, réinitialisations ciblées de l'historique et moins d'allocations d'entrées temporaires lors de restauration. Aucune conclusion de fuite ou de gains sans mesure. Les tests fonctionnels Chromium et l'anomalie tempête restent ouverts.
+
+### Nexus 01 — hypothèse de mutualisation (branche expérimentale)
+
+A-005/A-007/A-020 : cache LRU exact des résultats de chunks entre cores, comptabilité estimée et mesures de lookup/stockage. Les gains sont inconnus ; la mémoire supplémentaire et les clonages pourraient annuler les économies. Tests de parité et microbenchmark, A/B matériel requis. [Protocole](docs/nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( docs/nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.
+
+**Nexus 04 (expérimental)** : budget CPU coopératif avant préparation optionnelle d'un portail, estimations mesurées et vieillissement borné ; les traversées urgentes restent prioritaires. Ne pas assimiler cette heuristique au scheduler global ni à la suppression des appels GPU bloquants. Validation A/B requise.
