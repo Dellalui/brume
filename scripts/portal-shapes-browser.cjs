@@ -123,6 +123,11 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);capture();const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
     // With no matching capture, local geometry must be visible, not violet.
     available=false;eye.position.set(0,0,0);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const pending=inspect();if(pending.blue<100)throw Error('Pending capture hides local scene '+JSON.stringify(pending));available=true;
+    // A black boundary must be opaque even if the remote capture is bright.
+    const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
+    const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
+    near.position.set(-3,0,-4.3);capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
+    boundaryUniforms.hasBoundary.value=0;boundaryUniforms.boundaryMap.value=null;blackMask.dispose();
     // Two objects at different depths must move by different amounts on
     // screen when the eye translates. Their world transforms stay fixed.
     sourceWorld.remove(near,far);remoteWorld.remove(remoteInside);
