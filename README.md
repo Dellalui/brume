@@ -223,3 +223,5 @@ Depuis l'éditeur, ouvrez **Paramètres → Vidéo → Banc de stress isolé**, 
 **V36 (à mesurer) :** horizon de portail organique initial de 64 cases, arrivée froide avec terrain proche publié, rasterisation minimale de préchauffage GPU, invalidation d'historique ciblée et compteurs de profileur compacts. Macro 6 inchangée.
 
 **Branche expérimentale Nexus :** [protocole A/B](docs/nexus.md). Cache exact partagé des chunks V5, activable uniquement dans le stress lab (`nexus=on`), OFF par défaut. Aucune fusion ni publication Pages de cette branche.
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( docs/nexus.md).

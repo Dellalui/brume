@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {normalizeGeneration} from '../dist/terrain-generator.mjs';
 import {indexGroundEdits} from '../dist/ground-rectangles.mjs';
-import {chunkWorkerPayload,buildNaturalChunk} from '../dist/chunk-worker-data.mjs';
+import {chunkWorkerPayload,buildNaturalChunk,installNaturalChunk} from '../dist/chunk-worker-data.mjs';
 import {createChunkWorkerPool} from '../dist/chunk-worker-pool.mjs';
-import {createNexusChunkCache,nexusChunkKey} from '../dist/nexus-chunk-cache.mjs';
+import {createNexusChunkCache,nexusChunkKey,readNexusSample} from '../dist/nexus-chunk-cache.mjs';
 
 const map={width:262144,height:262144,worldType:'infinite',chunks:[],ground:{},floor:{},environment:{season:'winter'},terrainGenerator:normalizeGeneration({seed:'nexus-reference',version:5,originX:131072,originY:131072})};
 const id='8192,8192',ids=[id,'8193,8192','8192,8193','8193,8193'],payload=(m=map,k=id)=>chunkWorkerPayload(m,k,indexGroundEdits(m));
@@ -73,3 +73,47 @@ const result={schema:1,fixture:'nexus-reference',identicalResults:true,controlWo
 console.log(JSON.stringify(result,null,2));
 shared.clear();assert.equal(shared.stats().nexusCacheEntries,0);
 console.log('PASS: exact V5 results, shared portal/foreground cache, halo invalidation, bounded memory, cancellation and publication parity.');
+
+const leaseCache=createNexusChunkCache();
+assert(leaseCache.store(key,expected));
+const lease=leaseCache.lookup(original,{lease:true}).result;
+for(let i=0;i<expected.samples.length;i++)assert(Object.is(readNexusSample(lease,i),expected.samples[i]),'exact packed value '+i);
+assert.equal(leaseCache.stats().nexusSampleCopies,0);
+assert.equal(leaseCache.stats().nexusPackedSampleBytes,21384);
+assert.equal(leaseCache.stats().nexusSampleBytesSaved,4536);
+installNaturalChunk({...map,terrainGenerator:{...map.terrainGenerator}},lease);
+assert.equal(leaseCache.stats().nexusSampleCopies,0,'production installer reads private backing without full numeric clone');
+lease.samples[0]=42;assert(Object.is(readNexusSample(lease,0),expected.samples[0]));
+lease.earth.push(['bad',1]);assert.deepEqual(leaseCache.lookup(original).result,expected);
+leaseCache.clear();
+assert(Object.is(readNexusSample(lease,0),expected.samples[0]),'active lease survives eviction');
+
+// Two independent scene pools request an identical chunk before either finishes.
+const concurrent=createNexusChunkCache(),a=setup(concurrent),b=setup(concurrent);
+const ja={map,edits:indexGroundEdits(map),ids:[id]},jb={...ja},ra=[],rb=[];
+assert.equal(a.pool.advance(ja,r=>ra.push(r)),'pending');
+assert.equal(b.pool.advance(jb,r=>rb.push(r)),'pending');
+assert.equal(a.pool.stats().chunkWorkerSubmitted,1);assert.equal(b.pool.stats().chunkWorkerSubmitted,0);
+assert.equal(b.pool.stats().chunkWorkerJoined,1);
+a.workers[0].complete();
+assert.equal(a.pool.advance(ja,r=>ra.push(r)),'done');
+assert.equal(b.pool.advance(jb,r=>rb.push(r)),'done');
+assert.deepEqual(ra[0],expected);assert.deepEqual(rb[0],expected);
+assert.equal(concurrent.stats().nexusCoalesced,1);assert.equal(concurrent.stats().nexusFlights,0);
+// Owner failure must release the joiner to retry on its own worker.
+const failureId=ids[1],jf={...ja,ids:[failureId]},jr={...jf},rr=[];
+a.pool.advance(jf,()=>assert.fail('failed owner installed'));
+b.pool.advance(jr,r=>rr.push(r));assert.equal(b.pool.stats().chunkWorkerJoined,1);
+a.workers[0].onerror();assert.equal(b.pool.stats().chunkWorkerJoined,0);
+b.pool.advance(jr,r=>rr.push(r));assert.equal(b.pool.stats().chunkWorkerSubmitted,1);
+b.workers[0].complete();assert.equal(b.pool.advance(jr,r=>rr.push(r)),'done');
+assert.deepEqual(rr[0],buildNaturalChunk(payload(map,failureId)));
+assert.equal(concurrent.stats().nexusJoinFailures,1);
+// Cancel waiting consumer without canceling the worker or publishing stale data.
+const owner=setup(concurrent),waiter=setup(concurrent),j1={...ja,ids:[ids[2]]},j2={...j1};
+owner.pool.advance(j1,()=>{});waiter.pool.advance(j2,()=>assert.fail('canceled join published'));
+waiter.pool.cancel();owner.workers[0].complete();owner.pool.advance(j1,()=>{});
+assert.equal(concurrent.stats().nexusFlights,0);assert.equal(waiter.pool.stats().chunkWorkerReady,0);
+for(const h of [a,b,owner,waiter])h.pool.dispose();
+concurrent.clear();
+console.log('PASS: compact exact sample leases, no installer copy, coalescence, retry after owner failure, cancellation and eviction lifetime.');

@@ -1,4 +1,5 @@
 import {activeCell} from './chunk-index.mjs';
+import {readNexusSample} from './nexus-chunk-cache.mjs';
 import {groundAt} from './blocks.mjs';
 import {BIOMES,naturalTerrainAt,primeNaturalTerrain} from './terrain-generator.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from './ground-rectangles.mjs';
@@ -78,9 +79,9 @@ export function validNaturalChunk(result,id){
 }
 export function installNaturalChunk(map,result){
  if(!result.entry)return;
- const [cx,cy]=result.id.split(',').map(Number),a=result.samples;
+ const [cx,cy]=result.id.split(',').map(Number),a=i=>readNexusSample(result,i);
  primeNaturalTerrain(map,cx*16-1,cy*16-1,18,18,i=>{
-  const k=i*CHUNK_SAMPLE_STRIDE,biome=names[a[k+2]],{material,tint}=BIOMES[biome];
-  return {height:a[k],water:Number.isNaN(a[k+1])?null:a[k+1],waterKind:waterKinds[a[k+3]],material,tint,biome,temperature:a[k+4],humidity:a[k+5],erosion:a[k+6],continentalness:a[k+7],mountain:a[k+8],drainage:a[k+9]};
+  const k=i*CHUNK_SAMPLE_STRIDE,biome=names[a(k+2)],{material,tint}=BIOMES[biome],water=a(k+1);
+  return {height:a(k),water:Number.isNaN(water)?null:water,waterKind:waterKinds[a(k+3)],material,tint,biome,temperature:a(k+4),humidity:a(k+5),erosion:a(k+6),continentalness:a(k+7),mountain:a(k+8),drainage:a(k+9)};
  });
 }

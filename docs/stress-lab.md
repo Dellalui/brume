@@ -107,3 +107,5 @@ Variables optionnelles en secondes : `BRUME_STRESS_TIMEOUT_SEC`, `BRUME_STRESS_I
 ## Nexus 01 (branche expérimentale seulement)
 
 Sélecteur Nexus OFF/ON, URL nexus=off/on, identifié dans les métadonnées et le rapport. Même macro et mêmes profils, aucune modification des campagnes. [Protocole de comparaison](nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( nexus.md).

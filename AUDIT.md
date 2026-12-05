@@ -70,3 +70,5 @@ A-005/A-016 : trace V35 14,64 s de disponibilité forêt, 1095 ms de blocage ré
 ### Nexus 01 — hypothèse de mutualisation (branche expérimentale)
 
 A-005/A-007/A-020 : cache LRU exact des résultats de chunks entre cores, comptabilité estimée et mesures de lookup/stockage. Les gains sont inconnus ; la mémoire supplémentaire et les clonages pourraient annuler les économies. Tests de parité et microbenchmark, A/B matériel requis. [Protocole](docs/nexus.md).
+
+**Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( docs/nexus.md).
