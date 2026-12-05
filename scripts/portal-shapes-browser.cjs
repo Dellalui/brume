@@ -105,6 +105,26 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    if(nearShift<farShift*1.2||farShift<4)throw Error('Real observation depth parallax '+JSON.stringify({p0,p1,nearShift,farShift}));
    for(const mesh of [nearLayer,farLayer]){mesh.geometry.dispose();mesh.material.dispose();}
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
+   // Actual WebGL2 spherical depth: source geometry inside the membrane
+   // remains visible; geometry beyond it loses to the destination image.
+   {
+    const {createRiftVolumeVisual}=await import('/dist/rift-volume-visual.mjs');
+    const sourceWorld=new T.Scene(),remoteWorld=new T.Scene();remoteWorld.background=new T.Color(0x00aa00);
+    const eye=new T.PerspectiveCamera(70,1,.05,60);eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);
+    const volume=createRiftVolumeVisual({clock:()=>0}),world={width:64,height:64},value={id:1,spherical:true,radius:5,center:{x:0,y:0,z:0},target:{fly:{x:20,y:0,z:0}}};
+    sourceWorld.add(volume.group);volume.update(value,1);
+    const block=(x,z,color)=>{const b=new T.Mesh(new T.BoxGeometry(1.6,1.6,1),new T.MeshBasicMaterial({color,toneMapped:false}));b.position.set(x,0,z);sourceWorld.add(b);return b;};
+    const near=block(-.95,-3,0xff0000),far=block(2.2,-8,0x0000ff),opt={map:world,mode:'mj',building:true,localVideo:{portalQuality:'low'}};
+    const req=()=>({map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1});
+    if(!volume.capture(gpu,eye,opt,req))throw Error('Spherical capture unavailable');
+    function inspect(){gpu.setRenderTarget(target);gpu.render(sourceWorld,eye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);let red=0,blue=0,green=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>200&&pixels[i+1]<30&&pixels[i+2]<30)red++;if(pixels[i+2]>220&&pixels[i]<30&&pixels[i+1]<30)blue++;if(pixels[i+1]>80&&pixels[i+1]>pixels[i]*1.3&&pixels[i+1]>pixels[i+2]*1.3)green++;}return {red,blue,green};}
+    const inside=inspect();if(inside.red<300||inside.blue>5||inside.green<n*n*.3)throw Error('Spherical interior must preserve local depth '+JSON.stringify(inside));
+    near.position.set(-.95,0,-7);const moved=inspect();if(moved.red>5)throw Error('Source block beyond boundary leaked '+JSON.stringify(moved));
+    // The local block must also win at the boundary when the eye moves.
+    near.position.set(-.5,0,-3.6);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
+    volume.update(null,2);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
+    for(const b of [near,far]){b.geometry.dispose();b.material.dispose();}volume.dispose();
+   }
    // Water is not an opaque occluder for the aura, but a stone wall is.
    // Test both the actual depth blit and the fragment-level solid test.
    const {createWaterAuraDepth,copyWaterOpaqueDepth,drawWaterAuraOverlay}=await import('/dist/water-render-order.mjs');
