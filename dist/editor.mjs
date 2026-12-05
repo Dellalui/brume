@@ -1540,12 +1540,13 @@ if(stress){
    pose(outside,c);await frame(signal);const exterior=scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique');if(!exterior?.visible)throw Error('Vue extérieure absente');
    pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);const interior=scene.debug().scene.getObjectByName('Vue intérieure sphérique');if(!interior?.visible||!interior.material.depthTest||!interior.material.depthWrite)throw Error('Vue intérieure sans profondeur');if(!rift.opened())throw Error('Sphère fermée avant la sortie');
    pose(near,{x:near.x+1,y:near.y,z:near.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture perdue');
-   const captures=scene.stats().riftVolumeCaptures;
+   const optical=scene.stats(),captures=optical.riftVolumeCaptures;
+   if(!(optical.riftVolumePixels>0)||!Number.isFinite(optical.riftVolumeCaptureCpuMs))throw Error('Télémétrie sphérique absente');
    const crossing=rift.tryMove(source,near,outside,performance.now(),source.camera);if(!crossing?.crossing)throw Error('Sortie sphérique refusée');
    if(!crossing.seamless||rift.busy()||rift.active)throw Error('Franchissement non continu');finishRift(crossing);await frame(signal);await waitReady(signal);
    const p=source.camera.fly;if(Math.hypot(p.x-d.x,p.y-(d.y+r+.2),p.z-d.z)>.1)throw Error('Translation de la paroi incorrecte');
    if(scene.debug().scene.getObjectByName('Portail sphérique immersif')?.visible)throw Error('Sphère encore visible après translation');
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,captures,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,captures,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){

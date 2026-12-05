@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {riftCaptureSize,riftCaptureDecision} from '../dist/rift-capture-policy.mjs';
+assert.deepEqual(riftCaptureSize(1280,720),{width:1459,height:821,overscan:1.14});
+assert.deepEqual(riftCaptureSize(3840,2160,'high'),{width:1600,height:900,overscan:1.14});
+assert.deepEqual(riftCaptureSize(3840,2160,'ultra',1024),{width:1024,height:576,overscan:1.14});
+assert.equal(riftCaptureSize(2160,3840,'low').height,768);
+assert.equal(riftCaptureSize(1920,1080,'minimal').width,384);
+const test=(props,expected)=>assert.equal(riftCaptureDecision({hasView:true,...props}).capture,expected);
+test({hasView:false,age:0},true);test({changed:true,age:0},true);
+test({age:17,distance:.1},true);test({age:15,distance:.1},false);test({age:17,angle:.02},true);
+test({age:17},false);test({age:50},true);
+test({age:17,distance:.1,cpuMs:10},false);test({age:34,distance:.1,cpuMs:10},true);
+test({age:17,distance:.1,quality:'low'},false);test({age:33,distance:.1,quality:'low'},true);
+test({age:16,adaptive:false,cpuMs:20},true);
+console.log('PASS: capture size, guard band, hardware cap, movement/rotation, idle and measured CPU pacing.');

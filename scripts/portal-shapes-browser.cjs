@@ -122,6 +122,11 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     near.position.set(-.95,0,-7);const moved=inspect();if(moved.red>5)throw Error('Source block beyond boundary leaked '+JSON.stringify(moved));
     // The local block must also win at the boundary when the eye moves.
     near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
+    // Rays outside the cached capture must show the animated membrane, never a stretched edge texel.
+    const u=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms,saved=u.captureMatrix.value.clone();
+    u.captureMatrix.value.set(0,0,0,3,0,0,0,0,0,0,0,0,0,0,0,1);const uncovered=inspect();
+    if(uncovered.green>n*n*.02||uncovered.red<100)throw Error('Stale spherical crop must not stretch its edge '+JSON.stringify(uncovered));
+    u.captureMatrix.value.copy(saved);
     volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
     for(const b of [near,far]){b.geometry.dispose();b.material.dispose();}volume.dispose();
    }
