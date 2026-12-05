@@ -6,7 +6,7 @@ const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Numb
 const degrees=v=>((v%360)+360)%360;
 export function riftOptions(item={}){
  const shield=shieldOptions(item);
- return {...shield,riftDuration:riftDuration(item.riftDuration),riftTargetMode:['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
+ return {...shield,riftDuration:riftDuration(item.riftDuration),riftTargetMode:shield.riftShield?'impact':['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
   riftTargetMap:typeof item.riftTargetMap==='string'?item.riftTargetMap.slice(0,200):'',
   riftTargetPortal:typeof item.riftTargetPortal==='string'?item.riftTargetPortal.slice(0,200):'',
   riftTargetX:number(item.riftTargetX),riftTargetY:number(item.riftTargetY),riftTargetZ:number(item.riftTargetZ),
