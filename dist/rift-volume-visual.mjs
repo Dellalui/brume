@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.min.js';
 import {riftSpatialSize,riftSpatialDue} from './rift-capture-policy.mjs';
+import {createRiftBoundaryMask} from './rift-boundary-mask.mjs';
 import {renderRiftSphereClip} from './rift-sphere-clip.mjs';
 import {portalRegionCoversExit} from './portal-visuals.mjs';
 // A fixed source-to-destination translation, applied to the observer only.
@@ -7,17 +8,26 @@ import {portalRegionCoversExit} from './portal-visuals.mjs';
 // Each moving frame uses its own perspective, never a stale panorama.
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
- let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null;
+ let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0;
  const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4();
+ function releaseBoundary(){boundary?.texture.dispose();boundary=null;boundaryKey=null;boundaryMap=null;boundaryBlocked=0;if(mesh){mesh.material.uniforms.boundaryMap.value=null;mesh.material.uniforms.hasBoundary.value=0;}}
+ function syncBoundary(map,target,radius,epoch){
+  if(!Array.isArray(map?.chunks))return;
+  const key=[current.id,target.x,target.y,target.z,radius,epoch,map.blockRevision,map.buildRevision,map.forestRevision,map.editLevel,map.chunks.length].join(':');
+  if(boundaryMap===map&&boundaryKey===key)return;
+  releaseBoundary();boundary=createRiftBoundaryMask(map,target,radius);boundaryMap=map;boundaryKey=key;boundaryBuilds++;boundaryBlocked=boundary.blocked;mesh.material.uniforms.boundaryMap.value=boundary.texture;mesh.material.uniforms.hasBoundary.value=1;
+ }
  function publish(show=valid){if(mesh){const u=mesh.material.uniforms;u.hasView.value=Number(show);u.remote.value=view?.texture||null;}}
  // Curved travelling bands anchored in sphere coordinates, not screen UV.
  // Continuous trig fields avoid meridian seams and hard grid intersections.
  const membrane=`float membrane(vec3 n,float t){n=normalize(n);float a=dot(n,normalize(vec3(.71,.61,.35)));float b=dot(n,normalize(vec3(-.32,.82,.47)));float p=a*15.+sin(b*5.+t*.65)*1.5-t*.85;float q=b*11.+sin(n.z*5.-t*.45)*1.2+t*.55;float w=clamp(fwidth(p)*.85,.04,.65);float w2=clamp(fwidth(q)*.8,.04,.65);float l=1.-smoothstep(w,w*2.7,abs(sin(p)));float k=1.-smoothstep(w2,w2*2.5,abs(sin(q)));return clamp(l*.8+k*.24,0.,1.);}
+ bool blockedBoundary(vec3 n){if(hasBoundary<.5)return false;n=normalize(n);vec2 uv=vec2(atan(n.z,n.x)/6.28318530718+.5,asin(clamp(n.y,-1.,1.))/3.14159265359+.5);return texture2D(boundaryMap,uv).r>.5;}
  vec3 portalImage(vec2 uv,float flow,vec3 fallback){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){if(flow<.58)discard;return fallback;}return texture2D(remote,uv).rgb;}`;
  function make(){
-  const material=new T.ShaderMaterial({side:T.DoubleSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},hasView:{value:0},time:{value:0},proximity:{value:0}},
+  const material=new T.ShaderMaterial({side:T.DoubleSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},hasView:{value:0},boundaryMap:{value:null},hasBoundary:{value:0},time:{value:0},proximity:{value:0}},
    vertexShader:`varying vec3 worldPoint;varying vec3 worldNormal;varying vec4 screenClip;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;worldNormal=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*p;screenClip=gl_Position;}`,
-   fragmentShader:`uniform sampler2D remote;uniform float hasView,time,proximity;varying vec3 worldPoint,worldNormal;varying vec4 screenClip;\n    ${membrane}\n    void main(){
+   fragmentShader:`uniform sampler2D remote,boundaryMap;uniform float hasView,hasBoundary,time,proximity;varying vec3 worldPoint,worldNormal;varying vec4 screenClip;\n    ${membrane}\n    void main(){
+    if(blockedBoundary(worldNormal)){gl_FragColor=vec4(0.,0.,0.,1.);return;}
     float rim=pow(1.-abs(dot(normalize(worldNormal),normalize(cameraPosition-worldPoint))),3.);
     vec3 col=vec3(.045,.022,.09)+.035*sin(time*3.+worldPoint.y*.7);
     float flow=membrane(worldNormal,time);col=portalImage(screenClip.xy/max(.00001,screenClip.w)*.5+.5,flow,col);col=mix(col,vec3(.61,.36,.91),clamp(rim*.48+flow*.19,0.,.8));gl_FragColor=vec4(col,1.);
@@ -27,11 +37,11 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   // Analytic ray/sphere surface: write the true boundary depth. Opaque
   // source geometry nearer than the boundary wins; farther geometry is hidden.
   // Unlike the old overlay, this also preserves ordinary transparent depth tests.
-  const u=material.uniforms,insideMaterial=new T.ShaderMaterial({transparent:false,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:u.remote,hasView:u.hasView,time:u.time,proximity:u.proximity,sourceViewProjection:{value:new T.Matrix4()},center:{value:new T.Vector3()},radius:{value:1},eye:{value:new T.Vector3()},cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()}},
+  const u=material.uniforms,insideMaterial=new T.ShaderMaterial({transparent:false,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:u.remote,hasView:u.hasView,boundaryMap:u.boundaryMap,hasBoundary:u.hasBoundary,time:u.time,proximity:u.proximity,sourceViewProjection:{value:new T.Matrix4()},center:{value:new T.Vector3()},radius:{value:1},eye:{value:new T.Vector3()},cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()}},
    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-   fragmentShader:`uniform sampler2D remote;uniform float hasView,time,radius,proximity;uniform vec3 center,eye;uniform mat4 cameraWorld,inverseProjection,sourceViewProjection;varying vec2 vUv;
+   fragmentShader:`uniform sampler2D remote,boundaryMap;uniform float hasView,hasBoundary,time,radius,proximity;uniform vec3 center,eye;uniform mat4 cameraWorld,inverseProjection,sourceViewProjection;varying vec2 vUv;
    ${membrane}
-   void main(){vec4 v=inverseProjection*vec4(vUv*2.-1.,1.,1.);vec3 dir=normalize(mat3(cameraWorld)*(v.xyz/max(.00001,v.w)));vec3 a=eye-center;float b=dot(a,dir),c=dot(a,a)-radius*radius,t=-b+sqrt(max(0.,b*b-c));vec3 surface=eye+dir*t;vec4 depthClip=sourceViewProjection*vec4(surface,1.);if(depthClip.w<=0.)discard;gl_FragDepth=clamp(.5+.5*depthClip.z/depthClip.w,0.,1.);vec3 n=normalize(a+dir*t);float flow=membrane(n,time);
+   void main(){vec4 v=inverseProjection*vec4(vUv*2.-1.,1.,1.);vec3 dir=normalize(mat3(cameraWorld)*(v.xyz/max(.00001,v.w)));vec3 a=eye-center;float b=dot(a,dir),c=dot(a,a)-radius*radius,t=-b+sqrt(max(0.,b*b-c));vec3 surface=eye+dir*t;vec4 depthClip=sourceViewProjection*vec4(eye+dir*max(0.,t-.002),1.);if(depthClip.w<=0.)discard;gl_FragDepth=clamp(.5+.5*depthClip.z/depthClip.w,0.,1.);vec3 n=normalize(a+dir*t);if(blockedBoundary(n)){gl_FragColor=vec4(0.,0.,0.,1.);return;}float flow=membrane(n,time);
     vec3 col=portalImage(vUv,flow,vec3(.12,.055,.25));
     float rim=pow(1.-abs(dot(n,dir)),2.);col=mix(col,vec3(.61,.36,.91),clamp(.012+rim*(.12+.32*proximity)+flow*(.12+.25*proximity),0.,.8));gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
@@ -40,8 +50,8 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  }
  function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;lastQuality=null;cpuMs=0;valid=false;lastInside=null;publish();}
  function update(value,time){
-  if(!value?.spherical||!value.target){current=null;group.visible=false;releaseView();return false;}
-  current=value;group.visible=true;if(!mesh)make();if(identity!==null&&identity!==value.id)releaseView();
+  if(!value?.spherical||!value.target){current=null;group.visible=false;releaseView();releaseBoundary();return false;}
+  current=value;group.visible=true;if(!mesh)make();if(identity!==null&&identity!==value.id){releaseView();releaseBoundary();}
   mesh.position.set(value.center.x,value.center.y,value.center.z);mesh.scale.setScalar(value.radius);mesh.updateMatrixWorld(true);mesh.material.uniforms.time.value=time;return true;
  }
  function capture(gpu,camera,opts,request,events=[]){
@@ -66,6 +76,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   const state=request({map:opts.map,eye:virtual.clone(),exit:target,opts,quality,sphereRadius:current.radius});
   if(!state||state.map!==opts.map||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,opts.map,target.x,target.z,Math.max(16,current.radius)))return false;
   if(identity!==current.id||revision!==state.revision||epoch!==state.epoch){releaseView();identity=current.id;revision=state.revision;epoch=state.epoch;}
+  syncBoundary(opts.map,target,current.radius,state.epoch);
   const ready=state.ready===true&&state.handoffReady!==false,now=clock();
   if(view&&valid&&!riftSpatialDue({samePose,age:now-last,quality,cpuMs,adaptive:opts.localVideo?.portalAdaptive!==false})){cached++;publish();return ready;}
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0,auto=gpu.autoClear,shadow=gpu.shadowMap,enabled=shadow?.enabled,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate,infoAuto=gpu.info?.autoReset,hidden=[];
@@ -83,6 +94,6 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   }catch{valid=false;publish();last=now;return false;}
   finally{gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.enabled=enabled;shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;if(state.sky)state.sky.position.copy(skyPosition);for(const n of hidden)n.visible=true;}
  }
- function dispose(){releaseView();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(inner){inner.geometry.dispose();inner.material.dispose();group.remove(inner);inner=null;}current=null;group.visible=false;}
- return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
+ function dispose(){releaseView();releaseBoundary();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(inner){inner.geometry.dispose();inner.material.dispose();group.remove(inner);inner=null;}current=null;group.visible=false;}
+ return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeBoundaryBuilds:boundaryBuilds,riftVolumeBoundaryBlocked:boundaryBlocked,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
 }
