@@ -5,8 +5,8 @@ import {portalRegionCoversExit} from './portal-visuals.mjs';
 // by riftVolumeExit/translateRiftVolume in the movement controller.
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
- let mesh=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0;
- const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),matrix=new T.Matrix4(),delta=new T.Vector3(),translation=new T.Matrix4(),skyPosition=new T.Vector3();
+ let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0;
+ const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),matrix=new T.Matrix4(),delta=new T.Vector3(),translation=new T.Matrix4(),skyPosition=new T.Vector3(),center=new T.Vector3();
  function make(){
   const material=new T.ShaderMaterial({side:T.DoubleSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},hasView:{value:0},captureMatrix:{value:new T.Matrix4()},time:{value:0}},
    vertexShader:`varying vec3 worldPoint;varying vec3 worldNormal;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;worldNormal=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*p;}`,
@@ -19,6 +19,18 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
     #include <colorspace_fragment>
    }`});
   mesh=new T.Mesh(new T.SphereGeometry(1,48,32),material);mesh.name='Surface dimensionnelle sphérique';mesh.castShadow=false;mesh.receiveShadow=false;mesh.raycast=()=>{};group.add(mesh);
+  // The interior is an analytic full-screen projection of the same sphere.
+  // It remains visible when the near plane clips the enclosing mesh or
+  // source terrain would otherwise occlude the destination below the eye.
+  const u=material.uniforms,insideMaterial=new T.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false,uniforms:{remote:u.remote,hasView:u.hasView,captureMatrix:u.captureMatrix,time:u.time,center:{value:new T.Vector3()},radius:{value:1},eye:{value:new T.Vector3()},cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()}},
+   vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+   fragmentShader:`uniform sampler2D remote;uniform float hasView,time,radius;uniform vec3 center,eye;uniform mat4 captureMatrix,cameraWorld,inverseProjection;varying vec2 vUv;
+   void main(){vec4 v=inverseProjection*vec4(vUv*2.-1.,1.,1.);vec3 dir=normalize(mat3(cameraWorld)*(v.xyz/max(.00001,v.w)));vec3 a=eye-center;float b=dot(a,dir),c=dot(a,a)-radius*radius,t=-b+sqrt(max(0.,b*b-c));vec4 clip=captureMatrix*vec4(eye+dir*t,1.);vec2 uv=clip.xy/max(.00001,clip.w)*.5+.5;
+    vec3 col=vec3(.045,.022,.09)+.035*sin(time*3.+vUv.y*5.);if(hasView>.5&&clip.w>0.)col=texture2D(remote,clamp(uv,vec2(.001),vec2(.999))).rgb;
+    float rim=smoothstep(radius*.82,radius,length(a))*pow(1.-abs(dot(normalize(a+dir*t),dir)),2.);col=mix(col,vec3(.36,.20,.75),rim*.45);gl_FragColor=vec4(col,1.);
+    #include <colorspace_fragment>
+   }`});
+  inner=new T.Mesh(new T.PlaneGeometry(2,2),insideMaterial);inner.name='Vue intérieure sphérique';inner.frustumCulled=false;inner.renderOrder=999;inner.visible=false;inner.raycast=()=>{};group.add(inner);
  }
  function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;if(mesh){mesh.material.uniforms.remote.value=null;mesh.material.uniforms.hasView.value=0;}}
  function update(value,time){
@@ -29,6 +41,8 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  function capture(gpu,camera,opts,request,events=[]){
   if(!current||!mesh||!request||opts.mode!=='mj'||!opts.building||!camera.isPerspectiveCamera)return false;
   const u=mesh.material.uniforms,target=current.target.fly;
+  center.set(current.center.x,current.center.y,current.center.z);const inside=camera.position.distanceToSquared(center)<current.radius**2;mesh.visible=!inside;inner.visible=inside;
+  if(inside){const v=inner.material.uniforms;v.center.value.copy(center);v.radius.value=current.radius;v.eye.value.copy(camera.position);v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);}
   delta.set(target.x-current.center.x,target.y-current.center.y,target.z-current.center.z);
   virtual.copy(camera,false);virtual.matrixAutoUpdate=true;virtual.position.copy(camera.position).add(delta);virtual.quaternion.copy(camera.quaternion);virtual.scale.setScalar(1);virtual.updateMatrixWorld(true);
   virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
@@ -58,6 +72,6 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   }catch{releaseView();return false;}
   finally{gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.enabled=enabled;shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;if(state.sky)state.sky.position.copy(skyPosition);for(const n of hidden)n.visible=true;}
  }
- function dispose(){releaseView();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}current=null;group.visible=false;}
+ function dispose(){releaseView();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(inner){inner.geometry.dispose();inner.material.dispose();group.remove(inner);inner=null;}current=null;group.visible=false;}
  return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeActive:Number(group.visible),riftVolumePixels:view?view.width*view.height:0})};
 }
