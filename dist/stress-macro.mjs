@@ -210,7 +210,7 @@ export function mountStressMacro({stress,trace,api,metadata,configure}){
  const chosenVideo=()=>Object.fromEntries(GRAPHICS_FIELDS.map(([key,,options])=>[key,options.find(([v])=>String(v)===fields.get(key).value)?.[0]]));
  const lockSettings=locked=>{graphics.disabled=locked;for(const select of fields.values())select.disabled=locked;};
  const trees=choice([['organic','Arbres organiques'],['blocks','Blocs historiques (diagnostic)']],stress.trees);trees.setAttribute('aria-label','Génération des arbres');
- const nexus=choice([['off','Nexus OFF · témoin'],['on','Nexus ON · expérimental (04)']],stress.nexus);nexus.id='stressNexus';nexus.setAttribute('aria-label','Cache expérimental Nexus');
+ const nexus=choice([['off','Nexus OFF · témoin'],['on','Nexus ON · par défaut (04)']],stress.nexus);nexus.id='stressNexus';nexus.setAttribute('aria-label','Optimisation Nexus');
  const loops=choice([['1','1 cycle'],['3','3 cycles']],String(stress.loops));loops.setAttribute('aria-label','Répétitions portails');
  const button=(label,fn)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='padding:5px 8px;cursor:pointer';controls.append(b);return b;};
  controls.append(profile,graphics,trees,loops,nexus);
