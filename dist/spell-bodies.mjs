@@ -109,7 +109,7 @@ const fragment=`
     for(int i=0;i<4;i++){
      if(float(i)>=steps)break;
      vec3 q=start+ray*depth*(float(i)+.5)/steps;
-     vec3 drift=q*(mode==0.?4.4:3.5)+vCloudSeed+vec3(elapsed*.24,-elapsed*(mode<1.5?1.8:.37),elapsed*.16);
+     vec3 drift=q*(mode==0.?4.4*blastStyle.w:3.5)+vCloudSeed+vec3(elapsed*.24,-elapsed*(mode<1.5?1.8:.37),elapsed*.16);
      if(mode==0.)drift+=vec3(blastStyle.x,blastStyle.x*.37,blastStyle.x*.73);
      float n=noise(drift);
      if(detail>2.5)n=.70*n+.30*noise(drift*2.45+5.);
