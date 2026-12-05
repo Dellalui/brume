@@ -1,10 +1,12 @@
 import {normalizePortalConfig,portalActive,portalPassageAllowed,resolvePortalDestination} from './portals.mjs';
+import {shieldOptions} from './rift-shield.mjs';
 import {riftPlaneAt,findRiftLanding,riftDuration} from './rift-transfer.mjs';
 export const RIFT_HEIGHT=2;
 const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
 const degrees=v=>((v%360)+360)%360;
 export function riftOptions(item={}){
- return {riftDuration:riftDuration(item.riftDuration),riftTargetMode:['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
+ const shield=shieldOptions(item);
+ return {...shield,riftDuration:riftDuration(item.riftDuration),riftTargetMode:['none','impact','linked','map','coordinates'].includes(item.riftTargetMode)?item.riftTargetMode:'none',
   riftTargetMap:typeof item.riftTargetMap==='string'?item.riftTargetMap.slice(0,200):'',
   riftTargetPortal:typeof item.riftTargetPortal==='string'?item.riftTargetPortal.slice(0,200):'',
   riftTargetX:number(item.riftTargetX),riftTargetY:number(item.riftTargetY),riftTargetZ:number(item.riftTargetZ),
@@ -49,7 +51,7 @@ export function makeRiftPortal(world,map,camera,point,direction,options,id,now,W
  const o=W.newObject('portal',plane.center.x-width/2,plane.center.z-.12,id),travel=mode!=='none';
  Object.assign(o,{name:'Faille temporaire',w:width,d:.24,height,baseZ:base,facing:heading,level:map.editLevel||0,
   group:group.id,secret:false,shadow:false,blocking:false,blocksSight:false,
-  target:target?.id||'',portalConfig:normalizePortalConfig({shape:'circle',enabled:true,automatic:travel,liveView:travel,viewAccess:travel&&cfg.riftShared?'all':'mj',passCharacters:travel&&cfg.riftShared,passProjectiles:false,passOffensiveSpells:false,color:'#b9a2ff',distortion:1.5,intensity:1.3,frameWidth:.10,pitch:0,riftUntil:now+cfg.riftDuration*1000,riftDuration:cfg.riftDuration})});
+  target:target?.id||'',portalConfig:normalizePortalConfig({shape:'circle',enabled:true,automatic:travel,liveView:travel,viewAccess:travel&&cfg.riftShared?'all':'mj',passCharacters:travel&&cfg.riftShared,passProjectiles:false,passOffensiveSpells:false,color:'#b9a2ff',distortion:1.5,intensity:1.3,frameWidth:.10,pitch:0,riftUntil:now+cfg.riftDuration*1000,riftDuration:cfg.riftDuration,...(mode==='impact'?shieldOptions(cfg):{})})});
  if(linked)o.targetPortal=linked.id;
  else if(mode==='impact'){
   o.spawnX=Math.floor(land.x);o.spawnY=Math.floor(land.z);o.spawnLevel=map.editLevel||0;
