@@ -1,13 +1,13 @@
 name: Nexus isolated experiment
 on:
   push:
-    branches: [experiment/nexus, perf/nexus-default]
+    branches: [experiment/nexus, perf/nexus-default, vfx/organic-blast]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   experiment:
-    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default'
+    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default' || github.ref == 'refs/heads/vfx/organic-blast'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -23,6 +23,10 @@ jobs:
           node tests/portal-stream.mjs
           node tests/nexus-mode.mjs
           node tests/history-undo-pages.mjs
+          node tests/blast-variation.mjs
+          node tests/vfx-cinematic-motion.mjs
+          node tests/cinematic-impacts.mjs
+          node tests/impact-first-frame.mjs
       - name: Package separate static test build
         if: always()
         run: git archive --format=zip --output=brume-nexus.zip HEAD dist

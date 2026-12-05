@@ -8,6 +8,7 @@ import {IMPACT_MS,flightTrail} from './throw-effects.mjs';
 import {createOpticalEffects} from './optical-effects.mjs';
 import {BLACK_HOLE,blackHoleFrame,blackHoleDiscQuaternion} from './black-hole.mjs';
 import {createSpellBodies} from './spell-bodies.mjs';
+import {blastVariation,blastFront} from './blast-variation.mjs';
 import {vfxDimensions,vfxVisualRadius,impactVisualRadius} from './vfx-dimensions.mjs';
 
 // Shared, procedural sprite textures: no downloads, no post-processing pass.
@@ -43,7 +44,7 @@ function makeTexture(kind){const n=128,data=impactTexturePixels(kind);
  const t=new T.DataTexture(data,n,n);t.colorSpace=T.SRGBColorSpace;t.magFilter=T.LinearFilter;t.minFilter=T.LinearFilter;t.needsUpdate=true;return t;
 }
 const PROFILE={
- blast:{cloud:'#635046',smoke:1,fire:1,shards:'#75665b',flash:'#ffdf9a'},
+ blast:{cloud:'#a54b30',smoke:1,fire:1,shards:'#80604a',flash:'#ffdf9a'},
  fire:{cloud:'#40312c',smoke:1.1,fire:1.4,shards:'#ff8c38',flash:'#fff0b2'},
  ice:{cloud:'#c5e8ff',smoke:.65,shards:'#9cddff',flash:'#c8f3ff'},
  storm:{cloud:'#a9afb9',smoke:.35,shards:'#e2efff',flash:'#e0f4ff'},
@@ -123,8 +124,8 @@ export function createThrowVisuals(factory){
  // own additional live state and retain their original disposal path.
  function disposeEntry(e){e.fx?.dispose();e.bolt?.dispose();e.body?.dispose();e.nuclearFront?.dispose();e.lens?.dispose();e.pressure?.dispose();for(const m of e.materials)m.dispose();for(const b of [e.trail,e.smoke,e.fire,e.shards])b?.dispose();}
  function poolKey(p,quality){return JSON.stringify([p.config.id,quality,p.config.shape||'sphere',p.config.color,p.config.radius,p.config.visualScale,p.config.widthScale??1,p.config.heightScale??1,p.config.lift??0]);}
- function remove(id,e,retain=true){e.nuclearFront?.hide();group.remove(e.root);entries.delete(id);
-  if(retain&&e.body&&!e.lens&&!e.pressure&&!e.bolt&&e.poolKey){
+ function remove(id,e,retain=true){e.nuclearFront?.hide();e.pressure?.hide();group.remove(e.root);entries.delete(id);
+  if(retain&&e.body&&!e.lens&&(!e.pressure||e.blast)&&!e.bolt&&e.poolKey){
    if(e.fx){e.root.remove(e.fx.group);e.fx.dispose();e.fx=null;}
    e.fxStarted=false;e.root.visible=false;impactPool.push(e);
    if(impactPool.length>MAX_POOLED_IMPACTS){disposeEntry(impactPool.shift());impactPoolEvictions++;}
@@ -175,20 +176,23 @@ export function createThrowVisuals(factory){
   e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:Math.max(4,impactVisualRadius(p.config)*2.4),quality,mode:'impact',seed:[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11)}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
   e.lens=(p.config.id==='blackhole'||quality!=='minimal'&&p.config.id==='distortion')?optical.create(p.config.id,p.config.color):null;
   if(p.config.id==='blackhole')e.lens?.setBody(e.body);
-  e.pressure=quality!=='minimal'&&p.config.id==='shockwave'?optical.createPressureFront():null;
+  e.pressure=quality!=='minimal'&&p.config.id==='shockwave'||p.config.id==='blast'&&['balanced','high','ultra'].includes(quality)?optical.createPressureFront():null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
   for(const o of [e.flash,e.smoke,e.fire,e.shards])if(o)o.visible=false;
  }
  function seedImpact(e,p){
   if(p.config.id==='nuclear')return;
+  e.blast=p.config.id==='blast'?blastVariation(p.id):null;
+  if(e.blast)e.body?.setSeed(p.id);
   const [smokeCount,fireCount,shardCount]=BUDGET[e.quality]||BUDGET.balanced,seed=[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),17);
   e.smokeSeeds=e.smoke?seeds(smokeCount,seed):[];e.fireSeeds=e.fire?seeds(fireCount,seed+97):[];e.shardSeeds=e.shards?seeds(shardCount,seed+197):[];
   e.smokeOrder=e.smokeSeeds.map((_,i)=>({i}));e.fireOrder=e.fireSeeds.map((_,i)=>({i}));
  }
  function billboard(o,size){o.quaternion.copy(cameraQ);o.scale.set(size,size,1)}
- function billows(mesh,list,order,age,radius,style,kind){
+ function billows(mesh,list,order,age,radius,style,kind,variation=null){
   if(!mesh)return;
   const f=billowFrame(kind,style,age);
+  if(variation){f.spread*=variation.spread;f.rise*=variation.rise;f.flatten*=variation.stretch;f.opacity*=style==='smoke'?variation.dust:variation.heat;}
   mesh.visible=f.opacity>.005;if(!mesh.visible)return;mesh.material.opacity=f.opacity;
   for(let i=0;i<list.length;i++){
    const b=order[i];billowParticle(list[b.i],f,radius,b);b.depth=(b.x-cameraLocal.x)**2+(b.y-cameraLocal.y)**2+(b.z-cameraLocal.z)**2;
@@ -319,14 +323,14 @@ export function createThrowVisuals(factory){
    // use the existing shared framebuffer copy. The nuclear front is exempt.
    if(e.lens){if(opticalSlots>0){e.lens.update({...at,z:at.z+dims.lift},r,p.age,life,strength,camera,dims);if(e.lens.mesh.visible)opticalSlots--;}else e.lens.mesh.visible=false;}
    if(e.pressure){
-    const t=clamp(p.age/Math.max(.1,life)),alpha=Math.min(1,strength)*(1-smooth(.08,.70,t))*.72;
-    if(opticalSlots>0&&alpha>.001){e.pressure.update({...at,z:at.z+dims.lift},Math.max(.001,r*(.12+2.55*(1-Math.exp(-t*5)))*dims.widthScale),p.age,alpha);e.pressure.mesh.scale.y*=dims.heightScale/dims.widthScale;opticalSlots--;}else e.pressure.hide();
+    const t=clamp(p.age/Math.max(.1,life)),front=e.blast?blastFront(a,e.blast):null,alpha=Math.min(1,strength)*(front?front.opticalAlpha:(1-smooth(.08,.70,t))*.72);
+    if(opticalSlots>0&&alpha>.001){e.pressure.update({...at,z:at.z+dims.lift},Math.max(.001,r*(front?front.width*.81:.12+2.55*(1-Math.exp(-t*5)))*dims.widthScale),p.age,alpha);e.pressure.mesh.scale.y*=dims.heightScale/dims.widthScale*(front ? .26 : 1);opticalSlots--;}else e.pressure.hide();
    }
    e.body.update(a,r,close);
    if(kind==='nuclear'){e.nuclearFront.update(p.age,p.config,strength,at);e.body.group.getObjectByName('Front de pression 3D').visible=false;e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
-   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&['blast','fire','ice','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
+   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&['fire','ice','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    const flash=flashFrame(kind,kind==='storm'?p.age:a,impactLightningPulse(p.age));e.flash.visible=!e.lens&&flash.opacity>.005;e.flash.material.opacity=flash.opacity;billboard(e.flash,r*flash.size);e.flash.position.y=kind==='storm'?.07*r:.12*r;
-   if(!e.lens&&!['shockwave','distortion','blackhole'].includes(kind)){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind);fragments(e,a,r,kind)}else{if(e.smoke)e.smoke.visible=false;if(e.shards)e.shards.visible=false;if(e.fire)e.fire.visible=false}
+   if(!e.lens&&!['shockwave','distortion','blackhole'].includes(kind)){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind,e.blast);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind,e.blast);fragments(e,a,r,kind)}else{if(e.smoke)e.smoke.visible=false;if(e.shards)e.shards.visible=false;if(e.fire)e.fire.visible=false}
    if(e.bolt)e.bolt.update(p.age,Math.min(1,strength));
    for(const material of e.materials){material.opacity*=Math.min(1,strength);if(material.color){material.userData.baseColor??=material.color.clone();material.color.copy(material.userData.baseColor).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}
    e.body.group.traverse(o=>{if(o.material?.uniforms?.fade){o.material.uniforms.fade.value*=Math.min(1,strength);for(const key of ['hotColor','highlightColor']){const u=o.material.uniforms[key];if(u){o.material.userData[key]??=u.value.clone();u.value.copy(o.material.userData[key]).multiplyScalar(Math.min(1.2,Math.max(1,strength)))}}}});

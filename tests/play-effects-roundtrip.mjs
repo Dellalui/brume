@@ -56,7 +56,7 @@ try{
  const guest=createPlayAPI({baseURL,token:inv.token});
  await sync(false,[inset,terminal]);await sync(false,[]);
  let s=await guest('state');
- assert.equal(s.version,PLAY_VERSION);assert.equal(s.impacts.filter(e=>e.phase==='impact').length,1);assert.equal(s.impacts.filter(e=>e.phase==='flight').length,1);assert.equal(s.effects.length,1);const received=s.impacts.find(e=>e.phase==='impact');assert.equal(received.config.widthScale,2);assert.equal(received.config.heightScale,.5);assert.equal(received.config.lift,.4);assert.equal(s.effects[0].widthScale,1.5);assert.equal(s.effects[0].heightScale,2);assert.equal(s.effects[0].lift,.2);
+ assert.equal(s.version,PLAY_VERSION);assert.equal(s.impacts.filter(e=>e.phase==='impact').length,1);assert.equal(s.impacts.filter(e=>e.phase==='flight').length,1);assert.equal(s.effects.length,1);const received=s.impacts.find(e=>e.phase==='impact');assert.equal(received.id,impact.id,'the visual variation seed survives the real guest transport');assert.equal(received.config.widthScale,2);assert.equal(received.config.heightScale,.5);assert.equal(received.config.lift,.4);assert.equal(s.effects[0].widthScale,1.5);assert.equal(s.effects[0].heightScale,2);assert.equal(s.effects[0].lift,.2);
  const playerMap={...s.map,objects:[...s.map.objects,...s.actors],effects:s.effects,editLevel:0};
  const self=playerMap.objects.find(o=>o.id===hero.id);
  Object.assign(playerMap.camera,{mode:'first',angle:cameraFromHeading(hero.facing),tilt:0,followId:self.id});

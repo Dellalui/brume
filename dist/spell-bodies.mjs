@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import {vfxProfile} from './vfx-quality.mjs';
 import {createNuclearCloud} from './nuclear-cloud.mjs';
 import {createBlackHoleBodies} from './black-hole.mjs';
+import {blastVariation,blastFront} from './blast-variation.mjs';
 
 // Each family has a distinct silhouette and time curve. Geometry and GPU
 // programs are shared; a spell owns only its instance matrices/uniforms.
@@ -11,7 +12,7 @@ const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
 const fract=x=>x-Math.floor(x);
 const seeded=(i,k)=>fract(Math.sin((i+1)*127.1+k*73.9)*43758.5453);
 const modes={blast:0,fire:1,ice:2,storm:3,arcane:4,toxic:5,holy:6,void:7,dust:8,distortion:9,blackhole:10,shockwave:11,nuclear:12};
-const names={blast:'Couronne de flammes et de débris',fire:'Jets de flammes incandescents',ice:'Cristaux de givre ascendants',storm:'Éclairs radiaux',arcane:'Spirales et glyphes arcaniques',toxic:'Poches de gaz toxique',holy:'Piliers de lumière sacrée',void:'Spirale du néant',dust:'Rouleaux de poussière',distortion:'Ondes de réfraction',blackhole:'Disque d’accrétion',shockwave:'Anneaux de pression',nuclear:'Champignon nucléaire cinématique'};
+const names={blast:'Boule de feu basse et poussière rouge',fire:'Jets de flammes incandescents',ice:'Cristaux de givre ascendants',storm:'Éclairs radiaux',arcane:'Spirales et glyphes arcaniques',toxic:'Poches de gaz toxique',holy:'Piliers de lumière sacrée',void:'Spirale du néant',dust:'Rouleaux de poussière',distortion:'Ondes de réfraction',blackhole:'Disque d’accrétion',shockwave:'Anneaux de pression',nuclear:'Champignon nucléaire cinématique'};
 const vertex=`
  varying vec2 vUv;varying vec3 vNormal;varying vec3 vLocal;varying vec3 vEye;
  varying vec3 vCloudRay;varying vec3 vCloudEye;varying vec3 vCloudSeed;
@@ -44,6 +45,7 @@ const fragment=`
  varying vec3 vCloudRay;varying vec3 vCloudEye;varying vec3 vCloudSeed;
  uniform vec3 hotColor;uniform vec3 highlightColor;
  uniform float elapsed;uniform float mode;uniform float ringPass;uniform float fade;uniform float detail;uniform float gasVolume;
+ uniform vec4 blastStyle;
  float band(float r,float at,float w){return 1.-smoothstep(w,w*2.,abs(r-at));}
  float rnd(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -58,6 +60,15 @@ const fragment=`
     // Preserve the dedicated nuclear ground pass exactly.
     float edge=.83+.016*sin(angle*17.+elapsed*5.);rim=band(r,edge,.035)*.52+band(r,edge-.09,.06)*.15;
     c=vec3(.62,.42,.25);a=(rim+exp(-abs(r-.76)*20.)*.06)*fade;
+   }else if(mode==0.){
+    // Uneven red earthen wake, never a solid luminous disc.
+    float n=noise(vec3(p*8.2,blastStyle.x+elapsed*.6));
+    float edge=.81+(n-.5)*.11+.018*sin(angle*11.+blastStyle.x);
+    float front=exp(-pow((r-edge)/.026,2.));
+    float wake=exp(-pow((r-edge+.105)/.115,2.));
+    c=mix(vec3(.23,.044,.020),vec3(.62,.19,.075),n)*blastStyle.z;
+    c=mix(c,highlightColor,front*.22*(1.-smoothstep(.10,.45,elapsed)));
+    a=(front*.46+wake*.58)*(.32+.68*n)*fade*(1.-smoothstep(.92,1.,r));
    }else if(mode==10.){
     // A turbulent, differentially rotating accretion disc, not a rune.
     float inner=smoothstep(.22,.31,r),outer=1.-smoothstep(.72,.98,r);
@@ -98,7 +109,8 @@ const fragment=`
     for(int i=0;i<4;i++){
      if(float(i)>=steps)break;
      vec3 q=start+ray*depth*(float(i)+.5)/steps;
-     vec3 drift=q*3.5+vCloudSeed+vec3(elapsed*.24,-elapsed*(mode<1.5?1.8:.37),elapsed*.16);
+     vec3 drift=q*(mode==0.?4.4*blastStyle.w:3.5)+vCloudSeed+vec3(elapsed*.24,-elapsed*(mode<1.5?1.8:.37),elapsed*.16);
+     if(mode==0.)drift+=vec3(blastStyle.x,blastStyle.x*.37,blastStyle.x*.73);
      float n=noise(drift);
      if(detail>2.5)n=.70*n+.30*noise(drift*2.45+5.);
      float edge=clamp((1.-length(q))*2.5,0.,1.);
@@ -106,8 +118,8 @@ const fragment=`
      float lighting=clamp(.24+.54*n+.23*q.y,0.,1.);
      vec3 shade=hotColor*(.23+.62*lighting);
      if(mode<1.5){
-      float hot=smoothstep(.23,.82,n+.25*(1.-q.y)-elapsed*(mode==0.?.48:.29));
-      vec3 cold=mix(vec3(.035,.023,.018),hotColor*.22,.28);
+      float hot=smoothstep(.23,.82,n+.25*(1.-q.y)-elapsed*(mode==0.?.69/blastStyle.y:.29));
+      vec3 cold=mode==0.?mix(vec3(.095,.023,.011),vec3(.24,.075,.028),n):mix(vec3(.035,.023,.018),hotColor*.22,.28);
       shade=mix(cold,hotColor,hot);
       shade=mix(shade,highlightColor,pow(hot,4.)*.83);
      }
@@ -173,7 +185,7 @@ export function createSpellBodies(){
   const count=kind==='toxic'?[6,10,14,18,24][profile.layers-1]:isGas?[2,3,5,7,9][profile.layers-1]:['distortion','shockwave'].includes(kind)?1:[2,4,7,10,14][profile.layers-1];
   const type=kind==='toxic'||isGas&&shape!=='cube'?'cloud':kind==='ice'?'crystal':['distortion','shockwave'].includes(kind)?'dome':isRay?'shaft':isGas?'cube':'blade';
   const gasVolume=type==='cloud'?1:0;
-  function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},gasVolume:{value:gasVolume},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass||ringPass&&['blast','fire','dust'].includes(kind)?T.NormalBlending:T.AdditiveBlending});}
+  function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},gasVolume:{value:gasVolume},blastStyle:{value:new T.Vector4(1,1,1,1)},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass||ringPass&&['blast','fire','dust'].includes(kind)?T.NormalBlending:T.AdditiveBlending});}
   const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
   if(kind==='nuclear'){
    const cloud=createNuclearCloud(geo('screen','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
@@ -188,6 +200,9 @@ export function createSpellBodies(){
   // A black hole remains recognisable even without the costly optical pass.
   const hole=kind==='blackhole'||kind==='void'?new T.Mesh(geo('sphere',quality),new T.MeshBasicMaterial({color:kind==='blackhole'?'#010104':'#0b0615',transparent:kind!=='blackhole',depthWrite:kind==='blackhole'})):null;
   if(hole){hole.name='Cœur du néant';group.add(hole);}
+  let variation=blastVariation('blast-preview');
+  function setSeed(id){if(kind!=='blast')return;variation=blastVariation(id);for(const mesh of [main,ground])mesh.material.uniforms.blastStyle.value.set(variation.noise,variation.heat,variation.dust,variation.turbulence);}
+  if(kind==='blast')setSeed('blast-preview');
   const life={blast:1.55,fire:1.95,ice:2.55,storm:1.45,arcane:2.6,toxic:2.9,holy:2.35,void:2.5,dust:2.8,distortion:2.75,blackhole:2.95,shockwave:1.35}[kind];
   function update(age,radius,close=false){
    const t=continuous?.18:sat(age/life),intro=continuous?1:smooth(0,.12,age),expand=continuous?.85:1-Math.exp(-age*5),fade=continuous?.66:(.32+.68*intro)*(1-smooth(.62,1,t));
@@ -195,7 +210,7 @@ export function createSpellBodies(){
    // Position and shape are deterministic functions of the recipe age.
    // No loss of pillars/crystals/glyphs on late reception or a slow frame.
    for(let i=0;i<count;i++){
-    const s=seeded(i,1),k=seeded(i,2),angle=TAU*(i/count)+s*.5,spread=.55+.45*k;
+    const s=seeded(i,1+(kind==='blast'?variation.noise:0)),k=seeded(i,2+(kind==='blast'?variation.noise:0)),angle=TAU*(i/count)+s*.5+(kind==='blast'?variation.phase:0),spread=.55+.45*k;
     let x=0,y=0,z=0,sx=1,sy=1,sz=1,rx=0,ry=angle,rz=0;
     if(kind==='toxic'){
      // Fill the center as well as the outer lobes. Distribute volumes over
@@ -214,6 +229,13 @@ export function createSpellBodies(){
     }else if(kind==='arcane'||kind==='void'||kind==='blackhole'){
      const inward=kind==='void'?1.15-.95*expand:kind==='blackhole'?.8+.1*Math.sin(age*3):.35+.63*expand;
      const a=angle+age*(kind==='void'?-5:kind==='blackhole'?4.2:3.1);x=Math.cos(a)*inward*spread;z=Math.sin(a)*inward*spread;y=kind==='blackhole'?.65+.10*Math.sin(i+age*4):.25+(.35+.75*k)*expand;sy=.22+.24*s;sx=.44+.28*k;sz=.45;ry=-a;rz=.75;
+    }else if(kind==='blast'){
+     // Broad ground-level lobes, not a rising pillar or mushroom cap.
+     const radial=(i===0?0:(.24+.47*k))*expand*variation.spread;
+     x=Math.cos(angle)*radial;z=Math.sin(angle)*radial;
+     sx=(i===0?.12+.61*expand:(.25+.23*s)*(.48+.92*expand))*variation.stretch;
+     sz=sx*(.82+.24*k);sy=sx*(.56+.19*k)*variation.rise;
+     y=sy*(.83+.08*k)+.035*expand;rx=.10*Math.cos(angle);rz=.12*Math.sin(angle);
     }else if(kind==='distortion'||kind==='shockwave'){
      const wave=.18+2.25*smooth(0,life,age);sx=sz=wave;sy=wave*(kind==='shockwave'?.28:.65);y=.035;ry=0;
     }else{
@@ -231,11 +253,13 @@ export function createSpellBodies(){
    main.count=count;main.instanceMatrix.clearUpdateRanges();main.instanceMatrix.addUpdateRange(0,count*16);main.instanceMatrix.needsUpdate=true;
    const sacred=['holy','arcane','void'].includes(kind),ringFade=['dust','toxic','storm','fire'].includes(kind)?0:kind==='blackhole'?fade:continuous?fade*.65:sacred?fade*(.6+.4*intro):(.45+.55*smooth(0,.04,age))*(1-smooth(.21,kind==='shockwave'?1.35:.8,age));
    const width=radius*(kind==='blackhole'?1.22:kind==='void'?1.4-1.1*expand:.18+(kind==='shockwave'?2.5:1.35)*expand);
-   ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.position.y=kind==='blackhole'?radius*.64:.045;ground.rotation.y=age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;
+   const blast=kind==='blast'&&!continuous?blastFront(age,variation):null;
+   const frontWidth=blast?radius*blast.width:width,frontFade=blast?blast.opacity:ringFade;
+   ground.visible=frontFade>.004;ground.scale.set(frontWidth,1,frontWidth);ground.position.y=kind==='blackhole'?radius*.64:.045;ground.rotation.y=blast?blast.rotation:age*(kind==='void'?-1.4:.4);ground.material.uniforms.fade.value=frontFade;ground.material.uniforms.elapsed.value=age;
    if(second){second.visible=fade>.01;second.scale.set(width*.72,1,width*.72);second.rotation.set(kind==='arcane'?Math.PI/2:0,-age*.8,kind==='blackhole'?.24:0);second.position.y=radius*(kind==='blackhole'?.65:kind==='arcane'?.65:.12);second.material.uniforms.fade.value=fade*.6;second.material.uniforms.elapsed.value=age;}
    if(hole){hole.visible=fade>.01;hole.material.opacity=kind==='blackhole'?1:fade;hole.position.y=radius*.64;hole.scale.setScalar(radius*(kind==='blackhole'?.31*(.5+.5*intro)*(1-smooth(.85,1,t)):.30*(1-.65*expand)));}
   }
-  return {group,update,dispose(){main.dispose();main.material.dispose();ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
+  return {group,update,setSeed,dispose(){main.dispose();main.material.dispose();ground.material.dispose();second?.material.dispose();hole?.material.dispose();}};
  }
  return {create,dispose(){blackHoles.dispose();for(const g of assets.values())g.dispose();assets.clear();}};
 }
