@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {boundaryDirection,sampleRiftBoundary} from '../dist/rift-boundary-sampling.mjs';
+const center={x:100,y:4,z:200};
+const east=boundaryDirection(.5,.5);assert.deepEqual(east,{x:1,y:0,z:0});
+assert(Math.abs(boundaryDirection(.75,.5).z-1)<1e-12);
+assert(Math.abs(boundaryDirection(.5,1).y-1)<1e-12);
+const all=sampleRiftBoundary(center,10,()=>false,128),empty=sampleRiftBoundary(center,10,()=>true,128);
+assert.equal(all.blocked,8192);assert.equal(empty.blocked,0);assert(all.data.every(x=>x===255));assert(empty.data.every(x=>x===0));
+const half=sampleRiftBoundary(center,10,p=>{assert(Math.abs(Math.hypot(p.x-center.x,p.y-center.y,p.z-center.z)-10)<1e-10);return p.y>=center.y;},128);
+assert.equal(half.blocked,4096);assert(half.data.slice(0,4096).every(x=>x===255));assert(half.data.slice(4096).every(x=>x===0));
+const sides=sampleRiftBoundary(center,10,p=>p.x<center.x,128);
+assert.equal(sides.blocked,4096);assert.equal(sides.data[32*128+64],255);assert.equal(sides.data[32*128],0);
+assert.equal(sampleRiftBoundary(center,20,()=>true).width,480);
+console.log('PASS: deterministic spherical mask, directional mapping, translated center, resolution and all/none/half solid cases.');
