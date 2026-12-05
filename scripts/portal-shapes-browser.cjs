@@ -105,41 +105,41 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    if(nearShift<farShift*1.2||farShift<4)throw Error('Real observation depth parallax '+JSON.stringify({p0,p1,nearShift,farShift}));
    for(const mesh of [nearLayer,farLayer]){mesh.geometry.dispose();mesh.material.dispose();}
    scene.remove(model);surf.geometry.dispose();surf.material.dispose();pattern.dispose();
-   // Actual WebGL2 spherical depth: source geometry inside the membrane
-   // remains visible; geometry beyond it loses to the destination image.
+   // Real WebGL2: local depth, remote spherical clip, and 3D parallax.
    {
     const {createRiftVolumeVisual}=await import('/dist/rift-volume-visual.mjs');
     const sourceWorld=new T.Scene(),remoteWorld=new T.Scene();remoteWorld.background=new T.Color(0x00aa00);
     const eye=new T.PerspectiveCamera(70,1,.05,60);eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);
-    const volume=createRiftVolumeVisual({clock:()=>0}),world={width:64,height:64},value={id:1,spherical:true,radius:5,center:{x:0,y:0,z:0},target:{fly:{x:20,y:0,z:0}}};
+    let time=0,available=true;
+    const volume=createRiftVolumeVisual({clock:()=>time}),world={width:64,height:64},value={id:1,spherical:true,radius:5,center:{x:0,y:0,z:0},target:{fly:{x:20,y:0,z:0}}};
     sourceWorld.add(volume.group);volume.update(value,1);
-    const block=(x,z,color)=>{const b=new T.Mesh(new T.BoxGeometry(1.6,1.6,1),new T.MeshBasicMaterial({color,toneMapped:false}));b.position.set(x,0,z);sourceWorld.add(b);return b;};
-    const near=block(-.95,-3,0xff0000),far=block(2.2,-8,0x0000ff),opt={map:world,mode:'mj',building:true,localVideo:{portalQuality:'low'}};
-    const req=()=>({map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1});
-    for(let i=0;i<6;i++)if(volume.capture(gpu,eye,opt,req)!==(i===5))throw Error('Progressive spherical readiness '+i);
-    function inspect(){gpu.setRenderTarget(target);gpu.render(sourceWorld,eye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);let red=0,blue=0,green=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>200&&pixels[i+1]<30&&pixels[i+2]<30)red++;if(pixels[i+2]>220&&pixels[i]<30&&pixels[i+1]<30)blue++;if(pixels[i+1]>80&&pixels[i+1]>pixels[i]*1.3&&pixels[i+1]>pixels[i+2]*1.3)green++;}return {red,blue,green};}
-    const inside=inspect();if(inside.red<300||inside.blue>5||inside.green<n*n*.3)throw Error('Spherical interior must preserve local depth '+JSON.stringify(inside));
+    const block=(scene,x,y,z,color,w=1.6,h=1.6,d=1)=>{const b=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color,toneMapped:false}));b.position.set(x,y,z);scene.add(b);return b;};
+    const near=block(sourceWorld,-.95,0,-3,0xff0000),far=block(sourceWorld,2.2,0,-8,0x0000ff),remoteInside=block(remoteWorld,20,0,-2,0xff00ff,2,2,1);
+    const opt={map:world,mode:'mj',building:true,localVideo:{portalQuality:'low'}},req=()=>available?{map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1}:null;
+    function capture(){time+=16;eye.updateMatrixWorld(true);if(!volume.capture(gpu,eye,opt,req))throw Error('Spherical spatial capture unavailable');}
+    function inspect(){gpu.setRenderTarget(target);gpu.render(sourceWorld,eye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);let red=0,blue=0,green=0,magenta=0,yellow=0,rx=0,bx=0;for(let i=0;i<pixels.length;i+=4){const x=(i/4)%n,r=pixels[i],g=pixels[i+1],b=pixels[i+2];if(r>200&&g<30&&b<30){red++;rx+=x;}if(b>220&&r<30&&g<30){blue++;bx+=x;}if(g>80&&g>r*1.3&&g>b*1.3)green++;if(r>180&&b>180&&g<120)magenta++;if(r>180&&g>180&&b<120)yellow++;}return {red,blue,green,magenta,yellow,rx:rx/Math.max(1,red),bx:bx/Math.max(1,blue)};}
+    capture();const inside=inspect();if(inside.red<300||inside.blue>5||inside.green<n*n*.3||inside.magenta>5)throw Error('Spherical local/remote depth '+JSON.stringify(inside));
     near.position.set(-.95,0,-7);const moved=inspect();if(moved.red>5)throw Error('Source block beyond boundary leaked '+JSON.stringify(moved));
-    // The local block must also win at the boundary when the eye moves.
-    near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
-    // An unready face leaves the local world visible rather than an opaque void.
-    const u=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
-    u.faceMask.value=0;const uncovered=inspect();if(uncovered.blue<100||uncovered.red<100)throw Error('Pending panorama hides source scene '+JSON.stringify(uncovered));u.faceMask.value=63;
-    // Distinct colors in all six fixed directions, and a non-axis-aligned marker.
-    sourceWorld.remove(near,far);const markers=[],axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],colors=[0xff0000,0x0000ff,0xffff00,0x00ffff,0xff00ff,0xffffff];
-    for(let i=0;i<6;i++){const m=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial({color:colors[i],toneMapped:false}));m.position.set(20+axes[i][0]*8,axes[i][1]*8,axes[i][2]*8);remoteWorld.add(m);markers.push(m);}
-    const offAxis=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0xff00ff,toneMapped:false}));offAxis.position.set(21.9,1.4,-8);remoteWorld.add(offAxis);markers.push(offAxis);
-    volume.update({...value,id:2},1);eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);
-    for(let i=0;i<6;i++)volume.capture(gpu,eye,opt,req);
-    const centerPixel=()=>{inspect();const i=(Math.floor(n/2)*n+Math.floor(n/2))*4;return [...pixels.slice(i,i+3)];};
-    function checkColor(actual,hex){const c=[(hex>>16)&255,(hex>>8)&255,hex&255];return c.every((v,i)=>v===255?actual[i]>150:actual[i]<120);}
-    for(let i=0;i<6;i++){eye.position.set(0,0,0);eye.up.set(0,1,0);if(axes[i][1])eye.up.set(0,0,1);eye.lookAt(...axes[i]);eye.updateMatrixWorld(true);if(!volume.capture(gpu,eye,opt,req))throw Error('Lost fixed face '+i);const c=centerPixel();if(!checkColor(c,colors[i]))throw Error('Wrong cube face orientation '+JSON.stringify({i,c}));}
-    const radial=new T.Vector3(1.9,1.4,-8).normalize().multiplyScalar(5);
-    function markerAt(x){eye.position.set(x,0,0);eye.up.set(0,1,0);eye.lookAt(radial);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);return centerPixel();}
-    const original=markerAt(0),movedEye=markerAt(2);if(!checkColor(original,0xff00ff)||!checkColor(movedEye,0xff00ff))throw Error('Destination marker moved or mirrored '+JSON.stringify({original,movedEye}));
-    for(const m of markers){remoteWorld.remove(m);m.geometry.dispose();m.material.dispose();}sourceWorld.add(near,far);
-    volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.up.set(0,1,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
-    for(const b of [near,far]){b.geometry.dispose();b.material.dispose();}volume.dispose();
+    near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);capture();const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
+    // With no matching capture, local geometry must be visible, not violet.
+    available=false;eye.position.set(0,0,0);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const pending=inspect();if(pending.blue<100)throw Error('Pending capture hides local scene '+JSON.stringify(pending));available=true;
+    // Two objects at different depths must move by different amounts on
+    // screen when the eye translates. Their world transforms stay fixed.
+    sourceWorld.remove(near,far);remoteWorld.remove(remoteInside);
+    const r=block(remoteWorld,20,1.35,-7,0xff0000,1.25,1.25,.25),b=block(remoteWorld,20,-1.7,-14,0x0000ff,2,2,.25);
+    function sample(x){eye.position.set(x,0,0);eye.lookAt(x,0,-1);capture();return inspect();}
+    const a=sample(0),c=sample(.8),nearShift=Math.abs(a.rx-c.rx),farShift=Math.abs(a.bx-c.bx);
+    if(Math.min(a.red,a.blue,c.red,c.blue)<20||nearShift<farShift*1.45||farShift<3||r.position.x!==20||b.position.x!==20)throw Error('Spherical destination parallax '+JSON.stringify({a,c,nearShift,farShift}));
+    remoteWorld.remove(r,b);const spanning=block(remoteWorld,20,0,-4.8,0xffff00,8,2,.04);
+    eye.position.set(0,0,0);eye.lookAt(0,0,-1);capture();const sliced=inspect(),mid=(Math.floor(n/2)*n+Math.floor(n/2))*4;
+    if(sliced.yellow<100||pixels[mid]>150&&pixels[mid+1]>150)throw Error('Fragment clip must split a straddling object '+JSON.stringify(sliced));
+    remoteWorld.remove(spanning);remoteWorld.add(remoteInside,r,b);
+    eye.position.set(0,0,7);eye.lookAt(0,0,0);capture();const outside=inspect();if(outside.magenta<100||outside.red>5||outside.blue>5)throw Error('Outside should see destination interior only '+JSON.stringify(outside));
+    // Normal scene rendering after a capture must restore disabled clipping.
+    gpu.setRenderTarget(target);const remoteEye=new T.PerspectiveCamera(70,1,.05,60);remoteEye.position.set(20,0,0);remoteEye.lookAt(20,0,-1);remoteEye.updateMatrixWorld(true);gpu.render(remoteWorld,remoteEye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
+    if(pixels[mid]<180||pixels[mid+2]<180)throw Error('Spherical clip leaked into normal draw');
+    sourceWorld.add(near,far);volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
+    for(const obj of [near,far,remoteInside,r,b,spanning]){obj.geometry.dispose();obj.material.dispose();}volume.dispose();
    }
    // Water is not an opaque occluder for the aura, but a stone wall is.
    // Test both the actual depth blit and the fragment-level solid test.
