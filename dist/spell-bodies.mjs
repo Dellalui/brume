@@ -3,6 +3,7 @@ import {vfxProfile} from './vfx-quality.mjs';
 import {createNuclearCloud} from './nuclear-cloud.mjs';
 import {createBlackHoleBodies} from './black-hole.mjs';
 import {blastVariation,blastFront} from './blast-variation.mjs';
+import {createConventionalCloud,conventionalImpact} from './conventional-cloud.mjs';
 
 // Each family has a distinct silhouette and time curve. Geometry and GPU
 // programs are shared; a spell owns only its instance matrices/uniforms.
@@ -187,6 +188,12 @@ export function createSpellBodies(){
   const gasVolume=type==='cloud'?1:0;
   function material(ringPass){return new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:{elapsed:{value:0},mode:{value:mode},ringPass:{value:ringPass},gasVolume:{value:gasVolume},blastStyle:{value:new T.Vector4(1,1,1,1)},fade:{value:0},detail:{value:profile.layers},hotColor:{value:new T.Color(color)},highlightColor:{value:new T.Color(kind==='ice'||kind==='storm'?'#e8faff':kind==='holy'?'#fff5cd':kind==='fire'||kind==='blast'||kind==='nuclear'?'#fff1a0':'#e0cfff')}},side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false,blending:isGas&&!ringPass||ringPass&&['blast','fire','dust'].includes(kind)?T.NormalBlending:T.AdditiveBlending});}
   const ground=new T.Mesh(geo('ring',quality),material(1));ground.name='Front de pression 3D';ground.position.y=.045;ground.frustumCulled=false;ground.castShadow=false;
+  if(conventionalImpact(kind,shape,continuous)){
+   const cloud=createConventionalCloud(geo('screen','minimal'),quality,kind,color);ground.material.uniforms.mode.value=0;group.add(cloud.mesh,ground);let variation=blastVariation(kind+'-preview');
+   function setSeed(id){variation=blastVariation(id);cloud.setSeed(id);ground.material.uniforms.blastStyle.value.set(variation.noise,variation.heat,variation.dust,variation.turbulence);}
+   setSeed(kind+'-preview');
+   return {group,conventional:true,setSeed,update(age,radius,close=false){cloud.update(age,radius,close);const front=blastFront(age,variation);ground.visible=front.opacity>.004;ground.scale.set(radius*front.width,1,radius*front.width);ground.rotation.y=front.rotation;ground.material.uniforms.fade.value=front.opacity;ground.material.uniforms.elapsed.value=age;},dispose(){cloud.dispose();ground.material.dispose();}};
+  }
   if(kind==='nuclear'){
    const cloud=createNuclearCloud(geo('screen','minimal'),quality,shape,color,continuous);group.add(cloud.mesh,ground);
    return {group,update(age,radius,close=false){cloud.update(age,radius,close);const ringFade=continuous?.43:smooth(0,.025,age)*(1-smooth(.38,.85,age)),width=radius*(.08+2.7*smooth(0,.85,age));ground.visible=ringFade>.004;ground.scale.set(width,1,width);ground.rotation.y=age*.4;ground.material.uniforms.fade.value=ringFade;ground.material.uniforms.elapsed.value=age;},dispose(){cloud.dispose();ground.material.dispose();}};

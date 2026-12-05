@@ -6,7 +6,7 @@ import {throwConfig} from '../dist/throw-effects.mjs';
 import {canvasStub} from '../test-support/three-fixture.mjs';
 import {impactEnvelope} from '../dist/impact-bodies.mjs';
 const fx=createEffects(()=>canvasStub()),v=createThrowVisuals(fx),scene=new T.Scene(),camera=new T.PerspectiveCamera();scene.add(v.group);camera.position.set(8,6,12);camera.lookAt(0,1,0);
-const impact=(id,x=0)=>({id,phase:'impact',age:0,position:{x,y:0,z:0},tail:{x,y:0,z:0},config:throwConfig({preset:'fire',visualQuality:'high'})});
+const impact=(id,x=0)=>({id,phase:'impact',age:0,position:{x,y:0,z:0},tail:{x,y:0,z:0},config:{...throwConfig({preset:'fire',visualQuality:'high'}),shape:'column'}});
 assert.equal(impactQuality({visualQuality:'high'},'low',3),'low');assert.equal(impactQuality({visualQuality:'high'},'low',2),'balanced');
 const ps=[impact('a'),impact('b'),impact('c'),impact('overflow')];v.update(ps,0,camera,'high');assert.equal(v.stats().active,4);assert.equal(v.stats().instances,4*22,'no flight buffers allocated for direct impacts');
 let disposed=0;v.group.traverse(o=>{if(o.material)o.material.addEventListener('dispose',()=>disposed++)});

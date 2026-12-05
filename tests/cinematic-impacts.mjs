@@ -23,15 +23,15 @@ for(const quality of ['minimal','low','balanced','high','ultra'])for(const prese
  for(let i=0;i<180;i++){
   p.age=i/60;assert(visuals.update([p],p.age,camera,quality));assert.equal(visuals.group.children[0],root);assert.equal(visuals.stats().instances,impactInstances);
   root.traverse(o=>{if(o.isInstancedMesh)assert(o.instanceMatrix.array.every(Number.isFinite))});
-  if(i===6){assert(body.visible);assert.equal(core.visible,preset.id!=='storm','lightning is a channel, not a generic solid volume');assert.equal(front.visible,!['dust','toxic','storm','fire'].includes(preset.id));assert(core.isInstancedMesh);assert.equal(core.material.uniforms.fade.value>0,preset.id!=='storm');assert.equal(root.getObjectByName('Impact flash').visible,!['dust','toxic'].includes(preset.id));assert(body.userData.spellSignature===preset.id);if(preset.id==='storm')assert(root.getObjectByName('Décharges ramifiées'));if(preset.id==='arcane')assert(core.userData.signature.includes('glyphes'))}
-  if(i===40){const smoke=root.getObjectByName('Residual smoke');if(['holy','arcane'].includes(preset.id))assert(!smoke,'pure magic does not create generic smoke');else assert(smoke?.visible);}
+  if(i===6){assert(body.visible);assert.equal(core.visible,preset.id!=='storm','lightning is a channel, not a generic solid volume');assert.equal(front.visible,!['dust','toxic','storm'].includes(preset.id));assert.equal(!!core.isInstancedMesh,!['blast','fire'].includes(preset.id));assert.equal(core.material.uniforms.fade.value>0,preset.id!=='storm');assert.equal(root.getObjectByName('Impact flash').visible,!['dust','toxic'].includes(preset.id));assert(body.userData.spellSignature===preset.id);if(preset.id==='storm')assert(root.getObjectByName('Décharges ramifiées'));if(preset.id==='arcane')assert(core.userData.signature.includes('glyphes'))}
+  if(i===40){const smoke=root.getObjectByName('Residual smoke');if(['blast','fire'].includes(preset.id)){assert(!smoke&&!root.getObjectByName('Fireball'),'no legacy flame/smoke cards');assert(core.visible&&core.material.uniforms.dustAmount.value>0);}else if(['holy','arcane'].includes(preset.id))assert(!smoke,'pure magic does not create generic smoke');else assert(smoke?.visible);}
   if(i===179){assert(!core.visible&&!front.visible);assert(!root.getObjectByName('3D fragments')?.visible)}
  }
  assert(!visuals.update([],4,camera,quality));assert.equal(visuals.stats().active,0);cases++;
 }
 assert.equal(cases,45);
 const p={id:'override',config:throwConfig({preset:'fire',power:3,visualScale:2,visualQuality:'high'}),position:{x:0,y:0,z:0},tail:{x:0,y:0,z:0},phase:'impact',age:.2};
-visuals.update([p],.2,camera,'low');assert.equal(visuals.stats().instances,60);
-const core=visuals.group.children[0].getObjectByName('Noyau turbulent 3D');assert(core.isInstancedMesh&&core.instanceMatrix.array.some(v=>Math.abs(v)>1));assert.equal(p.config.radius,3);
+visuals.update([p],.2,camera,'low');assert.equal(visuals.stats().instances,30,'high-quality fragments remain, redundant cards removed');
+const core=visuals.group.children[0].getObjectByName('Noyau turbulent 3D');assert(!core.isInstancedMesh&&core.scale.x>1&&core.material.uniforms.steps.value===26);assert.equal(p.config.radius,3);
 visuals.dispose();factory.dispose();
 console.log('PASS: all nine staged impact animations in five quality levels, finite instance matrices, fixed allocation budget, persistent smoke and cleanup.');

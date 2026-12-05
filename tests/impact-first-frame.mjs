@@ -22,7 +22,7 @@ assert.equal(impactQuality({},'high',1,.5),'balanced');
 let bursts=0;const visuals=createThrowVisuals({burst(){bursts++;return{group:new T.Group(),update(){},dispose(){}}}});
 const scene=new T.Scene(),camera=new T.PerspectiveCamera();scene.add(visuals.group);
 camera.position.set(0,2,1);camera.lookAt(0,0,0);
-const config=throwConfig({preset:'fire',power:6,visualQuality:'high'});
+const config={...throwConfig({preset:'fire',power:6,visualQuality:'high'}),shape:'column'};
 const impact=id=>({id,config,position:{x:0,y:0,z:0},tail:{x:0,y:0,z:0},phase:'impact',age:0});
 visuals.update([impact('near')],0,camera,'high');
 assert.equal(bursts,0,'screen-filling effects omit secondary Quarks batches');

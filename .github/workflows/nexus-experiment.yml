@@ -1,13 +1,13 @@
 name: Nexus isolated experiment
 on:
   push:
-    branches: [experiment/nexus, perf/nexus-default, vfx/organic-blast]
+    branches: [experiment/nexus, perf/nexus-default, vfx/organic-blast, vfx/continuous-conventional-blast]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   experiment:
-    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default' || github.ref == 'refs/heads/vfx/organic-blast'
+    if: github.ref == 'refs/heads/experiment/nexus' || github.ref == 'refs/heads/perf/nexus-default' || github.ref == 'refs/heads/vfx/organic-blast' || github.ref == 'refs/heads/vfx/continuous-conventional-blast'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -27,6 +27,8 @@ jobs:
           node tests/vfx-cinematic-motion.mjs
           node tests/cinematic-impacts.mjs
           node tests/impact-first-frame.mjs
+          node tests/impact-budget.mjs
+          node tests/spell-dimensions.mjs
       - name: Package separate static test build
         if: always()
         run: git archive --format=zip --output=brume-nexus.zip HEAD dist
@@ -85,4 +87,24 @@ jobs:
         with:
           name: nexus-${{ matrix.graphics }}-${{ matrix.nexus }}-browser
           path: brume-nexus-browser.json
+          if-no-files-found: error
+
+  blast-render:
+    if: github.ref == 'refs/heads/vfx/continuous-conventional-blast'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Real WebGL conventional explosion render
+        run: BRUME_CHROMIUM="$(command -v google-chrome)" node scripts/conventional-blast-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conventional-blast-render
+          path: blast-browser-results/
           if-no-files-found: error

@@ -170,19 +170,20 @@ export function createThrowVisuals(factory){
   // generic secondary bursts or rubble to this dedicated animation.
   if(p.config.id==='nuclear'){e.nuclearFront=nuclearFronts.create(quality);e.root.add(e.nuclearFront.group);e.poolKey=poolKey(p,quality);impactBuilds++;return;}
   e.flash=add(sprite(profile.flash,texture('halo'),true));
-  e.smoke=profile.smoke?add(batch(smokeCount,plane,basic(profile.cloud,texture('smoke')))):null;e.fire=profile.fire?add(batch(fireCount,plane,basic('#ffffff',texture('fire')))):null;
+  // The connected volume owns both smoke and flame. Do not overlay legacy cards.
+  e.smoke=!e.body.conventional&&profile.smoke?add(batch(smokeCount,plane,basic(profile.cloud,texture('smoke')))):null;e.fire=!e.body.conventional&&profile.fire?add(batch(fireCount,plane,basic('#ffffff',texture('fire')))):null;
   e.shards=profile.shards?add(batch(shardCount,shardGeo,basic(profile.shards,null,['arcane','holy','storm','void'].includes(p.config.id)))):null;if(e.shards)e.shards.material.vertexColors=true;
   e.flash.name='Impact flash';if(e.smoke)e.smoke.name='Residual smoke';if(e.shards)e.shards.name='3D fragments';if(e.fire)e.fire.name='Fireball';
   e.bolt=p.config.id==='storm'?createLightning({color:'#70bbff',size:impactVisualRadius(p.config)*1.6,height:Math.max(4,impactVisualRadius(p.config)*2.4),quality,mode:'impact',seed:[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),11)}):null;if(e.bolt){e.root.add(e.bolt.group);e.bolt.group.visible=false}
   e.lens=(p.config.id==='blackhole'||quality!=='minimal'&&p.config.id==='distortion')?optical.create(p.config.id,p.config.color):null;
   if(p.config.id==='blackhole')e.lens?.setBody(e.body);
-  e.pressure=quality!=='minimal'&&p.config.id==='shockwave'||p.config.id==='blast'&&['balanced','high','ultra'].includes(quality)?optical.createPressureFront():null;
+  e.pressure=quality!=='minimal'&&p.config.id==='shockwave'||(p.config.id==='blast'||e.body.conventional)&&['balanced','high','ultra'].includes(quality)?optical.createPressureFront():null;
   e.poolKey=poolKey(p,quality);impactBuilds++;seedImpact(e,p);
   for(const o of [e.flash,e.smoke,e.fire,e.shards])if(o)o.visible=false;
  }
  function seedImpact(e,p){
   if(p.config.id==='nuclear')return;
-  e.blast=p.config.id==='blast'?blastVariation(p.id):null;
+  e.blast=p.config.id==='blast'||e.body?.conventional?blastVariation(p.id):null;
   if(e.blast)e.body?.setSeed(p.id);
   const [smokeCount,fireCount,shardCount]=BUDGET[e.quality]||BUDGET.balanced,seed=[...p.id].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),17);
   e.smokeSeeds=e.smoke?seeds(smokeCount,seed):[];e.fireSeeds=e.fire?seeds(fireCount,seed+97):[];e.shardSeeds=e.shards?seeds(shardCount,seed+197):[];
@@ -328,7 +329,7 @@ export function createThrowVisuals(factory){
    }
    e.body.update(a,r,close);
    if(kind==='nuclear'){e.nuclearFront.update(p.age,p.config,strength,at);e.body.group.getObjectByName('Front de pression 3D').visible=false;e.body.group.traverse(o=>{if(o.material?.uniforms?.fade)o.material.uniforms.fade.value*=Math.min(1,strength)});continue;}
-   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&['fire','ice','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
+   if(!e.fxStarted){e.fxStarted=true;if(a<.18&&!e.lens&&!e.body.conventional&&['fire','ice','arcane','toxic','holy','void','dust'].includes(kind)&&e.quality!=='minimal'&&burstSlots>0&&!close&&r<=24){burstSlots--;e.fx=factory.burst({kind:'blast_'+kind,color:p.config.color,size:r*.8,speed:3/life,density:['high','ultra'].includes(e.quality)?.8:.5,quality:e.quality,shape:p.config.shape});e.root.add(e.fx.group)}}
    const flash=flashFrame(kind,kind==='storm'?p.age:a,impactLightningPulse(p.age));e.flash.visible=!e.lens&&flash.opacity>.005;e.flash.material.opacity=flash.opacity;billboard(e.flash,r*flash.size);e.flash.position.y=kind==='storm'?.07*r:.12*r;
    if(!e.lens&&!['shockwave','distortion','blackhole'].includes(kind)){billows(e.fire,e.fireSeeds,e.fireOrder,a,r,'fire',kind,e.blast);billows(e.smoke,e.smokeSeeds,e.smokeOrder,a,r,'smoke',kind,e.blast);fragments(e,a,r,kind)}else{if(e.smoke)e.smoke.visible=false;if(e.shards)e.shards.visible=false;if(e.fire)e.fire.visible=false}
    if(e.bolt)e.bolt.update(p.age,Math.min(1,strength));

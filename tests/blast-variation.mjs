@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
 import {blastVariation,blastFront} from '../dist/blast-variation.mjs';
+import {conventionalFrame,conventionalImpact} from '../dist/conventional-cloud.mjs';
 import {createSpellBodies} from '../dist/spell-bodies.mjs';
 import {createThrowVisuals} from '../dist/throw-visuals.mjs';
 import {packLiveImpacts} from '../dist/play-presentation.mjs';
@@ -10,26 +11,29 @@ assert.deepEqual(a,blastVariation('impact-A'));assert.notDeepEqual(a,b);
 assert.equal(new Set(Array.from({length:256},(_,i)=>blastVariation('impact-'+i).seed)).size,256);
 assert(blastFront(.3,a).width>blastFront(.05,a).width);
 assert.equal(blastFront(1.4,a).opacity,0);assert.equal(blastFront(.8,a).opticalAlpha,0);
+for(let i=0;i<256;i++){const v=blastVariation('blast'+i);for(const age of [0,.03,.2,.6,1.4,2.99]){const f=conventionalFrame(age,v);assert(f.ballHeight<f.ballRadius&&f.dustHeight<f.dustRadius);assert(Object.values(f).every(Number.isFinite));}}
+assert(conventionalImpact('fire'));assert(!conventionalImpact('fire','column'));assert(!conventionalImpact('fire','sphere',true));
+const signature=core=>{const u=core.material.uniforms;return [...u.boundsCenter.value.toArray(),...u.boundsSize.value.toArray(),...u.blastStyle.value.toArray(),u.heat.value,u.dustRadius.value,u.dustAmount.value];};
 const pack=createSpellBodies();
-for(const q of ['minimal','low','balanced','high','ultra']){
- const body=pack.create('blast',q),core=body.group.getObjectByName('Noyau turbulent 3D'),ring=body.group.getObjectByName('Front de pression 3D');
- body.setSeed('impact-A');body.update(.35,4);const original=core.instanceMatrix.array.slice(),u=core.material.uniforms.blastStyle.value.toArray();
- for(let i=0;i<core.count;i++){const m=new T.Matrix4();core.getMatrixAt(i,m);const pos=new T.Vector3(),rot=new T.Quaternion(),scale=new T.Vector3();m.decompose(pos,rot,scale);assert(scale.y<scale.x,'low fireball rather than column');assert(pos.y<4);}
- body.setSeed('impact-B');body.update(.35,4);assert.notDeepEqual(core.instanceMatrix.array,original);assert.notDeepEqual(core.material.uniforms.blastStyle.value.toArray(),u);
- body.setSeed('impact-A');body.update(.35,4);assert.deepEqual(core.instanceMatrix.array,original);
- assert(ring.visible);body.update(1.5,4);assert(!ring.visible);
- body.dispose();
+for(const q of ['minimal','low','balanced','high','ultra'])for(const kind of ['blast','fire']){
+ const body=pack.create(kind,q),core=body.group.getObjectByName('Noyau turbulent 3D'),ring=body.group.getObjectByName('Front de pression 3D');
+ body.setSeed('impact-A');body.update(.35,4);const original=signature(core),storage=core.geometry;assert(!core.isInstancedMesh);assert(core.scale.y<core.scale.x);
+ body.setSeed('impact-B');body.update(.35,4);assert.notDeepEqual(signature(core),original);
+ body.setSeed('impact-A');body.update(.35,4);assert.deepEqual(signature(core),original);assert.equal(core.geometry,storage);
+ assert(ring.visible);body.update(1.5,4);assert(!ring.visible&&core.visible&&core.material.uniforms.heat.value===0&&core.material.uniforms.dustAmount.value>0);
+ body.update(3,4);assert(!core.visible);body.dispose();
 }
+const column=pack.create('fire','balanced','column');column.update(.4,2);assert(column.group.getObjectByName('Noyau turbulent 3D').isInstancedMesh);column.dispose();
 pack.dispose();
-const factory={burst(){assert.fail('blast should not allocate legacy generic plume');}},v=createThrowVisuals(factory),w=createThrowVisuals(factory),camera=new T.PerspectiveCamera(60,1,.1,200);
+const factory={burst(){assert.fail('conventional blast should not allocate legacy generic plume');}},v=createThrowVisuals(factory),w=createThrowVisuals(factory),camera=new T.PerspectiveCamera(60,1,.1,200);
 camera.position.set(0,6,25);camera.lookAt(0,1,0);
 const event={id:'blast-a',phase:'impact',position:{x:0,y:0,z:0},tail:{x:0,y:0,z:0},config:throwConfig({preset:'blast',power:2}),age:.12,level:0};
-v.update([event],.12,camera,'balanced');const root=v.group.children[0],core=root.getObjectByName('Noyau turbulent 3D'),storage=core.instanceMatrix,first=storage.array.slice();
-const packed=packLiveImpacts([event])[0];assert.equal(packed.id,event.id);w.update([packed],.12,camera,'balanced');assert.deepEqual(w.group.children[0].getObjectByName('Noyau turbulent 3D').instanceMatrix.array,first);
-assert(v.optical.scene.children.some(m=>m.visible));
+v.update([event],.12,camera,'balanced');const root=v.group.children[0],core=root.getObjectByName('Noyau turbulent 3D'),storage=core.geometry,first=signature(core);
+const packed=packLiveImpacts([event])[0];assert.equal(packed.id,event.id);w.update([packed],.12,camera,'balanced');assert.deepEqual(signature(w.group.children[0].getObjectByName('Noyau turbulent 3D')),first);
+assert(!root.getObjectByName('Residual smoke')&&!root.getObjectByName('Fireball'));assert(v.optical.scene.children.some(m=>m.visible));
 v.update([],3,camera,'balanced');assert(v.optical.scene.children.every(m=>!m.visible));
-v.update([{...event,id:'blast-b'}],.12,camera,'balanced');assert.equal(v.group.children[0],root);assert.equal(core.instanceMatrix,storage);assert.notDeepEqual(storage.array,first);
-v.update([],3,camera,'balanced');v.update([event],.12,camera,'balanced');assert.deepEqual(storage.array,first);
+v.update([{...event,id:'blast-b'}],.12,camera,'balanced');assert.equal(v.group.children[0],root);assert.equal(core.geometry,storage);assert.notDeepEqual(signature(core),first);
+v.update([],3,camera,'balanced');v.update([event],.12,camera,'balanced');assert.deepEqual(signature(core),first);
 v.update(Array.from({length:7},(_,i)=>({...event,id:'many'+i})),.12,camera,'balanced');assert(v.optical.scene.children.filter(m=>m.visible).length<=2);
 v.dispose();w.dispose();assert.equal(v.optical.scene.children.length,0);
-console.log('PASS: reproducible distinct conventional blast silhouettes, red radial front, low fireball, wire ID parity, pooled re-seeding, bounded optical pass and disposal.');
+console.log('PASS: connected low blast and fire volumes, 256 variations, cooling, dust persistence, wire parity, pooling, legacy custom column and optical cap.');
