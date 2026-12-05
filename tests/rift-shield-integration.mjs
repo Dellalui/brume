@@ -18,8 +18,9 @@ try{
  assert(q.fire(m,true,from,dir,item,W,0));q.advance(m,true,300,()=>hits++);assert.equal(hits,0);assert.equal(q.size,0,'incoming shot dissipates before target');
  q=createThrowQueue();assert(q.fire(m,true,center,{x:-1,y:0,z:0},item,W,0),'outgoing shot allowed');
  openRiftShield(m,0,center,{...cfg,riftShieldOutgoing:false});q=createThrowQueue();assert(!q.fire(m,true,center,dir,item,W,0),'outgoing shot denied');
- const blast={x:20.5,y:32.5,z:2.5},blastItem={power:16,damageStrength:8};
- clearRiftShield();const control=planImpact(m,blast,blastItem,W);assert(control.voxels.some(v=>v.x===32&&v.y===32),'control reaches protected block');
- openRiftShield(m,0,center,cfg);const blocked=planImpact(m,blast,blastItem,W);assert(!blocked.voxels.some(v=>v.x===32&&v.y===32),'external blast cannot remove protected block');
+ W.setBlock(m,23,32,2,'glass');
+ const blast={x:21.5,y:32.5,z:2.5},blastItem={power:4,damageStrength:8};
+ clearRiftShield();const control=planImpact(m,blast,blastItem,W);assert(control.voxels.some(v=>v.x===23&&v.y===32),'control reaches protected block');
+ openRiftShield(m,0,center,cfg);const blocked=planImpact(m,blast,blastItem,W);assert(!blocked.voxels.some(v=>v.x===23&&v.y===32),'external blast cannot remove protected block');
 }finally{clearRiftShield();}
 console.log('PASS: existing rift settings, real projectile collision, outgoing gate and impact planner integration.');
