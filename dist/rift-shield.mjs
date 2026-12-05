@@ -5,9 +5,10 @@ const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 const EPS=1e-8;
 let current=null,preview=null;
 // A source-side optical volume is separate from the post-arrival shield.
-export function setRiftPreviewShield(owner,map,level,center,radius,{outgoing=true,incoming=true}={}){preview={owner,map,level,center:{...center},radius,outgoing,incoming};}
+export function setRiftPreviewShield(owner,map,level,center,radius,{outgoing=true,incoming=true,destination=null}={}){preview={owner,map,level,center:{...center},radius,outgoing,incoming,destination:destination&&{...destination},ready:false};}
+export function markRiftPreviewShieldReady(owner,ready){if(preview?.owner===owner)preview.ready=!!ready;}
 export function clearRiftPreviewShield(owner){if(preview?.owner===owner)preview=null;}
-export function activeRiftProtection(map,level=map?.editLevel||0){return preview?.map===map&&preview.level===level?preview:activeRiftShield(map,level);}
+export function activeRiftProtection(map,level=map?.editLevel||0){return preview&&preview.map===map&&preview.level===level?preview:activeRiftShield(map,level);}
 export function shieldOptions(raw={}){
  return {riftShield:raw.riftShield===true,riftShieldRadius:Number.isFinite(Number(raw.riftShieldRadius))&&raw.riftShieldRadius!=null?Math.max(1,Math.min(20,Number(raw.riftShieldRadius))):10,riftShieldDuration:Number.isFinite(Number(raw.riftShieldDuration))&&raw.riftShieldDuration!=null?Math.max(1,Math.min(120,Number(raw.riftShieldDuration))):25,riftShieldOutgoing:raw.riftShieldOutgoing!==false};
 }
