@@ -29,10 +29,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     visual.update(events,age,camera,'balanced');const core=visual.group.getObjectByName('Noyau turbulent 3D');
     if(events.length&&!core)throw Error('production volume missing');
     gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,size,size,buffer);
-    let minX=size,minY=size,maxX=-1,maxY=-1,visible=0,red=0,hot=0,hash=0;
-    for(let i=0;i<buffer.length;i+=4){const r=buffer[i],g=buffer[i+1],b=buffer[i+2];hash=Math.imul(hash^r,16777619)^g;if(r+g+b<18)continue;const x=(i/4)%size,y=Math.floor(i/4/size);visible++;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);if(r>g*1.35&&r>b*1.7)red++;if(r>130&&g>75)hot++;}
+    let minX=size,minY=size,maxX=-1,maxY=-1,visible=0,red=0,hot=0,hash=0,lum=[];
+    for(let i=0;i<buffer.length;i+=4){const r=buffer[i],g=buffer[i+1],b=buffer[i+2];hash=Math.imul(hash^r,16777619)^g;if(r+g+b<18)continue;const x=(i/4)%size,y=Math.floor(i/4/size);visible++;lum.push(.2126*r+.7152*g+.0722*b);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);if(r>g*1.35&&r>b*1.7)red++;if(r>130&&g>75)hot++;}
+    lum.sort((a,b)=>a-b);const p10=lum[Math.floor(lum.length*.1)]||0,p90=lum[Math.floor(lum.length*.9)]||0;
     gpu.setRenderTarget(null);gpu.render(scene,camera);
-    samples.push({kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png:gpu.domElement.toDataURL('image/png').split(',')[1]});
+    samples.push({contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png:gpu.domElement.toDataURL('image/png').split(',')[1]});
    }
    try{
     for(const kind of ['blast','fire']){
@@ -58,6 +59,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     const a=frames.find(s=>s.variant===v&&s.age===.38),b=frames.find(s=>s.variant===v&&s.age===1.4),c=frames.find(s=>s.variant===v&&s.age===2.99);
     assert(a.visible>100&&a.width>a.height*1.15,'wide visible blast: '+JSON.stringify(a));
     assert(b.visible>50&&b.red>20&&b.hot<a.hot+10,'red cooling dust remains: '+JSON.stringify(b));
+    const flash=frames.find(s=>s.variant===v&&s.age===.12);
+    assert(flash.hot>20,'brief luminous core: '+JSON.stringify(flash));
+    assert(b.contrast>8&&b.coverage<.93,'dust has contrast and does not fill its entire projected rectangle: '+JSON.stringify(b));
     assert(c.visible===0,'expired effect must disappear: '+JSON.stringify(c));
    }
    assert.notEqual(frames[1].hash,frames[5].hash,'two real impact IDs yield different pixels');
