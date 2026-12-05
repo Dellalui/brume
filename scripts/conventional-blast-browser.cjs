@@ -39,7 +39,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     const png=gpu.domElement.toDataURL('image/png').split(',')[1];
     landscape.visible=true;gpu.setClearColor(0xa6b2b4,1);camera.position.set(6,7,10);camera.lookAt(0,.35,0);gpu.render(scene,camera);const terrainPng=gpu.domElement.toDataURL('image/png').split(',')[1];
     landscape.visible=false;gpu.setClearColor(0,0);camera.position.set(0,2.1,10);camera.lookAt(0,.65,0);
-    samples.push({opaque,contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png,terrainPng});
+    const u=core?.material.uniforms,centers=u?.lobeCenter.value||[];
+    const dustY=centers.slice(0,8).reduce((s,c)=>s+c.y,0)/8,smokeY=centers.slice(8).reduce((s,c)=>s+c.y,0)/4;
+    samples.push({dustY,smokeY,opaque,contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png,terrainPng});
    }
    try{
     for(const kind of ['blast','fire']){
@@ -49,7 +51,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       const initial=queue.advance(map,true,now,()=>{throw Error('visual impact mutated world');});
       if(initial.length!==1)throw Error('unexpected layer count');
       const event={...initial[0],position:{x:0,y:0,z:0},tail:{x:0,y:0,z:0}};
-      for(const age of [.12,.38,1.4,2.99])measure(kind,v,age,[{...event,age}]);
+      for(const age of [.04,.12,.38,.8,1.4,2.99])measure(kind,v,age,[{...event,age}]);
       visual.update([],3,camera,'balanced');
      }
     }
@@ -67,11 +69,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert(b.visible>50&&b.red>20&&b.hot<a.hot+10,'red cooling dust remains: '+JSON.stringify(b));
     const flash=frames.find(s=>s.variant===v&&s.age===.12);
     assert(flash.hot>20,'brief luminous core: '+JSON.stringify(flash));
+    assert(b.smokeY>a.smokeY&&b.smokeY>b.dustY,'rising visible volume inputs: '+JSON.stringify(b));
     assert(b.opaque>25,'dense dust must obscure its background: '+JSON.stringify(b));
     assert(b.contrast>8&&b.coverage<.93,'dust has contrast and does not fill its entire projected rectangle: '+JSON.stringify(b));
     assert(c.visible===0,'expired effect must disappear: '+JSON.stringify(c));
    }
-   assert.notEqual(frames[1].hash,frames[5].hash,'two real impact IDs yield different pixels');
+   assert.notEqual(frames.find(s=>s.variant===0&&s.age===.38).hash,frames.find(s=>s.variant===1&&s.age===.38).hash,'two real impact IDs yield different pixels');
   }
   console.log('PASS: production queue, broad conventional fireball, red dust, distinct impact pixels and expiration.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}

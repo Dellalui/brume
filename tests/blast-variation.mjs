@@ -53,3 +53,15 @@ for(let i=0;i<256;i++){
  assert(connected>=4,'dust envelope is connected instead of eight isolated puffs');
 }
 console.log('PASS: independent divergent dust trajectories, reproducible seeds, finite ellipsoids and individual dissipation.');
+
+for(let i=0;i<256;i++){
+ const v=blastVariation('buoyant-'+i),lobes=blastLobes(v);
+ const f0=conventionalFrame(0,v),f1=conventionalFrame(.12,v),f2=conventionalFrame(.38,v),f3=conventionalFrame(1.4,v);
+ assert(f1.ballRadius-f0.ballRadius>f2.ballRadius-f1.ballRadius,'front-loaded visual expansion');
+ assert(f3.ballLift>f1.ballLift&&f3.heat===0&&f3.smokeAmount>0);
+ const a=lobes.map(l=>blastLobeFrame(l,.38,f2)),b=lobes.map(l=>blastLobeFrame(l,1.4,f3));
+ assert(b.slice(8).every((l,j)=>l.y>a[j+8].y),'all hot soot wakes rise');
+ assert(Math.min(...b.slice(8).map(l=>l.y))>Math.max(...b.slice(0,8).map(l=>l.y)),'hot and heavy visual layers separate');
+ assert(blastFront(.12,v).width>f1.dustRadius,'pressure cue leads dust');
+}
+console.log('PASS: front-loaded expansion, rising soot, separate ground dust and cooling.');
