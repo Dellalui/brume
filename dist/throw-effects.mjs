@@ -4,6 +4,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
 import {activeRiftProtection,shieldStopsShot,shieldProtects} from './rift-shield.mjs';
+import {riftVolumeExit,translateRiftVolume} from './rift-transfer.mjs';
 import {riftOptions} from './rift-portals.mjs';
 import {portalSegmentCrossing,portalPassageAllowed,portalApertureRay,portalActive,normalizePortalConfig} from './portals.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
@@ -405,8 +406,21 @@ export function createThrowQueue(namespace='throw'){
     }
    }
    const end=crossing?toMap(crossing.hit):to;
-   const hit=traceProjectile(p.map,from,end,p.W),shield=activeRiftProtection(p.map,p.level),blocked=shieldStopsShot(shield,from,end);
+   const hit=traceProjectile(p.map,from,end,p.W),activeShield=activeRiftProtection(p.map,p.level),shield=activeShield?.owner&&p.volumeOwner===activeShield.owner?null:activeShield,blocked=shieldStopsShot(shield,from,end);
    if(blocked!==null&&(!hit||blocked<=hit.t)){p.travel+=step*(crossing?.t??1)*blocked;p.missed=true;return;}
+   const exit=shield?.destination&&shield.outgoing&&!p.config.portalTransfer?riftVolumeExit(shield.center,shield.radius,from,end):null;
+   if(exit){
+    const span=Math.hypot(end.x-from.x,end.y-from.y,end.z-from.z),t=span>0?Math.hypot(exit.x-from.x,exit.y-from.y,exit.z-from.z)/span:0;
+    if(!hit||t<hit.t){
+     p.travel+=step*(crossing?.t??1)*t;
+     if(!shield.ready||++hops>16||++p.portalHops>64){p.missed=true;return;}
+     const entry=translateRiftVolume(exit,shield.center,shield.destination);
+     if(!validImpact(p.map,entry,p.W)){p.missed=true;return;}
+     p.segmentStart=p.travel;p.volumeOwner=shield.owner;p.from=entry;
+     if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
+     p.to=pointAt(p,p.maximum);continue;
+    }
+   }
    if(hit&&validImpact(p.map,hit.point,p.W)){
     p.travel+=step*(crossing?.t??1)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;return;
    }
