@@ -97,3 +97,17 @@ assert.equal(elastic.stats().chunkWorkers,1);assert.equal(elastic.stats().chunkW
 for(let i=0;i<30;i++){const status=elastic.advance(elasticJob,accept);for(const w of elasticWorkers)if(w.messages.length)w.complete();if(status==='done')break;}
 assert.deepEqual(elasticSeen,elasticJob.ids);assert.equal(new Set(elasticSeen).size,6);elastic.dispose();
 console.log('PASS: role-dependent worker budget grows lazily and retires only idle slots, preserving all chunk results.');
+
+// Grouped halo traversal must preserve every Float64 value and descriptor,
+// including sparse edits, clipped maps and negative-coordinate halo samples.
+for(const m of [map,limited,{...map,environment:{season:'summer'}},{...map,terrainGenerator:normalizeGeneration({...map.terrainGenerator,seed:'flow-other'})}]){
+ for(const k of [id,'0,0',(x/16+1)+','+y/16]){
+  const input=chunkWorkerPayload(m,k,indexGroundEdits(m)),old={},next={};
+  const a=buildNaturalChunk(structuredClone(input),null,{work:old}),b=buildNaturalChunk(structuredClone(input),null,{flow:true,work:next});
+  assert.deepEqual(b,a);
+  if(a.entry){assert.equal(old.sampleChunkLookups,324);assert.equal(next.sampleChunkLookups,9);assert.equal(next.sampleCells,324);}
+ }
+}
+const flowMetrics=createChunkWorkMetrics(),flowPool=createChunkWorkerPool(native,{count:2,workMetrics:flowMetrics,flow:true}),flowSeen=[];
+try{const job={map,edits,ids:ids.slice(0,4)},deadline=Date.now()+15000;while(flowPool.advance(job,r=>flowSeen.push(r))!=='done'){assert(Date.now()<deadline);await new Promise(r=>setTimeout(r,5));}assert.equal(flowSeen.length,4);assert.equal(flowMetrics.stats().chunkWorkSampleCells,1296);assert.equal(flowMetrics.stats().chunkWorkSampleChunkLookups,36);for(const r of flowSeen)assert.deepEqual(r,buildNaturalChunk(chunkWorkerPayload(map,r.id,edits)));}finally{flowPool.dispose();await Promise.all(threads.map(t=>t.terminate()));}
+console.log('PASS: grouped halo exact parity and native worker instrumentation, 324 to 9 sample cache lookups per unseeded result.');

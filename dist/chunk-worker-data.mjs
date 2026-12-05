@@ -1,7 +1,7 @@
 import {activeCell} from './chunk-index.mjs';
 import {nexusSampleReader} from './nexus-chunk-cache.mjs';
 import {groundAt} from './blocks.mjs';
-import {BIOMES,naturalTerrainAt,primeNaturalTerrain} from './terrain-generator.mjs';
+import {BIOMES,naturalTerrainAt,primeNaturalTerrain,visitNaturalTerrainTile} from './terrain-generator.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from './ground-rectangles.mjs';
 const names=Object.keys(BIOMES),biomeIds=new Map(names.map((name,i)=>[name,i])),waterKinds=[null,'ocean','lake','river'];
 export const CHUNK_SAMPLE_STRIDE=10;
@@ -59,7 +59,7 @@ export function chunkWorkerPayload(map,id,index){
 }
 // Float64 preserves all seeded climate values. Only palette strings are
 // reconstructed on the main thread. Raw samples are independent of edits.
-export function buildNaturalChunk(payload,seedSamples=null){
+export function buildNaturalChunk(payload,seedSamples=null,{flow=false,work=null}={}){
  const {id,map}=payload,[cx,cy]=id.split(',').map(Number);
  if(map.terrainGenerator?.version!==5)throw Error('Unsupported chunk worker generation');
  const seeded=seedSamples instanceof Float64Array&&seedSamples.length===18*18*CHUNK_SAMPLE_STRIDE;
@@ -72,13 +72,17 @@ export function buildNaturalChunk(payload,seedSamples=null){
  const {earth,walls:earthWalls}=naturalEarthDescriptor(map,id);
  if(seeded)return {id,generationVersion:5,entry,earth,earthWalls,samples:seedSamples};
  const samples=new Float64Array(18*18*CHUNK_SAMPLE_STRIDE);
- for(let j=0;j<18;j++)for(let i=0;i<18;i++){
-  const p=naturalTerrainAt(map,cx*16+i-1,cy*16+j-1),at=(j*18+i)*CHUNK_SAMPLE_STRIDE;
+ function write(p,index){
+  const at=index*CHUNK_SAMPLE_STRIDE;
   samples[at]=p.height;samples[at+1]=p.water===null?NaN:p.water;
   samples[at+2]=biomeIds.get(p.biome);samples[at+3]=waterKinds.indexOf(p.waterKind);
   samples[at+4]=p.temperature;samples[at+5]=p.humidity;samples[at+6]=p.erosion;
   samples[at+7]=p.continentalness;samples[at+8]=p.mountain;samples[at+9]=p.drainage;
  }
+ let lookups=324;
+ if(flow)lookups=visitNaturalTerrainTile(map,cx*16-1,cy*16-1,18,18,write);
+ else for(let j=0;j<18;j++)for(let i=0;i<18;i++)write(naturalTerrainAt(map,cx*16+i-1,cy*16+j-1),j*18+i);
+ if(work){work.sampleCells=324;work.sampleChunkLookups=lookups;}
  return {id,generationVersion:5,entry,earth,earthWalls,samples};
 }
 export function validNaturalChunk(result,id){

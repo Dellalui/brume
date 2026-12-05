@@ -6,7 +6,7 @@ import {horizonPlan} from '../dist/horizon-lod.mjs';
 import {indexGroundEdits} from '../dist/ground-rectangles.mjs';
 import {createRenderRegion} from '../dist/render-region.mjs';
 import {biomeVegetationCandidates,biomeVegetationSites,filterBiomeVegetationSites} from '../dist/biome-vegetation.mjs';
-import {horizonSurfaceSpecs,packHorizonSector,unpackSurfaceMatrices,packedSurfaceCount} from '../dist/surface-sectors.mjs';
+import {horizonSurfaceSpecs,packHorizonSector,unpackSurfaceMatrices,unpackSurfaceColors,packedSurfaceCount} from '../dist/surface-sectors.mjs';
 import {mergeNaturalWaterRects} from '../dist/natural-water.mjs';
 const map=W.newInfiniteMap('compact-v5','Compact V5');W.prepareBlocks(map);
 const {x,y}=W.mapSpawn(map);
@@ -74,6 +74,14 @@ try{
  self.onmessage({data:{...cachedRequest,id:13,sectorCache:{session:124,known}}});assert(!response.error,response.error);
  assert.equal(response.plan.sectorCacheReuses,0);assert(response.plan.sectorTransferBytes>0);
  assert.equal(response.snapshotId,41);
+ // Exact palette transport in a fresh session; no quantization or GPU color change.
+ self.onmessage({data:{...cachedRequest,id:16,paletteWire:true,sectorCache:{session:125,known:[]}}});assert(!response.error,response.error);
+ const flowPlan=response.plan;assert(flowPlan.paletteSavedBytes>0);assert(flowPlan.paletteBatches>0);assert.equal(firstCached.sectorTransferBytes-flowPlan.sectorTransferBytes,flowPlan.paletteSavedBytes);
+ for(let i=0;i<flowPlan.packedSectors.length;i++){
+  const old=firstCached.packedSectors[i],next=flowPlan.packedSectors[i];
+  for(const [a,b] of [[old.ground,next.ground],...old.walls.map((w,j)=>[w,next.walls[j]])])if(a){assert.deepEqual(unpackSurfaceColors(b),a.colors);assert.deepEqual(unpackSurfaceMatrices(b),unpackSurfaceMatrices(a));if(b.colorPalette){assert(transfers.includes(b.colorPalette.buffer));assert(transfers.includes(b.colorIndices.buffer));}}
+ }
+ const flowKnown=flowPlan.packedSectors.map(s=>[s.key,s.signature]);self.onmessage({data:{...cachedRequest,map:undefined,id:17,paletteWire:true,sectorCache:{session:125,known:flowKnown}}});assert(!response.error,response.error);assert.equal(response.plan.sectorTransferBytes,0);assert.equal(response.plan.paletteSavedBytes,0);assert.equal(response.plan.sectorCacheReuses,flowKnown.length);
  self.onmessage({data:{...cachedRequest,map:undefined,id:14,snapshotId:42}});assert.match(response.error,/Unknown horizon terrain snapshot/);
  self.onmessage({data:{...cachedRequest,map:undefined,id:15}});assert.match(response.error,/Unknown horizon terrain snapshot/,'an error clears the retained snapshot');
  // Current gameplay state is authoritative even if it changed after worker submission.

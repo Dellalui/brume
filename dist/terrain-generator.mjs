@@ -100,6 +100,21 @@ export function naturalTerrainAt(map,x,y){
  const i=(iy-cy*16)*16+ix-cx*16;
  return chunk[i]??(chunk[i]=sampleGeneratedTerrain(g,ix,iy));
 }
+// Visit a rectangular tile by owning cache chunk, while preserving the
+// exact absolute-coordinate sample and its original row-major output index.
+// A full 18x18 halo needs nine cache lookups instead of 324.
+export function visitNaturalTerrainTile(map,x,y,w,d,visit){
+ if(!hasGeneratedTerrain(map))throw Error('Generated terrain required');
+ const g=map.terrainGenerator,c=context(g);let lookups=0;
+ for(let cy=Math.floor(y/16);cy<=Math.floor((y+d-1)/16);cy++)for(let cx=Math.floor(x/16);cx<=Math.floor((x+w-1)/16);cx++){
+  const chunk=naturalChunk(c,cx,cy);lookups++;
+  for(let j=Math.max(y,cy*16);j<Math.min(y+d,(cy+1)*16);j++)for(let i=Math.max(x,cx*16);i<Math.min(x+w,(cx+1)*16);i++){
+   const k=(j-cy*16)*16+i-cx*16;
+   visit(chunk[k]??(chunk[k]=sampleGeneratedTerrain(g,i,j)),(j-y)*w+i-x);
+  }
+ }
+ return lookups;
+}
 // Install raw, unedited samples from the identical worker generator.
 export function primeNaturalTerrain(map,x,y,w,d,decode){
  if(map.terrainGenerator?.version!==5)return;
