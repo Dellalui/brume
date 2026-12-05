@@ -28,3 +28,15 @@ assert(riftPanoramaDue({mask:31,age:16,cpuMs:25,adaptive:false}));
 assert(!riftPanoramaDue({mask:63,age:179}));
 assert(riftPanoramaDue({mask:63,age:180}));
 console.log('PASS: bounded six-face panorama, hardware limit and refresh independent of local motion.');
+
+import {riftSpatialSize,riftSpatialDue} from '../dist/rift-capture-policy.mjs';
+assert.deepEqual(riftSpatialSize(1280,720),{width:1280,height:720});
+assert.deepEqual(riftSpatialSize(3840,2160,'high'),{width:1600,height:900});
+assert.deepEqual(riftSpatialSize(3840,2160,'ultra',1024),{width:1024,height:576});
+assert(riftSpatialDue({samePose:false,age:0,cpuMs:100}));
+assert(!riftSpatialDue({samePose:true,age:49}));
+assert(riftSpatialDue({samePose:true,age:50}));
+assert(!riftSpatialDue({samePose:true,age:100,cpuMs:80}));
+assert(riftSpatialDue({samePose:true,age:150,cpuMs:80}));
+assert(riftSpatialDue({samePose:true,age:16,adaptive:false}));
+console.log('PASS: exact projection resolution, moving frame recapture and stationary cache.');
