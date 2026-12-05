@@ -88,33 +88,48 @@ function boundsFor(rects,ox,oy,wall=false){
  const x=(minX+maxX)/2,y=(minY+maxY)/2,z=(minZ+maxZ)/2;
  return [x,y,z,Math.hypot(maxX-x,maxY-y,maxZ-z)];
 }
-export function packGround(list,ox,oy,season,pickOnly=false,wire=false){
+// Exact RGB palette for worker transport. The existing per-sector Color
+// objects are stable identities, so no hashing or quantization is needed.
+// Fall back to RGB if the palette grows beyond 256 or saves no bytes.
+function colorWriter(count,compact){
+ let raw=compact&&count>1?null:new Float32Array(count*3),indices=raw?null:new Uint8Array(count),palette=[],keys=new Map();
+ function expand(n){raw=new Float32Array(count*3);for(let i=0;i<n;i++){const c=palette[indices[i]];raw.set(c,i*3);}indices=null;palette=[];keys.clear();}
+ return {write(i,c){if(raw){c.toArray(raw,i*3);return;}let k=keys.get(c);if(k===undefined){if(palette.length===256){expand(i);c.toArray(raw,i*3);return;}k=palette.length;keys.set(c,k);palette.push([c.r,c.g,c.b]);}indices[i]=k;},finish(){if(!raw&&indices.byteLength+palette.length*12>=count*12)expand(count);if(raw)return {colors:raw};const colorPalette=new Float32Array(palette.length*3);for(let i=0;i<palette.length;i++)colorPalette.set(palette[i],i*3);return {colors:null,colorIndices:indices,colorPalette};}};
+}
+export function unpackSurfaceColors(p){
+ if(p.colors)return p.colors;
+ if(!p.colorIndices&&!p.colorPalette)return null;
+ const ids=p.colorIndices,palette=p.colorPalette;
+ if(!(ids instanceof Uint8Array)||!(palette instanceof Float32Array)||palette.length%3||ids.length!==packedSurfaceCount(p))throw Error('Invalid surface color palette');
+ const out=new Float32Array(ids.length*3);for(let i=0;i<ids.length;i++){const k=ids[i]*3;if(k+2>=palette.length)throw Error('Invalid surface color index');out[i*3]=palette[k];out[i*3+1]=palette[k+1];out[i*3+2]=palette[k+2];}return out;
+}
+export function packGround(list,ox,oy,season,pickOnly=false,wire=false,paletteWire=false){
  if(!list.length)return null;
- const transforms=wire?new Float32Array(list.length*5):null,matrices=wire?null:new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
+ const transforms=wire?new Float32Array(list.length*5):null,matrices=wire?null:new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:wire&&paletteWire?colorWriter(list.length,true):new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
  for(let i=0;i<list.length;i++){
   const p=list[i],x=p.x+p.w/2-ox,y=p.height,z=p.y+p.d/2-oy;
   if(wire){const k=i*5;transforms[k]=x;transforms[k+1]=y;transforms[k+2]=z;transforms[k+3]=p.w;transforms[k+4]=p.d;}else arrayMatrix(matrices,i,x,y,z,p.w,1,p.d);types[i]=p.type;
   if(colors){
    const tint=p.biome?p.tint:p.type===1?p.paint:null;let c=tint?palette.get(tint):p.type>=2?white:base;
    if(tint&&!c){c=new T.Color(tint);palette.set(tint,c)}
-   colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
+   if(wire&&paletteWire)colors.write(i,c);else{colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;}
   }
  }
- return {...(wire?{transforms,stride:5}:{matrices}),types,colors,sphere:boundsFor(list,ox,oy)};
+ return {...(wire?{transforms,stride:5}:{matrices}),types,...(wire&&paletteWire&&colors?colors.finish():{colors}),sphere:boundsFor(list,ox,oy)};
 }
-export function packHorizonSector(spec,season,compact=false,wire=false){
- const ground=packGround(spec.rects,spec.ox,spec.oy,season,false,wire),walls=[];
+export function packHorizonSector(spec,season,compact=false,wire=false,paletteWire=false){
+ const ground=packGround(spec.rects,spec.ox,spec.oy,season,false,wire,paletteWire),walls=[];
  // A single oriented plane batch replaces four directional draw calls.
  if(spec.walls.length){
-  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16),colors=new Float32Array(spec.walls.length*3),palette=new Map();
+  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16),colors=wire&&paletteWire?colorWriter(spec.walls.length,true):new Float32Array(spec.walls.length*3),palette=new Map();
   for(let i=0;i<spec.walls.length;i++){
-   const p=spec.walls[i],k=i*16,key=p.cover||'';let color=palette.get(key);if(!color){color=wallCoverColor(key);palette.set(key,color);}color.toArray(colors,i*3);
+   const p=spec.walls[i],k=i*16,key=p.cover||'';let color=palette.get(key);if(!color){color=wallCoverColor(key);palette.set(key,color);}if(wire&&paletteWire)colors.write(i,color);else color.toArray(colors,i*3);
    if(wire){const j=i*6;transforms[j]=p.x-spec.ox;transforms[j+1]=p.z;transforms[j+2]=p.y-spec.oy;transforms[j+3]=p.w;transforms[j+4]=p.h;transforms[j+5]=p.dx===1?1:p.dx===-1?2:p.dy===1?3:0;continue;}
    matrices[k]=-p.dy*p.w;matrices[k+2]=p.dx*p.w;matrices[k+5]=p.h;
    matrices[k+8]=-p.dx;matrices[k+10]=-p.dy;
    matrices[k+12]=p.x-spec.ox;matrices[k+13]=p.z;matrices[k+14]=p.y-spec.oy;matrices[k+15]=1;
   }
-  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),colors,sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
+  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),...(wire&&paletteWire?colors.finish():{colors}),sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
  return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,occluders:terrainOccluderPlates(spec.rects,spec.walls,spec.ox,spec.oy,spec.sectorSize||FAR_SURFACE_SIZE),rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }
@@ -140,7 +155,7 @@ function applyPacked(mesh,p,ox,oy){
  if(p.matrices)mesh.instanceMatrix=new T.InstancedBufferAttribute(p.matrices,16);
  else unpackSurfaceMatrices(p,mesh.instanceMatrix.array);
  mesh.instanceMatrix.needsUpdate=true;
- if(p.colors){mesh.instanceColor=new T.InstancedBufferAttribute(p.colors,3);mesh.instanceColor.needsUpdate=true}
+ const colors=unpackSurfaceColors(p);if(colors){mesh.instanceColor=new T.InstancedBufferAttribute(colors,3);mesh.instanceColor.needsUpdate=true}
  mesh.boundingSphere=new T.Sphere(new T.Vector3(...p.sphere.slice(0,3)),p.sphere[3]+.001);return mesh;
 }
 export function createSurfaceSectors(parent,{floorMaterial,wallMaterial,waterMaterial,wallGeometries,depthAt=null,far=false,preflight=null,retainPrepared=0,patchLive=false}){

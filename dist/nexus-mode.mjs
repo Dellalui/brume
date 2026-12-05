@@ -9,3 +9,6 @@ export function resolveNexusMode({override,stressMode,search=''}={}){
 
 // Independent switch for A/B against Nexus 04, without losing its cache.
 export function resolveTrinityMode(search=''){return new URLSearchParams(search).get('trinity')==='off'?'off':'on';}
+
+// Flow is a separate experimental step; Trinity 01 remains a control.
+export function resolveFlowMode(search=''){return new URLSearchParams(search).get('flow')==='off'?'off':'on';}

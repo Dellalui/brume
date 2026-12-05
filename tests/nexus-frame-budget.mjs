@@ -16,3 +16,5 @@ assert(b.stats().nexusBudgetDebts<=64);
 time+=1100;b.beginFrame(60);assert.equal(b.stats().nexusBudgetDebts,0);
 b.clear();
 console.log('PASS: frame deadline, measured task costs, bounded debt, urgent override and stale debt retirement.');
+
+let tick=0;const strict=createNexusFrameBudget({clock:()=>tick,strictEstimate:true});strict.record('cold',12);strict.beginFrame(60);tick=7;assert(!strict.allow('optional',{kind:'cold'}));assert(strict.allow('urgent',{kind:'cold',urgent:true}));tick=80;strict.beginFrame(60);tick=87;assert(strict.allow('optional',{kind:'cold'}));assert.equal(strict.stats().nexusBudgetAged,1);strict.clear();console.log('PASS: Flow respects measured optional preparation cost and preserves urgent and aged progress.');

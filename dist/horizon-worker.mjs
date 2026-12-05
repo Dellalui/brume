@@ -6,7 +6,7 @@ let generatorKey='',generator=null,cacheSession=null,sectorSerial=0,previousSect
 let snapshotId=null,snapshotMap=null,snapshotEdits=null;
 self.onmessage=({data})=>{
  try{
-  const {id,radius,sectorRadius=radius,quality,terrainMesh,sectorCache,priorityChunks=[]}=data;
+  const {id,radius,sectorRadius=radius,quality,terrainMesh,sectorCache,paletteWire=false,priorityChunks=[]}=data;
   let map=data.map,edits;
   if(map){
    const key=JSON.stringify(map.terrainGenerator);
@@ -36,7 +36,7 @@ self.onmessage=({data})=>{
      const old=previousSectors.get(spec.key),signature=old?.exact===spec.signature?old.signature:'worker:'+cacheSession+':'+(++sectorSerial);
      next.set(spec.key,{exact:spec.signature,signature});
      if(known.get(spec.key)===signature){reused++;return {key:spec.key,reuseSignature:signature};}
-     const packed=packHorizonSector(spec,map.environment?.season,true,true);packed.signature=signature;return packed;
+     const packed=packHorizonSector(spec,map.environment?.season,true,true,paletteWire===true);packed.signature=signature;return packed;
     });
     previousSectors=next;
    }else{previousSectors.clear();packedSectors=specs.map(spec=>packHorizonSector(spec,map.environment?.season,true));}
@@ -45,7 +45,10 @@ self.onmessage=({data})=>{
    // as well as the packed geometry. The renderer only needs counts,
    // merged water rectangles and a small list of vegetation candidates.
    plan={generationVersion:5,chunks:plan.chunks,tileCount:plan.tiles.length,rectCount:plan.rects.length,wallCount:plan.walls.length,vegetationSites,packedSectors,...(sectorCache?{sectorCacheSession:cacheSession,sectorCacheReuses:reused}: {})};
-   for(const s of plan.packedSectors){if(s.ground){transfers.push((s.ground.transforms||s.ground.matrices).buffer,s.ground.types.buffer);if(s.ground.colors)transfers.push(s.ground.colors.buffer)}for(const wall of s.walls||[]){transfers.push((wall.transforms||wall.matrices).buffer);if(wall.colors)transfers.push(wall.colors.buffer)}}
+   let paletteSaved=0,paletteBatches=0;
+   function colorTransfer(p){if(p.colors)transfers.push(p.colors.buffer);else if(p.colorIndices&&p.colorPalette){transfers.push(p.colorIndices.buffer,p.colorPalette.buffer);paletteSaved+=p.colorIndices.length*12-p.colorIndices.byteLength-p.colorPalette.byteLength;paletteBatches++;}}
+   for(const s of plan.packedSectors){if(s.ground){transfers.push((s.ground.transforms||s.ground.matrices).buffer,s.ground.types.buffer);colorTransfer(s.ground)}for(const wall of s.walls||[]){transfers.push((wall.transforms||wall.matrices).buffer);colorTransfer(wall)}}
+   if(sectorCache){plan.paletteSavedBytes=paletteSaved;plan.paletteBatches=paletteBatches;}
   }
   if(plan.smooth)for(const k of Object.keys(plan.smooth)){const a=k==='indices'?new Uint32Array(plan.smooth[k]):new Float32Array(plan.smooth[k]);plan.smooth[k]=a;transfers.push(a.buffer);}
   if(sectorCache&&plan.generationVersion===5)plan.sectorTransferBytes=transfers.reduce((n,b)=>n+b.byteLength,0);
