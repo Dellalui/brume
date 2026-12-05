@@ -116,18 +116,29 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const block=(x,z,color)=>{const b=new T.Mesh(new T.BoxGeometry(1.6,1.6,1),new T.MeshBasicMaterial({color,toneMapped:false}));b.position.set(x,0,z);sourceWorld.add(b);return b;};
     const near=block(-.95,-3,0xff0000),far=block(2.2,-8,0x0000ff),opt={map:world,mode:'mj',building:true,localVideo:{portalQuality:'low'}};
     const req=()=>({map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1});
-    if(!volume.capture(gpu,eye,opt,req))throw Error('Spherical capture unavailable');
+    for(let i=0;i<6;i++)if(volume.capture(gpu,eye,opt,req)!==(i===5))throw Error('Progressive spherical readiness '+i);
     function inspect(){gpu.setRenderTarget(target);gpu.render(sourceWorld,eye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);let red=0,blue=0,green=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]>200&&pixels[i+1]<30&&pixels[i+2]<30)red++;if(pixels[i+2]>220&&pixels[i]<30&&pixels[i+1]<30)blue++;if(pixels[i+1]>80&&pixels[i+1]>pixels[i]*1.3&&pixels[i+1]>pixels[i+2]*1.3)green++;}return {red,blue,green};}
     const inside=inspect();if(inside.red<300||inside.blue>5||inside.green<n*n*.3)throw Error('Spherical interior must preserve local depth '+JSON.stringify(inside));
     near.position.set(-.95,0,-7);const moved=inspect();if(moved.red>5)throw Error('Source block beyond boundary leaked '+JSON.stringify(moved));
     // The local block must also win at the boundary when the eye moves.
     near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
-    // Rays outside the cached capture must show the animated membrane, never a stretched edge texel.
-    const u=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms,saved=u.captureMatrix.value.clone();
-    u.captureMatrix.value.set(0,0,0,3,0,0,0,0,0,0,0,0,0,0,0,1);const uncovered=inspect();
-    if(uncovered.green>n*n*.02||uncovered.red<100)throw Error('Stale spherical crop must not stretch its edge '+JSON.stringify(uncovered));
-    u.captureMatrix.value.copy(saved);
-    volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
+    // An unready face leaves the local world visible rather than an opaque void.
+    const u=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
+    u.faceMask.value=0;const uncovered=inspect();if(uncovered.blue<100||uncovered.red<100)throw Error('Pending panorama hides source scene '+JSON.stringify(uncovered));u.faceMask.value=63;
+    // Distinct colors in all six fixed directions, and a non-axis-aligned marker.
+    sourceWorld.remove(near,far);const markers=[],axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]],colors=[0xff0000,0x0000ff,0xffff00,0x00ffff,0xff00ff,0xffffff];
+    for(let i=0;i<6;i++){const m=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshBasicMaterial({color:colors[i],toneMapped:false}));m.position.set(20+axes[i][0]*8,axes[i][1]*8,axes[i][2]*8);remoteWorld.add(m);markers.push(m);}
+    const offAxis=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0xff00ff,toneMapped:false}));offAxis.position.set(21.9,1.4,-8);remoteWorld.add(offAxis);markers.push(offAxis);
+    volume.update({...value,id:2},1);eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);
+    for(let i=0;i<6;i++)volume.capture(gpu,eye,opt,req);
+    const centerPixel=()=>{inspect();const i=(Math.floor(n/2)*n+Math.floor(n/2))*4;return [...pixels.slice(i,i+3)];};
+    function checkColor(actual,hex){const c=[(hex>>16)&255,(hex>>8)&255,hex&255];return c.every((v,i)=>v===255?actual[i]>150:actual[i]<120);}
+    for(let i=0;i<6;i++){eye.position.set(0,0,0);eye.up.set(0,1,0);if(axes[i][1])eye.up.set(0,0,1);eye.lookAt(...axes[i]);eye.updateMatrixWorld(true);if(!volume.capture(gpu,eye,opt,req))throw Error('Lost fixed face '+i);const c=centerPixel();if(!checkColor(c,colors[i]))throw Error('Wrong cube face orientation '+JSON.stringify({i,c}));}
+    const radial=new T.Vector3(1.9,1.4,-8).normalize().multiplyScalar(5);
+    function markerAt(x){eye.position.set(x,0,0);eye.up.set(0,1,0);eye.lookAt(radial);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);return centerPixel();}
+    const original=markerAt(0),movedEye=markerAt(2);if(!checkColor(original,0xff00ff)||!checkColor(movedEye,0xff00ff))throw Error('Destination marker moved or mirrored '+JSON.stringify({original,movedEye}));
+    for(const m of markers){remoteWorld.remove(m);m.geometry.dispose();m.material.dispose();}sourceWorld.add(near,far);
+    volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.up.set(0,1,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
     for(const b of [near,far]){b.geometry.dispose();b.material.dispose();}volume.dispose();
    }
    // Water is not an opaque occluder for the aura, but a stone wall is.
