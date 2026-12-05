@@ -15,3 +15,16 @@ export function riftCaptureDecision({hasView=false,age=Infinity,distance=0,angle
  const interval=adaptive?(motion?base*pressure:idle):base;
  return {capture:age>=interval,interval,reason:motion?'motion':'idle'};
 }
+
+// Fixed-position panorama: one face per eligible frame, irrespective of local motion.
+const panoramaCaps={minimal:256,low:384,medium:512,high:768,ultra:1024};
+export const RIFT_CUBE_FACES=Object.freeze([
+ [[1,0,0],[0,-1,0]],[[-1,0,0],[0,-1,0]],[[0,1,0],[0,0,1]],[[0,-1,0],[0,0,-1]],[[0,0,1],[0,-1,0]],[[0,0,-1],[0,-1,0]]
+].map(face=>Object.freeze(face.map(v=>Object.freeze(v)))));
+export function riftPanoramaSize(width,height,quality='high',maxCube=Infinity){
+ return Math.max(1,Math.min(panoramaCaps[quality]||panoramaCaps.high,maxCube,Math.max(128,Math.ceil(Math.max(width,height)/2))));
+}
+export function riftPanoramaDue({mask=0,age=Infinity,quality='high',cpuMs=0,adaptive=true}={}){
+ const interval=adaptive?Math.max(0,Math.min(70,cpuMs*2-6)):0;
+ return age>=interval&&(mask!==63||age>=({minimal:500,low:350,medium:250,high:180,ultra:150}[quality]||180));
+}
