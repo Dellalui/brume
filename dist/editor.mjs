@@ -1535,13 +1535,16 @@ if(stress){
    const v=rift.visual(source,performance.now()),c=v.center,d=v.target.fly,r=v.radius;
    if(r!==10||!(scene.stats().riftVolumeCaptures>0))throw Error('Capture sphérique absente');
    const mid={x:c.x,y:c.y+1,z:c.z},near={x:c.x,y:c.y+r-.2,z:c.z},outside={x:c.x,y:c.y+r+.2,z:c.z};
-   pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);if(!rift.opened())throw Error('Sphère fermée avant la sortie');
+   // Stress-only camera probe: observe the exterior without triggering transit.
+   pose(outside,c);await frame(signal);const exterior=scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique');if(!exterior?.visible)throw Error('Vue extérieure absente');
+   pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);if(!scene.debug().scene.getObjectByName('Vue intérieure sphérique')?.visible)throw Error('Vue intérieure absente');if(!rift.opened())throw Error('Sphère fermée avant la sortie');
    pose(near,{x:near.x+1,y:near.y,z:near.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture perdue');
+   const captures=scene.stats().riftVolumeCaptures;
    const crossing=rift.tryMove(source,near,outside,performance.now(),source.camera);if(!crossing?.crossing)throw Error('Sortie sphérique refusée');
    Object.assign(source.camera.fly,crossing.position);schedule();await waitFor(()=>!rift.active,5000,signal,'Translation non terminée');await waitReady(signal);
    const p=source.camera.fly;if(Math.hypot(p.x-d.x,p.y-(d.y+r+.08),p.z-d.z)>.1)throw Error('Translation de la paroi incorrecte');
    if(scene.debug().scene.getObjectByName('Portail sphérique immersif')?.visible)throw Error('Sphère encore visible après translation');
-   return {radius:r,crossed:true,removedOnExit:true,captures:scene.stats().riftVolumeCaptures,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,captures,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
