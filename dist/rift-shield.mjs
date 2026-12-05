@@ -10,7 +10,7 @@ export function shieldOptions(raw={}){
 export function clearRiftShield(){current=null;}
 export function activeRiftShield(map,level=map?.editLevel||0,now=Date.now()){
  if(current&&now>=current.until)current=null;
- return current?.map===map&&current.level===level?current:null;
+ return current&&current.map===map&&current.level===level?current:null;
 }
 export function openRiftShield(map,level,center,raw,now=Date.now()){
  const cfg=shieldOptions(raw);if(!map||!cfg.riftShield||!finite(center)||!Number.isFinite(now))return null;
