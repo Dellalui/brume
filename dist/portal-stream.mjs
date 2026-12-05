@@ -71,7 +71,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
  }
  function sameGpuState(state){return !!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region);}
  function warmedFor(state){return !warmGpu||sameGpuState(state)&&gpuStatus.handoffReady;}
- function request({map,eye,exit,opts,quality,observation=null,urgent=true}){
+ function request({map,eye,exit,opts,quality,observation=null,urgent=true,sphereRadius=0}){
   const player=opts.mode!=='mj',observationKey=portalObservationKey(observation);
   if(disposed||!map||!exit||!eye||player&&![...(opts.portalViews?.values()||[])].some(v=>v.map===map))return null;
   if(requested&&(requested.map!==map||requested.observationKey!==observationKey))return null;
@@ -89,7 +89,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   retained=null;
   // A bounded near window centered on the destination, never the entire
   // second map or a far-away transformed eye outside its playable bounds.
-  const far=Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:32));
+  const far=Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:Math.max(32,Math.min(20,Math.max(0,Number(sphereRadius)||0))+16)));
   // A moving observation uses a bounded resident working set. Don't
   // recenter it just because the watched actor crossed a chunk boundary.
   const reuse=observation&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
