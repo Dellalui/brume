@@ -46,6 +46,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   console.log('PASS: personal VFX quality switches, procedural textures and WebGL aura shader.');
   // Render the actual spell shaders to a small GPU target and inspect pixels.
   // Identical tint ensures the visual changes are not merely color changes.
+  const blastVariants=await page.evaluate(async()=>{
+   const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');
+   const gpu=new T.WebGLRenderer({antialias:false}),target=new T.WebGLRenderTarget(128,128),scene=new T.Scene(),camera=new T.PerspectiveCamera(55,1,.1,100),pack=createSpellBodies(),pixels=new Uint8Array(128*128*4),results=[];
+   camera.position.set(4,3,7);camera.lookAt(0,.4,0);const body=pack.create('blast','balanced');scene.add(body.group);
+   try{for(const id of ['blast-one','blast-two','blast-one']){body.setSeed(id);body.update(.35,1.8);gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,128,128,pixels);let visible=0,hash=0;for(let i=0;i<pixels.length;i+=4){if(pixels[i]+pixels[i+1]+pixels[i+2]>24)visible++;hash=Math.imul(hash^pixels[i],16777619)^pixels[i+1];}results.push({id,visible,hash});}}finally{gpu.setRenderTarget(null);body.dispose();pack.dispose();target.dispose();gpu.dispose();}return results;
+  });
+  assert(blastVariants.every(v=>v.visible>20),JSON.stringify(blastVariants));assert.notEqual(blastVariants[0].hash,blastVariants[1].hash);assert.equal(blastVariants[0].hash,blastVariants[2].hash);console.log('PASS: distinct seeded conventional explosions on real WebGL',blastVariants);
   const signatures=await page.evaluate(async()=>{
    const T=await import('/dist/vendor/three.module.min.js'),{createSpellBodies}=await import('/dist/spell-bodies.mjs');
    const gpu=new T.WebGLRenderer({antialias:false});gpu.setSize(160,160);const target=new T.WebGLRenderTarget(160,160),scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.1,80);camera.position.set(5,3.8,8);camera.lookAt(0,1.1,0);scene.background=new T.Color('#000000');const pack=createSpellBodies(),pixels=new Uint8Array(160*160*4),results=[];

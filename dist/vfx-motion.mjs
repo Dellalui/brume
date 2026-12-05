@@ -4,7 +4,7 @@
 const sat=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
 const gas={
- blast:{life:2.9,spread:.88,rise:.48,drift:.10,opacity:.73,flatten:.88},
+ blast:{life:2.9,spread:1.18,rise:.34,drift:.16,opacity:.83,flatten:.53},
  fire:{life:3,spread:.58,rise:.95,drift:.14,opacity:.68,flatten:1.16},
  ice:{life:2.1,spread:1.15,rise:.11,drift:.09,opacity:.49,flatten:.46},
  storm:{life:1.18,spread:.52,rise:.12,drift:.10,opacity:.38,flatten:.52},
@@ -16,7 +16,7 @@ export function billowFrame(kind,style,age){
  const fire=style==='fire',cfg=gas[kind]||gas.blast,life=fire?(kind==='fire'?1.65:1.02):cfg.life,t=sat(age/life);
  const opacity=age>=life?0:fire?(.82+.18*smooth(0,.055,age))*(1-smooth(.22,1,t))*.82:
   smooth(0,.12,t)*(1-smooth(.55,1,t))*cfg.opacity;
- return {kind,fire,age,t,opacity,expansion:1-Math.exp(-age*(fire?5.8:1.8)),spread:fire?(kind==='fire'?.49:.66):cfg.spread,rise:fire?(kind==='fire'?.83:.44):cfg.rise,drift:cfg.drift,flatten:fire?(kind==='fire'?1.5:1.03):cfg.flatten};
+ return {kind,fire,age,t,opacity,expansion:1-Math.exp(-age*(fire?5.8:1.8)),spread:fire?(kind==='fire'?.49:.66):cfg.spread,rise:fire?(kind==='fire'?.83:kind==='blast'?.20:.44):cfg.rise,drift:cfg.drift,flatten:fire?(kind==='fire'?1.5:kind==='blast'?.72:1.03):cfg.flatten};
 }
 export function billowParticle(s,f,radius,out={}){
  const {age,t,expansion:e,fire,kind}=f;
