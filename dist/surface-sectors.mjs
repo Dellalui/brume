@@ -105,31 +105,31 @@ export function unpackSurfaceColors(p){
 }
 export function packGround(list,ox,oy,season,pickOnly=false,wire=false,paletteWire=false){
  if(!list.length)return null;
- const transforms=wire?new Float32Array(list.length*5):null,matrices=wire?null:new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:colorWriter(list.length,wire&&paletteWire),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
+ const transforms=wire?new Float32Array(list.length*5):null,matrices=wire?null:new Float32Array(list.length*16),types=new Float32Array(list.length),colors=pickOnly?null:wire&&paletteWire?colorWriter(list.length,true):new Float32Array(list.length*3),palette=new Map(),white=new T.Color('#ffffff'),base=seasonColor('#ffffff',season);
  for(let i=0;i<list.length;i++){
   const p=list[i],x=p.x+p.w/2-ox,y=p.height,z=p.y+p.d/2-oy;
   if(wire){const k=i*5;transforms[k]=x;transforms[k+1]=y;transforms[k+2]=z;transforms[k+3]=p.w;transforms[k+4]=p.d;}else arrayMatrix(matrices,i,x,y,z,p.w,1,p.d);types[i]=p.type;
   if(colors){
    const tint=p.biome?p.tint:p.type===1?p.paint:null;let c=tint?palette.get(tint):p.type>=2?white:base;
    if(tint&&!c){c=new T.Color(tint);palette.set(tint,c)}
-   colors.write(i,c);
+   if(wire&&paletteWire)colors.write(i,c);else{colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;}
   }
  }
- return {...(wire?{transforms,stride:5}:{matrices}),types,...(colors?colors.finish():{colors:null}),sphere:boundsFor(list,ox,oy)};
+ return {...(wire?{transforms,stride:5}:{matrices}),types,...(wire&&paletteWire&&colors?colors.finish():{colors}),sphere:boundsFor(list,ox,oy)};
 }
 export function packHorizonSector(spec,season,compact=false,wire=false,paletteWire=false){
  const ground=packGround(spec.rects,spec.ox,spec.oy,season,false,wire,paletteWire),walls=[];
  // A single oriented plane batch replaces four directional draw calls.
  if(spec.walls.length){
-  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16),colors=colorWriter(spec.walls.length,wire&&paletteWire),palette=new Map();
+  const transforms=wire?new Float32Array(spec.walls.length*6):null,matrices=wire?null:new Float32Array(spec.walls.length*16),colors=wire&&paletteWire?colorWriter(spec.walls.length,true):new Float32Array(spec.walls.length*3),palette=new Map();
   for(let i=0;i<spec.walls.length;i++){
-   const p=spec.walls[i],k=i*16,key=p.cover||'';let color=palette.get(key);if(!color){color=wallCoverColor(key);palette.set(key,color);}colors.write(i,color);
+   const p=spec.walls[i],k=i*16,key=p.cover||'';let color=palette.get(key);if(!color){color=wallCoverColor(key);palette.set(key,color);}if(wire&&paletteWire)colors.write(i,color);else color.toArray(colors,i*3);
    if(wire){const j=i*6;transforms[j]=p.x-spec.ox;transforms[j+1]=p.z;transforms[j+2]=p.y-spec.oy;transforms[j+3]=p.w;transforms[j+4]=p.h;transforms[j+5]=p.dx===1?1:p.dx===-1?2:p.dy===1?3:0;continue;}
    matrices[k]=-p.dy*p.w;matrices[k+2]=p.dx*p.w;matrices[k+5]=p.h;
    matrices[k+8]=-p.dx;matrices[k+10]=-p.dy;
    matrices[k+12]=p.x-spec.ox;matrices[k+13]=p.z;matrices[k+14]=p.y-spec.oy;matrices[k+15]=1;
   }
-  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),...colors.finish(),sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
+  walls.push({key:'0,-1',...(wire?{transforms,stride:6}:{matrices}),...(wire&&paletteWire?colors.finish():{colors}),sphere:boundsFor(spec.walls,spec.ox,spec.oy,true)});
  }
  return {key:spec.key,ox:spec.ox,oy:spec.oy,signature:spec.signature,occluders:terrainOccluderPlates(spec.rects,spec.walls,spec.ox,spec.oy,spec.sectorSize||FAR_SURFACE_SIZE),rects:compact?mergeNaturalWaterRects(spec.rects).map(r=>({...r,height:r.water-1})):spec.rects,ground,walls};
 }
