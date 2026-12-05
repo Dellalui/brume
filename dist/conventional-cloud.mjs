@@ -28,10 +28,9 @@ const fragment=`
  uniform vec3 boundsCenter;uniform vec3 boundsSize;uniform mat4 volumeToClip;
  uniform mat4 clipToView;uniform mat4 viewToVolume;
  uniform float elapsed;uniform float fade;uniform float steps;uniform float detail;
- uniform float ballRadius;uniform float formation;uniform float capHeight;
- uniform float capRadius;uniform float capDepth;uniform float dustRadius;
+ uniform float ballRadius;uniform float formation;uniform float capDepth;uniform float dustRadius;
  uniform float dustHeight;uniform float dustAmount;uniform float heat;uniform float flash;
- uniform float shapeMode;uniform vec3 hotColor;
+ uniform vec3 hotColor;
  uniform vec4 blastStyle;uniform float dustTint;
  float hash3(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  // Value noise and its analytic gradient: directional lighting without
@@ -47,8 +46,6 @@ const fragment=`
   return vec4(mix(l,k,u.z),grad);
  }
  float noise3(vec3 p){return noiseGradient(p).x;}
- float smoothMin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
- float roundNorm(vec3 p){return mix(length(p),max(max(abs(p.x),abs(p.y)),abs(p.z)),shapeMode==3.? .65:0.);}
  void main(){
   // Build the view ray independently of box triangles and clip it to the
   // camera's visible interval, including perspective, orthographic and
@@ -131,7 +128,7 @@ const fragment=`
 
 export function createConventionalCloud(geometry,quality,kind,color){
  const level=vfxProfile(quality).layers-1;
- const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capHeight:{value:0},capRadius:{value:0},capDepth:{value:.1},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},shapeMode:{value:0},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},gasVolume:{value:1}};
+ const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capDepth:{value:.1},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},gasVolume:{value:1}};
  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.FrontSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
  const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Détonation conventionnelle volumétrique';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
  const volumeToView=new T.Matrix4(),projected=Array.from({length:8},()=>new T.Vector4()),hit=new T.Vector4();
