@@ -28,3 +28,14 @@ export function riftPanoramaDue({mask=0,age=Infinity,quality='high',cpuMs=0,adap
  const interval=adaptive?Math.max(0,Math.min(70,cpuMs*2-6)):0;
  return age>=interval&&(mask!==63||age>=({minimal:500,low:350,medium:250,high:180,ultra:150}[quality]||180));
 }
+
+// Spatial capture uses the exact local projection, no overscan/cube faces.
+export function riftSpatialSize(width,height,quality='high',maxTexture=Infinity){
+ const cap=(profiles[quality]||profiles.high)[0],scale=Math.min(1,cap/Math.max(width,height),maxTexture/Math.max(width,height));
+ return {width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))};
+}
+export function riftSpatialDue({samePose=false,age=Infinity,quality='high',cpuMs=0,adaptive=true}={}){
+ if(!samePose)return true;
+ const [,base,idle]=profiles[quality]||profiles.high;
+ return age>=(adaptive?Math.max(idle,Math.min(150,cpuMs*2)):base);
+}
