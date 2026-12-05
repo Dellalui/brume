@@ -7,7 +7,7 @@ const vector=p=>new T.Vector3(p.x,p.y,p.z);
 // A real optical window in the source world, not a second canvas or a
 // camera cut. The spare portal core supplies the actual destination.
 export function createRiftVisual({clock=()=>performance.now()}={}){
- const group=new T.Group();group.name='Faille de translation';group.visible=false;const volume=createRiftVolumeVisual({clock});group.add(volume.group);
+ const group=new T.Group();group.name='Faille de translation';group.visible=false;const volume=createRiftVolumeVisual({clock});
  let mesh=null,view=null,framebuffer=null,screen=null,current=null,lastCapture=-Infinity,captureId=null,captureRevision=null,captureEpoch=null;
  const size=new T.Vector2(),virtual=new T.PerspectiveCamera(),projection=new T.Matrix4(),dest=new T.Matrix4(),rotation=new T.Quaternion(),offset=new T.Vector3();
  function make(){
@@ -61,8 +61,8 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
  function releaseFrame(){framebuffer?.dispose();framebuffer=null;if(screen)screen.material.uniforms.source.value=null;}
  function update(value,time){
   current=value;group.visible=!!value?.center;
-  if(value?.spherical){if(mesh)mesh.visible=false;releaseView();if(!value.warp)releaseFrame();return volume.update(value,time);}
-  volume.update(null,time);if(mesh)mesh.visible=true;
+  if(value?.spherical){if(volume.group.parent!==group)group.add(volume.group);if(mesh)mesh.visible=false;releaseView();if(!value.warp)releaseFrame();return volume.update(value,time);}
+  volume.update(null,time);volume.group.removeFromParent();if(mesh)mesh.visible=true;
   if(!group.visible){releaseView();if(!value?.warp)releaseFrame();return !!value?.warp;}
   if(!mesh)make();
   if(!value.target||captureId!==value.id)releaseView();
