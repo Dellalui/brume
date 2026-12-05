@@ -1,5 +1,5 @@
 import {activeCell} from './chunk-index.mjs';
-import {readNexusSample} from './nexus-chunk-cache.mjs';
+import {nexusSampleReader} from './nexus-chunk-cache.mjs';
 import {groundAt} from './blocks.mjs';
 import {BIOMES,naturalTerrainAt,primeNaturalTerrain} from './terrain-generator.mjs';
 import {groundChunkDescriptor,indexGroundEdits} from './ground-rectangles.mjs';
@@ -59,12 +59,19 @@ export function chunkWorkerPayload(map,id,index){
 }
 // Float64 preserves all seeded climate values. Only palette strings are
 // reconstructed on the main thread. Raw samples are independent of edits.
-export function buildNaturalChunk(payload){
+export function buildNaturalChunk(payload,seedSamples=null){
  const {id,map}=payload,[cx,cy]=id.split(',').map(Number);
  if(map.terrainGenerator?.version!==5)throw Error('Unsupported chunk worker generation');
+ const seeded=seedSamples instanceof Float64Array&&seedSamples.length===18*18*CHUNK_SAMPLE_STRIDE;
+ // A seed is an exact unedited sample page from the same generator and id.
+ // Prime the worker's existing per-cell cache before deriving edit-sensitive
+ // rectangles and walls, then return that same transferred buffer.
+ if(seeded)installNaturalChunk(map,{id,entry:true,samples:seedSamples});
  const entry=groundChunkDescriptor(map,cx,cy,indexGroundEdits(map));
  if(!entry)return {id,generationVersion:5,entry:null,earth:[],samples:null};
- const {earth,walls:earthWalls}=naturalEarthDescriptor(map,id),samples=new Float64Array(18*18*CHUNK_SAMPLE_STRIDE);
+ const {earth,walls:earthWalls}=naturalEarthDescriptor(map,id);
+ if(seeded)return {id,generationVersion:5,entry,earth,earthWalls,samples:seedSamples};
+ const samples=new Float64Array(18*18*CHUNK_SAMPLE_STRIDE);
  for(let j=0;j<18;j++)for(let i=0;i<18;i++){
   const p=naturalTerrainAt(map,cx*16+i-1,cy*16+j-1),at=(j*18+i)*CHUNK_SAMPLE_STRIDE;
   samples[at]=p.height;samples[at+1]=p.water===null?NaN:p.water;
@@ -79,7 +86,7 @@ export function validNaturalChunk(result,id){
 }
 export function installNaturalChunk(map,result){
  if(!result.entry)return;
- const [cx,cy]=result.id.split(',').map(Number),a=i=>readNexusSample(result,i);
+ const [cx,cy]=result.id.split(',').map(Number),a=nexusSampleReader(result);
  primeNaturalTerrain(map,cx*16-1,cy*16-1,18,18,i=>{
   const k=i*CHUNK_SAMPLE_STRIDE,biome=names[a(k+2)],{material,tint}=BIOMES[biome],water=a(k+1);
   return {height:a(k),water:Number.isNaN(water)?null:water,waterKind:waterKinds[a(k+3)],material,tint,biome,temperature:a(k+4),humidity:a(k+5),erosion:a(k+6),continentalness:a(k+7),mountain:a(k+8),drainage:a(k+9)};

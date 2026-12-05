@@ -34,7 +34,7 @@ const tiny=createNexusChunkCache({maxBytes:1});assert(!tiny.store(key,expected))
 
 class ManualWorker{
  messages=[];postMessage(m){this.messages.push(structuredClone(m))}
- complete(){const m=this.messages.shift(),result=buildNaturalChunk(m.payload);this.onmessage({data:structuredClone({serial:m.serial,result},{transfer:result.samples?[result.samples.buffer]:[]})})}
+ complete(){const m=this.messages.shift(),result=buildNaturalChunk(m.payload,m.seedSamples);this.onmessage({data:structuredClone({serial:m.serial,result},{transfer:result.samples?[result.samples.buffer]:[]})})}
  terminate(){this.messages=[];}
 }
 function setup(shared=null){
@@ -117,3 +117,37 @@ assert.equal(concurrent.stats().nexusFlights,0);assert.equal(waiter.pool.stats()
 for(const h of [a,b,owner,waiter])h.pool.dispose();
 concurrent.clear();
 console.log('PASS: compact exact sample leases, no installer copy, coalescence, retry after owner failure, cancellation and eviction lifetime.');
+
+const lattice=createNexusChunkCache(),unedited=payload(),edited=payload(modified),uk=nexusChunkKey(unedited),ek=nexusChunkKey(edited);
+assert.notEqual(uk,ek);
+assert(lattice.store(uk,expected));
+const seed=lattice.seed(ek);
+assert.deepEqual(seed,expected.samples);
+const editedFresh=buildNaturalChunk(structuredClone(edited));
+const editedSeeded=buildNaturalChunk(structuredClone(edited),seed);
+assert.deepEqual(editedSeeded,editedFresh);
+assert.equal(editedSeeded.samples,seed,'worker reuses supplied exact numeric backing');
+assert(lattice.store(ek,editedSeeded));
+assert.equal(lattice.stats().nexusRawSamplePages,1);
+assert.equal(lattice.stats().nexusRawSampleShares,1);
+assert.equal(lattice.stats().nexusPackedSampleBytes,21384);
+assert.equal(lattice.stats().nexusUnpackedSampleBytes,51840);
+const differentGenerator=payload({...map,terrainGenerator:normalizeGeneration({...map.terrainGenerator,seed:'distinct'})});
+assert.equal(lattice.seed(nexusChunkKey(differentGenerator)),null);
+const seededPool=setup(lattice),editedAgain={...map,ground:{'131072,131072':-7}},jseed={map:editedAgain,edits:indexGroundEdits(editedAgain),ids:[id]},received=[];
+seededPool.pool.advance(jseed,r=>received.push(r));
+assert.deepEqual(seededPool.workers[0].messages[0].seedSamples,expected.samples);
+seededPool.workers[0].complete();seededPool.pool.advance(jseed,r=>received.push(r));
+assert.deepEqual(received[0],buildNaturalChunk(payload(editedAgain)));
+assert.equal(lattice.stats().nexusRawSamplePages,1);
+assert.equal(lattice.stats().nexusRawSampleShares,2);
+assert.equal(lattice.stats().nexusPackedSampleBytes,21384);
+seededPool.pool.dispose();lattice.clear();assert.equal(lattice.stats().nexusRawSamplePages,0);
+// Eviction removes the page only when its final cache entry is gone.
+const small=createNexusChunkCache({maxEntries:2,policy:'lru'});
+small.store(uk,expected);small.store(ek,editedFresh);
+small.store(otherKey,buildNaturalChunk(other));
+assert.equal(small.stats().nexusRawSamplePages,2);
+assert.deepEqual(small.seed(ek),expected.samples);
+small.clear();
+console.log('PASS: exact raw sample pages shared across local edits, seeded worker parity, generator isolation and eviction.');

@@ -66,7 +66,9 @@ export function createChunkWorkerPool(factory,{count=chunkWorkerCount(),onReady=
    // serialized cold SQLite worker can never monopolize browser progress.
    // The remaining slots still read warm cache entries and populate misses.
    const useRemote=!!remote&&slot.index>=Math.ceil(limit/2);
-   try{slot.worker.postMessage({serial:task.serial,payload,...(useRemote?{remote}:{})});submitted++;outstanding++;if(useRemote)remoteJobs++;else localJobs++;}catch{fail();return 'unavailable'}
+   try{
+    const seedSamples=!useRemote?nexus?.seed(cached?.key):null;
+    slot.worker.postMessage({serial:task.serial,payload,...(useRemote?{remote}:{}),...(seedSamples?{seedSamples}:{})},seedSamples?[seedSamples.buffer]:[]);submitted++;outstanding++;if(useRemote)remoteJobs++;else localJobs++;}catch{fail();return 'unavailable'}
   }
   peak=Math.max(peak,slots.filter(s=>s.task).length);
   if(cacheReady)onReady();

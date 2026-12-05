@@ -1,10 +1,24 @@
 // Exact CPU-only derived data. No mutable sample buffer escapes a lease.
 const leases=new WeakMap(),stride=10,continuous=[0,1,4,5,6,7,8,9];
-export function readNexusSample(result,i){
- const p=leases.get(result);
- if(!p)return result.samples[i];
+function readPacked(p,i){
+ if(p.raw)return p.raw[i];
  const cell=Math.floor(i/stride),field=i%stride;
  return field===2?p.ids[cell*2]:field===3?p.ids[cell*2+1]-1:p.values[cell*8+(field<2?field:field-2)];
+}
+export function readNexusSample(result,i){const p=leases.get(result);return p?readPacked(p,i):result.samples[i];}
+// Resolve the lease once per install, not once per scalar.
+export function nexusSampleReader(result){
+ const p=leases.get(result);
+ if(p)return i=>readPacked(p,i);
+ const samples=result.samples;return i=>samples[i];
+}
+function sampleKey(key){
+ try{const p=JSON.parse(key);return p?.map?.terrainGenerator?.version===5&&typeof p.id==='string'?JSON.stringify([p.id,p.map.terrainGenerator]):null;}catch{return null;}
+}
+function sameSamples(p,samples){
+ if(!p||!samples||samples.length!==(p.raw?.length??p.ids.length/2*stride))return false;
+ for(let i=0;i<samples.length;i++)if(!Object.is(readPacked(p,i),samples[i]))return false;
+ return true;
 }
 function pack(samples){
  if(!samples)return null;
@@ -36,8 +50,9 @@ export function nexusChunkKey(payload){
  })??null;}catch{return null;}
 }
 export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,clock=()=>performance.now(),policy='value'}={}){
- const entries=new Map(),flights=new Map();let bytes=0,requests=0,hits=0,misses=0,stores=0,evictions=0,rejected=0,lookupMs=0,storeMs=0,lookupMaxMs=0,storeMaxMs=0,peakBytes=0,leaseReads=0,sampleCopies=0,packedBytes=0,rawBytes=0,joined=0,coalesced=0,joinFailures=0,flightPeak=0,computeMs=0,computeCount=0;
- const remove=key=>{const entry=entries.get(key);if(!entry)return;entries.delete(key);bytes-=entry.bytes;packedBytes-=entry.packedBytes;rawBytes-=entry.rawBytes;};
+ const entries=new Map(),flights=new Map(),samplePool=new Map();let bytes=0,requests=0,hits=0,misses=0,stores=0,evictions=0,rejected=0,lookupMs=0,storeMs=0,lookupMaxMs=0,storeMaxMs=0,peakBytes=0,leaseReads=0,sampleCopies=0,packedBytes=0,rawBytes=0,joined=0,coalesced=0,joinFailures=0,flightPeak=0,computeMs=0,computeCount=0,seedCopies=0,seedBytes=0,rawShares=0,rawMismatches=0;
+ const remove=key=>{const entry=entries.get(key);if(!entry)return;entries.delete(key);bytes-=entry.bytes;rawBytes-=entry.rawBytes;
+  if(entry.sampleRef){if(--entry.sampleRef.refs===0){samplePool.delete(entry.sampleKey);packedBytes-=entry.packedBytes;}}else packedBytes-=entry.packedBytes;};
  function deliver(entry,lease){
   const result=structuredClone(entry.meta);
   if(!lease){sampleCopies++;result.samples=materialize(entry.p);return result;}
@@ -45,9 +60,9 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
   // Expose an ordinary defensive copy for legacy callers. The actual terrain
   // installer reads the private packed backing directly via readNexusSample.
   if(entry.p.raw){sampleCopies++;result.samples=materialize(entry.p);return result;}
-  leases.set(result,entry.p);leaseReads++;
+  const p=entry.p;leases.set(result,p);leaseReads++;
   let privateCopy=null;
-  Object.defineProperty(result,'samples',{enumerable:true,get(){if(!privateCopy){privateCopy=materialize(entry.p);sampleCopies++;}return privateCopy;}});
+  Object.defineProperty(result,'samples',{enumerable:true,get(){if(!privateCopy){privateCopy=materialize(p);sampleCopies++;}return privateCopy;}});
   return result;
  }
  function lookup(payload,{lease=false}={}){
@@ -64,7 +79,10 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
   const at=clock();
   try{
    if(entries.has(key))return true;
-   const {samples,...rest}=result,p=pack(samples),pb=sampleBytes(p),rb=samples?.byteLength||0;
+   const {samples,...rest}=result,sk=samples?sampleKey(key):null,prior=sk?samplePool.get(sk):null;
+   const match=!!prior&&sameSamples(prior.p,samples);
+   if(prior&&!match)rawMismatches++;
+   const p=match?prior.p:pack(samples),pb=sampleBytes(p),rb=samples?.byteLength||0;
    const size=2*(key.length+JSON.stringify(rest).length)+pb+256;
    if(size>maxBytes){rejected++;return false;}
    const entry={meta:structuredClone(rest),p,bytes:size,packedBytes:pb,rawBytes:rb,uses:0,last:at,cost:Number.isFinite(cost)?Math.max(.01,cost):1};
@@ -82,7 +100,14 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
     }
     remove(victim);evictions++;
    }
-   entries.set(key,entry);bytes+=size;packedBytes+=pb;rawBytes+=rb;peakBytes=Math.max(peakBytes,bytes);stores++;return true;
+   // Account the full per-entry sample size against the budget even when
+   // physically shared, so the existing cap remains conservative.
+   const existing=sk?samplePool.get(sk):null;
+   if(sk&&p&&!p.raw&&(!existing||existing.p===p)){
+    const ref=existing||{p,refs:0};if(!existing){samplePool.set(sk,ref);packedBytes+=pb;}else rawShares++;
+    ref.refs++;entry.sampleRef=ref;entry.sampleKey=sk;
+   }else packedBytes+=pb;
+   entries.set(key,entry);bytes+=size;rawBytes+=rb;peakBytes=Math.max(peakBytes,bytes);stores++;return true;
   }catch{rejected++;return false;}
   finally{const ms=Math.max(0,clock()-at);storeMs+=ms;storeMaxMs=Math.max(storeMaxMs,ms);}
  }
@@ -111,11 +136,16 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
    flight.listeners.clear();
   }};
  }
- return {lookup,store,reserve,clear(){
+ function seed(key){
+  const sk=sampleKey(key),ref=sk?samplePool.get(sk):null;
+  if(!ref)return null;
+  const copy=materialize(ref.p);seedCopies++;seedBytes+=copy.byteLength;return copy;
+ }
+ return {lookup,store,reserve,seed,clear(){
   for(const flight of flights.values())for(const listener of flight.listeners){joinFailures++;listener.receive(null);}
-  flights.clear();entries.clear();bytes=packedBytes=rawBytes=0;
+  flights.clear();entries.clear();samplePool.clear();bytes=packedBytes=rawBytes=0;
  },stats:()=>({
   nexusRequests:requests,nexusHits:hits,nexusMisses:misses,nexusSavedBuilds:hits+coalesced,nexusStores:stores,nexusEvictions:evictions,nexusRejected:rejected,nexusCacheEntries:entries.size,nexusCacheEstimatedBytes:bytes,nexusCachePeakEstimatedBytes:peakBytes,nexusLookupMs:lookupMs,nexusLookupMaxMs:lookupMaxMs,nexusStoreMs:storeMs,nexusStoreMaxMs:storeMaxMs,
-  nexusLeaseReads:leaseReads,nexusSampleCopies:sampleCopies,nexusPackedSampleBytes:packedBytes,nexusUnpackedSampleBytes:rawBytes,nexusSampleBytesSaved:rawBytes-packedBytes,nexusJoined:joined,nexusCoalesced:coalesced,nexusJoinFailures:joinFailures,nexusFlights:flights.size,nexusFlightPeak:flightPeak,nexusWorkerElapsedMs:computeMs,nexusWorkerCompleted:computeCount
+  nexusLeaseReads:leaseReads,nexusSampleCopies:sampleCopies,nexusPackedSampleBytes:packedBytes,nexusUnpackedSampleBytes:rawBytes,nexusSampleBytesSaved:rawBytes-packedBytes,nexusJoined:joined,nexusCoalesced:coalesced,nexusJoinFailures:joinFailures,nexusFlights:flights.size,nexusFlightPeak:flightPeak,nexusWorkerElapsedMs:computeMs,nexusWorkerCompleted:computeCount,nexusRawSamplePages:samplePool.size,nexusRawSampleShares:rawShares,nexusRawSampleMismatches:rawMismatches,nexusSeedCopies:seedCopies,nexusSeedTransferBytes:seedBytes
  })};
 }

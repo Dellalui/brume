@@ -320,3 +320,5 @@ Préparation organique proche et extension d'horizon, garde-fou de sortie, rédu
 Mesurer les répétitions de préparation V5 et la rentabilité d'un cache CPU exact commun aux scènes. Contrôle OFF/ON, parité, coût de clonage et mémoire. Ne pas cocher de nouveaux objectifs R10 sans résultats navigateur et matériel. [Protocole](docs/nexus.md).
 
 **Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( docs/nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.

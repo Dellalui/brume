@@ -23,3 +23,5 @@ Une prévisualisation de portail V5 organique utilise un horizon exact de 64 cas
 Cache CPU exact des résultats worker de chunks V5 partagé entre les cores principaux et portails, opt-in stress uniquement. Identité du payload complet, LRU borné, clones et publication existante. Aucune modification du générateur ou des collisions. [Contrat et mesures](nexus.md).
 
 **Nexus 02 (expérience en validation)** : échantillons exacts compactés, lease privé pour l'installation, fusion des demandes en cours et éviction pondérée par coût/fréquence/taille/âge. Le cache reste limité au stress lab. Tests de parité et reprise sur échec ajoutés. Mesures A/B, stabilité longue et architecture globale encore à vérifier. Voir [Nexus]( nexus.md).
+
+**Nexus 03 (expérimental)** : pages d'échantillons naturels partagées entre variantes d'édition d'un chunk, préalimentation exacte du worker et lecture de lease résolue une fois par installation. Mesurer les transferts ajoutés et la rentabilité. Le partage des halos entre chunks, le scheduler global et les ressources GPU restent ouverts.
