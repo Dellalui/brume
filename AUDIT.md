@@ -66,3 +66,7 @@ A-005/A-016 : pic de traversée 1680,3 ms, dont liquides 641,3 ms ; préparation
 ### V36 — portails progressifs et mémoire (en validation)
 
 A-005/A-016 : trace V35 14,64 s de disponibilité forêt, 1095 ms de blocage répété ; premier horizon organique réduit, garde-fou de terrain et préchauffage raster minimal. A-007/A-015 : pic tas 2,97 Go ; compteurs compacts sans perte, réinitialisations ciblées de l'historique et moins d'allocations d'entrées temporaires lors de restauration. Aucune conclusion de fuite ou de gains sans mesure. Les tests fonctionnels Chromium et l'anomalie tempête restent ouverts.
+
+### Nexus 01 — hypothèse de mutualisation (branche expérimentale)
+
+A-005/A-007/A-020 : cache LRU exact des résultats de chunks entre cores, comptabilité estimée et mesures de lookup/stockage. Les gains sont inconnus ; la mémoire supplémentaire et les clonages pourraient annuler les économies. Tests de parité et microbenchmark, A/B matériel requis. [Protocole](docs/nexus.md).

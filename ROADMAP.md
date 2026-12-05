@@ -314,3 +314,7 @@ Préparation de portail prioritaire, arrivées froides hydrauliques et diagnosti
 ### Suivi V36 — R01 / R02 / R10 (en validation)
 
 Préparation organique proche et extension d'horizon, garde-fou de sortie, réduction de rasterisation du préchauffage, réinitialisation d'historique limitée aux cartes effectivement éditées sur chemins connus et stockage numérique du profileur. Reste à mesurer les passages, le tas et la RAM, profiler A/B, corriger la tempête multijoueur et les timeouts Chromium ; l'ordonnanceur global, la refonte hydraulique/ombres et l'annulation entièrement incrémentale ne sont pas déclarés terminés.
+
+### Expérience Nexus 01 (branche isolée, non validée)
+
+Mesurer les répétitions de préparation V5 et la rentabilité d'un cache CPU exact commun aux scènes. Contrôle OFF/ON, parité, coût de clonage et mémoire. Ne pas cocher de nouveaux objectifs R10 sans résultats navigateur et matériel. [Protocole](docs/nexus.md).

@@ -4,6 +4,7 @@ import {sealedNaturalGraph} from './history.mjs';
 import {createGpuTimer} from './gpu-timer.mjs';
 import {createFrameObjectIndex} from './frame-object-index.mjs';
 import {createChunkWorkerPool,chunkWorkerCount as recommendedChunkWorkers} from './chunk-worker-pool.mjs';
+import {createNexusChunkCache} from './nexus-chunk-cache.mjs';
 import {canRetainChunkPreparation,installNaturalChunk} from './chunk-worker-data.mjs';
 import {createSurfacePreflight} from './surface-preflight.mjs';
 import {createSurfaceSectors,createNearSurfacePlanner,surfaceSetKey} from './surface-sectors.mjs';
@@ -91,7 +92,7 @@ import {createSpatialLights} from './spatial-lights.mjs';
 import {createEmitterShadowMaterials} from './emitter-shadow.mjs';
 const fogColor=new T.Color('#101b19');
 export function createTacticalCamera(view,width,height){let camera=new T.OrthographicCamera(),pixels=Math.SQRT2*view.scale;camera.left=-view.ox/pixels;camera.right=(width-view.ox)/pixels;camera.top=view.oy/pixels;camera.bottom=-(height-view.oy)/pixels;let distance=Math.max(600,Math.max(view.cx,view.cy)*4+100);camera.near=.1;camera.far=distance*3;let a=view.angle,elevation=Math.asin(view.tilt),fx=(Math.cos(a)+Math.sin(a))/Math.SQRT2,fz=(Math.cos(a)-Math.sin(a))/Math.SQRT2;camera.position.set(view.cx+fx*Math.cos(elevation)*distance,Math.sin(elevation)*distance,view.cy+fz*Math.cos(elevation)*distance);camera.lookAt(view.cx,0,view.cy);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);return camera}
-function sceneRenderer(canvas,{sharedGpu=null,managedGpu=false,detached=false,groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),createRenderer=p=>new T.WebGLRenderer(p),createCanvas=()=>document.createElement('canvas'),reliefWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('relief-worker.mjs'),{type:'module'}),liquidWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('liquid-worker.mjs'),{type:'module'}),shadowClock=()=>performance.now(),horizonWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('horizon-worker.mjs'),{type:'module'}),chunkWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('chunk-worker.mjs'),{type:'module'}),chunkWorkerCount=undefined,foregroundChunkWorkerCount=chunkWorkerCount??recommendedChunkWorkers(),asyncForegroundHorizon=typeof Worker!=='undefined',horizonFoliageWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('horizon-foliage-worker.mjs'),{type:'module'})}={}){
+function sceneRenderer(canvas,{sharedGpu=null,managedGpu=false,detached=false,nexusChunkCache=null,groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),createRenderer=p=>new T.WebGLRenderer(p),createCanvas=()=>document.createElement('canvas'),reliefWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('relief-worker.mjs'),{type:'module'}),liquidWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('liquid-worker.mjs'),{type:'module'}),shadowClock=()=>performance.now(),horizonWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('horizon-worker.mjs'),{type:'module'}),chunkWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('chunk-worker.mjs'),{type:'module'}),chunkWorkerCount=undefined,foregroundChunkWorkerCount=chunkWorkerCount??recommendedChunkWorkers(),asyncForegroundHorizon=typeof Worker!=='undefined',horizonFoliageWorkerFactory=()=>typeof Worker==='undefined'?null:new Worker(moduleWorkerURL('horizon-foliage-worker.mjs'),{type:'module'})}={}){
  let gpu;try{gpu=sharedGpu||createRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'})}catch(error){let notice=document.createElement('div');notice.className='webgl-error';notice.setAttribute('role','alert');notice.textContent='La scène 3D nécessite WebGL 2. Activez l’accélération graphique de votre navigateur puis rechargez cette page.';canvas.parentElement.append(notice);let view={cx:0,cy:0,ox:0,oy:0,scale:16,angle:0,tilt:.5};return{render:()=>{},pick:()=>null,world:(x,y)=>W.unproject(x,y,view),screen:(x,y,z=0)=>W.project(x,y,z,view),view:()=>view,error};}
  const gpuTimer=createGpuTimer(gpu);let profiling=false,profileHeapBytes,profileHeapAt=-Infinity,nearVegetationMs=0,profileMemory={};
  if(!sharedGpu){gpu.setClearColor(fogColor);gpu.outputColorSpace=T.SRGBColorSpace;gpu.toneMapping=T.ACESFilmicToneMapping;gpu.toneMappingExposure=1;gpu.shadowMap.enabled=true;gpu.shadowMap.type=T.PCFShadowMap;gpu.shadowMap.autoUpdate=false;}
@@ -669,7 +670,7 @@ if(blockCutPass>0.5)gl_FragColor.a*=cutAlpha;`)};m.customProgramCacheKey=()=> 'b
  // Prepare incoming ground descriptors while the old coherent horizon is
  // still displayed. The regular update validates descriptors again on commit.
  let incomingGround=null,streamPrepared=0,streamFrameMs=0,streamThrottled=0,streamImpactRetained=0,streamImpactDeferred=0,streamSurfaceSlices=0,streamSurfaceSliceMs=0,streamGroundIndexReuses=0,streamGroundIndexBuilds=0,streamGroundIndexMs=0,streamGroundIndexMaxMs=0;
- const chunkWorkers=createChunkWorkerPool(chunkWorkerFactory,{count:chunkWorkerCount,onReady:()=>last.onAssetReady?.(),remote:globalThis.brumesWorldStorage?.chunkServer||null});
+ const chunkWorkers=createChunkWorkerPool(chunkWorkerFactory,{count:chunkWorkerCount,onReady:()=>last.onAssetReady?.(),remote:globalThis.brumesWorldStorage?.chunkServer||null,nexus:nexusChunkCache});
  // Keep incoming real trees detached until the associated terrain is ready.
  // Only one complete tree model is prepared per rendered frame. Its mesh
  // buffers are preflighted without changing the existing visible forest.
@@ -1264,13 +1265,16 @@ function sceneRevision(m){return [m.blockRevision||0,m.buildRevision||0,m.forest
 // the active core at the exact crossing. The previous core is retained
 // briefly for the return path; all editing APIs follow the active core.
 export function renderer(canvas,options={}){
- const groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),primary=sceneRenderer(canvas,{...options,groundIndexes,nearVoxelPlans,managedGpu:true});
+ // Only the isolated stress fixture can enable Nexus. Both scene cores share
+ // one exact CPU cache; this is never a new campaign data source.
+ const nexusChunkCache=globalThis.brumesStress?.nexus==='on'&&globalThis.brumesWorldStorage?.kind==='stress'?createNexusChunkCache():null;
+ const groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),primary=sceneRenderer(canvas,{...options,nexusChunkCache,groundIndexes,nearVoxelPlans,managedGpu:true});
  if(primary.error)return primary;
  const gpu=primary.debug().gpu,lightCache=new WeakMap(),gpuWarmup=createPortalGpuWarmup(gpu,{maxCompile:1,maxUpload:4,maxBytes:1024*1024,onError:(error,map)=>console.warn('[Brume] Préparation GPU du portail impossible : '+map.id,error)});
  const pool=createPortalScenePool(primary,{
   warmGpu:gpuWarmup.step,
   onError:(error,map)=>console.warn('[Brume] Préchargement du portail impossible : '+(map.name||map.id),error),
-  make:()=>sceneRenderer(canvas,{...options,groundIndexes,nearVoxelPlans,sharedGpu:gpu,managedGpu:true,detached:true,chunkWorkerCount:1,foregroundChunkWorkerCount:options.chunkWorkerCount??recommendedChunkWorkers()}),
+  make:()=>sceneRenderer(canvas,{...options,nexusChunkCache,groundIndexes,nearVoxelPlans,sharedGpu:gpu,managedGpu:true,detached:true,chunkWorkerCount:1,foregroundChunkWorkerCount:options.chunkWorkerCount??recommendedChunkWorkers()}),
   prepare(core,{map,eye,region,horizon,epoch,opts,observation=null}){
    const prepareStart=performance.now();
    const level=observation?.level??map.editLevel??0,key=JSON.stringify([sceneRevision(map),map.lighting,map.blockLighting,level]),old=lightCache.get(map);
@@ -1297,9 +1301,9 @@ export function renderer(canvas,options={}){
   // Cold organic arrivals publish committed near terrain before optional distant detail.
   portalWorldReady:map=>portalArrivalReady(pool.active.portalSnapshot(),map),
   promotePortalDestination:(map,position,epoch)=>pool.promote(map,position,epoch),
-  stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats()}),
-  frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats()}),
-  dispose(){if(disposed)return;disposed=true;gpuWarmup.dispose();pool.dispose();groundIndexes.clear();nearVoxelPlans.clear();gpu.dispose();}
+  stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats()}),
+  frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats()}),
+  dispose(){if(disposed)return;disposed=true;gpuWarmup.dispose();pool.dispose();nexusChunkCache?.clear();groundIndexes.clear();nearVoxelPlans.clear();gpu.dispose();}
  };
  return new Proxy(primary,{get(_target,key){return Object.hasOwn(api,key)?api[key]:pool.active[key];}});
 }

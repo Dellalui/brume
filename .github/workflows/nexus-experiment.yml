@@ -1,0 +1,32 @@
+name: Nexus isolated experiment
+on:
+  push:
+    branches: [experiment/nexus]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiment:
+    if: github.ref == 'refs/heads/experiment/nexus'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Exact parity and measured repeated chunk work
+        run: |
+          set -o pipefail
+          node tests/nexus-chunk-cache.mjs | tee nexus-results.txt
+          node tests/chunk-worker-pool.mjs
+      - name: Package separate static test build
+        if: always()
+        run: git archive --format=zip --output=brume-nexus.zip HEAD dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brume-nexus-experiment
+          path: |
+            brume-nexus.zip
+            nexus-results.txt
+          if-no-files-found: error
