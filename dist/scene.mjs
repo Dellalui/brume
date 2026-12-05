@@ -6,7 +6,7 @@ import {createFrameObjectIndex} from './frame-object-index.mjs';
 import {createChunkWorkerPool,createChunkWorkMetrics,chunkWorkerCount as recommendedChunkWorkers} from './chunk-worker-pool.mjs';
 import {createNexusChunkCache} from './nexus-chunk-cache.mjs';
 import {createNexusFrameBudget} from './nexus-frame-budget.mjs';
-import {resolveNexusMode,resolveTrinityMode,resolveFlowMode} from './nexus-mode.mjs';
+import {resolveNexusMode,resolveTrinityMode,resolveFlowMode,resolveFlow3Mode} from './nexus-mode.mjs';
 import {canRetainChunkPreparation,installNaturalChunk} from './chunk-worker-data.mjs';
 import {createSurfacePreflight} from './surface-preflight.mjs';
 import {createSurfaceSectors,createNearSurfacePlanner,surfaceSetKey} from './surface-sectors.mjs';
@@ -1272,14 +1272,15 @@ export function renderer(canvas,options={}){
  const nexusMode=resolveNexusMode({override:options.nexus,stressMode:globalThis.brumesWorldStorage?.kind==='stress'?globalThis.brumesStress?.nexus:undefined,search:globalThis.location?.search||''});
  const trinityMode=resolveTrinityMode(globalThis.location?.search||'');
  const flow=nexusMode==='on'&&trinityMode==='on'&&resolveFlowMode(globalThis.location?.search||'')==='on';
- const nexusBuild=nexusMode==='off'?'off':trinityMode==='on'?(flow?'trinity-flow-02':'trinity-01'):'nexus-04-budget';
+ const flow3=flow&&resolveFlow3Mode(globalThis.location?.search||'')==='on';
+ const nexusBuild=nexusMode==='off'?'off':trinityMode==='on'?(flow?(flow3?'trinity-flow-03':'trinity-flow-02'):'trinity-01'):'nexus-04-budget';
  const chunkWorkMetrics=createChunkWorkMetrics();
- const nexusChunkCache=nexusMode==='on'?createNexusChunkCache({selective:trinityMode==='on'}):null;
- const nexusFrameBudget=nexusChunkCache?createNexusFrameBudget({strictEstimate:flow}):null;
+ const nexusChunkCache=nexusMode==='on'?createNexusChunkCache({selective:trinityMode==='on',protectHot:flow3}):null;
+ const nexusFrameBudget=nexusChunkCache?createNexusFrameBudget({strictEstimate:flow,limitAgedPerFrame:flow3}):null;
  const groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),primary=sceneRenderer(canvas,{...options,nexusChunkCache,chunkWorkMetrics,flow,groundIndexes,nearVoxelPlans,managedGpu:true});
  if(primary.error)return primary;
  if(canvas.dataset)canvas.dataset.nexus=nexusMode;
- const gpu=primary.debug().gpu,lightCache=new WeakMap(),gpuWarmup=createPortalGpuWarmup(gpu,{maxCompile:1,maxUpload:4,maxBytes:1024*1024,onError:(error,map)=>console.warn('[Brume] Préparation GPU du portail impossible : '+map.id,error)});
+ const gpu=primary.debug().gpu,lightCache=new WeakMap(),gpuWarmup=createPortalGpuWarmup(gpu,{reusePlan:flow3,maxCompile:1,maxUpload:4,maxBytes:1024*1024,onError:(error,map)=>console.warn('[Brume] Préparation GPU du portail impossible : '+map.id,error)});
  const pool=createPortalScenePool(primary,{
   warmGpu:gpuWarmup.step,frameBudget:nexusFrameBudget,
   onError:(error,map)=>console.warn('[Brume] Préchargement du portail impossible : '+(map.name||map.id),error),

@@ -174,3 +174,12 @@ ss=selective.stats();assert(ss.nexusAdmissionRepeated>0);assert(ss.nexusVictimCh
 selectPool.pool.dispose();selectControl.pool.dispose();selective.clear();
 assert.equal(selective.stats().nexusAdmissionHistoryEntries,0);assert.equal(selective.stats().nexusCacheEstimatedBytes,0);
 console.log('PASS: Trinity selective admission, bounded history and eviction effort, exact results and reuse after repeated access.');
+
+// Cold scans must not evict promoted entries; a repeated miss can still enter.
+const protectedCache=createNexusChunkCache({selective:true,protectHot:true,maxEntries:2,probationLimit:2,policy:'lru'});
+const pk=ids.map(k=>payload(map,k)),kr=pk.map(nexusChunkKey),rv=pk.map(p=>buildNaturalChunk(structuredClone(p)));
+for(let i=0;i<2;i++){assert(protectedCache.store(kr[i],rv[i]));assert.deepEqual(protectedCache.lookup(pk[i]).result,rv[i]);}
+assert(!protectedCache.store(kr[2],rv[2]));assert.equal(protectedCache.stats().nexusAdmissionProtected,1);assert.equal(protectedCache.stats().nexusEvictions,0);
+for(let i=0;i<2;i++)assert.deepEqual(protectedCache.lookup(pk[i]).result,rv[i]);
+assert(protectedCache.store(kr[2],rv[2]));assert.deepEqual(protectedCache.lookup(pk[2]).result,rv[2]);assert.equal(protectedCache.stats().nexusCacheEntries,2);protectedCache.clear();
+const mixed=createNexusChunkCache({selective:true,protectHot:true,maxEntries:2,probationLimit:2,policy:'lru'});assert(mixed.store(kr[0],rv[0]));assert(mixed.lookup(pk[0]).result);assert(mixed.store(kr[1],rv[1]));assert(mixed.store(kr[2],rv[2]));assert(mixed.lookup(pk[0]).result);assert.equal(mixed.lookup(pk[1]).result,null);assert.deepEqual(mixed.lookup(pk[2]).result,rv[2]);mixed.clear();console.log('PASS: cold cache admission protects promoted results and preserves exact repeat admission.');

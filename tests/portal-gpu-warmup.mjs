@@ -10,7 +10,7 @@ const gpu={isWebGLRenderer:true,autoClear:false,shadowMap:{enabled:true,autoUpda
  getRenderTarget:()=>current,setRenderTarget:t=>{current=t;},
  compile(subset,camera,targetScene){assert.equal(targetScene,scene);assert.equal(camera,eye);let n=0;subset.traverse(o=>{assert(o===mesh||o===extra||o===secret);n++;});assert.equal(n,1);compile++;now+=.5;return new Set([mat]);},
  render(targetScene,camera){assert.equal(targetScene,scene);assert.notEqual(current,original);assert.equal(current.width,32);assert(!gpu.shadowMap.autoUpdate&&!gpu.shadowMap.needsUpdate);assert(light.layers.test(camera.layers));assert(mesh.count<=1||!mesh.layers.test(camera.layers));assert(geo.drawRange.count<=3);draw++;now+=1;}};
-const warm=createPortalGpuWarmup(gpu,{clock:()=>now,maxUpload:1}),state={map:{id:'b'},scene,epoch:1,revision:'1',region:{key:'r'},cache:new Map(),exclude:[exclude],wantsShadows:true};
+const warm=createPortalGpuWarmup(gpu,{clock:()=>now,maxUpload:1,reusePlan:true}),state={map:{id:'b'},scene,epoch:1,revision:'1',region:{key:'r'},cache:new Map(),exclude:[exclude],wantsShadows:true};
 const restored=()=>{assert.equal(current,original);assert(gpu.shadowMap.enabled&&gpu.shadowMap.autoUpdate&&gpu.shadowMap.needsUpdate);assert(gpu.info.autoReset&&!gpu.autoClear);assert(exclude.visible);assert.equal(mesh.count,20);assert.equal(geo.drawRange.count,Infinity);assert.equal(mesh.layers.mask,1);assert.equal(light.layers.mask,1);assert.equal(light.shadow.intensity,1);};
 let status=warm.step(state,eye);restored();assert(!status.captureReady);assert.equal(compile,1);assert.equal(draw,0);
 for(let i=0;i<5;i++){status=warm.step(state,eye);restored();assert(!status.captureReady);assert.equal(compile,1);assert.equal(draw,0);}

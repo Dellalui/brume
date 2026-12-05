@@ -49,12 +49,12 @@ export function nexusChunkKey(payload){
   return v;
  })??null;}catch{return null;}
 }
-export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,clock=()=>performance.now(),policy='value',selective=false,probationLimit=128,historyLimit=4096,victimLimit=16}={}){
+export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,clock=()=>performance.now(),policy='value',selective=false,probationLimit=128,historyLimit=4096,victimLimit=16,protectHot=false}={}){
  const entries=new Map(),flights=new Map(),samplePool=new Map(),probation=new Set(),recent=new Set();
  const coldLimit=Math.max(1,Math.min(maxEntries,Math.floor(probationLimit)||128));
  const historyCap=Math.max(1,Math.min(16384,Math.floor(historyLimit)||4096));
  const scanCap=Math.max(1,Math.min(64,Math.floor(victimLimit)||16));
- let coldCandidates=0,admissionSkipped=0,admissionRepeated=0,admissionRotated=0,victimChecks=0,admissionMs=0;
+ let coldCandidates=0,admissionSkipped=0,admissionRepeated=0,admissionRotated=0,victimChecks=0,admissionMs=0,admissionProtected=0;
  // A hash is ONLY an admission hint, never a result identity or validity test.
  function fingerprint(key){let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);return h>>>0;}
  function admission(key){
@@ -104,8 +104,20 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
    const p=match?prior.p:pack(samples),pb=sampleBytes(p),rb=samples?.byteLength||0;
    const size=2*(key.length+JSON.stringify(rest).length)+pb+256;
    if(size>maxBytes){rejected++;return false;}
+   // A first-use entry must not displace a promoted entry. Plan all
+   // probation evictions before mutating the cache, or reject atomically.
+   const protectedCold=protectHot&&selective&&(decision==='cold'||decision==='rotate');
+   if(protectedCold){
+    const victims=[];let remainingBytes=bytes,remainingCount=entries.size;
+    for(const k of probation){
+     if(remainingCount<maxEntries&&remainingBytes+size<=maxBytes&&!(decision==='rotate'&&!victims.length&&probation.size>=coldLimit))break;
+     const v=entries.get(k);if(!v)continue;victims.push(k);remainingBytes-=v.bytes;remainingCount--;
+    }
+    if(remainingCount>=maxEntries||remainingBytes+size>maxBytes){admissionProtected++;return false;}
+    for(const k of victims){remove(k);evictions++;if(decision==='rotate')admissionRotated++;}
+   }
    const entry={meta:structuredClone(rest),p,bytes:size,packedBytes:pb,rawBytes:rb,uses:0,last:at,cost:Number.isFinite(cost)?Math.max(.01,cost):1};
-   if(decision==='rotate'&&probation.size>=coldLimit){const oldest=probation.values().next().value;if(oldest!==undefined){remove(oldest);evictions++;admissionRotated++;}}
+   if(!protectedCold&&decision==='rotate'&&probation.size>=coldLimit){const oldest=probation.values().next().value;if(oldest!==undefined){remove(oldest);evictions++;admissionRotated++;}}
    // Benefit density with an age penalty. Trinity examines a bounded prefix
    // of the recency-ordered cache; legacy mode retains the full scan.
    // Worker elapsed time is a latency proxy, not measured CPU work.
@@ -159,6 +171,7 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
   }};
  }
  function seed(key){
+  if(protectHot&&(!key||!samplePool.size))return null;
   const sk=sampleKey(key),ref=sk?samplePool.get(sk):null;
   if(!ref)return null;
   const copy=materialize(ref.p);seedCopies++;seedBytes+=copy.byteLength;return copy;
@@ -167,7 +180,7 @@ export function createNexusChunkCache({maxBytes=32*1024*1024,maxEntries=512,cloc
   for(const flight of flights.values())for(const listener of flight.listeners){joinFailures++;listener.receive(null);}
   flights.clear();entries.clear();samplePool.clear();probation.clear();recent.clear();bytes=packedBytes=rawBytes=0;
  },stats:()=>({
-  nexusTrinity:selective?1:0,nexusAdmissionSkipped:admissionSkipped,nexusAdmissionRepeated:admissionRepeated,nexusAdmissionRotated:admissionRotated,nexusAdmissionColdCandidates:coldCandidates,nexusAdmissionMs:admissionMs,nexusProbationEntries:probation.size,nexusAdmissionHistoryEntries:recent.size,nexusVictimChecks:victimChecks,
+  nexusTrinity:selective?1:0,nexusAdmissionSkipped:admissionSkipped,nexusAdmissionProtected:admissionProtected,nexusAdmissionRepeated:admissionRepeated,nexusAdmissionRotated:admissionRotated,nexusAdmissionColdCandidates:coldCandidates,nexusAdmissionMs:admissionMs,nexusProbationEntries:probation.size,nexusAdmissionHistoryEntries:recent.size,nexusVictimChecks:victimChecks,
   nexusRequests:requests,nexusHits:hits,nexusMisses:misses,nexusSavedBuilds:hits+coalesced,nexusStores:stores,nexusEvictions:evictions,nexusRejected:rejected,nexusCacheEntries:entries.size,nexusCacheEstimatedBytes:bytes,nexusCachePeakEstimatedBytes:peakBytes,nexusLookupMs:lookupMs,nexusLookupMaxMs:lookupMaxMs,nexusStoreMs:storeMs,nexusStoreMaxMs:storeMaxMs,
   nexusLeaseReads:leaseReads,nexusSampleCopies:sampleCopies,nexusPackedSampleBytes:packedBytes,nexusUnpackedSampleBytes:rawBytes,nexusSampleBytesSaved:rawBytes-packedBytes,nexusJoined:joined,nexusCoalesced:coalesced,nexusJoinFailures:joinFailures,nexusFlights:flights.size,nexusFlightPeak:flightPeak,nexusWorkerElapsedMs:computeMs,nexusWorkerCompleted:computeCount,nexusRawSamplePages:samplePool.size,nexusRawSampleShares:rawShares,nexusRawSampleMismatches:rawMismatches,nexusSeedCopies:seedCopies,nexusSeedTransferBytes:seedBytes
  })};

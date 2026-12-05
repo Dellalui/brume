@@ -12,3 +12,6 @@ export function resolveTrinityMode(search=''){return new URLSearchParams(search)
 
 // Flow is a separate experimental step; Trinity 01 remains a control.
 export function resolveFlowMode(search=''){return new URLSearchParams(search).get('flow')==='off'?'off':'on';}
+
+// Independent rollback for Flow 03; Flow 02 remains the A/B control.
+export function resolveFlow3Mode(search=''){return new URLSearchParams(search).get('flow3')==='off'?'off':'on';}
