@@ -3,7 +3,11 @@
 const finite=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
 const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 const EPS=1e-8;
-let current=null;
+let current=null,preview=null;
+// A source-side optical volume is separate from the post-arrival shield.
+export function setRiftPreviewShield(owner,map,level,center,radius,{outgoing=true,incoming=true}={}){preview={owner,map,level,center:{...center},radius,outgoing,incoming};}
+export function clearRiftPreviewShield(owner){if(preview?.owner===owner)preview=null;}
+export function activeRiftProtection(map,level=map?.editLevel||0){return preview?.map===map&&preview.level===level?preview:activeRiftShield(map,level);}
 export function shieldOptions(raw={}){
  return {riftShield:raw.riftShield===true,riftShieldRadius:Number.isFinite(Number(raw.riftShieldRadius))&&raw.riftShieldRadius!=null?Math.max(1,Math.min(20,Number(raw.riftShieldRadius))):10,riftShieldDuration:Number.isFinite(Number(raw.riftShieldDuration))&&raw.riftShieldDuration!=null?Math.max(1,Math.min(120,Number(raw.riftShieldDuration))):25,riftShieldOutgoing:raw.riftShieldOutgoing!==false};
 }
@@ -33,13 +37,13 @@ export function shieldEntry(shield,from,to){
 export function shieldStopsShot(shield,from,to){
  if(!shield)return null;
  if(!shield.outgoing&&shieldContains(shield,from))return 0;
- return shieldEntry(shield,from,to);
+ return shield.incoming===false?null:shieldEntry(shield,from,to);
 }
 export function shieldProtects(shield,source,target,kind){
- return ['projectiles','spells','melee','explosions'].includes(kind)&&shieldContains(shield,target)&&!shieldContains(shield,source);
+ return shield?.incoming!==false&&['projectiles','spells','melee','explosions'].includes(kind)&&shieldContains(shield,target)&&!shieldContains(shield,source);
 }
 export function shieldAllowsActor(shield,actor,from,to){
- if(!shield||!actor||actor.type==='hero'||!['enemy','npc'].includes(actor.type))return true;
+ if(!shield||shield.incoming===false||!actor||actor.type==='hero'||!['enemy','npc'].includes(actor.type))return true;
  if(shieldContains(shield,from))return distance2(shield.center,to)>distance2(shield.center,from);
  return shieldEntry(shield,from,to)===null&&!shieldContains(shield,to);
 }
