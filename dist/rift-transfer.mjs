@@ -1,4 +1,4 @@
-import {setRiftPreviewShield,clearRiftPreviewShield} from './rift-shield.mjs';
+import {setRiftPreviewShield,markRiftPreviewShieldReady,clearRiftPreviewShield} from './rift-shield.mjs';
 // A local, physical, two-sided MJ rift. The real camera remains at its
 // last committed pose while the source-side approach is being presented.
 export const RIFT_PREVIEW_MS=10000,RIFT_OPEN_MS=220,RIFT_CROSS_MS=180,RIFT_ARRIVAL_MS=280,RIFT_RADIUS=1.18;
@@ -71,11 +71,11 @@ export function createRiftTransfer({clear,clip}){
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));
   if(!portal){reset();return false;}
   state={id,map,phase:'opening',at:now,target,portal,volume,duration:state.duration,readyAt:null,ready:false};
-  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect});return true;
+  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
-  state.ready=!!ready;
+  state.ready=!!ready;if(state.portal.spherical)markRiftPreviewShieldReady(protectionOwner,ready);
   if(ready){state.lastProof=now;if(state.readyAt===null)state.readyAt=now;}
  }
  const proof=now=>!!(state?.ready&&now-(state.lastProof??-Infinity)<600);
@@ -113,7 +113,7 @@ export function createRiftTransfer({clear,clip}){
    const destination=state.crossTarget||state.target;
    if(!proof(now)||!clear(map,destination.fly,destination.fly)){reset();return {cancelled:true};}
    const target=copy(destination);clearRiftPreviewShield(protectionOwner);
-   state={id:state.id,map,phase:'arrival',at:now,exit:{center:add(target.fly,riftAxes(target).forward,-.35),pose:target}};return {camera:target};
+   state={id:state.id,map,phase:'arrival',at:now,exit:state.portal.spherical?{}:{center:add(target.fly,riftAxes(target).forward,-.35),pose:target}};return {camera:target};
   }
   if(state.readyAt===null){if(now-state.at>15000){reset();return {cancelled:true};}return null;}
   if(now-state.readyAt>=state.duration){reset();return {expired:true};}
