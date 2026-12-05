@@ -61,7 +61,7 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
  function releaseFrame(){framebuffer?.dispose();framebuffer=null;if(screen)screen.material.uniforms.source.value=null;}
  function update(value,time){
   current=value;group.visible=!!value?.center;
-  if(value?.spherical){if(mesh)mesh.visible=false;releaseView();releaseFrame();return volume.update(value,time);}
+  if(value?.spherical){if(mesh)mesh.visible=false;releaseView();if(!value.warp)releaseFrame();return volume.update(value,time);}
   volume.update(null,time);if(mesh)mesh.visible=true;
   if(!group.visible){releaseView();if(!value?.warp)releaseFrame();return !!value?.warp;}
   if(!mesh)make();
