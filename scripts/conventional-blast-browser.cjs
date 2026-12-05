@@ -25,15 +25,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const visual=createThrowVisuals({burst(){throw Error('legacy burst in conventional impact');}});scene.add(visual.group);
    const map=W.newMap('blast','Blast',32,32);W.prepareBlocks(map);const queue=createThrowQueue();
    const buffer=new Uint8Array(size*size*4),samples=[];
+   const landscape=new T.Group(),tile=new T.BoxGeometry(1,1,1),grass=new T.MeshBasicMaterial({color:0x536331}),earth=new T.MeshBasicMaterial({color:0x665246});
+   for(let z=-6;z<=6;z++)for(let x=-6;x<=6;x++){const h=Math.max(0,Math.floor((Math.sin(x*.73)+Math.cos(z*.65)-.5)*2)*.22),m=new T.Mesh(tile,Math.abs(x)+Math.abs(z)<3?earth:grass);m.scale.y=1+h;m.position.set(x,-.5+h*.5,z);landscape.add(m);}
+   scene.add(landscape);landscape.visible=false;
    function measure(kind,variant,age,events){
     visual.update(events,age,camera,'balanced');const core=visual.group.getObjectByName('Noyau turbulent 3D');
     if(events.length&&!core)throw Error('production volume missing');
     gpu.setRenderTarget(target);gpu.render(scene,camera);gpu.readRenderTargetPixels(target,0,0,size,size,buffer);
-    let minX=size,minY=size,maxX=-1,maxY=-1,visible=0,red=0,hot=0,hash=0,lum=[];
-    for(let i=0;i<buffer.length;i+=4){const r=buffer[i],g=buffer[i+1],b=buffer[i+2];hash=Math.imul(hash^r,16777619)^g;if(r+g+b<18)continue;const x=(i/4)%size,y=Math.floor(i/4/size);visible++;lum.push(.2126*r+.7152*g+.0722*b);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);if(r>g*1.35&&r>b*1.7)red++;if(r>130&&g>75)hot++;}
+    let minX=size,minY=size,maxX=-1,maxY=-1,visible=0,red=0,hot=0,opaque=0,hash=0,lum=[];
+    for(let i=0;i<buffer.length;i+=4){const r=buffer[i],g=buffer[i+1],b=buffer[i+2];hash=Math.imul(hash^r,16777619)^g;if(r+g+b<18)continue;const x=(i/4)%size,y=Math.floor(i/4/size);visible++;if(buffer[i+3]>=210)opaque++;lum.push(.2126*r+.7152*g+.0722*b);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);if(r>g*1.35&&r>b*1.7)red++;if(r>130&&g>75)hot++;}
     lum.sort((a,b)=>a-b);const p10=lum[Math.floor(lum.length*.1)]||0,p90=lum[Math.floor(lum.length*.9)]||0;
     gpu.setRenderTarget(null);gpu.render(scene,camera);
-    samples.push({contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png:gpu.domElement.toDataURL('image/png').split(',')[1]});
+    const png=gpu.domElement.toDataURL('image/png').split(',')[1];
+    landscape.visible=true;gpu.setClearColor(0xa6b2b4,1);camera.position.set(6,7,10);camera.lookAt(0,.35,0);gpu.render(scene,camera);const terrainPng=gpu.domElement.toDataURL('image/png').split(',')[1];
+    landscape.visible=false;gpu.setClearColor(0,0);camera.position.set(0,2.1,10);camera.lookAt(0,.65,0);
+    samples.push({opaque,contrast:p90-p10,coverage:visible/Math.max(1,(maxX-minX+1)*(maxY-minY+1)),kind,variant,age,width:Math.max(0,maxX-minX+1),height:Math.max(0,maxY-minY+1),visible,red,hot,hash,png,terrainPng});
    }
    try{
     for(const kind of ['blast','fire']){
@@ -47,10 +53,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       visual.update([],3,camera,'balanced');
      }
     }
-   }finally{visual.dispose();target.dispose();gpu.dispose();}
+   }finally{visual.dispose();tile.dispose();grass.dispose();earth.dispose();target.dispose();gpu.dispose();}
    return samples;
   });
-  for(const s of results){fs.writeFileSync(path.join(out,s.kind+'-'+s.variant+'-'+s.age+'.png'),Buffer.from(s.png,'base64'));delete s.png;}
+  for(const s of results){fs.writeFileSync(path.join(out,s.kind+'-'+s.variant+'-'+s.age+'.png'),Buffer.from(s.png,'base64'));delete s.png;fs.writeFileSync(path.join(out,s.kind+'-'+s.variant+'-'+s.age+'-terrain.png'),Buffer.from(s.terrainPng,'base64'));delete s.terrainPng;}
   fs.writeFileSync(path.join(out,'metrics.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results));
   assert.deepEqual(errors,[]);
   for(const kind of ['blast','fire']){
@@ -61,6 +67,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert(b.visible>50&&b.red>20&&b.hot<a.hot+10,'red cooling dust remains: '+JSON.stringify(b));
     const flash=frames.find(s=>s.variant===v&&s.age===.12);
     assert(flash.hot>20,'brief luminous core: '+JSON.stringify(flash));
+    assert(b.opaque>25,'dense dust must obscure its background: '+JSON.stringify(b));
     assert(b.contrast>8&&b.coverage<.93,'dust has contrast and does not fill its entire projected rectangle: '+JSON.stringify(b));
     assert(c.visible===0,'expired effect must disappear: '+JSON.stringify(c));
    }

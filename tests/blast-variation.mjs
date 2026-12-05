@@ -47,5 +47,9 @@ for(let i=0;i<256;i++){
  assert(b.slice(0,8).every((l,j)=>Math.hypot(l.x,l.z)>Math.hypot(a[j].x,a[j].z)));
  assert(new Set(b.map(l=>l.y.toFixed(5))).size>6,'independent heights');
  assert(c.every(l=>l.density===0),'all lobes expire');
+ const near=lobes.map(l=>blastLobeFrame(l,.38,conventionalFrame(.38,v)));
+ // At the expanding phase at least half the outer billows intersect a neighbor.
+ const connected=near.slice(0,8).filter((l,j)=>near.some((o,k)=>k!==j&&Math.hypot(l.x-o.x,l.z-o.z)<l.rx+o.rx)).length;
+ assert(connected>=4,'dust envelope is connected instead of eight isolated puffs');
 }
 console.log('PASS: independent divergent dust trajectories, reproducible seeds, finite ellipsoids and individual dissipation.');
