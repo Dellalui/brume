@@ -1,3 +1,4 @@
+import {shieldOptions} from './rift-shield.mjs';
 // Persistent portals reuse the legacy passage object and target map fields.
 import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth,portalItemShape} from './portal-shapes.mjs';
 export {PORTAL_SHAPES,PORTAL_SHAPE_OPTIONS} from './portal-shapes.mjs';
@@ -20,7 +21,7 @@ export function normalizePortalConfig(raw={}){
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
   liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
-  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10}:{})};
+  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{})}:{})};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
