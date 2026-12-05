@@ -86,12 +86,19 @@ export function createRiftTransfer({clear,clip}){
   if(state?.map!==map||!opened()||!finite(from)||!finite(to))return null;
   if(state.portal.spherical){
    const {center,radius}=state.portal,hit=riftVolumeExit(center,radius,from,to);if(!hit)return null;
-   const radial=sub(hit,center),near=add(center,radial,(radius-.08)/radius);
-   if(!clear(map,from,near)||!clear(map,near,near))return {position:from,crossing:false};
-   const exit=translateRiftVolume(add(center,radial,(radius+.08)/radius),center,state.target.fly);
-   const ready=proof(now)&&state.readyAt!==null&&now-state.readyAt<state.duration&&now-state.at>=RIFT_OPEN_MS&&clear(map,exit,exit);
-   if(ready){state.crossTarget={...copy(camera?.fly?camera:state.portal.pose),mode:'fly',followId:null,fly:exit,anchor:{...exit}};state.phase='crossing';state.at=now;}
-   return {position:near,crossing:ready};
+   // The source owns the segment up to the seam. The destination owns
+   // the remainder, exactly like the standard planar portal.
+   const radial=sub(hit,center),near=add(center,radial,(radius-.01)/radius);
+   if(!clear(map,from,hit)){const stopped=clip?.(map,from,hit);return {position:stopped||from,crossing:false,blocked:true};}
+   const ready=proof(now)&&state.readyAt!==null&&now-state.readyAt<state.duration&&now-state.at>=RIFT_OPEN_MS;
+   if(!ready)return {position:clear(map,from,near)?near:from,crossing:false,waiting:true};
+   const entry=translateRiftVolume(hit,center,state.target.fly),wanted=translateRiftVolume(to,center,state.target.fly);
+   const exit=clear(map,entry,entry)?(clip?clip(map,entry,wanted):(clear(map,entry,wanted)?wanted:entry)):null;
+   if(!exit||!finite(exit)||!clear(map,exit,exit))return {position:clear(map,from,near)?near:from,crossing:false,blocked:true};
+   const arrival={...copy(camera?.fly?camera:state.portal.pose),mode:'fly',followId:null,fly:exit,anchor:{...exit}};
+   // Commit in the same navigation tick, without the legacy warp or key reset.
+   clearRiftPreviewShield(protectionOwner);state=null;
+   return {position:exit,camera:arrival,crossing:true,seamless:true};
   }
   const hit=riftCrossing(state.portal,from,to);if(!hit)return null;
   const near=add(hit,riftAxes(state.portal.pose).forward,-.26);
@@ -126,6 +133,7 @@ export function createRiftTransfer({clear,clip}){
   return null;
  }
  return {arm,impact,tick,tryMove,markReady,visual,reset,keys,busy,opened,acceptsImpact:(map,id)=>state?.phase==='flight'&&state.map===map&&state.id===id,
+  distanceToBoundary(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)?Math.max(0,state.portal.radius-Math.sqrt(dot(sub(point,state.portal.center),sub(point,state.portal.center)))):null;},
   get spherical(){return !!state?.portal?.spherical;},get outgoing(){return !!state?.volume?.riftVolumeOutgoing;},
   get phase(){return state?.phase||'idle';},get active(){return !!state;},remaining(now){return opened()?(state.readyAt===null?state.duration:Math.max(0,state.duration-now+state.readyAt)):0;},
   get ready(){return opened()&&state.readyAt!==null&&state.ready;}
