@@ -14,6 +14,34 @@ const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
 // Dust follows the pressure front but remains visible after the brief flash.
 export function blastFront(age,v){
  const t=Math.max(0,age),expansion=1-Math.exp(-t*4.2);
- return {width:(.19+1.86*expansion)*v.spread,opacity:(.45+.55*smooth(0,.045,t))*(1-smooth(.34,1.30,t)),
+ return {width:(.19+2.35*expansion)*v.spread,opacity:(.45+.55*smooth(0,.045,t))*(1-smooth(.34,1.30,t)),
   opticalAlpha:smooth(0,.025,t)*(1-smooth(.20,.65,t))*.62,rotation:v.phase+t*.12};
+}
+
+// Independent authored dust trajectories, deterministic per event. Eight
+// outward billows and four inner wakes. No particle simulation or network state.
+export const BLAST_LOBES=12;
+export function blastLobes(v){
+ let state=v.seed>>>0;
+ const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+ return Array.from({length:BLAST_LOBES},(_,i)=>{
+  const outer=i<8,angle=v.phase+(outer?i/8:(i-8)/4)*Math.PI*2+(rand()-.5)*.62;
+  return {outer,dx:Math.cos(angle),dz:Math.sin(angle),distance:outer?.56+.32*rand():.11+.28*rand(),
+   width:.16+.12*rand(),height:.28+.25*rand(),depth:.78+.55*rand(),
+   drift:.84+.30*rand(),roll:rand()*Math.PI*2,lift:.30+.46*rand(),
+   delay:rand()*.16,life:1.55+rand()*1.23,tint:rand(),density:.58+.42*rand()};
+ });
+}
+export function blastLobeFrame(l,age,f,out={}){
+ const t=Math.max(0,age-l.delay),growth=1-Math.exp(-t*5);
+ const travel=f.dustRadius*l.distance*(.78+.22*growth)*l.drift;
+ const width=Math.max(.035,(.075+f.dustRadius*l.width)*(.30+.70*growth));
+ const height=Math.max(.035,(.07+f.dustHeight*l.height*1.45)*(.38+.62*growth));
+ const roll=Math.sin(l.roll+t*3.2)*.08*growth;
+ out.x=l.dx*travel-l.dz*roll;out.z=l.dz*travel+l.dx*roll;
+ out.y=height*(.45+l.lift+.13*Math.sin(l.roll+t*2.7));
+ out.rx=width;out.ry=height;out.rz=width*l.depth;
+ out.density=l.density*(.12+.88*growth)*(1-smooth(l.life*.62,l.life,t));
+ out.tint=l.tint;
+ return out;
 }

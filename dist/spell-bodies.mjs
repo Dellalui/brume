@@ -65,11 +65,11 @@ const fragment=`
     // Uneven red earthen wake, never a solid luminous disc.
     float n=noise(vec3(p*8.2,blastStyle.x+elapsed*.6));
     float edge=.81+(n-.5)*.11+.018*sin(angle*11.+blastStyle.x);
-    float front=exp(-pow((r-edge)/.026,2.));
-    float wake=exp(-pow((r-edge+.105)/.115,2.));
+    float front=exp(-pow((r-edge)/.013,2.));
+    float wake=exp(-pow((r-edge+.047)/.052,2.));
     c=mix(vec3(.23,.044,.020),vec3(.62,.19,.075),n)*blastStyle.z;
-    c=mix(c,highlightColor,front*.22*(1.-smoothstep(.10,.45,elapsed)));
-    a=(front*.46+wake*.58)*(.32+.68*n)*fade*(1.-smoothstep(.92,1.,r));
+    c=mix(c,vec3(.78,.68,.52),front*.72*(1.-smoothstep(.18,.62,elapsed)));
+    a=(front*.79+wake*.29)*(.44+.56*n)*fade*(1.-smoothstep(.92,1.,r));
    }else if(mode==10.){
     // A turbulent, differentially rotating accretion disc, not a rune.
     float inner=smoothstep(.22,.31,r),outer=1.-smoothstep(.72,.98,r);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.min.js';
-import {blastVariation,blastFront} from '../dist/blast-variation.mjs';
+import {blastVariation,blastFront,blastLobes,blastLobeFrame,BLAST_LOBES} from '../dist/blast-variation.mjs';
 import {conventionalFrame,conventionalImpact} from '../dist/conventional-cloud.mjs';
 import {createSpellBodies} from '../dist/spell-bodies.mjs';
 import {createThrowVisuals} from '../dist/throw-visuals.mjs';
@@ -37,3 +37,15 @@ v.update([],3,camera,'balanced');v.update([event],.12,camera,'balanced');assert.
 v.update(Array.from({length:7},(_,i)=>({...event,id:'many'+i})),.12,camera,'balanced');assert(v.optical.scene.children.filter(m=>m.visible).length<=2);
 v.dispose();w.dispose();assert.equal(v.optical.scene.children.length,0);
 console.log('PASS: connected low blast and fire volumes, 256 variations, cooling, dust persistence, wire parity, pooling, legacy custom column and optical cap.');
+
+for(let i=0;i<256;i++){
+ const v=blastVariation('rolling-'+i),lobes=blastLobes(v);
+ assert.equal(lobes.length,BLAST_LOBES);assert.deepEqual(lobes,blastLobes(v));
+ const f1=conventionalFrame(.2,v),f2=conventionalFrame(.9,v),f3=conventionalFrame(2.99,v);
+ const a=lobes.map(l=>blastLobeFrame(l,.2,f1)),b=lobes.map(l=>blastLobeFrame(l,.9,f2)),c=lobes.map(l=>blastLobeFrame(l,2.99,f3));
+ assert(a.every(l=>Object.values(l).every(Number.isFinite)&&l.rx>0&&l.ry>0&&l.rz>0));
+ assert(b.slice(0,8).every((l,j)=>Math.hypot(l.x,l.z)>Math.hypot(a[j].x,a[j].z)));
+ assert(new Set(b.map(l=>l.y.toFixed(5))).size>6,'independent heights');
+ assert(c.every(l=>l.density===0),'all lobes expire');
+}
+console.log('PASS: independent divergent dust trajectories, reproducible seeds, finite ellipsoids and individual dissipation.');

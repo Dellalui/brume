@@ -3,7 +3,7 @@
 import * as T from './vendor/three.module.min.js';
 import {projectNuclearBounds} from './nuclear-cloud.mjs';
 import {vfxProfile} from './vfx-quality.mjs';
-import {blastVariation} from './blast-variation.mjs';
+import {blastVariation,blastLobes,blastLobeFrame,BLAST_LOBES} from './blast-variation.mjs';
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);};
 const STEPS=[12,16,20,26,32],CLOSE=[10,12,16,20,24];
@@ -12,8 +12,8 @@ export function conventionalFrame(age,v,fire=false){
  age=Math.max(0,age);
  const burst=1-Math.exp(-age*7),spread=1-Math.exp(-age*2.7);
  return {ballRadius:(.15+.78*burst)*v.stretch,ballHeight:(.085+.39*burst)*v.rise,
-  dustRadius:(.24+1.69*spread)*v.spread,dustHeight:(.07+.30*spread)*v.rise,
-  dustAmount:(.10+.90*smooth(0,.19,age))*(1-smooth(1.65,2.96,age))*v.dust,
+  dustRadius:(.24+1.69*spread)*v.spread,dustHeight:(.07+.65*spread)*v.rise,
+  dustAmount:(.04+.96*smooth(.06,.34,age))*(1-smooth(1.25,2.96,age))*v.dust,
   heat:(1-smooth(.16,fire?1.06:.68,age))*v.heat,flash:1-smooth(0,.14,age),
   fireAmount:(1-smooth(.42,1.36,age)),fade:1-smooth(2.35,2.98,age)};
 }
@@ -32,6 +32,7 @@ const fragment=`
  uniform float dustHeight;uniform float dustAmount;uniform float heat;uniform float flash;
  uniform vec3 hotColor;
  uniform vec4 blastStyle;uniform float dustTint;
+ uniform vec4 lobeCenter[12];uniform vec4 lobeShape[12];
  float hash3(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  // Value noise and its analytic gradient: directional lighting without
  // extra shadow rays or another eight hash evaluations per sample.
@@ -77,38 +78,60 @@ const fragment=`
    if(float(i)>=steps||opacity>.985)break;
    float t=start+(float(i)+phase)*ds;vec3 p=vOrigin+ray*t;
 
-   // Broad connected fireball and independently expanding ground-hugging dust.
-   vec3 q=p;float angle=atan(q.z,q.x);
-   float lobes=.55*sin(angle*5.+blastStyle.x)+.30*sin(angle*9.-blastStyle.x*.7)+.15*sin(angle*13.+elapsed);
-   float radial=length(q.xz);float asym=1.+.11*lobes;
-   float ballW=max(.06,ballRadius*asym),ballH=max(.06,capDepth);
-   float ball=(length(vec3(q.x/ballW,(q.y-ballH*.64)/ballH,q.z/(ballW*blastStyle.w)))-1.)*ballH;
-   float dustEdge=dustRadius*(1.+.09*lobes);
-   float ridge=(radial-dustEdge*.72)/max(.08,dustEdge*.32);
-   float top=dustHeight*(.34+.66*exp(-ridge*ridge))*(1.+.27*lobes);
-   float skirt=max(radial-dustEdge,max(-.055-q.y,q.y-top));
-   if(min(ball,skirt)>.25||q.y<-.12)continue;
-   vec3 flow=vec3(q.x,q.y-elapsed*.20,q.z);flow.xz*=1./(1.+elapsed*.34);
+   // A compact hot core, independent rolling dust lobes and sparse wisps.
+   // No filled cylindrical skirt: each lobe moves and fades separately.
+   vec3 q=p;float angle=atan(q.z,q.x),radial=length(q.xz);
+   if(q.y<-.12)continue;
+   float lobes=.53*sin(angle*5.+blastStyle.x)+.31*sin(angle*9.-blastStyle.x*.7)+.16*sin(angle*13.+elapsed);
+   float ballW=max(.06,ballRadius*(1.+.13*lobes)),ballH=max(.06,capDepth);
+   float ball=(length(vec3(q.x/ballW,(q.y-ballH*.75)/ballH,q.z/(ballW*blastStyle.w)))-1.)*ballH;
+   if(ball>.25&&radial>dustRadius*1.65+.35)continue;
+   vec3 flow=vec3(q.x,q.y-elapsed*.29,q.z);
+   flow.xz/=1.+elapsed*.27;
    vec3 offset=vec3(blastStyle.x,blastStyle.x*.37,blastStyle.x*.71);
-   vec4 broad=noiseGradient(flow*(4.8*blastStyle.z)+offset);
-   vec4 grain=noiseGradient(flow*12.1+offset*.67+broad.yzw*.13);
-   float micro=detail>2.5?noise3(flow*23.5+offset):.5;
-   float rough=(broad.x-.5)*.24+(grain.x-.5)*.105+(micro-.5)*.035;
-   float breakup=smoothstep(.15,.87,broad.x*.65+grain.x*.29+micro*.06);
-   float gas=formation*(1.-smoothstep(-.07,.07,ball+rough))*mix(.32,1.,breakup);
-   float dust=dustAmount*(1.-smoothstep(-.045,.085,skirt+rough*.70))*mix(.24,1.,breakup);
-   float mass=gas+dust;if(mass<.002)continue;
-   float stepAlpha=1.-exp(-mass*ds*7.0);if(first<0.&&stepAlpha>.002)first=t;
-   vec3 normal=normalize(vec3(q.x,max(.08,q.y-ballH*.35),q.z)+vec3(.001));
-   vec3 lightDir=normalize(vec3(-.60,.76,.25));
-   float shade=clamp(.19+.32*(.5+.5*dot(normal,lightDir))+.27*breakup+.17*dot(broad.yzw*.5+grain.yzw*.2,lightDir),0.,1.);
-   vec3 earth=mix(vec3(.045,.009,.005),vec3(.49,.12,.038),clamp(shade*dustTint,0.,1.));
-   vec3 soot=mix(vec3(.026,.015,.013),vec3(.29,.105,.047),shade);
-   float hot=clamp(heat*smoothstep(.22,.80,breakup+.23*(1.-clamp(q.y/max(.1,ballH*1.6),0.,1.))),0.,1.);
-   vec3 coal=mix(vec3(.43,.025,.002),vec3(1.,.34,.025),breakup);
-   coal=mix(coal,hotColor,.17);coal=mix(coal,vec3(1.,.86,.48),pow(hot,3.)*.86);
-   vec3 flame=mix(soot,coal,hot);flame=mix(flame,vec3(1.,.96,.79),flash*.8);
-   earth=mix(earth,vec3(.72,.19,.038),hot*.26);
+   vec4 broad=noiseGradient(flow*(5.2*blastStyle.z)+offset);
+   vec4 grain=noiseGradient(flow*13.4+offset*.67+broad.yzw*.15);
+   float micro=detail>2.5?noise3(flow*27.+offset):.5;
+   float rough=(broad.x-.5)*.24+(grain.x-.5)*.125+(micro-.5)*.048;
+   float breakup=smoothstep(.22,.80,broad.x*.57+grain.x*.35+micro*.08);
+   float gas=formation*(1.-smoothstep(-.095,.055,ball+rough*.72))*mix(.18,1.,breakup);
+   float dust=0.;vec3 dustNormal=vec3(0.,1.,0.);float dustShade=0.;
+   // The lobe envelopes are updated on the CPU in twelve reused uniforms.
+   // Evaluate cheap squared distances; no noise octaves per lobe.
+   for(int j=0;j<12;j++){
+    vec4 c=lobeCenter[j],s=lobeShape[j];
+    vec3 d=(q-c.xyz)*s.xyz;
+    float field=dot(d,d)+rough*(2.5+1.5*s.w);
+    float mass=c.w*(1.-smoothstep(.42,1.10,field));
+    mass*=mix(.12,1.,breakup);
+    if(mass>dust){dustNormal=normalize(d*s.xyz+vec3(.001));dustShade=s.w;}
+    dust=max(dust,mass);
+   }
+   dust*=dustAmount;
+   float mass=gas+dust;
+   if(mass<.002)continue;
+   float stepAlpha=1.-exp(-mass*ds*4.6);
+   if(first<0.&&stepAlpha>.002)first=t;
+   // Analytic local density gradient plus envelope normals gives dark folds
+   // and sunlit shoulders. Approximate self extinction, no secondary ray.
+   vec3 lightDir=normalize(vec3(-.57,.79,.23));
+   vec3 grad=broad.yzw*.62+grain.yzw*.38;
+   float facing=.5+.5*dot(dustNormal,lightDir);
+   float curl=clamp(.48+.48*dot(grad,lightDir),0.,1.);
+   float occlusion=clamp(.27+.73*smoothstep(.02,max(.10,dustHeight*1.15),q.y),.16,1.);
+   float lighting=clamp((.06+.60*facing+.34*curl)*occlusion*(.35+.65*breakup),0.,1.);
+   float shade=pow(lighting,1.18);
+   vec3 shadowEarth=vec3(.018,.007,.005);
+   vec3 litEarth=mix(vec3(.29,.095,.044),vec3(.48,.25,.135),dustShade);
+   vec3 earth=mix(shadowEarth,litEarth,clamp(shade*dustTint*1.4,0.,1.));
+   vec3 soot=mix(vec3(.015,.012,.011),vec3(.18,.12,.09),shade);
+   float coreHeat=clamp(heat*(.48+.85*breakup),0.,1.);
+   vec3 coal=mix(vec3(.72,.035,.002),vec3(1.,.51,.045),breakup);
+   coal=mix(coal,hotColor,.11);
+   coal=mix(coal,vec3(1.,.94,.72),pow(coreHeat,2.)*.88);
+   vec3 flame=mix(soot,coal,coreHeat);flame=mix(flame,vec3(1.,.97,.87),flash*.76);
+   float illumination=heat*exp(-radial*radial/max(.08,ballW*ballW*1.25))*.60;
+   earth+=vec3(.62,.19,.035)*illumination*(.4+.6*breakup);
    vec3 color=(flame*gas+earth*dust)/max(.001,mass);
    accum+=(1.-opacity)*stepAlpha*color;opacity+=(1.-opacity)*stepAlpha;
   }
@@ -128,9 +151,9 @@ const fragment=`
 
 export function createConventionalCloud(geometry,quality,kind,color){
  const level=vfxProfile(quality).layers-1;
- const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capDepth:{value:.1},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},gasVolume:{value:1}};
+ const uniforms={boundsCenter:{value:new T.Vector3()},boundsSize:{value:new T.Vector3(1,1,1)},volumeToClip:{value:new T.Matrix4()},clipToView:{value:new T.Matrix4()},viewToVolume:{value:new T.Matrix4()},screenRect:{value:new T.Vector4(-1,-1,1,1)},elapsed:{value:0},fade:{value:0},steps:{value:STEPS[level]},detail:{value:level+1},ballRadius:{value:.1},formation:{value:0},capDepth:{value:.1},dustRadius:{value:.3},dustHeight:{value:.12},dustAmount:{value:0},heat:{value:1},flash:{value:1},hotColor:{value:new T.Color(color)},blastStyle:{value:new T.Vector4(1,1,1,1)},dustTint:{value:1},lobeCenter:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4())},lobeShape:{value:Array.from({length:BLAST_LOBES},()=>new T.Vector4(1,1,1,0))},gasVolume:{value:1}};
  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms,side:T.FrontSide,transparent:true,depthWrite:false,forceSinglePass:true,toneMapped:false});
- const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Détonation conventionnelle volumétrique';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
+ const mesh=new T.Mesh(geometry,material);mesh.name='Noyau turbulent 3D';mesh.userData.signature='Détonation conventionnelle V3 — volutes divergentes';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
  const volumeToView=new T.Matrix4(),projected=Array.from({length:8},()=>new T.Vector4()),hit=new T.Vector4();
  mesh.onBeforeRender=(_renderer,_scene,camera)=>{
   volumeToView.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
@@ -140,13 +163,20 @@ export function createConventionalCloud(geometry,quality,kind,color){
   projectNuclearBounds(uniforms.volumeToClip.value,uniforms.screenRect.value,projected,hit);
   material.uniformsNeedUpdate=true;
  };
- let variation;
- function setSeed(id){variation=blastVariation(id);uniforms.blastStyle.value.set(variation.noise,variation.heat,variation.turbulence,.87+.26*variation.stretch);uniforms.dustTint.value=variation.dust;}
+ let variation,lobes;
+ const frameLobes=Array.from({length:BLAST_LOBES},()=>({}));
+ function setSeed(id){variation=blastVariation(id);lobes=blastLobes(variation);uniforms.blastStyle.value.set(variation.noise,variation.heat,variation.turbulence,.87+.26*variation.stretch);uniforms.dustTint.value=variation.dust;}
  setSeed(kind+'-preview');
  function update(age,radius,close=false){
   const f=conventionalFrame(age,variation,kind==='fire');
-  const extent=Math.max(f.ballRadius*1.3+.28,f.dustAmount>.005?f.dustRadius*1.16+.25:0);
-  const bottom=-.14,top=Math.max(f.ballHeight*1.7+.23,f.dustHeight*1.3+.23);
+  let extent=f.ballRadius*1.45+.32,top=f.ballHeight*1.85+.28;
+  for(let i=0;i<BLAST_LOBES;i++){
+   const l=blastLobeFrame(lobes[i],age,f,frameLobes[i]);
+   uniforms.lobeCenter.value[i].set(l.x,l.y,l.z,l.density);
+   uniforms.lobeShape.value[i].set(1/l.rx,1/l.ry,1/l.rz,l.tint);
+   if(l.density*f.dustAmount>.005){extent=Math.max(extent,Math.abs(l.x)+l.rx*1.2,Math.abs(l.z)+l.rz*1.2);top=Math.max(top,l.y+l.ry*1.2);}
+  }
+  const bottom=-.14;top+=.12;
   uniforms.boundsCenter.value.set(0,(top+bottom)*.5,0);uniforms.boundsSize.value.set(extent*2,top-bottom,extent*2);
   mesh.position.set(0,(top+bottom)*.5*radius,0);mesh.scale.set(extent*2*radius,(top-bottom)*radius,extent*2*radius);
   mesh.visible=f.fade>.004;
