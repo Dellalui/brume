@@ -19,7 +19,7 @@ export function createThrowComposer(root,{getItem,getSaved,onChange,onSave,onDel
    const notice=node('p','Faille de deux blocs : le tir au viseur lance un trou noir. Une destination fixe ouvre directement le portail. Sans cible, seule la faille visuelle apparaît. Aucun retour ni dégât.');notice.className='micro';root.append(notice);
    const fields=node('div');fields.className='throw-grid';
    fields.append(field('Durée de la faille (s)',input('number',cfg.riftDuration,v=>edit(o=>o.riftDuration=v),1,120,1)),
-    field('Destination',select([['none','Aucune (effet visuel)'],['impact','Point visé (projectile)'],['map','Point de départ d’un monde'],['coordinates','Coordonnées dans un monde'],['linked','Portail existant']],cfg.riftTargetMode,v=>edit(o=>{o.riftTargetMode=v;}))),
+    field('Destination',select(cfg.riftShield?[['impact','Point visé (projectile)']]:[['none','Aucune (effet visuel)'],['impact','Point visé (projectile)'],['map','Point de départ d’un monde'],['coordinates','Coordonnées dans un monde'],['linked','Portail existant']],cfg.riftTargetMode,v=>edit(o=>{o.riftTargetMode=v;}))),
     field('Passage partagé',check(cfg.riftShared,v=>edit(o=>o.riftShared=v))));
    if(cfg.riftTargetMode==='linked'){
     const targets=getRiftPortals(cfg.riftShared),value=cfg.riftTargetMap&&cfg.riftTargetPortal?JSON.stringify([cfg.riftTargetMap,cfg.riftTargetPortal]):'';
