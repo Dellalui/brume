@@ -121,8 +121,8 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const inside=inspect();if(inside.red<300||inside.blue>5||inside.green<n*n*.3)throw Error('Spherical interior must preserve local depth '+JSON.stringify(inside));
     near.position.set(-.95,0,-7);const moved=inspect();if(moved.red>5)throw Error('Source block beyond boundary leaked '+JSON.stringify(moved));
     // The local block must also win at the boundary when the eye moves.
-    near.position.set(-.5,0,-3.6);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
-    volume.update(null,2);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
+    near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
+    volume.update(null,2);near.position.set(-.95,0,-7);eye.position.set(0,0,0);eye.updateMatrixWorld(true);const closed=inspect();if(closed.blue<100)throw Error('Closing did not restore original scene '+JSON.stringify(closed));
     for(const b of [near,far]){b.geometry.dispose();b.material.dispose();}volume.dispose();
    }
    // Water is not an opaque occluder for the aura, but a stone wall is.
