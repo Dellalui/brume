@@ -1525,6 +1525,25 @@ if(stress){
   if(impactVisualSubmissions<=visuals||W.blockAt(m,marker.x,marker.y,marker.z)!==before||(m.blockRevision||0)!==revision||W.groundAt(m,32,72)!==ground)throw Error('Effet absent ou terrain modifié : '+preset);
   return {preset,at,confirmedAt:performance.now(),visualSubmissions:impactVisualSubmissions-visuals};
  }
+ async function castStressVolume(signal){
+  requireStress();checkAbort(signal);const source=map();if(source.id!=='stress-arena'||activeTemporaryRift(source))throw Error('Sphère hors arène');
+  const item={...THROW_ITEMS.find(i=>i.preset==='rift-transfer'),riftVolume:true,riftVolumeRadius:10,riftVolumeDuration:25,riftVolumeOutgoing:true,riftVolumeProtect:true};
+  pose({x:32.5,y:12,z:68.5},{x:32.5,y:0,z:76.5});await frame(signal);
+  const at=performance.now();try{
+   if(!fireThrowRay({map:source,origin:{x:32.5,y:68.5,z:12},direction:{x:0,y:8,z:-12}},item,undefined,at,true))throw Error('Projectile sphérique refusé');
+   await waitFor(()=>rift.ready&&rift.spherical,20000,signal,'Capture sphérique non prête');
+   const v=rift.visual(source,performance.now()),c=v.center,d=v.target.fly,r=v.radius;
+   if(r!==10||!(scene.stats().riftVolumeCaptures>0))throw Error('Capture sphérique absente');
+   const mid={x:c.x,y:c.y+1,z:c.z},near={x:c.x,y:c.y+r-.2,z:c.z},outside={x:c.x,y:c.y+r+.2,z:c.z};
+   pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);if(!rift.opened())throw Error('Sphère fermée avant la sortie');
+   pose(near,{x:near.x+1,y:near.y,z:near.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture perdue');
+   const crossing=rift.tryMove(source,near,outside,performance.now(),source.camera);if(!crossing?.crossing)throw Error('Sortie sphérique refusée');
+   Object.assign(source.camera.fly,crossing.position);schedule();await waitFor(()=>!rift.active,5000,signal,'Translation non terminée');await waitReady(signal);
+   const p=source.camera.fly;if(Math.hypot(p.x-d.x,p.y-(d.y+r+.08),p.z-d.z)>.1)throw Error('Translation de la paroi incorrecte');
+   if(scene.debug().scene.getObjectByName('Portail sphérique immersif')?.visible)throw Error('Sphère encore visible après translation');
+   return {radius:r,crossed:true,removedOnExit:true,captures:scene.stats().riftVolumeCaptures,waitMs:performance.now()-at};
+  }finally{stressRiftShot=null;cancelRift();}
+ }
  async function castStressRift(kind,signal){
   requireStress();checkAbort(signal);const source=map();if(source.id!=='stress-arena'||activeTemporaryRift(source))throw Error('Faille de test hors arène ou déjà ouverte');
   const base=THROW_ITEMS.find(i=>i.preset==='rift-transfer'),target=kind==='linked'||kind==='map'?'stress-hub':source.id;
@@ -1599,7 +1618,7 @@ if(stress){
   for(const [id,p] of generatedChecks){const gm=stored.maps.find(m=>m.id===id);if(!gm||gm.terrainGenerator?.seed!==p.seed||gm.terrainGenerator?.version!==p.version||W.groundAt(gm,p.target.x,p.target.y)!==p.ground||W.blockAt(gm,p.target.x,p.target.y,p.target.z)!==null||W.blockAt(gm,p.marker.x,p.marker.y,p.marker.z)!=='glass')throw Error('Sauvegarde générée incohérente : '+id);}
   return {maps:stored.maps.length,active:stored.active,marker:expected.marker,dam:expected.dam,portalLinks:true,generated:[...generatedChecks.entries()].map(([id,p])=>({id,...p}))};
  }
- const api={now:()=>performance.now(),mapId:()=>map().id,frame,waitFor,waitReady,pose,cross,buildMode:()=>setMode('build'),switchMap:id=>{if(!switchMap(id))throw Error('Carte inconnue '+id);},ground:(x,y)=>W.groundAt(map(),x,y),sampleTerrain:(x,y)=>sampleGeneratedTerrain(map().terrainGenerator,x,y),generatedPlan:id=>{const p=stress.manifest.maps.find(m=>m.id===id)?.route;if(!p)throw Error('Parcours généré absent : '+id);return p;},streamProbe:p=>scene.stressStreamProbe(map(),p.x,p.y),recordGeneratedCheck,block:p=>W.blockAt(map(),p.x,p.y,p.z),placementError:(p,material)=>W.blockPlacementError(map(),p.x,p.y,p.z,material),dig:(x,y)=>edit('dig',{x,y}),place:(p,m)=>edit('place',p,m),remove:p=>edit('remove',p),undo:()=>restore(undo,redo),redo:()=>restore(redo,undo),firePortal,fireCatalog,castStressRift,blast,rebuildRepeat,
+ const api={now:()=>performance.now(),mapId:()=>map().id,frame,waitFor,waitReady,pose,cross,buildMode:()=>setMode('build'),switchMap:id=>{if(!switchMap(id))throw Error('Carte inconnue '+id);},ground:(x,y)=>W.groundAt(map(),x,y),sampleTerrain:(x,y)=>sampleGeneratedTerrain(map().terrainGenerator,x,y),generatedPlan:id=>{const p=stress.manifest.maps.find(m=>m.id===id)?.route;if(!p)throw Error('Parcours généré absent : '+id);return p;},streamProbe:p=>scene.stressStreamProbe(map(),p.x,p.y),recordGeneratedCheck,block:p=>W.blockAt(map(),p.x,p.y,p.z),placementError:(p,material)=>W.blockPlacementError(map(),p.x,p.y,p.z,material),dig:(x,y)=>edit('dig',{x,y}),place:(p,m)=>edit('place',p,m),remove:p=>edit('remove',p),undo:()=>restore(undo,redo),redo:()=>restore(redo,undo),firePortal,fireCatalog,castStressRift,castStressVolume,blast,rebuildRepeat,
   waitEffects:signal=>waitFor(()=>!throwQueue.size&&!pendingThrownImpacts.size&&!blockEffectQueue.size,20000,signal,'Effets ou impacts non terminés'),
   weather:id=>change(()=>{const env=environmentSettings(map());env.enabled=true;env.clockRunning=false;applyWeatherPreset(env,id);map().environment=env;}),
   saveBurst:async()=>{for(let i=0;i<3;i++){if(!save())throw Error('Demande de sauvegarde refusée');await frame(stress.signal);}},
