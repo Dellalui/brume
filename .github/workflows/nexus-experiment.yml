@@ -19,6 +19,8 @@ jobs:
           set -o pipefail
           node tests/nexus-chunk-cache.mjs | tee nexus-results.txt
           node tests/chunk-worker-pool.mjs
+          node tests/nexus-frame-budget.mjs
+          node tests/portal-stream.mjs
       - name: Package separate static test build
         if: always()
         run: git archive --format=zip --output=brume-nexus.zip HEAD dist

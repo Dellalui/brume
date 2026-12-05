@@ -5,6 +5,7 @@ import {createGpuTimer} from './gpu-timer.mjs';
 import {createFrameObjectIndex} from './frame-object-index.mjs';
 import {createChunkWorkerPool,chunkWorkerCount as recommendedChunkWorkers} from './chunk-worker-pool.mjs';
 import {createNexusChunkCache} from './nexus-chunk-cache.mjs';
+import {createNexusFrameBudget} from './nexus-frame-budget.mjs';
 import {canRetainChunkPreparation,installNaturalChunk} from './chunk-worker-data.mjs';
 import {createSurfacePreflight} from './surface-preflight.mjs';
 import {createSurfaceSectors,createNearSurfacePlanner,surfaceSetKey} from './surface-sectors.mjs';
@@ -1268,11 +1269,12 @@ export function renderer(canvas,options={}){
  // Only the isolated stress fixture can enable Nexus. Both scene cores share
  // one exact CPU cache; this is never a new campaign data source.
  const nexusChunkCache=globalThis.brumesStress?.nexus==='on'&&globalThis.brumesWorldStorage?.kind==='stress'?createNexusChunkCache():null;
+ const nexusFrameBudget=nexusChunkCache?createNexusFrameBudget():null;
  const groundIndexes=createGroundEditIndexCache(),nearVoxelPlans=createNearVoxelPlanCache(),primary=sceneRenderer(canvas,{...options,nexusChunkCache,groundIndexes,nearVoxelPlans,managedGpu:true});
  if(primary.error)return primary;
  const gpu=primary.debug().gpu,lightCache=new WeakMap(),gpuWarmup=createPortalGpuWarmup(gpu,{maxCompile:1,maxUpload:4,maxBytes:1024*1024,onError:(error,map)=>console.warn('[Brume] Préparation GPU du portail impossible : '+map.id,error)});
  const pool=createPortalScenePool(primary,{
-  warmGpu:gpuWarmup.step,
+  warmGpu:gpuWarmup.step,frameBudget:nexusFrameBudget,
   onError:(error,map)=>console.warn('[Brume] Préchargement du portail impossible : '+(map.name||map.id),error),
   make:()=>sceneRenderer(canvas,{...options,nexusChunkCache,groundIndexes,nearVoxelPlans,sharedGpu:gpu,managedGpu:true,detached:true,chunkWorkerCount:1,foregroundChunkWorkerCount:options.chunkWorkerCount??recommendedChunkWorkers()}),
   prepare(core,{map,eye,region,horizon,epoch,opts,observation=null}){
@@ -1295,15 +1297,15 @@ export function renderer(canvas,options={}){
  });
  let disposed=false;
  const api={
-  render(opts){if(disposed)return;gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
+  render(opts){if(disposed)return;nexusFrameBudget?.beginFrame(opts.localVideo?.portalTargetFps);gpuWarmup.beginFrame();pool.begin(opts);return pool.active.render({...opts,preparePortalDestination:pool.request});},
   canPromotePortalDestination:(map,position,epoch)=>pool.canPromote(map,position,epoch),
   portalDestinationWarming:map=>pool.warming(map),
   // Cold organic arrivals publish committed near terrain before optional distant detail.
   portalWorldReady:map=>portalArrivalReady(pool.active.portalSnapshot(),map),
   promotePortalDestination:(map,position,epoch)=>pool.promote(map,position,epoch),
-  stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats()}),
-  frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats()}),
-  dispose(){if(disposed)return;disposed=true;gpuWarmup.dispose();pool.dispose();nexusChunkCache?.clear();groundIndexes.clear();nearVoxelPlans.clear();gpu.dispose();}
+  stats:()=>({...pool.active.stats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats(),...nexusFrameBudget?.stats()}),
+  frameStats:()=>({...pool.active.frameStats(),...pool.stats(),...gpuWarmup.stats(),...nexusChunkCache?.stats(),...nexusFrameBudget?.stats()}),
+  dispose(){if(disposed)return;disposed=true;gpuWarmup.dispose();pool.dispose();nexusChunkCache?.clear();nexusFrameBudget?.clear();groundIndexes.clear();nearVoxelPlans.clear();gpu.dispose();}
  };
  return new Proxy(primary,{get(_target,key){return Object.hasOwn(api,key)?api[key]:pool.active[key];}});
 }
