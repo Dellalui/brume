@@ -3,7 +3,7 @@ import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
-import {activeRiftShield,shieldStopsShot,shieldProtects} from './rift-shield.mjs';
+import {activeRiftProtection,shieldStopsShot,shieldProtects} from './rift-shield.mjs';
 import {riftOptions} from './rift-portals.mjs';
 import {portalSegmentCrossing,portalPassageAllowed,portalApertureRay,portalActive,normalizePortalConfig} from './portals.mjs';
 import {feedbackSettings} from './impact-feedback.mjs';
@@ -170,7 +170,7 @@ function createImpactSampler(map,point,W,index,placed,contact){
 export function planImpact(map,point,item,W,shared=null){
  const cfg=throwConfig(item),plan={voxels:[],objects:[],ground:[],trees:[],protectedCount:0,resistedCount:0,limited:false};
  if(!cfg.destroy||!validImpact(map,point,W))return plan;
- const shield=activeRiftShield(map,item?.shieldLevel??map.editLevel??0);
+ const shield=activeRiftProtection(map,item?.shieldLevel??map.editLevel??0);
  const index=shared||impactIndex(map,W),candidates=[],r=cfg.radius,shape=cfg.damageShape,contact=item?.contact;
  const groundHit=contact?.kind==='ground'&&Array.isArray(contact.cell)&&contact.cell.length===2&&contact.cell.every(Number.isInteger)&&W.activeCell(map,...contact.cell);
  const hitGround=groundHit?W.groundAt(map,...contact.cell):null,lateralGround=groundHit&&point.z<hitGround-EPS;
@@ -405,7 +405,7 @@ export function createThrowQueue(namespace='throw'){
     }
    }
    const end=crossing?toMap(crossing.hit):to;
-   const hit=traceProjectile(p.map,from,end,p.W),shield=activeRiftShield(p.map,p.level),blocked=shieldStopsShot(shield,from,end);
+   const hit=traceProjectile(p.map,from,end,p.W),shield=activeRiftProtection(p.map,p.level),blocked=shieldStopsShot(shield,from,end);
    if(blocked!==null&&(!hit||blocked<=hit.t)){p.travel+=step*(crossing?.t??1)*blocked;p.missed=true;return;}
    if(hit&&validImpact(p.map,hit.point,p.W)){
     p.travel+=step*(crossing?.t??1)*hit.t;p.to=hit.point;p.contact={kind:hit.kind,id:hit.id,cell:hit.cell,...(hit.site?{site:hit.site}:{})};p.impactAt=now;return;
@@ -431,7 +431,7 @@ export function createThrowQueue(namespace='throw'){
  return {
   fire(map,enabled,from,direction,item,W,now){
    if(!enabled||![from?.x,from?.y,from?.z,direction?.x,direction?.y,direction?.z,now].every(Number.isFinite))return false;
-   const shield=activeRiftShield(map);if(shieldStopsShot(shield,from,from)===0)return false;
+   const shield=activeRiftProtection(map);if(shieldStopsShot(shield,from,from)===0)return false;
    const length=Math.hypot(direction.x,direction.y,direction.z);if(length<1e-8)return false;
    const dir={x:direction.x/length,y:direction.y/length,z:direction.z/length},config=throwConfig(item),maximum=shotDistance(map,from,dir,config.range);
    const p={id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,transferId:config.portalTransfer?item.transferId:null,from:{...from},direction:dir,W,maximum,travel:0,segmentStart:0,portalHops:0,config,layers:impactLayers(config),started:now,impactAt:null};
@@ -440,7 +440,7 @@ export function createThrowQueue(namespace='throw'){
   // Retain the explicit A-to-B recipe API for scripted effects and callers.
   launch(map,enabled,from,to,item,W,now){
    if(!enabled||!validImpact(map,to,W)||![from?.x,from?.y,from?.z,now].every(Number.isFinite))return false;
-   if(shieldStopsShot(activeRiftShield(map),from,from)===0)return false;
+   if(shieldStopsShot(activeRiftProtection(map),from,from)===0)return false;
    const config=throwConfig(item),distance=throwDistance(from,to);if(config.range!==0&&distance>config.range+1e-6)return false;const duration=Math.max(16,distance/config.speed*1000);
    items.push({id:namespace+'-'+(++serial),map,level:map.editLevel||0,flightSample:0,from:{...from},to:{x:to.x,y:to.y,z:to.z},config,layers:impactLayers(config),started:now,duration,impactAt:null});return true;
   },
@@ -459,7 +459,7 @@ export function createThrowQueue(namespace='throw'){
    const visible=[];
    const emit=(p,event)=>{if(p.map===map)visible.push(event);else if(remoteVisuals){let list=remoteVisuals.get(p.map);if(!list)remoteVisuals.set(p.map,list=[]);list.push(event);}};
    for(const p of items){
-    if(p.impactAt===null&&!p.direction){const t=Math.max(0,Math.min(1,(now-p.started)/p.duration)),shield=activeRiftShield(p.map,p.level);if(shield){const from=flightPosition(p.from,p.to,p.shieldProgress||0),to=flightPosition(p.from,p.to,t);if(shieldStopsShot(shield,from,to)!==null){p.missed=true;continue;}}p.shieldProgress=t;}
+    if(p.impactAt===null&&!p.direction){const t=Math.max(0,Math.min(1,(now-p.started)/p.duration)),shield=activeRiftProtection(p.map,p.level);if(shield){const from=flightPosition(p.from,p.to,p.shieldProgress||0),to=flightPosition(p.from,p.to,t);if(shieldStopsShot(shield,from,to)!==null){p.missed=true;continue;}}p.shieldProgress=t;}
     if(p.impactAt===null&&p.direction){
      advanceRay(p,now,universe);
      if((p.impactAt!==null||p.missed)&&onFlightEnd&&p.map===map&&p.travel>p.segmentStart){const tail=pointAt(p,Math.max(p.segmentStart,p.travel-Math.max(p.config.trailLength,Math.min(12,p.config.speed*.12))));onFlightEnd({id:p.id+(p.portalHops?':portal'+p.portalHops:''),config:p.config,position:p.impactAt!==null?p.to:pointAt(p,p.travel),tail,phase:'flight',age:0,level:p.level,flightFinished:true,flightSample:++p.flightSample});}
