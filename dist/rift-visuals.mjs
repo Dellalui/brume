@@ -1,12 +1,13 @@
 import * as T from './vendor/three.module.min.js';
 import {portalScreenRect,cropPortalProjection,clipPortalProjection,portalRegionCoversExit} from './portal-visuals.mjs';
+import {createRiftVolumeVisual} from './rift-volume-visual.mjs';
 import {RIFT_RADIUS,riftAxes} from './rift-transfer.mjs';
 const poseQuaternion=c=>new T.Quaternion().setFromEuler(new T.Euler(-Math.asin(Math.max(-.995,Math.min(.995,c.tilt||0))), (c.angle||0)+Math.PI/4,c.roll||0,'YXZ'));
 const vector=p=>new T.Vector3(p.x,p.y,p.z);
 // A real optical window in the source world, not a second canvas or a
 // camera cut. The spare portal core supplies the actual destination.
 export function createRiftVisual({clock=()=>performance.now()}={}){
- const group=new T.Group();group.name='Faille de translation';group.visible=false;
+ const group=new T.Group();group.name='Faille de translation';group.visible=false;const volume=createRiftVolumeVisual({clock});group.add(volume.group);
  let mesh=null,view=null,framebuffer=null,screen=null,current=null,lastCapture=-Infinity,captureId=null,captureRevision=null,captureEpoch=null;
  const size=new T.Vector2(),virtual=new T.PerspectiveCamera(),projection=new T.Matrix4(),dest=new T.Matrix4(),rotation=new T.Quaternion(),offset=new T.Vector3();
  function make(){
@@ -60,6 +61,8 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
  function releaseFrame(){framebuffer?.dispose();framebuffer=null;if(screen)screen.material.uniforms.source.value=null;}
  function update(value,time){
   current=value;group.visible=!!value?.center;
+  if(value?.spherical){if(mesh)mesh.visible=false;releaseView();releaseFrame();return volume.update(value,time);}
+  volume.update(null,time);if(mesh)mesh.visible=true;
   if(!group.visible){releaseView();if(!value?.warp)releaseFrame();return !!value?.warp;}
   if(!mesh)make();
   if(!value.target||captureId!==value.id)releaseView();
@@ -69,6 +72,7 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
   return true;
  }
  function capture(gpu,camera,opts,request,events=[]){
+  if(current?.spherical)return volume.capture(gpu,camera,opts,request,events);
   if(!current?.target||!mesh||!request||opts.mode!=='mj'||!opts.building){if(mesh)mesh.material.uniforms.hasView.value=0;return false;}
   const u=mesh.material.uniforms,rect=portalScreenRect(mesh,camera,.045);
   if(!rect){u.hasView.value=0;return false;}
@@ -143,6 +147,6 @@ export function createRiftVisual({clock=()=>performance.now()}={}){
    gpu.render(screen.scene,screen.camera);
   }finally{gpu.autoClear=auto;if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;}
  }
- function dispose(){releaseView();releaseFrame();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(screen){screen.quad.geometry.dispose();screen.material.dispose();screen=null;}group.visible=false;}
- return {group,update,capture,renderWarp,dispose};
+ function dispose(){volume.dispose();releaseView();releaseFrame();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(screen){screen.quad.geometry.dispose();screen.material.dispose();screen=null;}group.visible=false;}
+ return {group,update,capture,renderWarp,dispose,stats:volume.stats};
 }
