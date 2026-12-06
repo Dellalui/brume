@@ -1546,7 +1546,23 @@ if(stress){
    if(!crossing.seamless||rift.busy()||rift.active)throw Error('Franchissement non continu');finishRift(crossing);await frame(signal);await waitReady(signal);
    const p=source.camera.fly;if(Math.hypot(p.x-d.x,p.y-(d.y+r+.2),p.z-d.z)>.1)throw Error('Translation de la paroi incorrecte');
    if(scene.debug().scene.getObjectByName('Portail sphérique immersif')?.visible)throw Error('Sphère encore visible après translation');
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   // A second, airborne cast exercises the optional retained aperture.
+   const airAt=performance.now(),air={x:32.5,y:60,z:68.5};
+   pose(air,{x:air.x+1,y:air.y,z:air.z});await frame(signal);
+   const persistentItem={...item,range:12,speed:100,riftVolumeRadius:5,riftVolumePersist:true,riftVolumeIncoming:true};
+   if(!fireThrowRay({map:source,origin:{x:air.x,y:air.z,z:air.y},direction:{x:1,y:0,z:0}},persistentItem,undefined,airAt,true))throw Error('Projectile aérien refusé');
+   await waitFor(()=>rift.ready&&rift.persistent&&rift.phase==='preview',20000,signal,'Sphère aérienne non prête');
+   const av=rift.visual(source,performance.now());if(av.target.fly.y<59||av.center.y!==60)throw Error('Destination aérienne incorrecte');
+   const airNear={x:air.x,y:air.y+4.8,z:air.z},airOut={x:air.x,y:air.y+5.2,z:air.z};
+   pose(airNear,{x:airNear.x+1,y:airNear.y,z:airNear.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture aérienne perdue');
+   const before=rift.remaining(performance.now()),pass=rift.tryMove(source,airNear,airOut,performance.now(),source.camera);
+   if(!pass?.seamless||!pass.persistent||!rift.active||!rift.detached)throw Error('Sphère persistante détruite');
+   finishRift(pass);await frame(signal);await waitReady(signal);
+   const retained=rift.visual(source,performance.now());if(!retained||retained.center.x!==air.x||retained.center.y!==air.y||retained.center.z!==air.z||rift.remaining(performance.now())>before)throw Error('Ancrage ou durée de la sphère modifié');
+   pose(airOut,air);await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Sphère persistante non visible');
+   if(!scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique')?.visible)throw Error('Surface persistante absente');
+   const airWaitMs=performance.now()-airAt;cancelRift();await frame(signal);
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,airborne:true,persistent:true,retainedAtOrigin:true,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
