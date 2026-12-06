@@ -207,3 +207,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V6.2** : `17c6-portail-spherique` exporte la distance de projection distante `remoteFar` et l’horizon `sphereHorizon`. Les nouveaux tests WebGL vérifient le rendu près de la membrane et au-delà du plan lointain de la caméra source. Pas de changement de la macro sans sphère.
+
+
+**V7.0** : le scénario optionnel `17c6-portail-spherique` inclut une paire de sphères permanentes, la préparation des deux vues, la résolution aller-retour et le nettoyage. Champ `linkedSpheres:true`. Tests écrits, exécution à confirmer.
