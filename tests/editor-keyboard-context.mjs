@@ -66,8 +66,8 @@ for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=n
 const pointerStart=source.indexOf('canvas.onpointerdown=e=>{'),pointerEnd=source.indexOf(' if(mjFollowing())',pointerStart);
 assert(pointerStart>=0&&pointerEnd>pointerStart);
 let cancelled=0,shots=0,ordinary=0,item={kind:'throw',portalTransfer:false};
-const pointerCanvas={},rift={busy:()=>false,opened:()=>true,spherical:true,outgoing:true};
-const pointerContext=vm.createContext({canvas:pointerCanvas,rift,cancelRift(){cancelled++},heldItem:()=>item,throwConfig:i=>i,launchThrownEffect(){shots++},ordinary(){ordinary++}});
+const pointerCanvas={},rift={busy:()=>false,opened:()=>true,spherical:true,outgoing:true,persistent:false,contains:()=>true};
+const pointerContext=vm.createContext({canvas:pointerCanvas,rift,map:()=>({camera:{fly:{x:0,y:0,z:0}}}),cancelRift(){cancelled++},heldItem:()=>item,throwConfig:i=>i,launchThrownEffect(){shots++},ordinary(){ordinary++}});
 vm.runInContext(source.slice(pointerStart,pointerEnd)+'ordinary();};',pointerContext);
 const click=button=>{const e={button,preventDefault(){this.prevented=true;}};pointerCanvas.onpointerdown(e);return e;};
 assert(click(0).prevented);assert.equal(shots,1);
@@ -77,4 +77,6 @@ rift.spherical=true;item={kind:'throw',portalTransfer:true};click(0);assert.equa
 item={kind:'throw',portalTransfer:false};click(2);assert.equal(cancelled,1);assert.equal(shots,1);
 rift.opened=()=>false;rift.busy=()=>true;click(0);assert.equal(shots,1);assert.equal(ordinary,0);
 rift.busy=()=>false;click(0);assert.equal(ordinary,1);
+rift.opened=()=>true;rift.persistent=true;rift.contains=()=>false;rift.outgoing=false;assert(!click(0).prevented);assert.equal(ordinary,2);assert.equal(shots,1);
+rift.contains=()=>true;assert(click(0).prevented);assert.equal(ordinary,2);assert.equal(shots,1);
 console.log('PASS: actual pointer guard preserves cancellation, ordinary input, spherical shooting permission and transit lock.');
