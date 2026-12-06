@@ -56,7 +56,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const shape=field('Forme',select('portalShape',PORTAL_SHAPE_OPTIONS,config.shape));
  const sphereRadius=field('Rayon sphérique (0 = portail plan)',number('portalSphereRadius',config.sphereRadius||0,0,20,.5));
  const sphereCrossingMode=field('Franchissement de la sphère',select('sphereCrossingMode',[['both','Entrée et sortie (par défaut)'],['exit','Entrer librement, téléporter à la sortie'],['enter','Téléporter à l’entrée uniquement']],config.sphereCrossingMode||'both'));
- const sphereHelp=node('p','De 1 à 20 cases : sphère permanente. Choisissez des coordonnées ou une autre sphère de même rayon. Les angles des deux extrémités définissent la rotation de la vue et du franchissement. Le Z explicite désigne le centre de la sphère distante ; vide, il suit le sol avec le décalage vertical du centre source. Le passage des tirs et des sorts est réservé à une évolution ultérieure.');sphereHelp.className='micro';root.append(sphereHelp);
+ const sphereHelp=node('p','De 1 à 20 cases : sphère permanente. Choisissez des coordonnées ou une autre sphère de même rayon. Les angles des deux extrémités définissent la rotation de la vue et du franchissement. Le Z explicite désigne le centre de la sphère distante ; vide, il suit le sol avec le décalage vertical du centre source. Les projectiles et sorts offensifs ont des autorisations indépendantes, appliquées à chaque franchissement de la membrane.');sphereHelp.className='micro';root.append(sphereHelp);
  const frameWidth=field('Épaisseur du bord lumineux',number('portalFrameWidth',config.frameWidth,.015,.2,.005));
  const frameHelp=node('p','Le bord et la membrane suivent la même ouverture. La largeur et la hauteur définissent son enveloppe.');frameHelp.className='micro';root.append(frameHelp);
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
@@ -80,7 +80,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const label=node('label');label.className='check';label.append(input,doc.createTextNode(a.name+' · '+m.name));permissions.append(label);
  }
  if(!actorInputs.size)permissions.append(node('p','Aucun personnage dans la campagne.'));
- const updateAccess=()=>{const observe=destinationMode.value==='observe',sphere=Number(sphereRadius.value)>=1;distortionHelp.hidden=!sphere;sphereCrossingMode.parentElement.hidden=!sphere;sphereCrossingMode.disabled=locked||!sphere;z.disabled=locked||!(selectedMap?.blocks||sphere);yaw.parentElement.hidden=false;exitPitch.parentElement.hidden=false;if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}if(sphere){passProjectiles.checked=false;passOffensiveSpells.checked=false;passProjectiles.disabled=true;passOffensiveSpells.disabled=true;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
+ const updateAccess=()=>{const observe=destinationMode.value==='observe',sphere=Number(sphereRadius.value)>=1;distortionHelp.hidden=!sphere;sphereCrossingMode.parentElement.hidden=!sphere;sphereCrossingMode.disabled=locked||!sphere;z.disabled=locked||!(selectedMap?.blocks||sphere);yaw.parentElement.hidden=false;exitPitch.parentElement.hidden=false;if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
  sphereRadius.onchange=()=>{if(Number(sphereRadius.value)>=1&&destinationMode.value==='observe'){destinationMode.value='coordinates';toggle();}updateAccess();};access.onchange=updateAccess;liveView.onchange=updateAccess;destinationMode.onchange=()=>{toggle();if(destinationMode.value==='observe')access.value='mj';updateAccess();};updateAccess();
  const read=()=>{
   const radius=Number(sphereRadius.value);if(!Number.isFinite(radius)||radius<0||radius>20||radius>0&&radius<1)throw Error('Rayon sphérique : 0 ou 1 à 20 cases.');
@@ -135,7 +135,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
    change(()=>{
     commit(next);o.targetPortal=p.id;delete o.spawnX;delete o.spawnY;delete o.spawnZ;delete o.spawnFacing;
     p.portalConfig=normalizePortalConfig(p.portalConfig);p.target=map.id;p.targetPortal=o.id;delete p.spawnX;delete p.spawnY;delete p.spawnZ;delete p.spawnFacing;
-    if(!dest.linked)dest.target.objects.push(p);
+    if(!dest.linked){if(dest.sphere){p.portalConfig.passProjectiles=next.portalConfig.passProjectiles;p.portalConfig.passOffensiveSpells=next.portalConfig.passOffensiveSpells;}dest.target.objects.push(p);}
     if(dest.target!==map)dest.target.buildRevision=(dest.target.buildRevision||0)+1;
    });notify('Liaison aller-retour enregistrée.');
   }catch(e){notify(e.message);}

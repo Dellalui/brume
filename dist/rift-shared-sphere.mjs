@@ -10,12 +10,15 @@ export function sphereCrossing(s,from,to){
  const a={x:from.x-s.center.x,y:from.y-s.center.y,z:from.z-s.center.z},d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},aa=d.x*d.x+d.y*d.y+d.z*d.z,bb=a.x*d.x+a.y*d.y+a.z*d.z,cc=a.x*a.x+a.y*a.y+a.z*a.z-s.radius*s.radius;
  if(aa<1e-12)return null;
  const inside=cc< -1e-7||Math.abs(cc)<=1e-7&&bb>=0;
- if(inside?!s.internal:!s.external)return null;
+ if(inside&&!s.internal||!inside&&!s.external&&!s.internal)return null;
+ // A long swept segment can enter freely and leave through the opposite
+ // membrane in a single frame (particularly a fast projectile).
+ const leaving=inside||!s.external;
  const discriminant=bb*bb-aa*cc;if(discriminant<=1e-10)return null;
- const t=(-bb+(inside?1:-1)*Math.sqrt(discriminant))/aa;
+ const t=(-bb+(leaving?1:-1)*Math.sqrt(discriminant))/aa;
  if(t< -1e-7||t>1+1e-7)return null;
  const u=Math.max(0,Math.min(1,t));
- return {t:u,inside,hit:{x:from.x+d.x*u,y:from.y+d.y*u,z:from.z+d.z*u}};
+ return {t:u,inside:leaving,hit:{x:from.x+d.x*u,y:from.y+d.y*u,z:from.z+d.z*u}};
 }
 // A sphere has no privileged plane. Map its oriented frame directly,
 // without the half-turn required by a conventional flat portal.

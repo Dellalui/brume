@@ -397,7 +397,7 @@ export function createThrowQueue(namespace='throw'){
   let hops=0;
   while(p.travel+1e-8<Math.min(p.maximum,wanted)){
    const next=Math.min(p.maximum,wanted),from=pointAt(p,p.travel),to=pointAt(p,next),step=next-p.travel;
-   let crossing=portalSegmentCrossing(world,p.map,toScene(from),toScene(to),p.W);
+   let crossing=portalSegmentCrossing(world,p.map,toScene(from),toScene(to),p.W,{spherical:!p.config.portalTransfer,projectile:!p.config.portalTransfer,accept:o=>!o.portalConfig?.sphereRadius||p.W.levelOf(o)===p.level});
    // A selected destination need not already have an outgoing link.
    // Trace its actual aperture and keep the nearest contact; the normal
    // solid collision test below still wins if a wall is in front.
@@ -436,10 +436,12 @@ export function createThrowQueue(namespace='throw'){
     if(p.config.riftTargetMode==='linked'&&p.config.riftTargetMap===p.map.id&&p.config.riftTargetPortal===crossing.portal.id){p.to=toMap(crossing.hit);p.impactAt=now;return;}
     p.missed=true;return;
    }
-   if(!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
+   if(crossing.blocked||!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
+   const arrival=toMap(crossing.entry);
+   if(crossing.spherical&&!validRiftFlightPoint(crossing.target,arrival,p.W)){p.travel+=step*crossing.t;p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
-   p.from=toMap(crossing.entry);
+   p.from=arrival;
    p.direction=toMap(crossing.transformDirection(toScene(p.direction)));
    if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
    p.to=pointAt(p,p.maximum);

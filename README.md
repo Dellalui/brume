@@ -338,3 +338,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.4 (en validation)** : angles de source/destination appliqués à la vue et au franchissement, conservation conditionnelle du rendu stationnaire, correction de l’altitude automatique du transfert personnage. Voir `docs/linked-spheres.md` et AUDIT.md.
+
+
+**V7.5 (en validation)** : permissions indépendantes de passage des projectiles et sorts offensifs pour les sphères permanentes ; désactivées par défaut, activables dans l’inspecteur. Voir `docs/linked-spheres.md` et AUDIT.md.

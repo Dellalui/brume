@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
-import {configureNewPortal,portalFrame} from '../dist/portals.mjs';
+import {configureNewPortal,portalFrame,normalizePortalConfig,portalPassageAllowed} from '../dist/portals.mjs';
 import {createThrowQueue} from '../dist/throw-effects.mjs';
 const m=W.newMap('portal-shot','Source',64,64),other=W.newMap('other','Destination',64,64);
 W.prepareBlocks(m);W.prepareBlocks(other);m.objects=[];other.objects=[];
@@ -66,3 +66,43 @@ a.target='';delete a.targetPortal;hits.length=0;
 assert(q.fire(m,true,from,dir,{...cfg,preset:'rift-transfer',riftTargetMode:'linked',riftTargetMap:m.id,riftTargetPortal:a.id,transferId:10},W,0));
 visible=q.advance(m,true,120,record,{world:universe});assert.equal(hits.length,1);assert.equal(hits[0].target,m);assert.equal(hits[0].item.transferId,10);assert(Math.abs(hits[0].point.x-source.x)<.001);assert.equal(visible.length,0);assert.equal(q.size,0);
 console.log('PASS: selected rift aperture consumes the travelling effect without an outgoing link or lingering black hole.');
+
+ // Permanent spherical portals use the same real queue, not a mock of the
+ // transform. A reciprocal sphere must not retrigger at the arrival seam.
+ const s=W.newMap('sphere-source','Sphere source',64,64),t=W.newMap('sphere-target','Sphere target',64,64);
+ W.prepareBlocks(s);W.prepareBlocks(t);s.objects=[];t.objects=[];
+ const sa=configureNewPortal(W.newObject('portal',16,16,'sa'),{sphereRadius:5}),sb=configureNewPortal(W.newObject('portal',40,40,'sb'),{sphereRadius:5});
+ sa.baseZ=sb.baseZ=5;sa.facing=0;sb.facing=Math.PI/2;s.objects.push(sa);t.objects.push(sb);
+ sa.target=t.id;sa.targetPortal=sb.id;sb.target=s.id;sb.targetPortal=sa.id;
+ const sphereWorld={maps:[s,t]},sf=portalFrame(s,sa,W),tf=portalFrame(t,sb,W),shot={x:sf.x-7,y:sf.z,z:sf.y},direction={x:1,y:0,z:0};
+ const tx=Math.floor(tf.x),ty=Math.floor(tf.z-1),tz=Math.floor(tf.y);
+ W.setBlock(t,tx,ty,tz,'stone');
+ const sq=createThrowQueue('sphere'),sh=[],rv=new Map(),collect=(point,item,level,target)=>sh.push({point,item,level,target});
+ const reset=()=>{sq.clear();sh.length=0;rv.clear();};
+ const shoot=(kind='projectile',range=15)=>assert(sq.fire(s,true,shot,direction,{...cfg,range,portalTravelKind:kind},W,0));
+ const step=ms=>sq.advance(s,true,ms,collect,{world:sphereWorld,remoteVisuals:rv,deferTrails:true});
+ assert.equal(portalPassageAllowed(sa,'projectile'),false);assert.equal(portalPassageAllowed(sa,'spell'),false);
+ shoot();step(100);assert.equal(sh.length,0);assert.equal(sq.size,0);reset();
+ sa.portalConfig.passProjectiles=true;
+ sa.portalConfig=normalizePortalConfig(JSON.parse(JSON.stringify(sa.portalConfig)));
+ assert(portalPassageAllowed(sa,'projectile'));assert(!portalPassageAllowed(sa,'spell'));
+ shoot();assert.equal(step(30).length,0);const flight=rv.get(t)?.find(e=>e.phase==='flight');assert(flight?.id.includes(':portal1'));
+ assert(Math.abs(flight.position.x-tf.x)<.001);assert(Math.abs(flight.position.y-(tf.z-4))<.001);
+ assert(Math.abs(flight.tail.y-(tf.z-5))<.001);
+ step(100);assert.equal(sh.length,1);assert.equal(sh[0].target,t);assert.equal(sh[0].item.contact.id,tx+','+ty+','+tz);step(200);assert.equal(sh.length,1);reset();
+ shoot('spell');step(100);assert.equal(sh.length,0);assert.equal(sq.size,0);reset();
+ sa.portalConfig.passProjectiles=false;sa.portalConfig.passOffensiveSpells=true;
+ shoot('spell');step(100);assert.equal(sh.length,1);assert.equal(sh[0].target,t);reset();
+ shoot();step(100);assert.equal(sh.length,0);assert.equal(sq.size,0);reset();
+ sa.portalConfig.passProjectiles=true;
+ W.setBlock(s,Math.floor(sf.x-6),Math.floor(sf.z),Math.floor(sf.y),'stone');
+ shoot();step(100);assert.equal(sh.length,1);assert.equal(sh[0].target,s);reset();
+ W.setBlock(s,Math.floor(sf.x-6),Math.floor(sf.z),Math.floor(sf.y),null);
+ shoot('projectile',1);step(100);assert.equal(sh.length,0);assert.equal(sq.size,0);reset();
+ // A long ray crosses both boundaries in one tick when entry is free.
+ sa.portalConfig.sphereCrossingMode='exit';W.setBlock(t,tx,ty,tz,null);W.setBlock(t,tx,Math.floor(tf.z+7),tz,'stone');
+ shoot('projectile',25);step(250);assert.equal(sh.length,1);assert.equal(sh[0].target,t);assert(sh[0].point.y>tf.z+5);reset();
+ // A missing destination must not turn a forbidden shot into a local hit.
+ sa.portalConfig.sphereCrossingMode='both';sa.targetPortal='missing';
+ shoot();step(250);assert.equal(sh.length,0);assert.equal(sq.size,0);reset();
+ console.log('PASS: sphere projectile/spell permission persistence, rotated seam transit, target impact, source collision, finite range, free entry and broken link.');

@@ -20,6 +20,7 @@ const center=linkedSphereSource(a,p,W).center,remote=linkedSphereSource(a,q,W).c
 assert.equal(center.y,.9);assert.equal(resolvePortalDestination(world,a,p,W).sphere.destination.x,remote.x);
 assert.equal(normalizePortalConfig(JSON.parse(JSON.stringify(p.portalConfig))).sphereRadius,5);
 assert(!portalPassageAllowed(p,'projectile'));assert(!portalPassageAllowed(p,'spell'));
+for(const kind of ['projectile','spell']){const field=kind==='projectile'?'passProjectiles':'passOffensiveSpells';p.portalConfig[field]=true;assert(portalPassageAllowed(p,kind));p.portalConfig=normalizePortalConfig(JSON.parse(JSON.stringify(p.portalConfig)));assert(portalPassageAllowed(p,kind));p.portalConfig[field]=false;}
 for(const axis of ['x','y','z'])for(const sign of [-1,1]){
  const from={...center,[axis]:center[axis]+sign*6},to={...center,[axis]:center[axis]+sign*4};
  const hit=flyPortalCrossing(world,a,from,to,.7,W);

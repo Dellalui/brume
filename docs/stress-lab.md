@@ -222,3 +222,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.4** : `17c6-portail-spherique` vérifie la continuité optique sur 1,5 s et le franchissement caméra avec rotation à 90° (`linkedSphereOrientation`, `linkedSphereStable1500`). Tests écrits, exécution intégrée à confirmer.
+
+
+**V7.5** : `17c6-portail-spherique` teste projectiles et sorts autorisés/interdits via une file de tirs isolée sur le terrain de stress (`linkedSphereProjectiles:true`). Exécution navigateur à confirmer.
