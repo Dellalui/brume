@@ -326,3 +326,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.0 (en validation)** : inventaire `Jeu > Déplacement > Portail sphérique`, rayon 1–20 cases, liaison aller-retour entre sphères de même rayon depuis l’inspecteur. Voir [sphères connectées](docs/linked-spheres.md) pour les limites.
+
+
+**V7.1 (en validation)** : franchissement sphérique en déplacement libre et en jeu local inter-cartes ; `Distorsion optique` fonctionne de 0 à 1,5. Voir AUDIT.md pour les limites réseau et de validation.

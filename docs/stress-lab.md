@@ -210,3 +210,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.0** : le scénario optionnel `17c6-portail-spherique` inclut une paire de sphères permanentes, la préparation des deux vues, la résolution aller-retour et le nettoyage. Champ `linkedSpheres:true`. Tests écrits, exécution à confirmer.
+
+
+**V7.1** : `17c6-portail-spherique` appelle désormais le vrai franchissement caméra dans les deux sens et exporte `linkedSphereActualTransit:true`. Tests écrits, exécution intégrée à confirmer.

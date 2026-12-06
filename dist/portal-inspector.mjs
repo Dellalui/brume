@@ -60,6 +60,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const frameHelp=node('p','Le bord et la membrane suivent la même ouverture. La largeur et la hauteur définissent son enveloppe.');frameHelp.className='micro';root.append(frameHelp);
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
  const distortion=field('Distorsion optique',number('portalDistortion',config.distortion,0,1.5,.05));
+ const distortionHelp=node('p','Sphère : 0 = aucune déformation de la vue distante ; 1,5 = lentille forte. Le masque noir, les collisions et la trajectoire restent inchangés.');distortionHelp.className='micro';root.append(distortionHelp);
  const intensity=field('Intensité lumineuse',number('portalIntensity',config.intensity,.1,2,.1));
  const animation=field('Vitesse d’animation',number('portalAnimation',config.animation,0,3,.1));
  root.append(node('h3','Fonctionnement et autorisations MJ'));
@@ -78,7 +79,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const label=node('label');label.className='check';label.append(input,doc.createTextNode(a.name+' · '+m.name));permissions.append(label);
  }
  if(!actorInputs.size)permissions.append(node('p','Aucun personnage dans la campagne.'));
- const updateAccess=()=>{const observe=destinationMode.value==='observe',sphere=Number(sphereRadius.value)>=1;if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}if(sphere){passProjectiles.checked=false;passOffensiveSpells.checked=false;passProjectiles.disabled=true;passOffensiveSpells.disabled=true;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
+ const updateAccess=()=>{const observe=destinationMode.value==='observe',sphere=Number(sphereRadius.value)>=1;distortionHelp.hidden=!sphere;if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}if(sphere){passProjectiles.checked=false;passOffensiveSpells.checked=false;passProjectiles.disabled=true;passOffensiveSpells.disabled=true;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
  sphereRadius.onchange=()=>{if(Number(sphereRadius.value)>=1){destinationMode.value='linked';toggle();}updateAccess();};access.onchange=updateAccess;liveView.onchange=updateAccess;destinationMode.onchange=()=>{toggle();if(destinationMode.value==='observe')access.value='mj';updateAccess();};updateAccess();
  const read=()=>{
   const radius=Number(sphereRadius.value);if(!Number.isFinite(radius)||radius<0||radius>20||radius>0&&radius<1)throw Error('Rayon sphérique : 0 ou 1 à 20 cases.');

@@ -167,6 +167,24 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     // V6 exterior looks past the near boundary into the real distant scene.
     remoteWorld.remove(remoteInside);volume.update({...value,id:2,shared:true,obstacles:'dark'},1);capture();const through=inspect();
     if(through.red<20||through.blue<20)throw Error('Shared exterior lost distant geometry '+JSON.stringify(through));
+    // Optical setting changes only colour sampling; both surfaces share
+    // the same uniform, and the same pose/time makes the comparison deterministic.
+    remoteWorld.remove(r,b);
+    const pattern=new T.Mesh(new T.PlaneGeometry(40,40),new T.ShaderMaterial({toneMapped:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 v;void main(){gl_FragColor=vec4(.5+.5*sin(v.x*120.),.5+.5*cos(v.y*120.),.3,1.);}'}));
+    pattern.position.set(20,0,-9);remoteWorld.add(pattern);
+    const distortedValue={...value,id:2,shared:true,obstacles:'dark'};
+    const outerUniforms=volume.group.getObjectByName('Surface dimensionnelle sphérique').material.uniforms;
+    const lensCheck=()=>{
+     volume.update({...distortedValue,distortion:0},1);time+=100;capture();inspect();const flat=pixels.slice();
+     volume.update({...distortedValue,distortion:1.5},1);inspect();
+     if(outerUniforms.distortion!==boundaryUniforms.distortion||outerUniforms.distortion.value!==1.5)throw Error('Sphere distortion not shared');
+     let changed=0;for(let i=0;i<pixels.length;i+=4)if(Math.abs(flat[i]-pixels[i])+Math.abs(flat[i+1]-pixels[i+1])+Math.abs(flat[i+2]-pixels[i+2])>8)changed++;
+     if(changed<20)throw Error('Sphere optical distortion has no visible effect '+changed);
+    };
+    lensCheck();eye.position.set(2,0,0);eye.lookAt(2,0,-1);lensCheck();
+    volume.update({...distortedValue,distortion:0},1);
+    remoteWorld.remove(pattern);pattern.geometry.dispose();pattern.material.dispose();
+    remoteWorld.add(r,b);eye.position.set(0,0,7);eye.lookAt(0,0,0);time+=100;capture();inspect();
     // Exterior view: open near side, solid far side. A clear ray that
     // ends in the solid section must not show the sky through the ground.
     remoteWorld.remove(r,b);

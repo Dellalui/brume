@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import * as C from '../dist/construction.mjs';
 import {inventoryFamilyFor} from '../dist/canvas-hud.mjs';
-import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal,linkedSphereLanding,portalLanding,crossedPortal} from '../dist/portals.mjs';
 import {createPortalPlayerViews} from '../dist/portal-player-view.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 const a=W.newMap('a','A',64,64),b=W.newMap('b','B',64,64),world={maps:[a,b]};
@@ -28,6 +28,7 @@ for(const axis of ['x','y','z'])for(const sign of [-1,1]){
  const reverse=flyPortalCrossing(world,a,{...remote,[axis]:remote[axis]+sign*4},{...remote,[axis]:remote[axis]+sign*6},.7,W);
  assert(reverse?.spherical);assert.equal(reverse.linked,p);
 }
+const exact=flyPortalCrossing(world,a,{...center,x:center.x-6},{...center,x:center.x-5},0,W);assert(exact.position.x>remote.x-5);assert(!flyPortalCrossing(world,a,exact.position,{...exact.position,x:exact.position.x+.1},0,W),'continuing across exact seam must not trigger return');
 assert(portalApertureRay(a,p,{...center,x:center.x-7},{x:1,y:0,z:0},10,W));
 const actor=W.newObject('hero',center.x-5-.5+.1,20,'hero');actor.voxelZ=0;a.objects.push(actor);
 const before={x:center.x-5-.1,y:center.z,z:.9},state={portalCooldown:0,vy:0,grounded:true};
@@ -46,5 +47,13 @@ const cross=flyPortalCrossing(world,a,{...center,x:center.x-6},{...center,x:cent
 assert.equal(cross.target,b);assert.equal(cross.linked,q);
 assert(!publicGeometry(a).objects.find(o=>o.id===p.id).target,'cross-map private link is not exposed');
 assert(views.collect(world,a,actor).get(p.id));
-b.fog.push(W.cellKey(W.center(q).x,W.center(q).y));assert(!views.collect(world,a,actor).get(p.id));
+actor.x=center.x-5-.5+.1;actor.y=20;actor.voxelZ=0;
+assert.equal(crossedPortal(a,actor,before,W,{otherMap:true}),p);
+assert(portalLanding(world,a,actor,p,W,{publicOnly:true}).error,'a click is not a swept crossing');
+const landing=linkedSphereLanding(world,a,actor,p,W,{publicOnly:true,fromPose:before});assert(!landing.error,landing.error);assert.equal(landing.target,b);
+const occupied=W.newObject('hero',landing.landing.x,landing.landing.y,'blocked-exit');occupied.voxelZ=landing.landing.z;b.objects.push(occupied);
+assert(linkedSphereLanding(world,a,actor,p,W,{publicOnly:true,fromPose:before}).error,'occupied exit must be refused');b.objects=b.objects.filter(o=>o!==occupied);
+p.portalConfig.passCharacters=false;assert(linkedSphereLanding(world,a,actor,p,W,{publicOnly:true,fromPose:before}).error);p.portalConfig.passCharacters=true;
+const transfer=W.transferActor(world,a,actor,p,{publicOnly:true,fromPose:before});assert(!transfer.error,transfer.error);assert.equal(world.active,b.id);assert(!a.objects.includes(actor));assert(b.objects.includes(actor));assert.equal(actor.x,landing.landing.x);
+b.fog.push(W.cellKey(W.center(q).x,W.center(q).y));assert(!resolvePortalDestination(world,a,p,W,{publicOnly:true}));
 console.log('PASS: sphere inventory, six-axis swept links, local walking, independent permissions, filtered cross-map views, broken links and moving endpoints.');
