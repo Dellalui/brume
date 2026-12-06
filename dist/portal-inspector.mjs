@@ -28,7 +28,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const observedActor=field('Personnage à observer',select('portalObservedActor',actorChoices,followedChoice),observationBox);
  const cut=node('input');cut.type='checkbox';cut.id='portalFollowCutaway';cut.checked=config.followCutaway;
  const cutLabel=node('label');cutLabel.className='check';cutLabel.append(cut,doc.createTextNode('Dégager les blocs entre la caméra et le personnage'));observationBox.append(cutLabel);
- const observeHelp=node('p','Observation dynamique en troisième personne, y compris si le personnage change de monde. Ce mode est une fenêtre magique : aucun franchissement ni interaction distante.');observeHelp.className='micro';observationBox.append(observeHelp);root.append(observationBox);
+ const observeHelp=node('p','Observation dynamique en troisième personne, y compris si le personnage change de monde. Avec une sphère, la vue suit le personnage et conserve la perspective du spectateur. Ce mode est une fenêtre magique : aucun franchissement ni interaction distante.');observeHelp.className='micro';observationBox.append(observeHelp);root.append(observationBox);
  const note=node('p');note.className='micro';root.append(note);
  let selectedMap=null;
  function populate(reset=false){
