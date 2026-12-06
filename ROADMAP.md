@@ -427,3 +427,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.2 — en validation** : modes directionnels, visite 3D MJ corrigée et membrane ajourée en attente ; validation navigateur, transfert invité inter-cartes et projectiles permanents restent ouverts.
+
+
+**V7.3 (en validation)** : destinations sphériques par coordonnées X/Y/Z ou par lien, sans second objet obligatoire ; voir `docs/linked-spheres.md` et AUDIT.md.
