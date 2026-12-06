@@ -104,7 +104,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  }
  function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;lastQuality=null;cpuMs=0;valid=false;lastInside=null;lastCaptureKey='';publish();}
  function update(value,time){
-  if(!value?.spherical||!value.target){current=null;captureStatus='inactive';group.visible=false;releaseView();releaseBoundary();grantMap=null;grantVisibility=null;return false;}
+  if(!value?.spherical||!value.target){current=null;captureStatus='inactive';captureError='';group.visible=false;releaseView();releaseBoundary();grantMap=null;grantVisibility=null;return false;}
   current=value;group.visible=true;if(!mesh)make();if(identity!==null&&identity!==value.id){releaseView();releaseBoundary();}
   mesh.position.set(value.center.x,value.center.y,value.center.z);mesh.scale.setScalar(value.radius);mesh.updateMatrixWorld(true);halo.position.copy(mesh.position);halo.scale.setScalar(value.radius*1.16);halo.updateMatrixWorld(true);mesh.material.uniforms.sphereRadius.value=value.radius;mesh.material.uniforms.sharedExterior.value=Number(!!value.shared);mesh.material.uniforms.distortion.value=Number.isFinite(value.distortion)?Math.max(0,Math.min(1.5,value.distortion)):0;mesh.material.uniforms.time.value=time;return true;
  }
@@ -132,7 +132,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   const samePose=valid&&!targetMoved&&lastCaptureKey===captureKey&&lastInside===inside&&lastRemoteFar===remoteFar&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply
   // a capture yet, the source remains visible through the pending membrane.
-  publish(samePose&&!!current.permanent);
+  if(current.permanent)publish(samePose);else if(!samePose)publish(false);
   if(!request||!gpu.getDrawingBufferSize||!gpu.setRenderTarget){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   gpu.getDrawingBufferSize(size);if(!size.x||!size.y)return false;
   const {width:w,height:h}=riftSpatialSize(size.x,size.y,quality,gpu.capabilities?.maxTextureSize||Infinity);
