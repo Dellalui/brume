@@ -57,7 +57,7 @@ export function createPortalPlayerViews(){
    const observation=resolvePortalObservation(world,source,o,W,{publicOnly:true}),dest=observation||resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
    const frame=observation?observation.frame:portalDestinationFrame(dest,o,W);
    if(fogged(dest.target,{x:frame.x,y:frame.z}))continue;
-   selected.push({o,dest,frame,distance:Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)});
+   selected.push({o,dest,frame,distance:Math.max(0,Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)-(o.portalConfig?.riftSphere?.radius||0))});
   }
   selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
   const result=new Map();
