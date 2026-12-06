@@ -421,3 +421,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.0 — première intégration, en validation** : item dédié, catégorie Déplacement, liaisons permanentes de même rayon, rendu et vol MJ inter-cartes, marche libre locale et vues filtrées. Reste : transit personnage inter-cartes, tirs, pathfinding, validation et mesures. Voir `docs/linked-spheres.md` et AUDIT.md.
+
+
+**V7.1 — en validation** : transfert de personnages inter-cartes en jeu local, arrivée balayée contrôlée, réglage de distorsion sphérique ; transit des invités inter-cartes et projectiles permanents restent à traiter. Voir AUDIT.md.
