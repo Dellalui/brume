@@ -8,14 +8,14 @@ import {portalRegionCoversExit} from './portal-visuals.mjs';
 // Each moving frame uses its own perspective, never a stale panorama.
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
- let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0;
+ let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0,boundaryCpuTotal=0,boundaryCpuMax=0;
  const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4(),inverseEyeRotation=new T.Quaternion();
  function releaseBoundary(){boundary?.texture.dispose();boundary=null;boundaryKey=null;boundaryMap=null;boundaryBlocked=0;if(mesh){mesh.material.uniforms.boundaryMap.value=null;mesh.material.uniforms.hasBoundary.value=0;}}
  function syncBoundary(map,target,radius,epoch){
   if(!Array.isArray(map?.chunks))return;
   const key=[current.id,target.x,target.y,target.z,radius,epoch,map.blockRevision,map.buildRevision,map.forestRevision,map.editLevel,map.chunks.length].join(':');
   if(boundaryMap===map&&boundaryKey===key)return;
-  releaseBoundary();boundary=createRiftBoundaryMask(map,target,radius);boundaryMap=map;boundaryKey=key;boundaryBuilds++;boundaryBlocked=boundary.blocked;mesh.material.uniforms.boundaryMap.value=boundary.texture;mesh.material.uniforms.hasBoundary.value=1;
+  releaseBoundary();const started=clock();boundary=createRiftBoundaryMask(map,target,radius);const cost=Math.max(0,clock()-started);boundaryCpuTotal+=cost;boundaryCpuMax=Math.max(boundaryCpuMax,cost);boundaryMap=map;boundaryKey=key;boundaryBuilds++;boundaryBlocked=boundary.blocked;mesh.material.uniforms.boundaryMap.value=boundary.texture;mesh.material.uniforms.hasBoundary.value=1;
  }
  function publish(show=valid){if(mesh){const u=mesh.material.uniforms;u.hasView.value=Number(show);u.remote.value=view?.texture||null;u.remoteDepth.value=view?.depthTexture||null;}}
  // Curved travelling bands anchored in sphere coordinates, not screen UV.
@@ -104,5 +104,5 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   finally{gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.enabled=enabled;shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;if(state.sky)state.sky.position.copy(skyPosition);for(const n of hidden)n.visible=true;}
  }
  function dispose(){releaseView();releaseBoundary();if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(inner){inner.geometry.dispose();inner.material.dispose();group.remove(inner);inner=null;}current=null;group.visible=false;}
- return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeBoundaryBuilds:boundaryBuilds,riftVolumeBoundaryBlocked:boundaryBlocked,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
+ return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeBoundaryBuilds:boundaryBuilds,riftVolumeBoundaryBlocked:boundaryBlocked,riftVolumeBoundaryCpuMs:boundaryCpuTotal,riftVolumeBoundaryCpuMaxMs:boundaryCpuMax,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
 }
