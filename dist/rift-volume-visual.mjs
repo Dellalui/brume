@@ -23,7 +23,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const membrane=`float membrane(vec3 n,float t){n=normalize(n);float a=dot(n,normalize(vec3(.71,.61,.35)));float b=dot(n,normalize(vec3(-.32,.82,.47)));float p=a*15.+sin(b*5.+t*.65)*1.5-t*.85;float q=b*11.+sin(n.z*5.-t*.45)*1.2+t*.55;float w=clamp(fwidth(p)*.85,.04,.65);float w2=clamp(fwidth(q)*.8,.04,.65);float l=1.-smoothstep(w,w*2.7,abs(sin(p)));float k=1.-smoothstep(w2,w2*2.5,abs(sin(q)));return clamp(l*.8+k*.24,0.,1.);}
  bool blockedBoundary(vec3 n){if(hasBoundary<.5)return false;n=normalize(n);vec2 uv=vec2(atan(n.z,n.x)/6.28318530718+.5,asin(clamp(n.y,-1.,1.))/3.14159265359+.5);return texture2D(boundaryMap,uv).r>=.5;}
  bool remoteSurfaceAtSeam(vec2 uv,float seam){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return false;float d=texture2D(remoteDepth,uv).r;if(d>=1.)return false;float z=depthCoefficients.y/(2.*d-1.+depthCoefficients.x);return z>0.&&z<=seam+.19;}
- vec3 portalImage(vec2 uv,float flow,vec3 fallback){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){if(flow<.58)discard;return fallback;}return texture2D(remote,uv).rgb;}`;
+ vec3 portalImage(vec2 uv,float flow,vec3 fallback){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){return mix(vec3(.045,.018,.09),fallback,flow);}return texture2D(remote,uv).rgb;}`;
  function make(){
   const material=new T.ShaderMaterial({side:T.DoubleSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},remoteDepth:{value:null},depthCoefficients:{value:new T.Vector2()},hasView:{value:0},boundaryMap:{value:null},hasBoundary:{value:0},time:{value:0},proximity:{value:0}},
    vertexShader:`varying vec3 worldPoint;varying vec3 worldNormal;varying vec4 screenClip;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;worldNormal=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*p;screenClip=gl_Position;}`,
@@ -65,7 +65,10 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  function capture(gpu,camera,opts,request,events=[]){
   if(!current||!mesh||opts.mode!=='mj'||!opts.building||!camera.isPerspectiveCamera)return false;
   const u=mesh.material.uniforms,target=current.target.fly;
-  center.set(current.center.x,current.center.y,current.center.z);const inside=camera.position.distanceToSquared(center)<current.radius**2;mesh.visible=!inside;inner.visible=inside;
+  center.set(current.center.x,current.center.y,current.center.z);const distance2=camera.position.distanceToSquared(center),inside=distance2<current.radius**2;mesh.visible=!inside;inner.visible=inside;
+  // A persistent sphere may be left far behind the player. There is no
+  // optical work to submit beyond the camera's far plane.
+  if(!inside&&distance2>(camera.far+current.radius)**2){mesh.visible=false;publish(false);return false;}
   u.proximity.value=inside?Math.max(0,Math.min(1,(camera.position.distanceTo(center)/current.radius-.55)/.45)):0;
   u.depthCoefficients.value.set(camera.projectionMatrix.elements[10],camera.projectionMatrix.elements[14]);
   if(inside){const v=inner.material.uniforms;v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}

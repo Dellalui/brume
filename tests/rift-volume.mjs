@@ -24,3 +24,24 @@ protection=activeRiftProtection(map);assert.equal(shieldStopsShot(protection,p(-
 ctrl.markReady(map,1400);assert.deepEqual(ctrl.tick(map,26400),{expired:true});assert.equal(activeRiftProtection(map),null);
 const last=ctrl.arm(map,dir,30000,2000,{riftVolume:true});assert(ctrl.impact(map,last,impact,dir,camera,30100));ctrl.reset();assert.equal(activeRiftProtection(map),null);
 console.log('PASS: six-axis spherical exit, blocked source/destination, clipped remaining movement, immediate handoff and orientation, expiry, cancellation and protection switches.');
+
+// Persistence is explicit; it must never move the original aperture or renew its timer.
+assert.equal(riftVolumeOptions({}).riftVolumePersist,false);
+assert.equal(riftVolumeOptions({}).riftVolumeIncoming,false);
+const pid=ctrl.arm(map,dir,40000,2000,{riftVolume:true,riftVolumeRadius:5,riftVolumeDuration:3,riftVolumePersist:true,riftVolumeIncoming:true,riftVolumeOutgoing:false});
+assert(ctrl.impact(map,pid,impact,dir,camera,40100));ctrl.markReady(map,40400);
+const fixed=ctrl.visual(map,40400);
+assert(ctrl.persistent&&ctrl.contains(map,center));assert.equal(activeRiftProtection(map).transferIncoming,true);
+const leave=ctrl.tryMove(map,center,p(16,4,20),40410,camera);
+assert(leave.seamless&&leave.persistent&&ctrl.active&&ctrl.detached);
+assert.deepEqual(ctrl.visual(map,40410).center,center);assert.deepEqual(ctrl.visual(map,40410).target,fixed.target);
+assert.equal(ctrl.remaining(40410),2990);
+ctrl.markReady(map,40420,false);assert(activeRiftProtection(map).ready,'projectile permission survives optical interruption');
+assert.equal(ctrl.tryMove(map,p(16,4,20),p(14,4,20),40430,camera).waiting,true);
+ctrl.markReady(map,40440,true);
+const enter=ctrl.tryMove(map,p(16,4,20),p(14,4,20),40450,camera);
+assert(enter.seamless&&enter.persistent);assert.deepEqual(enter.position,translateRiftVolume(p(14,4,20),center,fixed.target.fly));
+const exact=ctrl.tryMove(map,p(15,4,20),p(14,4,20),40460,camera);
+assert(exact.seamless,'inward motion starting on the boundary must cross');
+assert.equal(ctrl.remaining(40460),2940);
+assert.deepEqual(ctrl.tick(map,43400),{expired:true});assert(!ctrl.active);assert.equal(activeRiftProtection(map),null);
