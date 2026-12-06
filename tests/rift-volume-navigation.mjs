@@ -7,7 +7,7 @@ function fixture(blockX=null){
  const map=W.newMap('continuity','Continuity',64,64);W.prepareBlocks(map);map.objects=[];
  if(blockX!==null)W.setBlock(map,blockX,20,4,'stone');
  const ctrl=createRiftTransfer({clear:portalCameraPathClear,clip:clipPortalCameraPath});
- const id=ctrl.arm(map,direction,0,2000,{riftVolume:true,riftVolumeRadius:5});
+ const id=ctrl.arm(map,direction,0,2000,{riftVolume:true,riftVolumeShared:false,riftVolumeRadius:5});
  assert(ctrl.impact(map,id,impact,direction,camera,100));ctrl.markReady(map,400);
  return {map,ctrl,visual:ctrl.visual(map,400)};
 }
