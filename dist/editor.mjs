@@ -561,8 +561,16 @@ function renderMaps(){let m=map();$('#deleteMap').disabled=world.maps.length<=1;
 function resizeMap(){let m=map();if(W.isInfiniteMap(m))return;let w=Number($('#mapWidth').value),h=Number($('#mapHeight').value);if(!Number.isInteger(w)||!Number.isInteger(h)||w<8||h<8||w>W.MAX_MAP||h>W.MAX_MAP){toast('Dimensions entières entre 8 et 4096 cases.');return}let candidate={...m,width:w,height:h,chunks:W.allChunks(w,h)};if(m.objects.some(o=>!W.validObject(candidate,o))||world.maps.some(other=>other.objects.some(p=>p.type==='portal'&&p.target===m.id&&!W.activeCell(candidate,p.spawnX??1,p.spawnY??1)))){toast('Des éléments dépasseraient les nouvelles dimensions. Déplacez-les d’abord.');return}change(()=>{m.width=w;m.height=h;m.chunks=W.allChunks(w,h);m.fog=m.fog.filter(k=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h});m.terrain=Object.fromEntries(Object.entries(m.terrain||{}).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));m.effects=(m.effects||[]).filter(e=>e.x<w&&e.y<h);if(m.blocks)m.blocks=Object.fromEntries(Object.entries(m.blocks).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));for(let field of ['ground','blockHeights','blockGroups'])if(m[field])m[field]=Object.fromEntries(Object.entries(m[field]).filter(([k])=>{let[x,y]=k.split(',').map(Number);return x<w&&y<h}));m.blockRevision=(m.blockRevision||0)+1;m.extensions=[];m.camera.panX=0;m.camera.panY=0;m.camera.zoom=1});renderMaps()}
 function visitPortal(portal){
  if(viewMode!=='mj')return;const dest=resolvePortalDestination(world,map(),portal,W);if(!dest){toast('Destination indisponible.');return;}
- if(dest.target!==map())switchMap(dest.target.id);
- const m=map(),c=m.camera,z=dest.z??W.blockHeight(m,dest.x,dest.y);c.mode='fly';c.followId=null;c.fly={x:dest.x+.5,y:z+2,z:dest.y+.5};c.anchor={...c.fly};c.angle=W.mod(-dest.heading-Math.PI/4,W.TAU);c.tilt=.25;c.roll=0;queueSave(true);schedule();toast('Caméra placée à la destination.');
+ let point=null;
+ if(dest.sphere){
+  const d=dest.sphere.destination,r=dest.sphere.radius,source=map().camera.fly,center=dest.sphere.center;
+  const relative=source?{x:d.x+source.x-center.x,y:d.y+source.y-center.y,z:d.z+source.z-center.z}:null;
+  const candidates=[d];if(relative&&Math.hypot(relative.x-d.x,relative.y-d.y,relative.z-d.z)<=r)candidates.push(relative);
+  for(const amount of [.5,.9,1.05])for(const axis of ['y','x','z'])for(const sign of [1,-1])candidates.push({...d,[axis]:d[axis]+sign*r*amount});
+  point=candidates.find(p=>portalCameraPathClear(dest.target,p,p));if(!point){toast('Sphère : aucune arrivée dégagée à proximité du centre.');return;}
+ }
+ if(dest.target!==map()&&!switchMap(dest.target.id))return;
+ const m=map(),c=m.camera,z=dest.z??W.blockHeight(m,dest.x,dest.y);c.mode='fly';c.followId=null;c.fly=point?{...point}:{x:dest.x+.5,y:z+2,z:dest.y+.5};c.anchor={...c.fly};c.angle=W.mod(-dest.heading-Math.PI/4,W.TAU);c.tilt=.25;c.roll=0;queueSave(true);schedule();toast('Caméra placée à la destination.');
 }
 // Unlike the walking controller, this descent runs in tactical combat,
  // without input, and is authoritative for local and invited characters.
@@ -745,6 +753,7 @@ function tryFlyPortal(previous,p,c,time,diagnostic=null){
  if(!portalCameraPathClear(source,previous,exit.hit)){Object.assign(p,previous);setPendingFlyPortal(null);if(exit.spherical&&time-flyPortalNoticeAt>1200){flyPortalNoticeAt=time;toast('Sphère : obstacle avant la membrane de départ.');}if(diagnostic)diagnostic.blocked='source';return 'blocked';}
  const position=clipPortalCameraPath(exit.target,exit.entry,exit.position);
  if(!position){
+  if(diagnostic)diagnostic.blocked='destination';
   Object.assign(p,previous);setPendingFlyPortal(null);
   if(time-flyPortalNoticeAt>1200){flyPortalNoticeAt=time;toast(exit.spherical?'Sphère : le point correspondant à destination est dans un obstacle ou hors carte.':'Sortie du portail bloquée.');}
   return 'blocked';
