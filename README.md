@@ -323,3 +323,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **Portail sphérique V6.2 (en validation)** : vue extérieure analytique à proximité, halo continu et horizon distant indépendant (256–512 cases MJ, 64–256 invité selon autorisation). Voir AUDIT.md.
+
+
+**V7.0 (en validation)** : inventaire `Jeu > Déplacement > Portail sphérique`, rayon 1–20 cases, liaison aller-retour entre sphères de même rayon depuis l’inspecteur. Voir [sphères connectées](docs/linked-spheres.md) pour les limites.
