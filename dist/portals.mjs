@@ -1,3 +1,4 @@
+import {normalizeSharedSphere,sphereCrossing,sphereTranslate} from './rift-shared-sphere.mjs';
 import {shieldOptions} from './rift-shield.mjs';
 // Persistent portals reuse the legacy passage object and target map fields.
 import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth,portalItemShape} from './portal-shapes.mjs';
@@ -21,7 +22,7 @@ export function normalizePortalConfig(raw={}){
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
   liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
-  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{})}:{})};
+  viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{}),...(normalizeSharedSphere(raw.riftSphere)?{riftSphere:normalizeSharedSphere(raw.riftSphere)}:{})}:{})};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -65,6 +66,8 @@ export function resolvePortalObservation(world,from,portal,W,{publicOnly=false}=
 export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}={}){
  if(!portalActive(from,portal,publicOnly)||normalizePortalConfig(portal.portalConfig).viewMode==='observe'||!portal.target)return null;
  const target=world.maps.find(m=>m.id===portal.target);if(!target)return null;
+ const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
+ if(sphere){const x=Math.floor(sphere.destination.x),y=Math.floor(sphere.destination.z);if(target!==from||!W.activeCell(target,x,y)||publicOnly&&target.fog?.includes(W.cellKey(x,y)))return null;return {target,x,y,z:undefined,level:portal.spawnLevel||0,heading:0,pitch:0,linked:null,sphere};}
  let x,y,z,heading,pitch=0,linked=null,level=portal.spawnLevel||0;
  if(portal.targetPortal){
   linked=target.objects.find(o=>o.id===portal.targetPortal);
@@ -91,10 +94,12 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
 // Camera-space frame shared by the rendered window and free-flight transit.
 // The map's second horizontal coordinate is Three's Z; Y is altitude.
 export function portalFrame(map,o,W){
+ const sphere=normalizeSharedSphere(o.portalConfig?.riftSphere);if(sphere)return {...sphere.center,heading:0,pitch:0};
  const p=W.center(o);
  return {x:p.x,y:W.elevation(o,map)+portalHalfHeight(o.height),z:p.y,heading:o.facing||0,pitch:portalPitch(o.portalConfig?.pitch)};
 }
 export function portalDestinationFrame(dest,source,W){
+ if(dest.sphere)return {...dest.sphere.destination,heading:0,pitch:0};
  if(dest.linked)return portalFrame(dest.target,dest.linked,W);
  const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
  return {x:dest.x+.5,y:base+portalHalfHeight(source.height),z:dest.y+.5,heading:dest.heading,pitch:portalPitch(dest.pitch)};
@@ -127,6 +132,7 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,auto
  for(const o of portalIndex(map)){
   const c=normalizePortalConfig(o.portalConfig);
   if(!o.portalConfig||automaticOnly&&!c.automatic||!portalActive(map,o,publicOnly)||!o.target||accept&&!accept(o))continue;
+  if(c.riftSphere)continue; // shared spheres use their own swept body contact, not planar ray transit
   const src=portalFrame(map,o,W),cross=apertureCrossing(src,o,from,to,c.shape);
   if(!cross||cross.t>=first)continue;
   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest)continue;
@@ -221,6 +227,7 @@ export function flyPortalCrossing(world,map,from,to,angle,W,{tilt=0,roll=0}={}){
  return {...exit,angle:wrap(nextYaw-Math.PI/4),tilt:nextTilt,roll:Math.atan2(dot(rr,nu),dot(rr,nr))};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
+ if(portal?.portalConfig?.riftSphere)return {error:'Franchissez la membrane sphérique en déplacement libre.'};
  if(!portalPassageAllowed(portal,'character'))return {error:'Passage des personnages interdit par le MJ.'};
  const dest=resolvePortalDestination(world,from,portal,W,options);if(!dest)return {error:'Portail inactif ou destination indisponible.'};
  const {target,x,y,z,level}=dest,precise=!!portal.portalConfig||!!portal.targetPortal||Number.isFinite(portal.spawnZ);
@@ -358,7 +365,7 @@ export function crossedPortal(map,actor,from,W,{otherMap=false}={}){
  let winner=null,first=Infinity;
  for(const o of portalIndex(map)){
   if(!o.portalConfig||!portalActive(map,o,true)||!normalizePortalConfig(o.portalConfig).automatic||!portalPassageAllowed(o,'character')||!o.target||(otherMap?o.target===map.id:o.target!==map.id)||W.levelOf(actor)!==W.levelOf(o))continue;
-  const p=W.center(o),cross=apertureCrossing(portalFrame(map,o,W),o,{x:from.x,y:from.z,z:from.y},{x:to.x,y:to.z,z:to.y},normalizePortalConfig(o.portalConfig).shape);
+  const p=W.center(o),sphere=normalizeSharedSphere(o.portalConfig.riftSphere),a={x:from.x,y:from.z,z:from.y},b={x:to.x,y:to.z,z:to.y},cross=sphere?sphereCrossing(sphere,a,b):apertureCrossing(portalFrame(map,o,W),o,a,b,normalizePortalConfig(o.portalConfig).shape);
   if(!cross||cross.t>=first)continue;
   const t=cross.t;
   if(map.fog?.includes(W.cellKey(p.x,p.y)))continue;
@@ -369,6 +376,18 @@ export function crossedPortal(map,actor,from,W,{otherMap=false}={}){
 export function walkThroughPortal(map,actor,from,state,W){
  if(state.portalCooldown>0)return false;
  const portal=crossedPortal(map,actor,from,W);if(!portal)return false;
+ const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
+ if(sphere){
+  const dest=resolvePortalDestination({maps:[map]},map,portal,W,{publicOnly:true});if(!dest)return false;
+  const to=portalPose(map,actor,W),cross=sphereCrossing(sphere,{x:from.x,y:from.z,z:from.y},{x:to.x,y:to.z,z:to.y});if(!cross)return false;
+  const h=actor.bodyHeight||actor.height||1.8,w=actor.w||1,d=actor.d||1;
+  const landingAt=p=>{const x=p.x-w/2,y=p.z-d/2,z=p.y-h/2,level=dest.level,candidate={...actor,x,y,level,voxelZ:z};delete candidate.travelZ;
+   if(map.fog?.includes(W.cellKey(p.x,p.z))||!W.validObject(map,candidate)||!W.actorSpaceFree(map,x,y,candidate))return null;
+   return {x,y,z,level};};
+  const entry=landingAt(sphereTranslate(sphere,cross.hit)),end=landingAt(sphereTranslate(sphere,{x:to.x,y:to.z,z:to.y}));
+  if(!entry||!end){actor.x=from.x-w/2;actor.y=from.y-d/2;actor.voxelZ=from.z-h/2;return false;}
+  applyPortalLanding(actor,{target:map,landing:end,rift:true});state.portalCooldown=.75;state.grounded=false;return true;
+ }
  const result=portalLanding({maps:[map]},map,actor,portal,W,{publicOnly:true});if(result.error)return false;
  applyPortalLanding(actor,result);state.portalCooldown=.75;state.vy=0;state.grounded=false;return true;
 }
