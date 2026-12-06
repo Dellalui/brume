@@ -1534,7 +1534,7 @@ if(stress){
  }
  async function castStressVolume(signal){
   requireStress();checkAbort(signal);const source=map();if(source.id!=='stress-arena'||activeTemporaryRift(source))throw Error('Sphère hors arène');
-  const item={...THROW_ITEMS.find(i=>i.preset==='rift-transfer'),riftVolume:true,riftVolumeRadius:10,riftVolumeDuration:25,riftVolumeOutgoing:true,riftVolumeProtect:true};
+  const item={...THROW_ITEMS.find(i=>i.preset==='rift-transfer'),riftVolume:true,riftVolumeShared:false,riftVolumeRadius:10,riftVolumeDuration:25,riftVolumeOutgoing:true,riftVolumeProtect:true};
   pose({x:32.5,y:12,z:68.5},{x:32.5,y:0,z:76.5});await frame(signal);
   const at=performance.now();try{
    if(!fireThrowRay({map:source,origin:{x:32.5,y:68.5,z:12},direction:{x:0,y:8,z:-12}},item,undefined,at,true))throw Error('Projectile sphérique refusé');
