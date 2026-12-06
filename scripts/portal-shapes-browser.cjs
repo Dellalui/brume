@@ -193,6 +193,21 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     if(haloPixels<100)throw Error('No visible corona outside sphere '+haloPixels);
     halo.visible=true;
     eye.position.set(0,0,7);eye.lookAt(0,0,0);capture();
+    // At less than the near-plane distance, use the exact entry root,
+    // not the clipped back face of a double-sided sphere.
+    eye.position.set(0,0,5.025);eye.lookAt(0,0,0);capture();inspect();
+    if(!volume.group.getObjectByName('Vue intérieure sphérique').visible||pixels[mid]<150||pixels[mid+2]<150)throw Error('Near exterior lost destination through clipped entry');
+    eye.position.set(0,0,7);eye.lookAt(0,0,0);
+    // A real distant object beyond the source far plane remains visible
+    // through a large-map sphere, using the remote projection's depth.
+    const distantMap={width:4096,height:4096},distantScene=new T.Scene();distantScene.background=new T.Color(0x003300);
+    const distant=block(distantScene,20,0,-180,0xff0000,30,30,2);
+    volume.update({...value,id:3,shared:true,obstacles:'dark'},1);time+=100;eye.updateMatrixWorld(true);
+    let farEye=0;
+    if(!volume.capture(gpu,eye,{...opt,map:distantMap},arg=>{farEye=arg.eye.far;return {map:distantMap,scene:distantScene,ready:true,handoffReady:true,revision:1,epoch:1};}))throw Error('Distant sphere capture failed');
+    inspect();if(farEye<=180||pixels[mid]<150||pixels[mid+1]>100)throw Error('Distant chunk clipped by source camera '+farEye);
+    distant.geometry.dispose();distant.material.dispose();
+    volume.update({...value,id:2,shared:true,obstacles:'dark'},1);capture();
     // An authorized guest uses the filtered grant map, never the source map.
     const projected={width:64,height:64,id:'filtered-view'},grant={map:projected},publicOpt={...opt,mode:'selected',building:false,portalViews:new Map([[2,grant]])};
     volume.update({...value,id:2,shared:true,obstacles:'dark',grant},1);time+=100;
