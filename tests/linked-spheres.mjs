@@ -70,3 +70,19 @@ p.portalConfig.passCharacters=false;assert(linkedSphereLanding(world,a,actor,p,W
 const transfer=W.transferActor(world,a,actor,p,{publicOnly:true,fromPose:before});assert(!transfer.error,transfer.error);assert.equal(world.active,b.id);assert(!a.objects.includes(actor));assert(b.objects.includes(actor));assert.equal(actor.x,landing.landing.x);
 b.fog.push(W.cellKey(W.center(q).x,W.center(q).y));assert(!resolvePortalDestination(world,a,p,W,{publicOnly:true}));
 console.log('PASS: sphere inventory, six-axis swept links, local walking, independent permissions, filtered cross-map views, broken links and moving endpoints.');
+
+// Fixed coordinates use a virtual sphere of the source radius. No linked
+// object is necessary, and an invalid linked id must not silently fall back.
+const coordinate=configureNewPortal(W.newObject('portal',12,12,'coord'),{sphereRadius:5});
+coordinate.baseZ=0;coordinate.target=a.id;coordinate.spawnX=50;coordinate.spawnY=45;coordinate.spawnZ=10;a.objects.push(coordinate);
+const src=linkedSphereSource(a,coordinate,W),dst=resolvePortalDestination(world,a,coordinate,W);
+assert.deepEqual(dst.sphere.destination,{x:50.5,y:10,z:45.5});assert.equal(dst.sphere.radius,5);assert.equal(dst.linked,null);
+const outer={...src.center,x:src.center.x-6},inner={...src.center,x:src.center.x-4};
+const transit=flyPortalCrossing(world,a,outer,inner,0,W);assert(transit?.spherical);assert.deepEqual(transit.position,{x:46.5,y:10,z:45.5});
+delete coordinate.spawnZ;assert.equal(resolvePortalDestination(world,a,coordinate,W).sphere.destination.y,W.blockHeight(a,50,45)+5);
+coordinate.spawnZ=10;coordinate.target=b.id;assert.equal(resolvePortalDestination(world,a,coordinate,W).target,b);
+b.fog.push(W.cellKey(50,45));assert.equal(resolvePortalDestination(world,a,coordinate,W,{publicOnly:true}),null);b.fog.pop();
+coordinate.target=a.id;coordinate.targetPortal='missing';assert.equal(resolvePortalDestination(world,a,coordinate,W),null);delete coordinate.targetPortal;
+coordinate.spawnX=-1;assert.equal(resolvePortalDestination(world,a,coordinate,W),null);coordinate.spawnX=50;
+coordinate.spawnZ=10000;assert.equal(resolvePortalDestination(world,a,coordinate,W),null);
+console.log('PASS: spherical coordinate destination, altitude, translation, cross-map and invalid destinations.');
