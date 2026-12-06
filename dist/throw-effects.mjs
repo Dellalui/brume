@@ -439,7 +439,7 @@ export function createThrowQueue(namespace='throw'){
    if(crossing.blocked||!portalPassageAllowed(crossing.portal,p.config.portalTravelKind)){p.travel+=step*crossing.t;p.missed=true;return;}
    if(++hops>16||++p.portalHops>64){p.missed=true;return;}
    const arrival=toMap(crossing.entry);
-   if(crossing.spherical&&!validImpact(crossing.target,arrival,p.W)){p.travel+=step*crossing.t;p.missed=true;return;}
+   if(crossing.spherical&&!validRiftFlightPoint(crossing.target,arrival,p.W)){p.travel+=step*crossing.t;p.missed=true;return;}
    p.travel+=step*crossing.t;p.segmentStart=p.travel;p.map=crossing.target;p.level=crossing.level;
    p.from=arrival;
    p.direction=toMap(crossing.transformDirection(toScene(p.direction)));
