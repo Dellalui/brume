@@ -205,7 +205,7 @@ export function portalWaitingPosition(from,hit){
 export function portalHandoffWait(previous,source,exit,now,{warming=false}={}){
  const id=exit.portal.id,target=exit.target;
  const startedAt=previous?.source===source&&previous.id===id&&previous.target===target?previous.startedAt:now;
- return {source,id,target,startedAt,expired:now-startedAt>=(warming?8000:2000)};
+ return {source,id,target,startedAt,expired:now-startedAt>=(exit.spherical?2000:warming?8000:2000)};
 }
 // The crossing itself is a rigid transform so the first frame matches the
 // portal image. Free-flight controls use the destination's world vertical;
@@ -424,11 +424,11 @@ export function crossedPortal(map,actor,from,W,{otherMap=false,publicOnly=true,s
  }
  return winner;
 }
-export function walkThroughPortal(map,actor,from,state,W){
+export function walkThroughPortal(map,actor,from,state,W,{publicOnly=true}={}){
  if(state.portalCooldown>0)return false;
- const portal=crossedPortal(map,actor,from,W);if(!portal)return false;
+ const portal=crossedPortal(map,actor,from,W,{publicOnly:true})||(!publicOnly?crossedPortal(map,actor,from,W,{publicOnly:false,spheresOnly:true}):null);if(!portal)return false;
  if(portal.portalConfig?.sphereRadius){
-  const result=linkedSphereLanding({maps:[map]},map,actor,portal,W,{publicOnly:true,fromPose:from});
+  const result=linkedSphereLanding({maps:[map]},map,actor,portal,W,{publicOnly,fromPose:from});
   if(result.error){actor.x=from.x-(actor.w||1)/2;actor.y=from.y-(actor.d||1)/2;actor.voxelZ=from.z-(actor.bodyHeight||actor.height||1.8)/2;return false;}
   applyPortalLanding(actor,result);state.portalCooldown=.75;state.grounded=false;return true;
  }
