@@ -11,7 +11,7 @@ import {portalObservationKey} from './portals.mjs';
 // Each moving frame uses its own perspective, never a stale panorama.
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
- let mesh=null,inner=null,halo=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,lastRemoteFar=0,lastHorizon=0,lastCaptureKey='',captureStatus='inactive',captureError='',boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0,boundaryCpuTotal=0,boundaryCpuMax=0,grantMap=null,grantVisibility=null;
+ let mesh=null,inner=null,halo=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,lastRemoteFar=0,lastHorizon=0,lastCaptureKey='',lastEffectsKey='',effectEvents=0,effectDrawn=0,captureStatus='inactive',captureError='',boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0,boundaryCpuTotal=0,boundaryCpuMax=0,grantMap=null,grantVisibility=null;
  const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4(),inverseEyeRotation=new T.Quaternion(),rotationMatrix=new T.Matrix4(),rotationQuat=new T.Quaternion(),axisX=new T.Vector3(),axisY=new T.Vector3(),axisZ=new T.Vector3();
  function releaseBoundary(){boundary?.texture.dispose();boundary=null;boundaryKey=null;boundaryMap=null;boundaryBlocked=0;if(mesh){mesh.material.uniforms.boundaryMap.value=null;mesh.material.uniforms.hasBoundary.value=0;}}
  function syncBoundary(map,target,radius,epoch){
@@ -103,7 +103,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
    }`});
   inner=new T.Mesh(new T.PlaneGeometry(2,2),insideMaterial);inner.name='Vue intérieure sphérique';inner.frustumCulled=false;inner.renderOrder=12;inner.visible=false;inner.raycast=()=>{};group.add(inner);
  }
- function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;lastQuality=null;cpuMs=0;valid=false;lastInside=null;lastCaptureKey='';publish();}
+ function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;lastQuality=null;cpuMs=0;valid=false;lastInside=null;lastCaptureKey='';lastEffectsKey='';effectEvents=effectDrawn=0;publish();}
  function update(value,time){
   if(!value?.spherical||!value.target){current=null;captureStatus='inactive';captureError='';group.visible=false;releaseView();releaseBoundary();grantMap=null;grantVisibility=null;return false;}
   current=value;group.visible=true;if(!mesh)make();if(identity!==null&&identity!==value.id){releaseView();releaseBoundary();}
@@ -138,7 +138,11 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   gpu.getDrawingBufferSize(size);if(!size.x||!size.y)return false;
   const {width:w,height:h}=riftSpatialSize(size.x,size.y,quality,gpu.capabilities?.maxTextureSize||Infinity);
   if(view&&(view.width!==w||view.height!==h||lastQuality!==quality))releaseView();
-  virtual.copy(camera,false);virtual.matrixAutoUpdate=true;virtual.position.copy(camera.position).sub(center).applyQuaternion(rotationQuat).add(delta.set(target.x,target.y,target.z));virtual.quaternion.copy(camera.quaternion).premultiply(rotationQuat);virtual.scale.setScalar(1);virtual.updateMatrixWorld(true);
+  virtual.copy(camera,false);virtual.matrixAutoUpdate=true;virtual.position.copy(camera.position).sub(center).applyQuaternion(rotationQuat).add(delta.set(target.x,target.y,target.z));virtual.quaternion.copy(camera.quaternion).premultiply(rotationQuat);
+  // Observation is a window, not a cut through the watched actor's body.
+  // At the centre of a source sphere there is no useful third-person offset.
+  if(current.observation&&inside&&distance2<3.5**2){virtual.position.set(target.x,target.y,target.z).add(delta.set(0,0,3.5).applyQuaternion(virtual.quaternion));}
+  virtual.scale.setScalar(1);virtual.updateMatrixWorld(true);
   virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.far=remoteFar;
   if(remoteFar!==camera.far){virtual.projectionMatrix.elements[10]=-(remoteFar+camera.near)/(remoteFar-camera.near);virtual.projectionMatrix.elements[14]=-2*remoteFar*camera.near/(remoteFar-camera.near);}
   virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert();
@@ -146,25 +150,26 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   if(!state||state.map!==captureMap||(state.observationKey||'')!==portalObservationKey(current.observation)||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,captureMap,target.x,target.z,Math.max(16,current.radius))){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   if(identity!==current.id||revision!==state.revision||epoch!==state.epoch){releaseView();identity=current.id;revision=state.revision;epoch=state.epoch;}
   if(current.observation)releaseBoundary();else syncBoundary(captureMap,target,current.radius,state.epoch);
-  const ready=state.ready===true&&state.handoffReady!==false,now=clock();
-  if(view&&valid&&!events.length&&!riftSpatialDue({samePose,age:now-last,quality,cpuMs,adaptive:opts.localVideo?.portalAdaptive!==false})){cached++;captureStatus='cached';publish();return ready;}
+  const ready=state.ready===true&&state.handoffReady!==false,now=clock(),captureEvents=opts.mode==='mj'&&(captureMap===opts.map||current.permanent&&captureMap===current.targetMap)?events:[],effectsKey=captureEvents.map(e=>e.id+':'+e.phase).join('|');
+  if(view&&valid&&effectsKey===lastEffectsKey&&!riftSpatialDue({samePose,age:now-last,quality,cpuMs,adaptive:opts.localVideo?.portalAdaptive!==false})){cached++;captureStatus='cached';publish();return ready;}
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0,auto=gpu.autoClear,shadow=gpu.shadowMap,enabled=shadow?.enabled,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate,infoAuto=gpu.info?.autoReset,hidden=[];
   if(state.sky)skyPosition.copy(state.sky.position);
   try{
    if(!view){const depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType);depthTexture.minFilter=depthTexture.magFilter=T.NearestFilter;view=new T.WebGLRenderTarget(w,h,{depthBuffer:true,depthTexture,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});view.texture.generateMipmaps=false;lastQuality=quality;remoteAnchor.set(target.x,target.y,target.z);}
    for(const node of [...(state.exclude||[]),...(state.portalEntries||[...(state.cache?.values()||[])]).map(e=>e.root).filter(r=>r?.userData.portalSurface)])if(node?.visible&&!(current.permanent&&opts.mode==='mj'&&node===state.portalAmbientLayer)){node.visible=false;hidden.push(node);}
-   if(current.observation){const actor=captureMap.objects?.find(o=>o.id===current.observation.actorId);if(actor)state.updateObservation?.(virtual,current.observation,{x:target.x,y:target.z,z:target.y-.9},actor);}
+   if(current.observation){const actor=captureMap.objects?.find(o=>o.id===current.observation.actorId);if(actor)state.updateObservation?.(virtual,current.observation,{x:target.x,y:target.z,z:target.y-.9,facing:actor.facing||0},actor);}
    if(state.sky)state.sky.position.copy(virtual.position);
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;gpu.setRenderTarget(view);
    remoteAnchor.set(target.x,target.y,target.z);
    const renderScene=(renderer,scene,eye)=>current.observation&&inside?renderer.render(scene,eye):renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared,state.sky);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&(captureMap===opts.map||current.permanent&&captureMap===current.targetMap)?events:[],quality,{lightweight:true,spherical:!!current.permanent,renderScene});else renderScene(gpu,state.scene,virtual);
-   u.depthCoefficients.value.set(virtual.projectionMatrix.elements[10],virtual.projectionMatrix.elements[14]);valid=true;lastCaptureKey=captureKey;captureStatus=ready?'ready':'near-ready';captureError='';lastInside=inside;lastRemoteFar=remoteFar;lastHorizon=horizon;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
+   effectEvents=captureEvents.length;effectDrawn=0;
+   if(state.renderPortalCapture){const drawn=state.renderPortalCapture(gpu,virtual,captureEvents,quality,{lightweight:true,spherical:!!current.permanent,renderScene});effectDrawn=Number.isFinite(drawn)?drawn:0;}else renderScene(gpu,state.scene,virtual);
+   u.depthCoefficients.value.set(virtual.projectionMatrix.elements[10],virtual.projectionMatrix.elements[14]);valid=true;lastCaptureKey=captureKey;lastEffectsKey=effectsKey;captureStatus=ready?'ready':'near-ready';captureError='';lastInside=inside;lastRemoteFar=remoteFar;lastHorizon=horizon;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
    const cost=Math.max(0,clock()-now);cpuMs=captures?cpuMs*.8+cost*.2:cost;cpuTotal+=cost;cpuMax=Math.max(cpuMax,cost);captures++;return ready;
   }catch(error){valid=false;captureStatus='error';const message=String(error?.message||error);if(captureError!==message)console.warn('[Brume] Capture sphérique : '+message);captureError=message;publish();last=now;return false;}
   finally{gpu.setRenderTarget(prior,face,mip);gpu.autoClear=auto;if(shadow){shadow.enabled=enabled;shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}if(gpu.info)gpu.info.autoReset=infoAuto;if(state.sky)state.sky.position.copy(skyPosition);for(const n of hidden)n.visible=true;}
  }
  function dispose(){releaseView();releaseBoundary();if(halo){halo.material.dispose();group.remove(halo);halo=null;}if(mesh){mesh.geometry.dispose();mesh.material.dispose();group.remove(mesh);mesh=null;}if(inner){inner.geometry.dispose();inner.material.dispose();group.remove(inner);inner=null;}current=null;group.visible=false;}
- return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeCaptureStatus:captureStatus,riftVolumeCaptureError:captureError,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeHorizon:valid?lastHorizon:0,riftVolumeRemoteFar:valid?lastRemoteFar:0,riftVolumeBoundaryBuilds:boundaryBuilds,riftVolumeBoundaryBlocked:boundaryBlocked,riftVolumeBoundaryCpuMs:boundaryCpuTotal,riftVolumeBoundaryCpuMaxMs:boundaryCpuMax,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
+ return {group,update,capture,dispose,stats:()=>({riftVolumeCaptures:captures,riftVolumeCaptureStatus:captureStatus,riftVolumeEffectEvents:valid?effectEvents:0,riftVolumeEffectDrawn:valid?effectDrawn:0,riftVolumeCaptureError:captureError,riftVolumeActive:Number(group.visible),riftVolumeSpatialReady:Number(valid&&mesh?.material.uniforms.hasView.value===1),riftVolumePixels:view?view.width*view.height:0,riftVolumeHorizon:valid?lastHorizon:0,riftVolumeRemoteFar:valid?lastRemoteFar:0,riftVolumeBoundaryBuilds:boundaryBuilds,riftVolumeBoundaryBlocked:boundaryBlocked,riftVolumeBoundaryCpuMs:boundaryCpuTotal,riftVolumeBoundaryCpuMaxMs:boundaryCpuMax,riftVolumeCached:cached,riftVolumeCaptureCpuMs:cpuTotal,riftVolumeCaptureCpuMaxMs:cpuMax})};
 }
