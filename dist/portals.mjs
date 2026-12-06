@@ -378,7 +378,7 @@ export function walkThroughPortal(map,actor,from,state,W){
  const portal=crossedPortal(map,actor,from,W);if(!portal)return false;
  const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
  if(sphere){
-  const dest=resolvePortalDestination({maps:[map]},map,portal,W,{publicOnly:true});if(!dest)return false;
+  const dest=resolvePortalDestination({maps:[map]},map,portal,W,{publicOnly:true});if(!dest){const h=actor.bodyHeight||actor.height||1.8;actor.x=from.x-(actor.w||1)/2;actor.y=from.y-(actor.d||1)/2;actor.voxelZ=from.z-h/2;return false;}
   const to=portalPose(map,actor,W),cross=sphereCrossing(sphere,{x:from.x,y:from.z,z:from.y},{x:to.x,y:to.z,z:to.y});if(!cross)return false;
   const h=actor.bodyHeight||actor.height||1.8,w=actor.w||1,d=actor.d||1;
   const landingAt=p=>{const x=p.x-w/2,y=p.z-d/2,z=p.y-h/2,level=dest.level,candidate={...actor,x,y,level,voxelZ:z};delete candidate.travelZ;
