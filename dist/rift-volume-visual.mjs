@@ -118,11 +118,11 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   // A persistent sphere may be left far behind the player. There is no
   // optical work to submit beyond the camera's far plane.
   if(!inside&&distance2>(camera.far+current.radius)**2){mesh.visible=false;halo.visible=false;publish(false);return false;}
-  // An intentionally non-teleporting side shows the local chart through a sparse membrane.
-  if(current.permanent&&(inside?current.internal===false:current.external===false)){publish(false);return false;}
   u.proximity.value=inside?Math.max(0,Math.min(1,(camera.position.distanceTo(center)/current.radius-.55)/.45)):0;
   const horizon=sphereHorizon(captureMap,opts),remoteFar=sphereCaptureFar(camera.far,Math.sqrt(distance2),horizon);
   if(inside||outsideNear){const v=inner.material.uniforms;v.outsideNear.value=Number(outsideNear);v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
+  // An intentionally non-teleporting side shows the local chart through a sparse membrane.
+  if(current.permanent&&(inside?current.internal===false:current.external===false)){publish(false);return false;}
   const targetMoved=remoteAnchor.x!==target.x||remoteAnchor.y!==target.y||remoteAnchor.z!==target.z;
   const samePose=valid&&!targetMoved&&lastInside===inside&&lastRemoteFar===remoteFar&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply
