@@ -89,6 +89,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
   const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,...(radius?{sphereRadius:radius}:{}),color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,viewMode:observe?'observe':'spatial',followActorId,followActorMap,followCutaway:cut.checked,liveView:observe||liveView.checked,passCharacters:passCharacters.checked,passProjectiles:passProjectiles.checked,passOffensiveSpells:passOffensiveSpells.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
+  if(radius){next.name=o.portalConfig?.sphereRadius?o.name:'Portail sphérique';} 
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   if(observe)return next;
