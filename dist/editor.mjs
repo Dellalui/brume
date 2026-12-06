@@ -1636,8 +1636,17 @@ if(stress){
      else if(shots.size||events.length)throw Error('Autorisation de tir sphérique contournée : '+kind);
      shots.clear();
     }
+    const observedActor=W.newObject('npc',cb.x-.5,cb.z-.5,'stress-sphere-observed');observedActor.voxelZ=Math.min(cb.y-.9,W.maxBlockHeight(source)-2);observedActor.level=source.editLevel||0;observedActor.group=pa.group;source.objects.push(observedActor);
+    try{
+     Object.assign(pa.portalConfig,{viewMode:'observe',followActorId:observedActor.id,followActorMap:source.id,followCutaway:true});delete pa.targetPortal;delete pa.target;pb.portalConfig.enabled=false;temporaryRiftChanged(source);
+     pose(start,ca);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Sphère d’observation non prête');
+     observedActor.x+=1;await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Personnage suivi non rendu après mouvement');
+     const actorCenter=W.center(observedActor),point={x:actorCenter.x,y:actorCenter.y,z:W.elevation(observedActor,source)+.9};
+     if(!blockEffectQueue.impact(source,point,{...shotItem,preset:'fire',layers:[{kind:'fire',duration:3,color:'#ff6600'}],soundEnabled:false,shakeEnabled:false},W,performance.now()))throw Error('Effet visuel de stress refusé');
+     await waitFor(()=>scene.stats().riftVolumeEffectEvents>0&&scene.stats().riftVolumeEffectEntries>0,2500,signal,'Effet absent de la capture sphérique');
+    }finally{source.objects=source.objects.filter(o=>o!==observedActor);temporaryRiftChanged(source);}
    }finally{source.objects=source.objects.filter(o=>o!==pa&&o!==pb);temporaryRiftChanged(source);await frame(signal);}
-   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,linkedSphereCoordinates:true,linkedSphereOrientation:true,linkedSphereStable1500:true,linkedSphereProjectiles:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,linkedSphereCoordinates:true,linkedSphereOrientation:true,linkedSphereStable1500:true,linkedSphereProjectiles:true,linkedSphereObservation:true,linkedSphereEffects:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
