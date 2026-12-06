@@ -29,3 +29,18 @@ assert(!walkThroughPortal(m,a,{x:16.3,y:20.5,z:.9},{portalCooldown:0},W),'blocke
 assert(m.objects.includes(o),'no consumption on crossing');
 o.portalConfig.riftUntil=Date.now()-1;assert.equal(collect(viewsA,a).size,0);assert.equal(activeRiftProtection(m),null);assert.deepEqual(expireRiftPortals({maps:[m]}),[m]);assert(!m.objects.includes(o));
 console.log('PASS: two player projections, privacy, both swept traversal directions, blocked destination, shared projectile permission and expiry.');
+
+// The expanded sphere terrain grant retains manual fog and redacts secret
+// groups, while far decorative objects and actors keep their old bounds.
+const large=W.newMap('v62','Far sphere',512,512);W.prepareBlocks(large);
+const guest=W.newObject('hero',15.8,20,'wide-guest');guest.vision.renderDistance=256;
+const farLight=W.newObject('light',230,20,'far-light');large.objects=[guest,farLight];
+const wide=makeSharedSphere(large,{center,target:{fly:destination},radius:4},'wide',Date.now()+25000);large.objects.push(wide);
+W.setBlock(large,230,20,0,'stone');W.setBlock(large,231,20,0,'stone');
+large.groups.push({id:'secret-group',visible:false});large.blockGroups={'231,20,0':'secret-group'};
+large.fog.push('230,20');
+const wideViews=createPortalPlayerViews(),get=()=>wideViews.collect({maps:[large]},large,guest).get(wide.id);
+let projection=get();assert(projection);assert.equal(projection.map.portalSphereViewDistance,256);assert(projection.map.blocks['230,20']);assert(projection.map.fog.includes('230,20'));assert(!projection.map.blocks['231,20']);assert(!projection.map.objects.some(o=>o.id===farLight.id));
+guest.vision.renderDistance=64;const limited=get();assert(limited&&limited.map!==projection.map);assert.equal(limited.map.portalSphereViewDistance,64);assert(!limited.map.blocks['230,20']);
+wide.portalConfig.viewAccess='mj';assert.equal(get(),undefined);
+console.log('PASS: sphere distant terrain authorization, fog, hidden groups, object scope and immediate grant reduction.');
