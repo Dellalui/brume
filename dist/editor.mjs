@@ -1545,7 +1545,10 @@ if(stress){
    const mid={x:c.x,y:c.y+1,z:c.z},near={x:c.x,y:c.y+r-.2,z:c.z},outside={x:c.x,y:c.y+r+.2,z:c.z};
    // Stress-only camera probe: observe the exterior without triggering transit.
    pose(outside,c);await frame(signal);const exterior=scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique');if(!exterior?.visible)throw Error('Vue extérieure absente');
-   pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);const interior=scene.debug().scene.getObjectByName('Vue intérieure sphérique');if(!interior?.visible||!interior.material.depthTest||!interior.material.depthWrite)throw Error('Vue intérieure sans profondeur');if(!rift.opened())throw Error('Sphère fermée avant la sortie');
+   pose({x:c.x,y:c.y+r*2,z:c.z},c);await frame(signal);
+   const corona=scene.debug().scene.getObjectByName('Halo gravitationnel sphérique');
+   if(!corona?.visible||!corona.material.depthTest||corona.material.depthWrite)throw Error('Halo gravitationnel absent ou profondeur incorrecte');
+   pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);if(corona.visible)throw Error('Halo extérieur visible depuis intérieur');const interior=scene.debug().scene.getObjectByName('Vue intérieure sphérique');if(!interior?.visible||!interior.material.depthTest||!interior.material.depthWrite)throw Error('Vue intérieure sans profondeur');if(!rift.opened())throw Error('Sphère fermée avant la sortie');
    pose(near,{x:near.x+1,y:near.y,z:near.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture perdue');
    const optical=scene.stats(),captures=optical.riftVolumeCaptures;
    if(optical.riftVolumeSpatialReady!==1||!(optical.riftVolumePixels>0)||!Number.isFinite(optical.riftVolumeCaptureCpuMs))throw Error('Télémétrie sphérique absente');
@@ -1573,7 +1576,7 @@ if(stress){
    pose(airOut,air);await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Sphère persistante non visible');
    if(!scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique')?.visible)throw Error('Surface persistante absente');
    const airWaitMs=performance.now()-airAt;cancelRift();await frame(signal);
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){

@@ -128,9 +128,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
     near.position.set(-3,0,-4.3);capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
-    // V6 dark obstacles retain a visible energy membrane rather than pure black.
+    // Black solid sections must never inherit the distant sky or terrain
+    // colour. Energy filaments are the only light on the opaque mask.
     volume.update({...value,shared:true,obstacles:'dark'},1);time+=100;capture();inspect();
-    if(pixels[blackIndex+2]<=15||pixels[blackIndex+1]>=190)throw Error('Dark obstacle membrane missing');
+    const darkA=pixels.slice(),darkCenter=Array.from(pixels.slice(blackIndex,blackIndex+4));
+    let darkCount=0,energyCount=0;
+    for(let i=0;i<darkA.length;i+=4){if(darkA[i]<8&&darkA[i+1]<8&&darkA[i+2]<8&&darkA[i+3]===255)darkCount++;if(darkA[i+2]>15&&darkA[i+2]>darkA[i]*1.5&&darkA[i+1]<20)energyCount++;}
+    if(darkCount<n*n*.15||energyCount<50||darkCenter[3]!==255)throw Error('Opaque black energy mask missing '+JSON.stringify({darkCount,energyCount,darkCenter}));
+    remoteWorld.background.set(0xffffff);time+=100;capture();inspect();
+    if(darkA.some((v,i)=>Math.abs(v-pixels[i])>1))throw Error('Blocked membrane leaks distant background colour');
+    remoteWorld.background.set(0x00aa00);
     volume.update(value,1);time+=100;
     // A real surface at the seam (including the collision safety skin)
     // is visible; a remote surface farther behind does not hide a solid exit.
@@ -160,7 +167,32 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     // V6 exterior looks past the near boundary into the real distant scene.
     remoteWorld.remove(remoteInside);volume.update({...value,id:2,shared:true,obstacles:'dark'},1);capture();const through=inspect();
     if(through.red<20||through.blue<20)throw Error('Shared exterior lost distant geometry '+JSON.stringify(through));
-    remoteWorld.add(remoteInside);
+    // Exterior view: open near side, solid far side. A clear ray that
+    // ends in the solid section must not show the sky through the ground.
+    remoteWorld.remove(r,b);
+    const maskW=128,maskH=64,backData=new Uint8Array(maskW*maskH);
+    for(let y=0;y<maskH;y++)for(let x=0;x<maskW;x++)if(x<maskW/2)backData[y*maskW+x]=255;
+    const backMask=new T.DataTexture(backData,maskW,maskH,T.RedFormat,T.UnsignedByteType);backMask.needsUpdate=true;
+    boundaryUniforms.boundaryMap.value=backMask;boundaryUniforms.hasBoundary.value=1;
+    volume.update({...value,id:2,shared:true,obstacles:'black'},1);
+    time+=100;capture();inspect();
+    if(pixels[mid]>5||pixels[mid+1]>5||pixels[mid+2]>5||pixels[mid+3]!==255)throw Error('Far terrain section leaks through the sphere');
+    const beforeFar=block(remoteWorld,20,0,-1,0xff0000,2,2,.25);
+    time+=100;capture();inspect();if(pixels[mid]<150||pixels[mid+1]>100)throw Error('Black far section masks visible terrain');
+    remoteWorld.remove(beforeFar);beforeFar.geometry.dispose();beforeFar.material.dispose();
+    boundaryUniforms.hasBoundary.value=0;boundaryUniforms.boundaryMap.value=null;backMask.dispose();
+    remoteWorld.add(remoteInside,r,b);
+    // Corona must add pixels outside the geometric aperture without changing
+    // any opaque sphere pixels or requiring a second capture.
+    eye.position.set(0,0,12);eye.lookAt(0,0,0);capture();inspect();
+    const halo=volume.group.getObjectByName('Halo gravitationnel sphérique');
+    if(!halo?.visible)throw Error('Exterior corona missing');
+    const haloFrame=pixels.slice();halo.visible=false;inspect();
+    let haloPixels=0;
+    for(let i=0;i<pixels.length;i+=4)if(haloFrame[i+3]>pixels[i+3]+2)haloPixels++;
+    if(haloPixels<100)throw Error('No visible corona outside sphere '+haloPixels);
+    halo.visible=true;
+    eye.position.set(0,0,7);eye.lookAt(0,0,0);capture();
     // An authorized guest uses the filtered grant map, never the source map.
     const projected={width:64,height:64,id:'filtered-view'},grant={map:projected},publicOpt={...opt,mode:'selected',building:false,portalViews:new Map([[2,grant]])};
     volume.update({...value,id:2,shared:true,obstacles:'dark',grant},1);time+=100;
