@@ -1,4 +1,4 @@
-import {setRiftPreviewShield,markRiftPreviewShieldReady,clearRiftPreviewShield} from './rift-shield.mjs';
+import {setRiftPreviewShield,markRiftPreviewShieldReady,clearRiftPreviewShield,shieldEntry} from './rift-shield.mjs';
 // A local, physical, two-sided MJ rift. The real camera remains at its
 // last committed pose while the source-side approach is being presented.
 export const RIFT_PREVIEW_MS=10000,RIFT_OPEN_MS=220,RIFT_CROSS_MS=180,RIFT_ARRIVAL_MS=280,RIFT_RADIUS=1.18;
@@ -89,7 +89,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
-  state.ready=!!ready;if(state.portal.spherical)markRiftPreviewShieldReady(protectionOwner,ready);
+  state.ready=!!ready;if(state.portal.spherical)markRiftPreviewShieldReady(protectionOwner,ready||state.volume.riftVolumePersist&&state.readyAt!==null);
   if(ready){state.lastProof=now;if(state.readyAt===null)state.readyAt=now;}
  }
  const proof=now=>!!(state?.ready&&now-(state.lastProof??-Infinity)<600);
@@ -99,10 +99,12 @@ export function createRiftTransfer({clear,clip,surface=null}){
  function tryMove(map,from,to,now,camera=null){
   if(state?.map!==map||!opened()||!finite(from)||!finite(to))return null;
   if(state.portal.spherical){
-   const {center,radius}=state.portal,hit=riftVolumeExit(center,radius,from,to);if(!hit)return null;
+   const {center,radius}=state.portal,inside=dot(sub(from,center),sub(from,center))<=radius*radius+1e-7;
+   const entryT=!inside&&state.volume.riftVolumePersist?shieldEntry({center,radius},from,to):null;
+   const hit=inside?riftVolumeExit(center,radius,from,to):entryT===null?null:add(from,sub(to,from),entryT);if(!hit)return null;
    // The source owns the segment up to the seam. The destination owns
    // the remainder, exactly like the standard planar portal.
-   const radial=sub(hit,center),near=add(center,radial,(radius-.01)/radius);
+   const radial=sub(hit,center),near=add(center,radial,(radius+(inside?-.01:.01))/radius);
    if(!clear(map,from,hit)){const stopped=clip?.(map,from,hit);return {position:stopped||from,crossing:false,blocked:true};}
    const ready=proof(now)&&state.readyAt!==null&&now-state.readyAt<state.duration&&now-state.at>=RIFT_OPEN_MS;
    if(!ready)return {position:clear(map,from,near)?near:from,crossing:false,waiting:true};
@@ -148,7 +150,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
   return null;
  }
  return {arm,impact,tick,tryMove,markReady,visual,reset,keys,busy,opened,acceptsImpact:(map,id)=>state?.phase==='flight'&&state.map===map&&state.id===id,
-  distanceToBoundary(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)?Math.max(0,state.portal.radius-Math.sqrt(dot(sub(point,state.portal.center),sub(point,state.portal.center)))):null;},
+  distanceToBoundary(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)?Math.abs(state.portal.radius-Math.sqrt(dot(sub(point,state.portal.center),sub(point,state.portal.center)))):null;},
   contains(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)&&dot(sub(point,state.portal.center),sub(point,state.portal.center))<=state.portal.radius**2;},
   get persistent(){return !!state?.portal?.spherical&&!!state.volume?.riftVolumePersist;},get detached(){return !!state?.detached;},
   get spherical(){return !!state?.portal?.spherical;},get outgoing(){return !!state?.volume?.riftVolumeOutgoing;},
