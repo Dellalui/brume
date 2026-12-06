@@ -858,7 +858,7 @@ $('#notes').oninput=e=>{map().notes=e.target.value;clearTimeout(notesTimer);note
 
 function cyclePlayerLight(){const o=actor();if(viewMode==='mj'||!o?.light)return; o.light=nextCarriedLight(o.light);lights=null;dirty=true;queueSave();canvasHUD?.schedule();schedule()}
 function keyDown(e){
- if(rift.busy()){e.preventDefault();if(e.key==='Escape')cancelRift();return;}if(rift.opened()&&e.key==='Escape'){e.preventDefault();cancelRift();return;}
+ if(rift.busy()){e.preventDefault();if(e.key==='Escape')cancelRift();return;}if((rift.opened()||viewMode==='mj'&&sharedSphereRecord?.map===map())&&e.key==='Escape'){e.preventDefault();cancelRift();return;}
  if(document.body.dataset.worldLoading==='true'||settingsMenu?.open)return;
  if(e.key==='F8'&&!e.repeat&&!$('dialog[open]')){e.preventDefault();performancePanel.togglePanel();return}
  if(e.key==='F10'&&!e.repeat&&!$('dialog[open]')){e.preventDefault();settingsMenu?.show();return}
@@ -910,8 +910,8 @@ function editingTarget(target){return !!target&&(['INPUT','SELECT','TEXTAREA','B
 function clearNavigationInput(){rift.keys.clear();stopCreativeStroke();heldArrows.clear();flyKeys.clear();pressedActions.clear();flyTime=0;setPendingFlyPortal(null);}
 document.addEventListener('keydown',keyDown);document.addEventListener('keyup',keyUp);
 document.addEventListener('focusin',e=>{if(editingTarget(e.target))clearNavigationInput()});
-document.addEventListener('visibilitychange',()=>{worldClock.reset();if(document.hidden){cancelRift();flushPendingThrownImpacts();gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();save()}});
-window.addEventListener('blur',()=>{if(!(rift.persistent&&rift.opened()))cancelRift();clearNavigationInput();endDrag(true)});
+document.addEventListener('visibilitychange',()=>{worldClock.reset();if(document.hidden){cancelRift(!!sharedSphereRecord);flushPendingThrownImpacts();gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();save()}});
+window.addEventListener('blur',()=>{if(!(rift.persistent&&rift.opened()))cancelRift(!!sharedSphereRecord);clearNavigationInput();endDrag(true)});
 window.addEventListener('resize',()=>{if(innerWidth<=1120){const open=Array.from(document.querySelectorAll('.panel:not([hidden]):not(.legacy-build-data)'));for(const p of open.slice(1))p.hidden=true}syncPanels();schedule()});window.addEventListener('pagehide',()=>{if(stress)projectLeaving=true;else flushPendingThrownImpacts();gameAudio.pause();scene.resetFeedback?.();clearNavigationInput();stopMovement();if(!stress)save()});new ResizeObserver(schedule).observe(canvas);preload();save();refresh();window.setInterval(tickWorldClock,1000);if(loaded.recovered)toast(loaded.canSave?'Sauvegarde illisible : copie de récupération conservée, monde de démonstration chargé.':'Sauvegarde illisible ou inaccessible : écriture suspendue pour préserver vos données.');else if(recoveredActors||recoveredTrees)toast([recoveredActors?recoveredActors+' personnage(s) replacé(s)':'',recoveredTrees?recoveredTrees+' arbre(s) sans appui retiré(s)':''].filter(Boolean).join(' · ')+' · Annuler disponible.');
 
 function effectConfig(){return{kind:$('#castKind').value,color:$('#castColor').value,size:Number($('#castSize').value),widthScale:Number($('#castWidth').value),heightScale:Number($('#castHeight').value),lift:Number($('#castLift').value),speed:Number($('#castSpeed').value),density:Number($('#castDensity').value),duration:Number($('#castDuration').value),permanent:$('#castPermanent').checked}}
@@ -1081,7 +1081,7 @@ function riftOverlay(now){
  const label=rift.busy()?'Traversée…':rift.opened()?(rift.ready||rift.persistent&&rift.detached?(rift.spherical?'Sphère ouverte · ':'Faille ouverte · ')+(rift.remaining(now)/1000).toFixed(1)+(rift.spherical?(outside?' s · Sphère à distance · Échap : fermer':' s'+distance+' · Franchissez la paroi · Clic droit / Échap : fermer'):' s · Avancez librement · Clic droit / Échap : fermer'):'Préparation de la destination…'):shared?'Faille '+(!shared.target?'visuelle':shared.portalConfig.passCharacters===false?'privée':'partagée')+' · '+Math.max(0,(shared.portalConfig.riftUntil-Date.now())/1000).toFixed(1)+' s'+(shared.target?' · Traversez avant la fermeture':' · Sans destination'):'';
  setText(riftHud.firstElementChild,label);
 }
-function cancelRift(keepShared=false){const active=rift.active;rift.reset();if(sharedSphereRecord){const {map:m,id}=sharedSphereRecord;sharedSphereRecord=null;if(!keepShared){m.objects=m.objects.filter(o=>o.id!==id);temporaryRiftChanged(m);pruneRifts(true);}}if(!active)return;if(riftHud){riftHud.hidden=true;riftHud.style.display='none';}creativeAimDirty=true;schedule();}
+function cancelRift(keepShared=false){const active=rift.active;rift.reset();if(sharedSphereRecord&&!keepShared){const {map:m,id}=sharedSphereRecord;sharedSphereRecord=null;m.objects=m.objects.filter(o=>o.id!==id);temporaryRiftChanged(m);pruneRifts(true);}if(!active)return;if(riftHud){riftHud.hidden=true;riftHud.style.display='none';}creativeAimDirty=true;schedule();}
 function openRift(options,point=null,direction=null){
  if(activeTemporaryRift(map())){cancelRift();toast('Une faille temporaire est déjà ouverte sur cette carte.');return false;}
  const result=makeRiftPortal(world,map(),map().camera,point,direction,options,uid(),Date.now(),W,portalCameraPathClear);
@@ -1119,6 +1119,7 @@ function pruneRifts(force=false){
  const now=Date.now();if(riftExpiryWorld!==world){riftExpiryWorld=world;force=true;}if(!force&&now<riftExpiry)return;
  if(riftExpiryTimer!==null){clearTimeout(riftExpiryTimer);riftExpiryTimer=null;}
  const changed=expireRiftPortals(world,now);
+ if(sharedSphereRecord&&!sharedSphereRecord.map.objects.some(o=>o.id===sharedSphereRecord.id))sharedSphereRecord=null;
  for(const m of changed)temporaryRiftChanged(m,true);
  if(changed.length)queueSave();
  riftExpiry=Infinity;
@@ -1565,11 +1566,14 @@ if(stress){
    if(!pass?.seamless||!pass.persistent||!rift.active||!rift.detached)throw Error('Sphère persistante détruite');
    finishRift(pass);await frame(signal);await waitReady(signal);
    const shared=activeTemporaryRift(source);if(!shared?.portalConfig?.riftSphere||shared.portalConfig.viewAccess!=='all')throw Error('Sphère non publiée');
+   const viewer=(id,dx)=>Object.assign(W.newObject('hero',air.x-.5+dx,air.z-.5,id),{voxelZ:air.y-1.6,level:source.editLevel||0});
+   const va=createPortalPlayerViews().collect(world,source,viewer('stress-sphere-a',-1)).get(shared.id),vb=createPortalPlayerViews().collect(world,source,viewer('stress-sphere-b',1)).get(shared.id);
+   if(!va||!vb||va.map===source||vb.map===source||va.map===vb.map)throw Error('Vues joueurs non isolées');
    const retained=rift.visual(source,performance.now());if(!retained||retained.center.x!==air.x||retained.center.y!==air.y||retained.center.z!==air.z||rift.remaining(performance.now())>before)throw Error('Ancrage ou durée de la sphère modifié');
    pose(airOut,air);await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Sphère persistante non visible');
    if(!scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique')?.visible)throw Error('Surface persistante absente');
    const airWaitMs=performance.now()-airAt;cancelRift();await frame(signal);
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
