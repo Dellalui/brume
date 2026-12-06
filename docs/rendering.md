@@ -106,3 +106,6 @@ L’horizon distant des sphères est distinct de celui des portes planes (256–
 
 
 **V7.5** : les captures de sphères permanentes MJ réutilisent les effets de projectile et d’impact de la carte distante, sans seconde simulation ni nouveau tampon. Validation graphique à confirmer.
+
+
+**V7.6** : les sphères d’observation réutilisent le suivi du personnage et l’horizon sphérique ; les effets et passes optiques de la carte distante sont intégrés aux captures permanentes MJ. Les couches d’ambiance sont exclues des projections publiques. Télémétrie `riftVolumeEffectEvents`/`riftVolumeEffectEntries`. Voir AUDIT.md pour les limites de profondeur optique et de validation.
