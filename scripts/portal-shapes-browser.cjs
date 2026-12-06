@@ -127,6 +127,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
     near.position.set(-3,0,-4.3);capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
+    // A real surface at the seam (including the collision safety skin)
+    // is visible; a remote surface farther behind does not hide a solid exit.
+    const seamFloor=block(remoteWorld,20,0,-5.08,0xff0000,2,2,.04);
+    time+=100;capture();inspect();if(pixels[blackIndex]<150||pixels[blackIndex+1]>100)throw Error('Visible remote seam surface wrongly blackened');
+    seamFloor.position.z=-6.5;time+=100;capture();inspect();if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Distant surface overrides solid boundary');
+    // Keep source ground visible in front of the solid boundary, including
+    // subpixel camera motion. The remote depth mask never wins over it.
+    near.position.set(0,0,-3);
+    for(const dx of [0,.001,-.001,.015]){
+     eye.position.x=dx;eye.updateMatrixWorld(true);time+=100;capture();inspect();if(pixels[blackIndex]<180||pixels[blackIndex+1]>50)throw Error('Local geometry flickers in front of blocked boundary');
+    }
+    eye.position.x=0;eye.updateMatrixWorld(true);remoteWorld.remove(seamFloor);seamFloor.geometry.dispose();seamFloor.material.dispose();
     boundaryUniforms.hasBoundary.value=0;boundaryUniforms.boundaryMap.value=null;blackMask.dispose();
     // Two objects at different depths must move by different amounts on
     // screen when the eye translates. Their world transforms stay fixed.
