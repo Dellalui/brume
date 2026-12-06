@@ -415,3 +415,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V6.1 — correction visuelle en validation** : masque noir et halo extérieur intégrés au shader sphérique, sans nouvelle capture. Validation WebGL, multijoueur et performances encore ouverte (voir AUDIT.md).
+
+
+**V6.2** : rendu extérieur et horizon des sphères séparés des portes planes (en validation). **V7 proposé** : portails sphériques permanents reliés par identifiants, mêmes cartes ou cartes distinctes, sélection du portail visible, franchissement et autorité réseau adaptés ; voir `docs/linked-spheres.md`. Aucun état de réalisation V7 coché.

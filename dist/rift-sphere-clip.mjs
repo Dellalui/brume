@@ -46,12 +46,12 @@ export function installRiftSphereClip(material){
  material.customProgramCacheKey=function(){return (base??originalKey?.call(this)??'')+'|rift-sphere-clip-v1';};
  installed.add(material);material.needsUpdate=true;
 }
-export function renderRiftSphereClip(renderer,scene,camera,center,radius,inside,width,height,throughExterior=false){
+export function renderRiftSphereClip(renderer,scene,camera,center,radius,inside,width,height,throughExterior=false,sky=null){
  if(uniforms.riftClipMode.value!==0)throw Error('Nested spherical clip');
  // The renderer's automatically generated background is intentionally not
  // patched. It supplies the sky where no destination geometry is present.
  scene.traverseVisible(node=>{
-  if(!node.material)return;
+  if(node===sky||!node.material)return;
   for(const material of Array.isArray(node.material)?node.material:[node.material])installRiftSphereClip(material);
  });
  uniforms.riftClipCenter.value.copy(center).applyMatrix4(camera.matrixWorldInverse);

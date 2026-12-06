@@ -10,16 +10,16 @@ assert(helperStart>=0&&helperEnd>helperStart);
 const canvas={},document={pointerLockElement:canvas,body:{dataset:{worldLoading:'false'}}},camera={mode:'fly'};
 const controls=normalizeSettings({controls:{layout:'azerty'}}).controls;
 const undo=[],redo=[],actions=[],flyKeys=new Set(),pressedActions=new Map();
-let saves=0,followExits=0;
+let saves=0,followExits=0,sharedCancels=0;const liveMap={camera};
 const overlay={active:false,hidden:'true',classList:{toggle(name,on){assert.equal(name,'active');overlay.active=on;}},setAttribute(name,value){assert.equal(name,'aria-hidden');overlay.hidden=value;}};
 const context=vm.createContext({
- canvas,document,viewMode:'mj',mode:'build',map:()=>({camera}),preferences:{get:()=>({controls})},
+ canvas,document,viewMode:'mj',mode:'build',map:()=>liveMap,preferences:{get:()=>({controls})},
  controlAction,historyShortcut,navigationAction:e=>{const action=controlAction(e,controls);return ['forward','back','left','right','up','down','boost'].includes(action)?action:null},
  settingsMenu:null,canvasHUD:null,workspaceUI:{handleKey(e){if(e.ctrlKey&&e.key==='s'){saves++;e.preventDefault();return true}return false}},
  $:id=>id==='#portalPreparation'?overlay:null,editingTarget:t=>['INPUT','TEXTAREA','SELECT'].includes(t?.tagName)||t?.isContentEditable,
  mjFollowing:()=>context.viewMode==='mj'&&camera.mode==='third',chooseCamera(){followExits++;camera.mode='fly';},
  creativeActive:()=>true,inventoryOpen:false,flyKeys,pressedActions,flyFrame:0,flyTime:0,pendingFlyPortal:null,
- rift:{busy:()=>false,opened:()=>false},cancelRift(){},requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
+ rift:{busy:()=>false,opened:()=>false},sharedSphereRecord:null,cancelRift(){sharedCancels++;context.sharedSphereRecord=null;},requestAnimationFrame:()=>1,flyTick(){},queueSave(){},stopMovement(){},remember(){},
  clearNavigationInput(){flyKeys.clear();pressedActions.clear()},
  restore(from,to){actions.push(from===undo?'undo':'redo')},undo,redo,
  equipSlot(){throw Error('modified hotbar key must not equip')},
@@ -51,6 +51,7 @@ down('z','KeyW',{ctrlKey:true,shiftKey:true});down('y','KeyY',{ctrlKey:true});
 assert.deepEqual(actions,['undo','redo','redo']);
 down('s','KeyS',{ctrlKey:true});assert.equal(saves,1);
 down('z','KeyW',{ctrlKey:true,target:{tagName:'INPUT'}});assert.equal(actions.length,3);
+context.sharedSphereRecord={map:liveMap,id:'shared'};assert(down('Escape','Escape').defaultPrevented);assert.equal(sharedCancels,1);assert.equal(context.sharedSphereRecord,null);
 camera.mode='third';document.pointerLockElement=null;
 down('z','KeyW');down('e','KeyE');down('r','KeyR');assert.equal(flyKeys.size,0,'observation does not accept movement or interactions');assert.equal(followExits,0);assert(down('Escape','Escape').defaultPrevented);assert.equal(followExits,1);assert.equal(camera.mode,'fly');
 context.viewMode='selected';camera.mode='first';document.pointerLockElement=canvas;

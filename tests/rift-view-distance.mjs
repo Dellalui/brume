@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {sphereHorizon,sphereGuestDistance,sphereDetailDistance,sphereCaptureFar} from '../dist/rift-view-distance.mjs';
+const world={width:4096,height:4096},small={width:64,height:64},mj={mode:'mj',localVideo:{horizon:'32'}},guest={mode:'selected',localVideo:{horizon:'128'}};
+assert.equal(sphereHorizon(world,mj),512);
+assert.equal(sphereHorizon(world,{...mj,localVideo:{horizon:'off'}}),256);
+assert.equal(sphereHorizon(world,{...mj,localVideo:{horizon:'16'}}),256);
+assert.equal(sphereHorizon(small,mj),0);
+assert.equal(sphereHorizon(world,guest),64,'missing authorization cannot expand the guest horizon');
+assert.equal(sphereHorizon({...world,portalSphereViewDistance:128},guest),128);
+assert.equal(sphereHorizon({...world,portalSphereViewDistance:2048},guest),256);
+assert.equal(sphereGuestDistance(64),64);
+assert.equal(sphereGuestDistance(512),256);
+assert.equal(sphereDetailDistance(world,mj,20),64);
+assert.equal(sphereDetailDistance(world,guest,20),64);
+assert.equal(sphereCaptureFar(60,7,0),60);
+assert(sphereCaptureFar(60,7,256)>300);
+assert(sphereCaptureFar(60,500,256)>800);
+console.log('PASS: sphere-only bounded distance, public grant limits, finite maps and independent far projection.');

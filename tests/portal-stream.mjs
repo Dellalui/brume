@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createPortalScenePool,createPortalEpochs} from '../dist/portal-stream.mjs';
+import {createPortalScenePool,createPortalEpochs,portalPreviewHorizon} from '../dist/portal-stream.mjs';
 import {createRenderRegion} from '../dist/render-region.mjs';
 import {createWorldLoading} from '../dist/world-loading.mjs';
 const a={id:'a',width:4096,height:4096,objects:[],buildRevision:1,renderSettings:{far:80}},b={id:'b',width:4096,height:4096,objects:[],buildRevision:2,renderSettings:{far:80}},c={...b,id:'c'};
@@ -147,3 +147,14 @@ budgetPool.begin(opts);assert.equal(budgetPool.request({...req,map:c,urgent:fals
 allowBudget=true;budgetPool.begin(opts);assert(budgetPool.request({...req,map:c,urgent:false}).ready);assert.equal(budgetCalls,2);
 budgetPool.dispose();
 console.log('PASS: optional preparation respects budget without delaying urgent traversal or exposing a different destination.');
+
+const horizonMap={...a,terrainGenerator:{version:5}};
+assert.equal(portalPreviewHorizon(horizonMap,opts),64);
+assert.equal(portalPreviewHorizon(horizonMap,opts,null,5),512);
+assert.equal(portalPreviewHorizon(horizonMap,{...opts,mode:'selected'},null,5),64);
+assert.equal(portalPreviewHorizon({...horizonMap,portalSphereViewDistance:256},{...opts,mode:'selected'},null,5),256);
+let spherePrep;
+const spherePrimary=core('sphere-primary');spherePrimary.install(a,spherePrimary.portalRegion(a,p,80),1,true);
+const spherePool=createPortalScenePool(spherePrimary,{clock:()=>0,make:()=>core('sphere-spare'),prepare(core,{map,region,epoch,horizon}){spherePrep={region,horizon};core.install(map,region,epoch,true);}});
+spherePool.begin(opts);assert(spherePool.request({...req,map:horizonMap,sphereRadius:5}).ready);assert.equal(spherePrep.horizon,512);assert(spherePrep.region.cell(q.x+48,q.z),'spheres load a wider detailed region');spherePool.dispose();
+console.log('PASS: sphere horizon and near residency are separate from classic portals.');

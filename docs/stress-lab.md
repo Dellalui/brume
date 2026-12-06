@@ -204,3 +204,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V6.1** : le scénario optionnel `17c6-portail-spherique` vérifie également `corona:true` (couronne visible à distance, test de profondeur, masquée à l’intérieur). La durée du scénario peut évoluer ; le parcours sans volume est inchangé. Le test `scripts/portal-shapes-browser.cjs` couvre les pixels noirs et les pixels hors sphère. Voir AUDIT.md.
+
+
+**V6.2** : `17c6-portail-spherique` exporte la distance de projection distante `remoteFar` et l’horizon `sphereHorizon`. Les nouveaux tests WebGL vérifient le rendu près de la membrane et au-delà du plan lointain de la caméra source. Pas de changement de la macro sans sphère.

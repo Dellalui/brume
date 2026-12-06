@@ -4,9 +4,11 @@
 import {portalRegionCoversExit} from './portal-visuals.mjs';
 import {portalObservationKey} from './portals.mjs';
 import {usesBlockTrees} from './voxel-tree.mjs';
+import {sphereHorizon,sphereDetailDistance} from './rift-view-distance.mjs';
 // Organic V5 destinations initially show only the exact near window and a
 // small horizon. The foreground scheduler expands it after promotion.
-export function portalPreviewHorizon(map,opts,observation=null){
+export function portalPreviewHorizon(map,opts,observation=null,sphereRadius=0){
+ if(sphereRadius>0&&!observation)return sphereHorizon(map,opts);
  if(Math.max(map.width,map.height)<=64)return 0;
  if(opts.mode!=='mj'||observation||map.terrainGenerator?.version===5&&!usesBlockTrees(map))return 64;
  return opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
@@ -83,18 +85,18 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // Returning through a nearby portal must not shrink or rebuild the
   // world just left. Reuse its exact already-uploaded foreground region
   // and horizon as long as both content and presentation still match.
-  if(!observation&&retained?.core===spare&&retained.map===map&&retained.epoch===epoch&&retained.key===viewKey(map,opts)&&parked?.ready&&covers(parked,map,exit)&&portalRegionCoversExit(parked.region,map,exit.x,exit.z)&&parked.epoch===epoch){
+  if(!sphereRadius&&!observation&&retained?.core===spare&&retained.map===map&&retained.epoch===epoch&&retained.key===viewKey(map,opts)&&parked?.ready&&covers(parked,map,exit)&&portalRegionCoversExit(parked.region,map,exit.x,exit.z)&&parked.epoch===epoch){
    requested={map,key:'retained',observationKey:''};retainedHits++;return warmed(parked,eye,opts,true);
   }
   retained=null;
   // A bounded near window centered on the destination, never the entire
   // second map or a far-away transformed eye outside its playable bounds.
-  const far=Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:Math.max(32,Math.min(20,Math.max(0,Number(sphereRadius)||0))+16)));
+  const far=sphereRadius>0&&!observation?sphereDetailDistance(map,opts,sphereRadius):Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:32));
   // A moving observation uses a bounded resident working set. Don't
   // recenter it just because the watched actor crossed a chunk boundary.
   const reuse=observation&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
   const region=reuse?residentRequest.region:spare.portalRegion(map,exit,far);
-  const horizon=portalPreviewHorizon(map,opts,observation);
+  const horizon=portalPreviewHorizon(map,opts,observation,sphereRadius);
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)}:null;

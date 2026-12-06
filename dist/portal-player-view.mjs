@@ -1,6 +1,7 @@
 // Shared local/online player projection. Never render the unrestricted
 // destination scene in a controlled-character camera.
 import * as W from './world.mjs';
+import {sphereGuestDistance} from './rift-view-distance.mjs';
 import {DEFAULT_PLAYER_VIEW_DISTANCE,normalizePlayerViewDistance} from './render-detail.mjs';
 import {portalViewAllowed,portalActive,normalizePortalConfig,resolvePortalDestination,resolvePortalObservation,portalFrame,portalDestinationFrame} from './portals.mjs';
 import {publicGeometry,publicActor,actorVisible,allowedPoint,playSettings} from './play-protocol.mjs';
@@ -8,9 +9,9 @@ import {publicGeometry,publicActor,actorVisible,allowedPoint,playSettings} from 
 export const PORTAL_PLAYER_DISTANCE=DEFAULT_PLAYER_VIEW_DISTANCE,PORTAL_PLAYER_FAR=64,PORTAL_PLAYER_LIMIT=2;
 const revision=m=>[m.blockRevision||0,m.buildRevision||0,m.forestRevision||0,m.width,m.height].join(':');
 const fogged=(m,p)=>m.fog?.includes(W.cellKey(p.x,p.y));
-function regionFor(frame){
- const cell=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-frame.x)<=PORTAL_PLAYER_FAR+16&&Math.abs(y-frame.z)<=PORTAL_PLAYER_FAR+16;
- return {cell,object:o=>{const p=W.center(o);return cell(p.x,p.y);}};
+function regionFor(frame,terrainDistance=PORTAL_PLAYER_FAR){
+ const inRange=(x,y,d)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-frame.x)<=d+16&&Math.abs(y-frame.z)<=d+16;
+ return {cell:(x,y)=>inRange(x,y,terrainDistance),object:o=>{const p=W.center(o);return inRange(p.x,p.y,PORTAL_PLAYER_FAR);}};
 }
 function permittedNear(source,actor,o,walls){
  if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
@@ -29,7 +30,8 @@ function remoteActors(target,frame,level,actor,settings){
  return target.objects.filter(o=>W.character(o)&&actorVisible(target,eye,o,walls)).map(o=>publicActor(o,settings,false));
 }
 function makeProjection(source,o,dest,frame,actor,settings,anchor=frame){
- const target=dest.target,region=regionFor(anchor),map=publicGeometry(target,{region,portalLinks:false});
+ const target=dest.target,distance=dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):PORTAL_PLAYER_FAR,region=regionFor(anchor,distance),map=publicGeometry(target,{region,portalLinks:false});
+ if(dest.sphere)map.portalSphereViewDistance=distance;
  map.id='portal-view:'+JSON.stringify([source.id,o.id,actor.id]);
  map.name='Vue du portail';map.editLevel=dest.level;map.showUpper=false;map.effectsVisible=false;
  map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
@@ -67,7 +69,7 @@ export function createPortalPlayerViews(){
    // alone must not replace the public map and restart GPU preparation.
    const oldAnchor=entry?.target===target?entry.anchor:null,keep=frame.observation&&oldAnchor?.observation&&Math.abs(frame.x-oldAnchor.x)<=20&&Math.abs(frame.z-oldAnchor.z)<=20;
    const anchor=frame.observation?{x:keep?oldAnchor.x:Math.floor(frame.x/16)*16+8,z:keep?oldAnchor.z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame;
-   const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey]);
+   const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey,dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):null]);
    if(!entry||entry.target!==target||entry.key!==key){
     const projection=makeProjection(source,o,dest,frame,actor,settings,anchor);
     entry={...projection,target,key,anchor,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};

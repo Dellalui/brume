@@ -1551,6 +1551,7 @@ if(stress){
    pose(mid,{x:mid.x+1,y:mid.y,z:mid.z});await frame(signal);if(corona.visible)throw Error('Halo extérieur visible depuis intérieur');const interior=scene.debug().scene.getObjectByName('Vue intérieure sphérique');if(!interior?.visible||!interior.material.depthTest||!interior.material.depthWrite)throw Error('Vue intérieure sans profondeur');if(!rift.opened())throw Error('Sphère fermée avant la sortie');
    pose(near,{x:near.x+1,y:near.y,z:near.z});await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Capture perdue');
    const optical=scene.stats(),captures=optical.riftVolumeCaptures;
+   if(!(optical.riftVolumeRemoteFar>0)||Math.max(source.width,source.height)>64&&!(optical.riftVolumeHorizon>64))throw Error('Horizon sphérique distant absent');
    if(optical.riftVolumeSpatialReady!==1||!(optical.riftVolumePixels>0)||!Number.isFinite(optical.riftVolumeCaptureCpuMs))throw Error('Télémétrie sphérique absente');
    const crossing=rift.tryMove(source,near,outside,performance.now(),source.camera);if(!crossing?.crossing)throw Error('Sortie sphérique refusée');
    if(!crossing.seamless||rift.busy()||rift.active)throw Error('Franchissement non continu');finishRift(crossing);await frame(signal);await waitReady(signal);
@@ -1576,7 +1577,7 @@ if(stress){
    pose(airOut,air);await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Sphère persistante non visible');
    if(!scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique')?.visible)throw Error('Surface persistante absente');
    const airWaitMs=performance.now()-airAt;cancelRift();await frame(signal);
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
