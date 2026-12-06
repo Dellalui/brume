@@ -158,3 +158,13 @@ const spherePrimary=core('sphere-primary');spherePrimary.install(a,spherePrimary
 const spherePool=createPortalScenePool(spherePrimary,{clock:()=>0,make:()=>core('sphere-spare'),prepare(core,{map,region,epoch,horizon}){spherePrep={region,horizon};core.install(map,region,epoch,true);}});
 spherePool.begin(opts);assert(spherePool.request({...req,map:horizonMap,sphereRadius:5}).ready);assert.equal(spherePrep.horizon,512);assert(spherePrep.region.cell(q.x+48,q.z),'spheres load a wider detailed region');spherePool.dispose();
 console.log('PASS: sphere horizon and near residency are separate from classic portals.');
+
+let nearClock=0;
+const nearPrimary=core('near-primary');nearPrimary.install(a,nearPrimary.portalRegion(a,p,80),5,true);
+const nearPool=createPortalScenePool(nearPrimary,{clock:()=>nearClock,make:()=>core('near-spare'),prepare(core,{map,region,epoch}){core.install(map,region,epoch,false);core.portalSnapshot().nearReady=true;},warmGpu:()=>({captureReady:false,handoffReady:false,progress:0})});
+nearPool.begin(opts);const nearSphere=nearPool.request({...req,map:horizonMap,sphereRadius:5});
+assert(nearSphere.captureAvailable);assert(!nearSphere.ready);assert(!nearSphere.handoffReady);assert(!nearPool.canPromote(horizonMap,q,nearSphere.epoch));
+nearClock=500;nearPool.begin(opts);assert(nearPool.request({...req,map:horizonMap,sphereRadius:5}).captureAvailable);
+nearClock=1000;nearPool.begin(opts);assert(!nearPool.request({...req,map:horizonMap}).captureAvailable,'classic portal still requires full readiness');
+nearPool.dispose();
+console.log('PASS: sphere optical near readiness independent of full handoff proof.');
