@@ -265,7 +265,7 @@ export function linkedSphereLanding(world,from,actor,portal,W,options={}){
  let landing;
  for(let i=0;i<=steps;i++){
   const t=i/steps,p={x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t,z:start.z+(end.z-start.z)*t};
-  const x=p.x-w/2,y=p.z-d/2,z=p.y-h/2,level=dest.level,candidate={...actor,x,y,level,voxelZ:z};delete candidate.travelZ;
+  const x=p.x-w/2,y=p.z-d/2,rawZ=p.y-h/2,half=Math.round(rawZ*2)/2,z=Math.abs(rawZ-half)<1e-8?half:rawZ,level=dest.level,candidate={...actor,x,y,level,voxelZ:z};delete candidate.travelZ;
   if(!W.validObject(target,candidate)||options.publicOnly&&target.fog?.includes(W.cellKey(p.x,p.z)))return fail('Sortie sphérique inaccessible.');
   const free=target.blocks?W.actorSpaceFree(target,x,y,candidate):Math.abs(W.elevation(candidate,target)-z)<.25&&W.cellFree(target,x,y,candidate);
   if(!free)return fail('Sortie sphérique occupée.');
