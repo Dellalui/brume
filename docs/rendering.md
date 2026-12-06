@@ -86,3 +86,8 @@ La taille réelle de la fenêtre de jeu et le devicePixelRatio déterminent la r
 ## Profils personnels et démarrage à froid
 
 Les trois nouveaux profils locaux Faible/Moyen/Élevé modifient uniquement les préférences vidéo personnelles. Chaque option reste modifiable individuellement. Aucun changement de carte, collision ou permission. Le profil Élevé conserve une base proche de V32 ; les choix manuels peuvent dépasser celle-ci. Les ombres progressives à froid sont activées par défaut et désactivables : sur un nouveau foreground, réutilisation de la file d’ombres du moteur, masquage temporaire des ombres non actualisées, au plus une demande d’actualisation par frame en phase de démarrage. Le préchauffage GPU des portails soumet au plus un objet de compilation ou quatre objets d’upload par lot, avec budget indicatif de 1 Mio (un objet indivisible peut dépasser ce budget). Cela ne garantit pas la durée d’un appel WebGL individuel. Les gains sont à mesurer sur les scénarios réels.
+
+
+### Portails sphériques V6.2
+
+L’horizon distant des sphères est distinct de celui des portes planes (256–512 cases MJ, 64–256 invité selon projection autorisée). Le détail proche reste borné à 64 cases ; LOD de terrain au-delà. Voir l’audit V6.2 pour les limites et mesures à établir.
