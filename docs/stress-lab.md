@@ -225,3 +225,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.5** : `17c6-portail-spherique` teste projectiles et sorts autorisés/interdits via une file de tirs isolée sur le terrain de stress (`linkedSphereProjectiles:true`). Exécution navigateur à confirmer.
+
+
+**V7.6** : `17c6-portail-spherique` teste le suivi d’un PNJ temporaire et un impact visuel non destructif dans sa capture (`linkedSphereObservation:true`, `linkedSphereEffects:true`). Les compteurs `riftVolumeEffectEvents` et `riftVolumeEffectEntries` mesurent la transmission et la préparation des effets. Test navigateur écrit, exécution à confirmer.
