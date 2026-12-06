@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const riftDuration=value=>Number.isFinite(Number(value))&&value!==''&&value!=null?clamp(Number(value),1,120):10;
 export function riftVolumeOptions(raw={}){
  const n=(v,d,min,max)=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?clamp(Number(v),min,max):d;
- return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolumeShared===true||raw.riftVolumePersist===true,riftVolumeShared:raw.riftVolumeShared===true};
+ return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolume===true&&raw.riftVolumeShared!==false||raw.riftVolumePersist===true,riftVolumeShared:raw.riftVolume===true&&raw.riftVolumeShared!==false};
 }
 const copy=c=>({...c,fly:{...c.fly},anchor:c.anchor?{...c.anchor}:undefined});
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
