@@ -29,7 +29,7 @@ export function normalizePortalVideo(v={}){
  return {portalQuality:PORTAL_QUALITIES.includes(v.portalQuality)?v.portalQuality:'high',portalAdaptive:v.portalAdaptive!==false,portalTargetFps:[30,50,60].includes(v.portalTargetFps)?v.portalTargetFps:50};
 }
 export function configureNewPortal(o,item=null){
- Object.assign(o,{name:'Portail',w:2.4,d:.24,height:3,shadow:false,blocking:false,blocksSight:false,portalConfig:normalizePortalConfig({shape:portalItemShape(item),viewAccess:'all'})});return o;
+ Object.assign(o,{name:'Portail',w:2.4,d:.24,height:3,shadow:false,blocking:false,blocksSight:false,portalConfig:normalizePortalConfig({shape:portalItemShape(item),viewAccess:'all',sphereRadius:item?.sphereRadius})});if(o.portalConfig.sphereRadius){o.name='Portail sphérique';o.w=1;o.d=1;o.height=2*o.portalConfig.sphereRadius;}return o;
 }
 export function portalActive(map,o,publicOnly=false){
  return o?.type==='portal'&&!(Number.isFinite(o.portalConfig?.riftUntil)&&o.portalConfig.riftUntil<=Date.now())&&normalizePortalConfig(o.portalConfig).enabled&&o.visible!==false&&
