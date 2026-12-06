@@ -219,3 +219,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.3** : `17c6-portail-spherique` teste aussi la capture et la traversée réelle vers des coordonnées (`linkedSphereCoordinates:true`). Exécution intégrée à confirmer.
+
+
+**V7.4** : `17c6-portail-spherique` vérifie la continuité optique sur 1,5 s et le franchissement caméra avec rotation à 90° (`linkedSphereOrientation`, `linkedSphereStable1500`). Tests écrits, exécution intégrée à confirmer.

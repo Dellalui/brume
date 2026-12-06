@@ -86,3 +86,17 @@ coordinate.target=a.id;coordinate.targetPortal='missing';assert.equal(resolvePor
 coordinate.spawnX=-1;assert.equal(resolvePortalDestination(world,a,coordinate,W),null);coordinate.spawnX=50;
 coordinate.spawnZ=10000;assert.equal(resolvePortalDestination(world,a,coordinate,W),null);
 console.log('PASS: spherical coordinate destination, altitude, translation, cross-map and invalid destinations.');
+
+coordinate.spawnZ=10;coordinate.spawnFacing=Math.PI/2;
+const turned=flyPortalCrossing(world,a,outer,inner,0,W);
+assert(turned?.spherical);assert(Math.abs(turned.position.x-50.5)<1e-8);assert(Math.abs(turned.position.z-41.5)<1e-8);
+assert(Math.abs(turned.angle-3*Math.PI/2)<1e-8);
+coordinate.portalConfig.exitPitch=Math.PI/2;coordinate.spawnFacing=0;
+const vertical=flyPortalCrossing(world,a,{...src.center,z:src.center.z-6},{...src.center,z:src.center.z-4},0,W);
+assert(vertical?.spherical);assert(Math.abs(vertical.position.y-14)<1e-8);
+coordinate.portalConfig.exitPitch=0;coordinate.facing=0;coordinate.target=b.id;delete coordinate.spawnZ;
+const walker=W.newObject('hero',src.center.x-Math.sqrt(25-(src.center.y-.9)**2)+.1-.5,src.center.z-.5,'coordinate-walker');walker.voxelZ=0;a.objects.push(walker);
+const approach={x:src.center.x-Math.sqrt(25-(src.center.y-.9)**2)-.1,y:src.center.z,z:.9};
+const autoResult=W.transferActor(world,a,walker,coordinate,{fromPose:approach,publicOnly:true});
+assert(!autoResult.error,autoResult.error);assert(b.objects.includes(walker));assert(!a.objects.includes(walker));
+console.log('PASS: sphere yaw, pitch and actual world transfer with automatic terrain altitude.');

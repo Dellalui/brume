@@ -17,7 +17,16 @@ export function sphereCrossing(s,from,to){
  const u=Math.max(0,Math.min(1,t));
  return {t:u,inside,hit:{x:from.x+d.x*u,y:from.y+d.y*u,z:from.z+d.z*u}};
 }
-export function sphereTranslate(s,p){return {x:s.destination.x+(p.x-s.center.x),y:s.destination.y+(p.y-s.center.y),z:s.destination.z+(p.z-s.center.z)};}
+// A sphere has no privileged plane. Map its oriented frame directly,
+// without the half-turn required by a conventional flat portal.
+export function sphereRotate(s,v){
+ const sh=s.sourceHeading||0,sp=s.sourcePitch||0,dh=s.targetHeading||0,dp=s.targetPitch||0;
+ if(sh===dh&&sp===dp)return {...v};
+ const basis=(h,p)=>{const c=Math.cos(h),n=Math.sin(h),cp=Math.cos(p),sn=Math.sin(p);return [{x:c,y:0,z:n},{x:-n*sn,y:cp,z:c*sn},{x:-n*cp,y:-sn,z:c*cp}];};
+ const a=basis(sh,sp),b=basis(dh,dp),q=a.map(e=>e.x*v.x+e.y*v.y+e.z*v.z);
+ return {x:b[0].x*q[0]+b[1].x*q[1]+b[2].x*q[2],y:b[0].y*q[0]+b[1].y*q[1]+b[2].y*q[2],z:b[0].z*q[0]+b[1].z*q[1]+b[2].z*q[2]};
+}
+export function sphereTranslate(s,p){const v=sphereRotate(s,{x:p.x-s.center.x,y:p.y-s.center.y,z:p.z-s.center.z});return {x:s.destination.x+v.x,y:s.destination.y+v.y,z:s.destination.z+v.z};}
 export function sharedSphereVisual(o,grant=null){
  const s=normalizeSharedSphere(o?.portalConfig?.riftSphere);if(!s||!o.target||!Number.isFinite(o.portalConfig.riftUntil)||o.portalConfig.riftUntil<=Date.now())return null;
  return {id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:s.destination},progress:1,warp:0,obstacles:s.obstacles,shared:true,grant};

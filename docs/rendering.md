@@ -100,3 +100,6 @@ L’horizon distant des sphères est distinct de celui des portes planes (256–
 
 
 **V7.2** : une sphère permanente sans capture valide ou vue depuis un côté non téléportant affiche une membrane ajourée ; un obstacle réellement confirmé reste noir dans une capture valide. Voir `linked-spheres.md`.
+
+
+**V7.4** : caméra distante et masque angulaire partagent la transformation rigide des sphères permanentes ; capture proche publiée indépendante de la promotion et conservation stricte d'une vue stationnaire correspondante. Télémétrie `riftVolumeCaptureStatus` et `riftVolumeCaptureError`. Voir AUDIT.md.

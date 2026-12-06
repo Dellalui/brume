@@ -126,7 +126,18 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     available=false;near.position.set(-.95,0,-3);eye.position.set(0,0,0);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const pending=inspect();if(pending.blue>5||pending.red<100)throw Error('Pending capture leaked source exterior or hid interior '+JSON.stringify(pending));
     volume.update({...value,permanent:true,external:true,internal:true},1);eye.position.set(0,0,.1);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);
     const openPending=inspect();if(openPending.blue<20)throw Error('Pending permanent sphere obscures local chart '+JSON.stringify(openPending));
-    available=true;volume.update(value,1);eye.position.set(0,0,0);
+    available=true;volume.update({...value,permanent:true,external:true,internal:true},1);eye.position.set(0,0,0);eye.lookAt(0,0,-1);capture();
+    const proven=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
+    available=false;time+=1500;volume.capture(gpu,eye,opt,req);
+    if(proven.hasView.value!==1||volume.stats().riftVolumeCaptureStatus!=='held')throw Error('Stationary permanent sphere lost proven frame during streaming');
+    volume.update({...value,permanent:true,targetHeading:Math.PI/2},1);volume.capture(gpu,eye,opt,req);
+    if(proven.hasView.value!==0)throw Error('Changed orientation reuses stale destination frame');
+    available=true;
+    let rotatedEye;volume.capture(gpu,eye,opt,()=>({map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1}));
+    volume.capture(gpu,eye,opt,arg=>{rotatedEye=arg.eye;return {map:world,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1};});
+    const direction=rotatedEye.getWorldDirection(new T.Vector3());
+    if(direction.x<.99||Math.abs(direction.z)>.01||Math.abs(proven.sphereRotation.value.elements[2]-1)>.01)throw Error('Sphere camera and obstacle frame orientation diverge');
+    volume.update(value,1);eye.position.set(0,0,0);
     // A black boundary must be opaque even if the remote capture is bright.
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;

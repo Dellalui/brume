@@ -335,3 +335,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.3 (en validation)** : destinations sphériques par coordonnées X/Y/Z ou par lien, sans second objet obligatoire ; voir `docs/linked-spheres.md` et AUDIT.md.
+
+
+**V7.4 (en validation)** : angles de source/destination appliqués à la vue et au franchissement, conservation conditionnelle du rendu stationnaire, correction de l’altitude automatique du transfert personnage. Voir `docs/linked-spheres.md` et AUDIT.md.

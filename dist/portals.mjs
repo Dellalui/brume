@@ -1,4 +1,4 @@
-import {normalizeSharedSphere,sphereCrossing,sphereTranslate} from './rift-shared-sphere.mjs';
+import {normalizeSharedSphere,sphereCrossing,sphereTranslate,sphereRotate} from './rift-shared-sphere.mjs';
 import {shieldOptions} from './rift-shield.mjs';
 // Persistent portals reuse the legacy passage object and target map fields.
 import {PORTAL_SHAPES,portalShapeContains,portalHalfWidth,portalHalfHeight,portalFrameWidth,portalItemShape} from './portal-shapes.mjs';
@@ -78,13 +78,14 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
    if(!Number.isFinite(altitude)||altitude<W.minBlockHeight(target)||altitude>W.maxBlockHeight(target))return null;
    const destination={x:x+.5,y:altitude,z:y+.5};
    if(target===from&&Math.hypot(destination.x-permanent.center.x,destination.y-permanent.center.y,destination.z-permanent.center.z)<1e-6)return null;
-   return {target,x,y,z:undefined,level,heading:0,pitch:0,linked:null,sphere:{...permanent,destination}};
+   const heading=Number.isFinite(portal.spawnFacing)?portal.spawnFacing:0,pitch=portalPitch(portal.portalConfig?.exitPitch);
+   return {target,x,y,z:undefined,level,heading,pitch,linked:null,sphere:{...permanent,destination,targetHeading:heading,targetPitch:pitch}};
   }
   const linked=target.objects.find(o=>o.id===portal.targetPortal),other=linkedSphereSource(target,linked,W);
   if(!other||linked===portal||target===from&&linked.id===portal.id||!portalActive(target,linked,publicOnly)||normalizePortalConfig(linked.portalConfig).viewMode==='observe'||Math.abs(other.radius-permanent.radius)>1e-6)return null;
   const x=Math.floor(other.center.x),y=Math.floor(other.center.z);
   if(!W.activeCell(target,x,y)||publicOnly&&target.fog?.includes(W.cellKey(x,y)))return null;
-  return {target,x,y,z:undefined,level:W.levelOf(linked),heading:0,pitch:0,linked,sphere:{...permanent,destination:other.center}};
+  return {target,x,y,z:undefined,level:W.levelOf(linked),heading:other.sourceHeading,pitch:other.sourcePitch,linked,sphere:{...permanent,destination:other.center,targetHeading:other.sourceHeading,targetPitch:other.sourcePitch}};
  }
  const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
  if(sphere){const x=Math.floor(sphere.destination.x),y=Math.floor(sphere.destination.z);if(target!==from||!W.activeCell(target,x,y)||publicOnly&&target.fog?.includes(W.cellKey(x,y)))return null;return {target,x,y,z:undefined,level:portal.spawnLevel||0,heading:0,pitch:0,linked:null,sphere};}
@@ -115,16 +116,16 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
 // The map's second horizontal coordinate is Three's Z; Y is altitude.
 export function linkedSphereSource(map,o,W){
  const radius=o?.portalConfig?.sphereRadius;if(o?.type!=='portal'||o.portalConfig?.riftUntil||!Number.isFinite(radius)||radius<1||radius>20)return null;
- const p=W.center(o),mode=normalizePortalConfig(o.portalConfig).sphereCrossingMode;return {center:{x:p.x,y:W.elevation(o,map)+portalHalfHeight(o.height),z:p.y},radius,external:mode!=='exit',internal:mode!=='enter',obstacles:'dark'};
+ const p=W.center(o),mode=normalizePortalConfig(o.portalConfig).sphereCrossingMode;return {center:{x:p.x,y:W.elevation(o,map)+portalHalfHeight(o.height),z:p.y},radius,sourceHeading:o.facing||0,sourcePitch:portalPitch(o.portalConfig?.pitch),external:mode!=='exit',internal:mode!=='enter',obstacles:'dark'};
 }
 export function portalFrame(map,o,W){
- const permanent=linkedSphereSource(map,o,W);if(permanent)return {...permanent.center,heading:0,pitch:0};
+ const permanent=linkedSphereSource(map,o,W);if(permanent)return {...permanent.center,heading:permanent.sourceHeading,pitch:permanent.sourcePitch};
  const sphere=normalizeSharedSphere(o.portalConfig?.riftSphere);if(sphere)return {...sphere.center,heading:0,pitch:0};
  const p=W.center(o);
  return {x:p.x,y:W.elevation(o,map)+portalHalfHeight(o.height),z:p.y,heading:o.facing||0,pitch:portalPitch(o.portalConfig?.pitch)};
 }
 export function portalDestinationFrame(dest,source,W){
- if(dest.sphere)return {...dest.sphere.destination,heading:0,pitch:0};
+ if(dest.sphere)return {...dest.sphere.destination,heading:dest.sphere.targetHeading||0,pitch:dest.sphere.targetPitch||0};
  if(dest.linked)return portalFrame(dest.target,dest.linked,W);
  const base=dest.z??W.blockHeight(dest.target,dest.x,dest.y);
  return {x:dest.x+.5,y:base+portalHalfHeight(source.height),z:dest.y+.5,heading:dest.heading,pitch:portalPitch(dest.pitch)};
@@ -166,8 +167,9 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,auto
    // A frame ending exactly on the membrane must not trigger the return
    // link on the next frame with the same direction of movement.
    const radial=Math.hypot(position.x-dst.x,position.y-dst.y,position.z-dst.z);
-   if(Math.abs(radial-s.radius)<1e-5){const d=sub(to,from),len=Math.hypot(d.x,d.y,d.z);for(const axis of ['x','y','z'])position[axis]+=d[axis]/len*.0001;}
-   first=cross.t;best={portal:o,target:dest.target,position,entry,hit:cross.hit,t:cross.t,rotation:0,cos:1,sin:0,transformDirection:v=>({...v}),linked:dest.linked,level:dest.level,dst,src,spherical:true};continue;
+   if(Math.abs(radial-s.radius)<1e-5){const d=sphereRotate(dest.sphere,sub(to,from)),len=Math.hypot(d.x,d.y,d.z);for(const axis of ['x','y','z'])position[axis]+=d[axis]/len*.0001;}
+   const rotation=src.heading-dst.heading;
+   first=cross.t;best={portal:o,target:dest.target,position,entry,hit:cross.hit,t:cross.t,rotation,cos:Math.cos(rotation),sin:Math.sin(rotation),transformDirection:v=>sphereRotate(dest.sphere,v),linked:dest.linked,level:dest.level,dst,src,spherical:true};continue;
   }
   const src=portalFrame(map,o,W),cross=apertureCrossing(src,o,from,to,c.shape);
   if(!cross||cross.t>=first)continue;
@@ -283,7 +285,8 @@ export function linkedSphereLanding(world,from,actor,portal,W,options={}){
   if(!free)return fail('Sortie sphérique occupée.');
   landing={x,y,z:target.blocks?z:undefined,level};
  }
- return {...dest,landing,airborne:!!(target.blocks&&W.actorSpaceFree(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025})),adjusted:false,rift:true};
+ const facing=actor.facing||0,forward=sphereRotate(dest.sphere,{x:Math.sin(facing),y:0,z:-Math.cos(facing)});
+ return {...dest,landing,rotation:(dest.sphere.sourceHeading||0)-(dest.sphere.targetHeading||0),facing:Math.hypot(forward.x,forward.z)>1e-8?Math.atan2(forward.x,-forward.z):facing,airborne:!!(target.blocks&&W.actorSpaceFree(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025})),adjusted:false,rift:true};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
  if(portal?.portalConfig?.sphereRadius)return linkedSphereLanding(world,from,actor,portal,W,options);
@@ -395,6 +398,7 @@ export function portalApproachPath(world,map,actor,portal,W,{publicOnly=false,ma
 }
 export function applyPortalLanding(actor,result){
  const {landing,target}=result;Object.assign(actor,{x:landing.x,y:landing.y,level:landing.level});
+ if(Number.isFinite(result.facing))actor.facing=(result.facing+Math.PI*2)%(Math.PI*2);
  delete actor.travelZ;if(target.blocks)actor.voxelZ=landing.z??0;else delete actor.voxelZ;
  // A presentation-only receipt. It is emitted solely after a validated
  // landing, and the session protocol sends it only to the owning player.
@@ -442,7 +446,7 @@ export function walkThroughPortal(map,actor,from,state,W,{publicOnly=true}={}){
  if(portal.portalConfig?.sphereRadius){
   const result=linkedSphereLanding({maps:[map]},map,actor,portal,W,{publicOnly,fromPose:from});
   if(result.error){actor.x=from.x-(actor.w||1)/2;actor.y=from.y-(actor.d||1)/2;actor.voxelZ=from.z-(actor.bodyHeight||actor.height||1.8)/2;return false;}
-  applyPortalLanding(actor,result);state.portalCooldown=.75;state.grounded=false;return true;
+  applyPortalLanding(actor,result);state.portalRotation=result.rotation||0;state.portalCooldown=.75;state.grounded=false;return true;
  }
  const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
  if(sphere){
