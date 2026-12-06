@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import * as C from '../dist/construction.mjs';
 import {inventoryFamilyFor} from '../dist/canvas-hud.mjs';
-import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal,linkedSphereLanding,portalLanding,crossedPortal,portalHandoffWait} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,resolvePortalObservation,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal,linkedSphereLanding,portalLanding,crossedPortal,portalHandoffWait} from '../dist/portals.mjs';
 import {createPortalPlayerViews} from '../dist/portal-player-view.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 const a=W.newMap('a','A',64,64),b=W.newMap('b','B',64,64),world={maps:[a,b]};
@@ -101,3 +101,26 @@ const approach={x:src.center.x-Math.sqrt(25-(src.center.y-.9)**2)-.1,y:src.cente
 const autoResult=W.transferActor(world,a,walker,coordinate,{fromPose:approach,publicOnly:true});
 assert(!autoResult.error,autoResult.error);assert(b.objects.includes(walker));assert(!a.objects.includes(walker));
 console.log('PASS: sphere yaw, pitch and actual world transfer with automatic terrain altitude.');
+
+ // An observation sphere follows its subject even across charts, while
+ // remaining an optical window rather than a character or projectile gate.
+ const watchMap=W.newMap('watch','Observation',128,128),nextMap=W.newMap('next','Next',128,128),watchWorld={maps:[watchMap,nextMap]};
+ W.prepareBlocks(watchMap);W.prepareBlocks(nextMap);
+ const watch=configureNewPortal(W.newObject('portal',16,16,'watch-sphere'),{sphereRadius:5});watch.baseZ=0;
+ const spectator=W.newObject('hero',16,16,'spectator'),subject=W.newObject('npc',24,24,'subject');
+ watchMap.objects.push(watch,spectator,subject);
+ Object.assign(watch.portalConfig,{viewMode:'observe',followActorId:subject.id,followActorMap:watchMap.id,followCutaway:true,viewAccess:'all',passCharacters:true,passProjectiles:true,passOffensiveSpells:true});
+ watch.portalConfig=normalizePortalConfig(JSON.parse(JSON.stringify(watch.portalConfig)));
+ const observed=()=>resolvePortalObservation(watchWorld,watchMap,watch,W,{publicOnly:true});
+ const observationViews=createPortalPlayerViews(),granted=()=>observationViews.collect(watchWorld,watchMap,spectator,{now:0}).get(watch.id);
+ assert.equal(observed().actor,subject);assert.equal(observed().frame.observation.cutaway,true);
+ assert.equal(resolvePortalDestination(watchWorld,watchMap,watch,W),null);
+ for(const kind of ['character','projectile','spell'])assert(!portalPassageAllowed(watch,kind));
+ const grant=granted();assert(grant);assert(grant.map.portalSphereViewDistance>=64);assert(grant.actors.some(o=>o.id===subject.id));
+ subject.x+=2;subject.facing=Math.PI/2;assert.equal(observed().frame.x,W.center(subject).x);
+ assert.equal(granted().frame.heading,Math.PI/2);assert.equal(granted().map,grant.map);
+ watchMap.objects=watchMap.objects.filter(o=>o!==subject);nextMap.objects.push(subject);
+ assert.equal(observed().target,nextMap);assert.notEqual(granted().map,grant.map);
+ subject.secret=true;assert.equal(observed(),null);assert(!granted());subject.secret=false;
+ watch.portalConfig.viewAccess='mj';assert(!granted());assert(resolvePortalObservation(watchWorld,watchMap,watch,W));
+ console.log('PASS: sphere observation follows the authorized character across charts without passage rights.');

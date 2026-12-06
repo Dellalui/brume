@@ -168,3 +168,13 @@ nearClock=500;nearPool.begin(opts);assert(nearPool.request({...req,map:horizonMa
 nearClock=1000;nearPool.begin(opts);assert(!nearPool.request({...req,map:horizonMap}).captureAvailable,'classic portal still requires full readiness');
 nearPool.dispose();
 console.log('PASS: sphere optical near readiness independent of full handoff proof.');
+
+const watchObservation={actorId:'watched',level:0,cutaway:true};
+let watchPrep;
+const watchPrimary=core('watch-primary');watchPrimary.install(a,watchPrimary.portalRegion(a,p,80),1,true);
+const watchPool=createPortalScenePool(watchPrimary,{clock:()=>0,make:()=>core('watch-spare'),prepare(core,request){watchPrep=request;core.install(request.map,request.region,request.epoch,true);}});
+watchPool.begin(opts);
+const watched=watchPool.request({...req,map:horizonMap,sphereRadius:5,observation:watchObservation});
+assert(watched?.ready);assert.equal(watchPrep.sphereRadius,5);assert.equal(watchPrep.observation,watchObservation);assert.equal(watchPrep.horizon,512);
+watchPool.dispose();
+console.log('PASS: observation sphere forwards observation and radius to the secondary scene.');
