@@ -9,7 +9,7 @@ import {portalRegionCoversExit} from './portal-visuals.mjs';
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
  let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0;
- const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4();
+ const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4(),inverseEyeRotation=new T.Quaternion();
  function releaseBoundary(){boundary?.texture.dispose();boundary=null;boundaryKey=null;boundaryMap=null;boundaryBlocked=0;if(mesh){mesh.material.uniforms.boundaryMap.value=null;mesh.material.uniforms.hasBoundary.value=0;}}
  function syncBoundary(map,target,radius,epoch){
   if(!Array.isArray(map?.chunks))return;
@@ -68,7 +68,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   center.set(current.center.x,current.center.y,current.center.z);const inside=camera.position.distanceToSquared(center)<current.radius**2;mesh.visible=!inside;inner.visible=inside;
   u.proximity.value=inside?Math.max(0,Math.min(1,(camera.position.distanceTo(center)/current.radius-.55)/.45)):0;
   u.depthCoefficients.value.set(camera.projectionMatrix.elements[10],camera.projectionMatrix.elements[14]);
-  if(inside){const v=inner.material.uniforms;v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(camera.quaternion.clone().invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
+  if(inside){const v=inner.material.uniforms;v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
   const targetMoved=remoteAnchor.x!==target.x||remoteAnchor.y!==target.y||remoteAnchor.z!==target.z;
   const samePose=valid&&!targetMoved&&lastInside===inside&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply
