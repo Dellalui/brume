@@ -97,3 +97,6 @@ L’horizon distant des sphères est distinct de celui des portes planes (256–
 
 
 **V7.1** : les surfaces sphériques permanentes utilisent le réglage de distorsion existant, appliqué à la capture distante avec garde de profondeur, sans nouveau tampon ou nouvelle passe. La collision et le masque restent indépendants. Voir AUDIT.md.
+
+
+**V7.2** : une sphère permanente sans capture valide ou vue depuis un côté non téléportant affiche une membrane ajourée ; un obstacle réellement confirmé reste noir dans une capture valide. Voir `linked-spheres.md`.
