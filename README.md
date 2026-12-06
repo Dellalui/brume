@@ -341,3 +341,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.5 (en validation)** : permissions indépendantes de passage des projectiles et sorts offensifs pour les sphères permanentes ; désactivées par défaut, activables dans l’inspecteur. Voir `docs/linked-spheres.md` et AUDIT.md.
+
+
+**V7.6 (en validation)** : sphères d’observation de personnages et rendu des explosions/effets distants côté MJ, sans téléportation en observation. Les effets distants des invités restent limités à leur publication autorisée. Voir `docs/linked-spheres.md` et AUDIT.md.
