@@ -1,3 +1,4 @@
+import {activeRiftProtection,shieldStopsShot,shieldAllowsActor,shieldEntry} from '../dist/rift-shield.mjs';
 import assert from 'node:assert/strict';
 import {normalizeSharedSphere,sphereCrossing,sphereTranslate,makeSharedSphere,sharedSphereVisual} from '../dist/rift-shared-sphere.mjs';
 const p=(x,y=2,z=20)=>({x,y,z}),s=normalizeSharedSphere({center:p(10),destination:p(40),radius:5});
@@ -22,4 +23,11 @@ const o=makeSharedSphere(map,{center:s.center,target:{fly:s.destination},radius:
 assert.equal(o.portalConfig.viewAccess,'all');assert.equal(o.portalConfig.riftUntil,until);assert.equal(o.target,'a');assert(o.portalConfig.riftSphere.incoming);
 assert.equal(sharedSphereVisual(o).obstacles,'dark');assert.deepEqual(sharedSphereVisual(o).target.fly,s.destination);
 assert.equal(sharedSphereVisual({...o,portalConfig:{...o.portalConfig,riftUntil:Date.now()-1}}),null);
+map.objects=[o];const protection=activeRiftProtection(map,0);
+assert(protection.shared&&protection.transferIncoming&&protection.ready);
+assert.deepEqual(protection.destination,{x:40,y:20,z:2});
+assert.equal(shieldEntry(protection,{x:4,y:20,z:2},{x:6,y:20,z:2}),.5);
+assert(shieldAllowsActor(protection,{type:'npc'},{x:4,y:20,z:2},{x:6,y:20,z:2}),'all-access sphere cannot exclude NPCs by shield rule');
+assert.equal(shieldStopsShot(protection,{x:10,y:20,z:2},{x:16,y:20,z:2}),null);
+o.portalConfig.riftUntil=Date.now()-1;assert.equal(activeRiftProtection(map,0),null);
 console.log('PASS: shared sphere descriptor, six-axis contact, tangent, exact seam, translation, options and expiry.');
