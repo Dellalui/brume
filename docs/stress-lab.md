@@ -216,3 +216,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.2** : `17c6-portail-spherique` vérifie également l’entrée locale sans TP et le franchissement à la sortie, avec `linkedSphereFreeEntry:true`. Test ajouté, exécution intégrée à confirmer.
+
+
+**V7.3** : `17c6-portail-spherique` teste aussi la capture et la traversée réelle vers des coordonnées (`linkedSphereCoordinates:true`). Exécution intégrée à confirmer.

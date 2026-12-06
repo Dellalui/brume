@@ -68,6 +68,18 @@ export function resolvePortalDestination(world,from,portal,W,{publicOnly=false}=
  const target=world.maps.find(m=>m.id===portal.target);if(!target)return null;
  const permanent=linkedSphereSource(from,portal,W);
  if(permanent){
+  // Coordinate destinations describe a virtual sphere of identical radius.
+  // Explicit Z is its centre altitude; omitted Z keeps the source's
+  // centre offset above the destination ground.
+  if(!portal.targetPortal){
+   const x=portal.spawnX,y=portal.spawnY,level=portal.spawnLevel||0;
+   if(!Number.isInteger(x)||!Number.isInteger(y)||!W.activeCell(target,x,y)||publicOnly&&target.fog?.includes(W.cellKey(x,y)))return null;
+   const altitude=portal.spawnZ===undefined?W.blockHeight(target,x,y)+portalHalfHeight(portal.height):portal.spawnZ;
+   if(!Number.isFinite(altitude)||altitude<W.minBlockHeight(target)||altitude>W.maxBlockHeight(target))return null;
+   const destination={x:x+.5,y:altitude,z:y+.5};
+   if(target===from&&Math.hypot(destination.x-permanent.center.x,destination.y-permanent.center.y,destination.z-permanent.center.z)<1e-6)return null;
+   return {target,x,y,z:undefined,level,heading:0,pitch:0,linked:null,sphere:{...permanent,destination}};
+  }
   const linked=target.objects.find(o=>o.id===portal.targetPortal),other=linkedSphereSource(target,linked,W);
   if(!other||linked===portal||target===from&&linked.id===portal.id||!portalActive(target,linked,publicOnly)||normalizePortalConfig(linked.portalConfig).viewMode==='observe'||Math.abs(other.radius-permanent.radius)>1e-6)return null;
   const x=Math.floor(other.center.x),y=Math.floor(other.center.z);

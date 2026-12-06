@@ -1612,10 +1612,14 @@ if(stress){
     if(tryFlyPortal(start,source.camera.fly,source.camera,performance.now())!==false||Math.abs(source.camera.fly.x-end.x)>.01)throw Error('Entrée libre V7.2 refusée');
     Object.assign(source.camera.fly,start);
     if(tryFlyPortal(end,source.camera.fly,source.camera,performance.now())!=='crossed'||Math.abs(source.camera.fly.x-(cb.x-6))>.01)throw Error('Sortie V7.2 refusée');
-    pa.portalConfig.sphereCrossingMode='both';temporaryRiftChanged(source);
+    pa.portalConfig.sphereCrossingMode='both';delete pa.targetPortal;pa.spawnX=Math.floor(cb.x);pa.spawnY=Math.floor(cb.z);pa.spawnZ=cb.y;temporaryRiftChanged(source);
+    pose(start,ca);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Sphère à coordonnées non prête');
+    Object.assign(source.camera.fly,end);
+    if(tryFlyPortal(start,source.camera.fly,source.camera,performance.now())!=='crossed'||Math.abs(source.camera.fly.x-(cb.x-4))>.01)throw Error('TP sphérique à coordonnées refusé');
+    pa.targetPortal=pb.id;delete pa.spawnX;delete pa.spawnY;delete pa.spawnZ;temporaryRiftChanged(source);
     pose({...cb,x:cb.x+6},cb);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Retour sphérique non rendu');
    }finally{source.objects=source.objects.filter(o=>o!==pa&&o!==pb);temporaryRiftChanged(source);await frame(signal);}
-   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,linkedSphereCoordinates:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){

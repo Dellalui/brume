@@ -332,3 +332,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.2 (en validation)** : franchissement entrée/sortie par défaut, modes entrée libre ou TP à l’entrée uniquement, membrane ajourée pendant l’attente de la vue distante. Voir `docs/linked-spheres.md`.
+
+
+**V7.3 (en validation)** : destinations sphériques par coordonnées X/Y/Z ou par lien, sans second objet obligatoire ; voir `docs/linked-spheres.md` et AUDIT.md.
