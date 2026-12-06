@@ -8,7 +8,7 @@ import {sphereHorizon,sphereDetailDistance} from './rift-view-distance.mjs';
 // Organic V5 destinations initially show only the exact near window and a
 // small horizon. The foreground scheduler expands it after promotion.
 export function portalPreviewHorizon(map,opts,observation=null,sphereRadius=0){
- if(sphereRadius>0&&!observation)return sphereHorizon(map,opts);
+ if(sphereRadius>0)return sphereHorizon(map,opts);
  if(Math.max(map.width,map.height)<=64)return 0;
  if(opts.mode!=='mj'||observation||map.terrainGenerator?.version===5&&!usesBlockTrees(map))return 64;
  return opts.localVideo?.horizon==='off'?64:Math.min(128,Math.max(64,(Number(opts.localVideo?.horizon)||32)*16));
@@ -91,13 +91,13 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   retained=null;
   // A bounded near window centered on the destination, never the entire
   // second map or a far-away transformed eye outside its playable bounds.
-  const far=sphereRadius>0&&!observation?sphereDetailDistance(map,opts,sphereRadius):Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:32));
+  const far=sphereRadius>0?sphereDetailDistance(map,opts,sphereRadius):Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:32));
   // A moving observation uses a bounded resident working set. Don't
   // recenter it just because the watched actor crossed a chunk boundary.
   const reuse=(observation||sphereRadius>0)&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
   const region=reuse?residentRequest.region:spare.portalRegion(map,exit,far);
   const horizon=portalPreviewHorizon(map,opts,observation,sphereRadius);
-  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
+  const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,!!sphereRadius,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
    const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)||sphereRadius>0&&(s.opticalNearReady??s.nearReady)===true}:null;
   }
@@ -115,7 +115,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   }
   if(due){
    const before=clock();prepareCalls++;let timing=null;
-   try{timing=prepare(spare,{map,eye,region,horizon,epoch,opts,observation});spareObservation=observationKey;residentRequest={map,epoch,observationKey,region,far};preparationKey=key;lastPrepared=clock();}
+   try{timing=prepare(spare,{map,eye,region,horizon,epoch,opts,observation,sphereRadius});spareObservation=observationKey;residentRequest={map,epoch,observationKey,region,far};preparationKey=key;lastPrepared=clock();}
    catch(error){discard();retryMap=map;retryAt=now+2000;onError(error,map);return null;}
    finally{const elapsed=clock()-before;frameBudget?.record(kind,elapsed);prepareMs+=elapsed;prepareMaxMs=Math.max(prepareMaxMs,elapsed);const snapshot=spare?.portalSnapshot();if(snapshot?.preparing)prepareWaitingCalls++;const phases=spare?.frameStats?.()?.phaseMs||{};preparePhases={portalPrepStreamMs:phases['streaming / préparation']||0,portalPrepGroundMs:phases.sol||0,portalPrepHorizonMs:phases.horizon||0,portalPrepOcclusionMs:phases.occlusion||0,portalPrepReliefMs:phases.relief||0,portalPrepObjectsMs:phases.objets||0,portalPrepLightsMs:phases.lumières||0,portalPrepEntryMs:phases['lecture GPU / début rendu']||0,portalPrepCameraMs:phases['caméra']||0,portalPrepDisposeMs:phases['libération maillages']||0,portalPrepLiquidMs:(phases['flux liquides']||0)+(phases['préparation liquides portail']||0),portalPrepReliefIndexMs:phases['index relief']||0,portalPrepEnvironmentMs:phases['environnement portail']||0,portalPrepSetupMs:timing?.setupMs||0,portalPrepLightBuildMs:timing?.lightBuildMs||0,portalPrepRenderMs:timing?.renderMs||0,portalPrepOtherMs:Math.max(0,elapsed-(timing?.setupMs||0)-Object.values(phases).reduce((sum,n)=>sum+(Number.isFinite(n)?n:0),0))};}
   }
