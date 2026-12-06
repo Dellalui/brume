@@ -8,7 +8,7 @@ import {portalRegionCoversExit} from './portal-visuals.mjs';
 // Each moving frame uses its own perspective, never a stale panorama.
 export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  const group=new T.Group();group.name='Portail sphérique immersif';group.visible=false;
- let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0,boundaryCpuTotal=0,boundaryCpuMax=0;
+ let mesh=null,inner=null,view=null,current=null,last=-Infinity,identity=null,revision=null,epoch=null,captures=0,cached=0,cpuMs=0,cpuTotal=0,cpuMax=0,lastQuality=null,valid=false,lastInside=null,boundary=null,boundaryKey=null,boundaryMap=null,boundaryBuilds=0,boundaryBlocked=0,boundaryCpuTotal=0,boundaryCpuMax=0,grantMap=null,grantVisibility=null;
  const virtual=new T.PerspectiveCamera(),size=new T.Vector2(),skyPosition=new T.Vector3(),center=new T.Vector3(),remoteAnchor=new T.Vector3(),delta=new T.Vector3(),lastWorld=new T.Matrix4(),lastProjection=new T.Matrix4(),inverseEyeRotation=new T.Quaternion();
  function releaseBoundary(){boundary?.texture.dispose();boundary=null;boundaryKey=null;boundaryMap=null;boundaryBlocked=0;if(mesh){mesh.material.uniforms.boundaryMap.value=null;mesh.material.uniforms.hasBoundary.value=0;}}
  function syncBoundary(map,target,radius,epoch){
@@ -59,13 +59,15 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  }
  function releaseView(){view?.dispose();view=null;identity=revision=epoch=null;last=-Infinity;lastQuality=null;cpuMs=0;valid=false;lastInside=null;publish();}
  function update(value,time){
-  if(!value?.spherical||!value.target){current=null;group.visible=false;releaseView();releaseBoundary();return false;}
+  if(!value?.spherical||!value.target){current=null;group.visible=false;releaseView();releaseBoundary();grantMap=null;grantVisibility=null;return false;}
   current=value;group.visible=true;if(!mesh)make();if(identity!==null&&identity!==value.id){releaseView();releaseBoundary();}
   mesh.position.set(value.center.x,value.center.y,value.center.z);mesh.scale.setScalar(value.radius);mesh.updateMatrixWorld(true);mesh.material.uniforms.time.value=time;return true;
  }
  function capture(gpu,camera,opts,request,events=[]){
   if(!current||!mesh||(opts.mode!=='mj'?!current.shared||!current.grant||opts.portalViews?.get(current.id)!==current.grant:!opts.building&&!current.shared)||!camera.isPerspectiveCamera)return false;
   const u=mesh.material.uniforms,target=current.target.fly,captureMap=opts.mode==='mj'?opts.map:current.grant.map;
+  const visibility=captureMap.portalViewVisibilityVersion||0;
+  if(grantMap!==captureMap||grantVisibility!==visibility){releaseView();releaseBoundary();grantMap=captureMap;grantVisibility=visibility;}
   u.darkObstacles.value=Number(current.obstacles==='dark'||current.shared);
   center.set(current.center.x,current.center.y,current.center.z);const distance2=camera.position.distanceToSquared(center),inside=distance2<current.radius**2;mesh.visible=!inside;inner.visible=inside;
   // A persistent sphere may be left far behind the player. There is no
@@ -101,8 +103,8 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
    if(state.sky)state.sky.position.copy(virtual.position);
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;gpu.setRenderTarget(view);
-   const renderScene=(renderer,scene,eye)=>renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,events,quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
+   const renderScene=(renderer,scene,eye)=>renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared);
+   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
    valid=true;lastInside=inside;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
    const cost=Math.max(0,clock()-now);cpuMs=captures?cpuMs*.8+cost*.2:cost;cpuTotal+=cost;cpuMax=Math.max(cpuMax,cost);captures++;return ready;
   }catch{valid=false;publish();last=now;return false;}
