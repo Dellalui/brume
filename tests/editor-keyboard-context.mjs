@@ -61,7 +61,7 @@ assert.equal(historyShortcut({key:'z',ctrlKey:true,altKey:true},{isMJ:true}),nul
 assert.equal(historyShortcut({key:'z',metaKey:true},{isMJ:true}),'undo');
 console.log('PASS: actual editor keyboard handler isolates captured AZERTY sprint from undo, redo, save and creative commands.');
 
-for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null,remote=false,continuation=null){if(mjFollowing()&&!remote','function startAim(o){if(mjFollowing()','function transit(o,portal,{remote=false,planned=false,continuation=null}={}){\n if(mjFollowing()&&!remote)return false','Observation MJ · '])assert(source.includes(marker),marker);
+for(const marker of ['function beginMove(o,dest,portal,keyboard=false,computed=null,remote=false,continuation=null){if(mjFollowing()&&!remote','function startAim(o){if(mjFollowing()','function transit(o,portal,{remote=false,planned=false,continuation=null,fromPose=null}={}){\n if(mjFollowing()&&!remote)return false','Observation MJ · '])assert(source.includes(marker),marker);
 
 // Execute the real pointer guard, including the new optional spherical shots.
 const pointerStart=source.indexOf('canvas.onpointerdown=e=>{'),pointerEnd=source.indexOf(' if(mjFollowing())',pointerStart);
@@ -81,3 +81,11 @@ rift.busy=()=>false;click(0);assert.equal(ordinary,1);
 rift.opened=()=>true;rift.persistent=true;rift.contains=()=>false;rift.outgoing=false;assert(!click(0).prevented);assert.equal(ordinary,2);assert.equal(shots,1);
 rift.contains=()=>true;assert(click(0).prevented);assert.equal(ordinary,2);assert.equal(shots,1);
 console.log('PASS: actual pointer guard preserves cancellation, ordinary input, spherical shooting permission and transit lock.');
+
+// Run the actual route crossing dispatcher, not a copy of the handler.
+const apStart=source.indexOf('function autoPortal('),apEnd=source.indexOf('function stopMovement(',apStart);assert(apStart>=0&&apEnd>apStart);
+const sphere={portalConfig:{sphereRadius:5}},hero={w:1,d:1,height:1.8,x:2,y:3,voxelZ:0},previous={x:1.5,y:3.5,z:0};let received=null,acceptTransit=true,stopped=0;
+const ap=vm.createContext({viewMode:'selected',mode:'play',map:()=>({blocks:{}}),W:{},crossedPortal:()=>sphere,transit:(o,p,options)=>{received=options;return acceptTransit},stopMovement:()=>stopped++,dirty:false,queueSave(){},schedule(){},hero,previous});
+vm.runInContext(source.slice(apStart,apEnd),ap);assert(vm.runInContext('autoPortal(hero,previous,{otherMap:true})',ap));assert.equal(received.fromPose.z,.9);
+acceptTransit=false;assert(vm.runInContext('autoPortal(hero,previous)',ap));assert.equal(hero.x,1);assert.equal(hero.y,3);assert.equal(stopped,1);
+console.log('PASS: actual linked sphere route dispatcher passes the swept pose and restores a refused crossing.');
