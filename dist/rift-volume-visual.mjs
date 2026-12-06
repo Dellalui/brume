@@ -128,22 +128,21 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   if(current.permanent&&(inside?current.internal===false:current.external===false)){captureStatus='local-side';publish(false);return false;}
   const targetMoved=remoteAnchor.x!==target.x||remoteAnchor.y!==target.y||remoteAnchor.z!==target.z;
   const quality=opts.localVideo?.portalQuality||opts.map.renderSettings?.portalQuality||'high';
-  const captureKey=JSON.stringify([current.id,current.center,current.radius,target,current.sourceHeading||0,current.sourcePitch||0,current.targetHeading||0,current.targetPitch||0,captureMap.id,opts.portalTerrainEpoch?.(captureMap)??opts.terrainEpoch,captureMap.blockRevision,captureMap.buildRevision,captureMap.forestRevision,captureMap.editLevel,visibility,quality,!!current.shared]);
+  const captureKey=JSON.stringify([current.id,current.center,current.radius,target,current.sourceHeading||0,current.sourcePitch||0,current.targetHeading||0,current.targetPitch||0,captureMap.id,opts.portalTerrainEpoch?.(captureMap)??opts.terrainEpoch,captureMap.blockRevision,captureMap.buildRevision,captureMap.forestRevision,captureMap.editLevel,visibility,quality,!!current.shared,!!current.permanent]);
   const samePose=valid&&!targetMoved&&lastCaptureKey===captureKey&&lastInside===inside&&lastRemoteFar===remoteFar&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply
   // a capture yet, the source remains visible through the pending membrane.
-  publish(samePose);
-  if(!request||!gpu.getDrawingBufferSize||!gpu.setRenderTarget){captureStatus=samePose?'held':'waiting';return false;}
+  publish(samePose&&!!current.permanent);
+  if(!request||!gpu.getDrawingBufferSize||!gpu.setRenderTarget){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   gpu.getDrawingBufferSize(size);if(!size.x||!size.y)return false;
   const {width:w,height:h}=riftSpatialSize(size.x,size.y,quality,gpu.capabilities?.maxTextureSize||Infinity);
   if(view&&(view.width!==w||view.height!==h||lastQuality!==quality||targetMoved))releaseView();
-  delta.set(target.x-current.center.x,target.y-current.center.y,target.z-current.center.z);
   virtual.copy(camera,false);virtual.matrixAutoUpdate=true;virtual.position.copy(camera.position).sub(center).applyQuaternion(rotationQuat).add(delta.set(target.x,target.y,target.z));virtual.quaternion.copy(camera.quaternion).premultiply(rotationQuat);virtual.scale.setScalar(1);virtual.updateMatrixWorld(true);
   virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.far=remoteFar;
   if(remoteFar!==camera.far){virtual.projectionMatrix.elements[10]=-(remoteFar+camera.near)/(remoteFar-camera.near);virtual.projectionMatrix.elements[14]=-2*remoteFar*camera.near/(remoteFar-camera.near);}
   virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert();
   const state=request({map:captureMap,eye:virtual.clone(),exit:target,opts,quality,sphereRadius:current.radius});
-  if(!state||state.map!==captureMap||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,captureMap,target.x,target.z,Math.max(16,current.radius))){captureStatus=samePose?'held':'waiting';return false;}
+  if(!state||state.map!==captureMap||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,captureMap,target.x,target.z,Math.max(16,current.radius))){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   if(identity!==current.id||revision!==state.revision||epoch!==state.epoch){releaseView();identity=current.id;revision=state.revision;epoch=state.epoch;}
   syncBoundary(captureMap,target,current.radius,state.epoch);
   const ready=state.ready===true&&state.handoffReady!==false,now=clock();
