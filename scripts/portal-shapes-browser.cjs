@@ -123,7 +123,10 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     near.position.set(-.65,0,-4.3);eye.position.set(0,0,-3);capture();const close=inspect();if(close.red<100||close.blue>5)throw Error('Near boundary lost local block '+JSON.stringify(close));
     // With no matching capture, keep the seam opaque: source solids in
     // front remain visible, but the exterior cannot flash through it.
-    available=false;near.position.set(-.95,0,-3);eye.position.set(0,0,0);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const pending=inspect();if(pending.blue>5||pending.red<100)throw Error('Pending capture leaked source exterior or hid interior '+JSON.stringify(pending));available=true;
+    available=false;near.position.set(-.95,0,-3);eye.position.set(0,0,0);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);const pending=inspect();if(pending.blue>5||pending.red<100)throw Error('Pending capture leaked source exterior or hid interior '+JSON.stringify(pending));
+    volume.update({...value,permanent:true,external:true,internal:true},1);eye.position.set(0,0,.1);eye.updateMatrixWorld(true);volume.capture(gpu,eye,opt,req);
+    const openPending=inspect();if(openPending.blue<20)throw Error('Pending permanent sphere obscures local chart '+JSON.stringify(openPending));
+    available=true;volume.update(value,1);eye.position.set(0,0,0);
     // A black boundary must be opaque even if the remote capture is bright.
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
