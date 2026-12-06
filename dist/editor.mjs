@@ -1624,8 +1624,20 @@ if(stress){
     if(tryFlyPortal(start,source.camera.fly,source.camera,performance.now())!=='crossed'||Math.hypot(source.camera.fly.x-cb.x,source.camera.fly.z-(cb.z-4))>.01||Math.abs(Math.sin(source.camera.angle-originalAngle+Math.PI/2))>.01)throw Error('TP sphérique orienté refusé');
     pa.targetPortal=pb.id;delete pa.spawnX;delete pa.spawnY;delete pa.spawnZ;delete pa.spawnFacing;temporaryRiftChanged(source);
     pose({...cb,x:cb.x+6},cb);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Retour sphérique non rendu');
+    // Isolated simulation queue on the live stress terrain: no permanent
+    // destruction, no changes to the main throw queue or campaign.
+    const shots=createThrowQueue('stress-sphere'),shotFrom={x:start.x,y:start.z,z:start.y},shotDirection={x:1,y:0,z:0};
+    const shotItem={...THROW_ITEMS.find(i=>!i.portalTransfer),speed:100,range:8,impactDelay:0,destroy:false};
+    for(const kind of ['projectile','spell'])for(const allowed of [false,true]){
+     pa.portalConfig.passProjectiles=kind==='projectile'&&allowed;pa.portalConfig.passOffensiveSpells=kind==='spell'&&allowed;
+     if(!shots.fire(source,true,shotFrom,shotDirection,{...shotItem,portalTravelKind:kind},W,0))throw Error('Tir sphérique refusé au départ');
+     const events=shots.advance(source,true,20,()=>{throw Error('Impact inattendu pendant la traversée de stress');},{world});
+     if(allowed){const flight=events.find(e=>e.phase==='flight');if(!flight?.id.includes(':portal1')||Math.abs(flight.position.x-(cb.x-4))>.01)throw Error('Tir sphérique non téléporté : '+kind);}
+     else if(shots.size||events.length)throw Error('Autorisation de tir sphérique contournée : '+kind);
+     shots.clear();
+    }
    }finally{source.objects=source.objects.filter(o=>o!==pa&&o!==pb);temporaryRiftChanged(source);await frame(signal);}
-   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,linkedSphereCoordinates:true,linkedSphereOrientation:true,linkedSphereStable1500:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   return {linkedSpheres:true,linkedSphereActualTransit:true,linkedSphereFreeEntry:true,linkedSphereCoordinates:true,linkedSphereOrientation:true,linkedSphereStable1500:true,linkedSphereProjectiles:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
