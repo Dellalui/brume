@@ -1578,7 +1578,18 @@ if(stress){
    pose(airOut,air);await frame(signal);await waitFor(()=>rift.ready,5000,signal,'Sphère persistante non visible');
    if(!scene.debug().scene.getObjectByName('Surface dimensionnelle sphérique')?.visible)throw Error('Surface persistante absente');
    const airWaitMs=performance.now()-airAt;cancelRift();await frame(signal);
-   return {radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
+   const pairItem=C.PORTAL_ITEMS.find(i=>i.sphereRadius),pair=(id,x)=>{const o=configureNewPortal(W.newObject('portal',x-.5,68,id),pairItem);o.baseZ=55;o.group=source.groups.find(g=>g.visible!==false&&!g.locked)?.id||source.groups[0].id;o.level=source.editLevel||0;o.target=source.id;return o;};
+   const pa=pair('stress-linked-sphere-a',32.5),pb=pair('stress-linked-sphere-b',48.5);pa.targetPortal=pb.id;pb.targetPortal=pa.id;
+   source.objects.push(pa,pb);temporaryRiftChanged(source);
+   try{
+    const ca={x:32.5,y:60,z:68.5},cb={x:48.5,y:60,z:68.5};
+    const start={...ca,x:ca.x-6},end={...ca,x:ca.x-4};
+    pose(start,ca);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Sphère permanente non prête');
+    const exit=flyPortalCrossing(world,source,start,end,0,W);if(exit?.linked!==pb||Math.abs(exit.position.x-(cb.x-4))>.01)throw Error('Liaison sphérique permanente incorrecte');
+    const back=flyPortalCrossing(world,source,{...cb,x:cb.x-4},{...cb,x:cb.x-6},0,W);if(back?.linked!==pa)throw Error('Retour sphérique permanent incorrect');
+    pose({...cb,x:cb.x+6},cb);await frame(signal);await waitFor(()=>scene.stats().riftVolumeSpatialReady===1,20000,signal,'Retour sphérique non rendu');
+   }finally{source.objects=source.objects.filter(o=>o!==pa&&o!==pb);temporaryRiftChanged(source);await frame(signal);}
+   return {linkedSpheres:true,radius:r,crossed:true,removedOnExit:true,interior:true,exterior:true,seamless:true,localDepth:true,corona:true,airborne:true,persistent:true,retainedAtOrigin:true,sharedPublished:true,sharedPlayerViews:2,airWaitMs,captures,spatialReady:optical.riftVolumeSpatialReady,cached:optical.riftVolumeCached,capturePixels:optical.riftVolumePixels,remoteFar:optical.riftVolumeRemoteFar,sphereHorizon:optical.riftVolumeHorizon,boundaryBuilds:optical.riftVolumeBoundaryBuilds,boundaryBlocked:optical.riftVolumeBoundaryBlocked,boundaryCpuMs:optical.riftVolumeBoundaryCpuMs,boundaryCpuMaxMs:optical.riftVolumeBoundaryCpuMaxMs,captureCpuMs:optical.riftVolumeCaptureCpuMs,captureCpuMaxMs:optical.riftVolumeCaptureCpuMaxMs,waitMs:performance.now()-at};
   }finally{stressRiftShot=null;cancelRift();}
  }
  async function castStressRift(kind,signal){
