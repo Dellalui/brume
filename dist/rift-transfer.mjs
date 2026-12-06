@@ -99,7 +99,9 @@ export function createRiftTransfer({clear,clip,surface=null}){
  function tryMove(map,from,to,now,camera=null){
   if(state?.map!==map||!opened()||!finite(from)||!finite(to))return null;
   if(state.portal.spherical){
-   const {center,radius}=state.portal,inside=dot(sub(from,center),sub(from,center))<=radius*radius+1e-7;
+   const {center,radius}=state.portal,offset=sub(from,center),d2=dot(offset,offset),rr=radius*radius;
+   const enteringAtSeam=state.volume.riftVolumePersist&&Math.abs(d2-rr)<=1e-7&&dot(offset,sub(to,from))<0;
+   const inside=d2<=rr+1e-7&&!enteringAtSeam;
    const entryT=!inside&&state.volume.riftVolumePersist?shieldEntry({center,radius},from,to):null;
    const hit=inside?riftVolumeExit(center,radius,from,to):entryT===null?null:add(from,sub(to,from),entryT);if(!hit)return null;
    // The source owns the segment up to the seam. The destination owns
