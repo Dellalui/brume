@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const riftDuration=value=>Number.isFinite(Number(value))&&value!==''&&value!=null?clamp(Number(value),1,120):10;
 export function riftVolumeOptions(raw={}){
  const n=(v,d,min,max)=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?clamp(Number(v),min,max):d;
- return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false};
+ return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolumePersist===true};
 }
 const copy=c=>({...c,fly:{...c.fly},anchor:c.anchor?{...c.anchor}:undefined});
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
@@ -62,7 +62,7 @@ export function alignRiftLandingToFloor(map,source,landing,surface,clear){
  const a=surface(map,source),b=surface(map,landing);
  if(!Number.isFinite(a)||!Number.isFinite(b))return landing;
  const clearance=source.y-a,targetClearance=landing.y-b;
- if(clearance<.19||targetClearance<.19||targetClearance>2.5)return landing;
+ if(clearance<.19||clearance>2.5||targetClearance<.19||targetClearance>2.5)return landing;
  const aligned={...landing,y:b+clearance};
  return clear(map,aligned,aligned)?aligned:landing;
 }
@@ -85,7 +85,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));
   if(!portal){reset();return false;}
   state={id,map,phase:'opening',at:now,target,portal,volume,duration:state.duration,readyAt:null,ready:false};
-  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
+  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,transferIncoming:volume.riftVolumeIncoming,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
@@ -111,8 +111,9 @@ export function createRiftTransfer({clear,clip,surface=null}){
    if(!exit||!finite(exit)||!clear(map,exit,exit))return {position:clear(map,from,near)?near:from,crossing:false,blocked:true};
    const arrival={...copy(camera?.fly?camera:state.portal.pose),mode:'fly',followId:null,fly:exit,anchor:{...exit}};
    // Commit in the same navigation tick, without the legacy warp or key reset.
-   clearRiftPreviewShield(protectionOwner);state=null;
-   return {position:exit,camera:arrival,crossing:true,seamless:true};
+   const persistent=state.volume.riftVolumePersist;
+   if(persistent){state.detached=true;}else{clearRiftPreviewShield(protectionOwner);state=null;}
+   return {position:exit,camera:arrival,crossing:true,seamless:true,persistent};
   }
   const hit=riftCrossing(state.portal,from,to);if(!hit)return null;
   const near=add(hit,riftAxes(state.portal.pose).forward,-.26);
@@ -148,6 +149,8 @@ export function createRiftTransfer({clear,clip,surface=null}){
  }
  return {arm,impact,tick,tryMove,markReady,visual,reset,keys,busy,opened,acceptsImpact:(map,id)=>state?.phase==='flight'&&state.map===map&&state.id===id,
   distanceToBoundary(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)?Math.max(0,state.portal.radius-Math.sqrt(dot(sub(point,state.portal.center),sub(point,state.portal.center)))):null;},
+  contains(map,point){return state?.map===map&&state.portal?.spherical&&finite(point)&&dot(sub(point,state.portal.center),sub(point,state.portal.center))<=state.portal.radius**2;},
+  get persistent(){return !!state?.portal?.spherical&&!!state.volume?.riftVolumePersist;},get detached(){return !!state?.detached;},
   get spherical(){return !!state?.portal?.spherical;},get outgoing(){return !!state?.volume?.riftVolumeOutgoing;},
   get phase(){return state?.phase||'idle';},get active(){return !!state;},remaining(now){return opened()?(state.readyAt===null?state.duration:Math.max(0,state.duration-now+state.readyAt)):0;},
   get ready(){return opened()&&state.readyAt!==null&&state.ready;}
