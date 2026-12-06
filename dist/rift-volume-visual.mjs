@@ -64,11 +64,12 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   mesh.position.set(value.center.x,value.center.y,value.center.z);mesh.scale.setScalar(value.radius);mesh.updateMatrixWorld(true);mesh.material.uniforms.time.value=time;return true;
  }
  function capture(gpu,camera,opts,request,events=[]){
-  if(!current||!mesh||(opts.mode!=='mj'?!current.shared||!current.grant||opts.portalViews?.get(current.id)!==current.grant:!opts.building&&!current.shared)||!camera.isPerspectiveCamera)return false;
+  if(!current||!mesh)return false;
+  if((opts.mode!=='mj'?!current.shared||!current.grant||opts.portalViews?.get(current.id)!==current.grant:!opts.building&&!current.shared)||!camera.isPerspectiveCamera){group.visible=false;releaseView();releaseBoundary();return false;}
   const u=mesh.material.uniforms,target=current.target.fly,captureMap=opts.mode==='mj'?opts.map:current.grant.map;
   const visibility=captureMap.portalViewVisibilityVersion||0;
   if(grantMap!==captureMap||grantVisibility!==visibility){releaseView();releaseBoundary();grantMap=captureMap;grantVisibility=visibility;}
-  u.darkObstacles.value=Number(current.obstacles==='dark'||current.shared);
+  u.darkObstacles.value=Number(current.obstacles==='dark');
   center.set(current.center.x,current.center.y,current.center.z);const distance2=camera.position.distanceToSquared(center),inside=distance2<current.radius**2;mesh.visible=!inside;inner.visible=inside;
   // A persistent sphere may be left far behind the player. There is no
   // optical work to submit beyond the camera's far plane.
