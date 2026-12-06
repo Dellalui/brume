@@ -156,7 +156,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;gpu.setRenderTarget(view);
    const renderScene=(renderer,scene,eye)=>renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared,state.sky);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&captureMap===opts.map?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
+   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&(captureMap===opts.map||current.permanent&&captureMap===current.targetMap)?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
    u.depthCoefficients.value.set(virtual.projectionMatrix.elements[10],virtual.projectionMatrix.elements[14]);valid=true;lastCaptureKey=captureKey;captureStatus=ready?'ready':'near-ready';captureError='';lastInside=inside;lastRemoteFar=remoteFar;lastHorizon=horizon;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
    const cost=Math.max(0,clock()-now);cpuMs=captures?cpuMs*.8+cost*.2:cost;cpuTotal+=cost;cpuMax=Math.max(cpuMax,cost);captures++;return ready;
   }catch(error){valid=false;captureStatus='error';const message=String(error?.message||error);if(captureError!==message)console.warn('[Brume] Capture sphérique : '+message);captureError=message;publish();last=now;return false;}
