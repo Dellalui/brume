@@ -20,7 +20,7 @@ export function normalizePortalConfig(raw={}){
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
-  liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:!(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20)||raw.riftUntil?raw.passProjectiles!==false:false,passOffensiveSpells:!(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20)||raw.riftUntil?raw.passOffensiveSpells!==false:false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
+  liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20&&!raw.riftUntil?raw.passProjectiles===true:raw.passProjectiles!==false,passOffensiveSpells:Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20&&!raw.riftUntil?raw.passOffensiveSpells===true:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
   ...(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20&&!raw.riftUntil?{sphereRadius:raw.sphereRadius,sphereCrossingMode:['both','exit','enter'].includes(raw.sphereCrossingMode)?raw.sphereCrossingMode:'both'}:{}),viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{}),...(normalizeSharedSphere(raw.riftSphere)?{riftSphere:normalizeSharedSphere(raw.riftSphere)}:{})}:{})};
 }
@@ -152,7 +152,7 @@ function apertureCrossing(src,o,from,to,shape){
  if(!insidePortal(shape,u,v))return null;
  return {hit,t,side:Math.sign(a.z)};
 }
-export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,automaticOnly=true,accept=null,spherical=false}={}){
+export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,automaticOnly=true,accept=null,spherical=false,projectile=false}={}){
  if(!from||!to||![from.x,from.y,from.z,to.x,to.y,to.z].every(Number.isFinite)||Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-8)return null;
  let best=null,first=Infinity;
  for(const o of portalIndex(map)){
@@ -162,12 +162,16 @@ export function portalSegmentCrossing(world,map,from,to,W,{publicOnly=false,auto
   if(c.sphereRadius){
    if(!spherical)continue;
    const s=linkedSphereSource(map,o,W),cross=sphereCrossing(s,from,to);if(!cross||cross.t>=first)continue;
-   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest?.sphere)continue;
+   const dest=resolvePortalDestination(world,map,o,W,{publicOnly});if(!dest?.sphere){if(projectile){first=cross.t;best={portal:o,hit:cross.hit,t:cross.t,spherical:true,blocked:true};}continue;}
    const entry=sphereTranslate(dest.sphere,cross.hit),position=sphereTranslate(dest.sphere,to),src=portalFrame(map,o,W),dst=portalDestinationFrame(dest,o,W);
    // A frame ending exactly on the membrane must not trigger the return
    // link on the next frame with the same direction of movement.
    const radial=Math.hypot(position.x-dst.x,position.y-dst.y,position.z-dst.z);
    if(Math.abs(radial-s.radius)<1e-5){const d=sphereRotate(dest.sphere,sub(to,from)),len=Math.hypot(d.x,d.y,d.z);for(const axis of ['x','y','z'])position[axis]+=d[axis]/len*.0001;}
+   // The continuous shot restarts at the matching membrane, on the side
+   // it actually entered. A tiny radial bias prevents a reciprocal portal
+   // from treating the same contact as a second crossing at t=0.
+   if(projectile){const sign=cross.inside?1:-1;for(const axis of ['x','y','z'])entry[axis]+=sign*(entry[axis]-dst[axis])*1e-5/s.radius;}
    const rotation=src.heading-dst.heading;
    first=cross.t;best={portal:o,target:dest.target,position,entry,hit:cross.hit,t:cross.t,rotation,cos:Math.cos(rotation),sin:Math.sin(rotation),transformDirection:v=>sphereRotate(dest.sphere,v),linked:dest.linked,level:dest.level,dst,src,spherical:true};continue;
   }
