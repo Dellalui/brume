@@ -1,9 +1,9 @@
 import {markSparseKey} from './sparse-history.mjs';
-import {minBlockHeight,maxBlockHeight} from './vertical-limits.mjs';
+import {minBlockHeight,maxBlockHeight,minFlyHeight,maxFlyHeight} from './vertical-limits.mjs';
 // Fictional construction-mode projectiles. Continuous collision with live world geometry.
 import {RECIPE_PRESETS,normalizeLayers,recipeDuration,SHAPES} from './effect-recipes.mjs';
 import {shotDistance,traceProjectile} from './projectile-collision.mjs';
-import {activeRiftProtection,shieldStopsShot,shieldProtects} from './rift-shield.mjs';
+import {activeRiftProtection,shieldStopsShot,shieldProtects,shieldEntry} from './rift-shield.mjs';
 import {riftVolumeExit,translateRiftVolume} from './rift-transfer.mjs';
 import {riftOptions} from './rift-portals.mjs';
 import {portalSegmentCrossing,portalPassageAllowed,portalApertureRay,portalActive,normalizePortalConfig} from './portals.mjs';
@@ -42,6 +42,9 @@ export function distanceToBox(point,x,y,z,w,d,h,angle=0){
  const lx=dx*c+dy*s,ly=-dx*s+dy*c;
  return Math.hypot(Math.max(0,Math.abs(lx)-w/2),Math.max(0,Math.abs(ly)-d/2),Math.max(z-point.z,point.z-z-h,0));
 }
+// Airborne portal endpoints and transiting rays are valid within the fly envelope,
+// even above the maximum editable voxel altitude. Ordinary impacts keep their limits.
+export function validRiftFlightPoint(map,point,W){return !!point&&[point.x,point.y,point.z].every(Number.isFinite)&&point.z>=minFlyHeight(map)+.19&&point.z<=maxFlyHeight(map)-.19&&W.activeCell(map,point.x,point.y);}
 export function validImpact(map,point,W){
  return !!point&&[point.x,point.y,point.z].every(Number.isFinite)&&point.z>=minBlockHeight(map)-.01&&point.z<=maxBlockHeight(map)+.01&&W.activeCell(map,point.x,point.y);
 }
@@ -406,16 +409,18 @@ export function createThrowQueue(namespace='throw'){
     }
    }
    const end=crossing?toMap(crossing.hit):to;
-   const hit=traceProjectile(p.map,from,end,p.W),activeShield=activeRiftProtection(p.map,p.level),shield=activeShield?.owner&&p.volumeOwner===activeShield.owner?null:activeShield,blocked=shieldStopsShot(shield,from,end);
+   const hit=traceProjectile(p.map,from,end,p.W),activeShield=activeRiftProtection(p.map,p.level),shield=activeShield?.owner&&p.volumeOwner===activeShield.owner?null:activeShield;
+   const enter=shield?.destination&&shield.transferIncoming&&!p.config.portalTransfer?shieldEntry(shield,from,end):null;
+   const blocked=enter===null?shieldStopsShot(shield,from,end):null;
    if(blocked!==null&&(!hit||blocked<=hit.t)){p.travel+=step*(crossing?.t??1)*blocked;p.missed=true;return;}
-   const exit=shield?.destination&&shield.outgoing&&!p.config.portalTransfer?riftVolumeExit(shield.center,shield.radius,from,end):null;
+   const exit=enter!==null?{x:from.x+(end.x-from.x)*enter,y:from.y+(end.y-from.y)*enter,z:from.z+(end.z-from.z)*enter}:shield?.destination&&shield.outgoing&&!p.config.portalTransfer?riftVolumeExit(shield.center,shield.radius,from,end):null;
    if(exit){
     const span=Math.hypot(end.x-from.x,end.y-from.y,end.z-from.z),t=span>0?Math.hypot(exit.x-from.x,exit.y-from.y,exit.z-from.z)/span:0;
     if(!hit||t<hit.t){
      p.travel+=step*(crossing?.t??1)*t;
      if(!shield.ready||++hops>16||++p.portalHops>64){p.missed=true;return;}
      const entry=translateRiftVolume(exit,shield.center,shield.destination);
-     if(!validImpact(p.map,entry,p.W)){p.missed=true;return;}
+     if(!validRiftFlightPoint(p.map,entry,p.W)){p.missed=true;return;}
      p.segmentStart=p.travel;p.volumeOwner=shield.owner;p.from=entry;
      if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
      p.to=pointAt(p,p.maximum);continue;
@@ -439,7 +444,7 @@ export function createThrowQueue(namespace='throw'){
    if(p.config.range===0)p.maximum=p.travel+shotDistance(p.map,p.from,p.direction,0);
    p.to=pointAt(p,p.maximum);
   }
-  if(p.travel>=p.maximum)p.missed=true;
+  if(p.travel>=p.maximum){const endpoint=pointAt(p,p.maximum);if(p.config.portalTransfer&&p.config.riftVolume&&validRiftFlightPoint(p.map,endpoint,p.W)){p.to=endpoint;p.impactAt=now;}else p.missed=true;}
  }
  const notify=(p,onImpact)=>onImpact(p.to,{preset:p.config.id,power:p.config.power,damageStrength:p.config.damageStrength,destroy:p.config.destroy,debrisEnabled:p.config.debrisEnabled,damageShape:p.config.damageShape,terrainProfile:p.config.groundStyle,impactDelay:0,...(p.config.portalTransfer?{portalTransfer:true,...riftOptions(p.config),transferId:p.transferId,transferDirection:p.direction}:{}),...(p.contact?{contact:p.contact}:{})},p.level,p.map);
  return {
