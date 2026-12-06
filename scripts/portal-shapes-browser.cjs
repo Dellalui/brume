@@ -240,6 +240,25 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     inspect();if(farEye<=180||pixels[mid]<150||pixels[mid+1]>100)throw Error('Distant chunk clipped by source camera '+farEye);
     distant.geometry.dispose();distant.material.dispose();
     volume.update({...value,id:2,shared:true,obstacles:'dark'},1);capture();
+    // An observation sphere follows its moving anchor and forwards new
+    // effect snapshots without reallocation or waiting for the idle cadence.
+    const watchScene=new T.Scene();watchScene.background=new T.Color(0x000000);
+    const watched=block(watchScene,20,0,0,0xffff00,1,1,1);
+    const observation={actorId:'watch',level:0,cutaway:true},watchMap={width:64,height:64,objects:[{id:'watch'}]};
+    let lastEye,seenEvents=0;
+    const watchReq=arg=>{lastEye=arg.eye.position.clone();if(arg.observation!==observation)throw Error('Observation metadata lost');
+     return {map:watchMap,scene:watchScene,ready:true,handoffReady:true,revision:1,epoch:1,observationKey:JSON.stringify(['watch',0,true]),renderPortalCapture(renderer,eye,events,quality,{spherical,renderScene}){if(!spherical)throw Error('Spherical VFX path not used');seenEvents=events.length;renderScene(renderer,watchScene,eye);return events.length;}};};
+    const watchValue={...value,id:'watch',permanent:true,shared:true,observation,targetMap:watchMap,external:false,internal:false};
+    eye.position.set(0,0,0);eye.lookAt(0,0,-1);eye.updateMatrixWorld(true);
+    volume.update(watchValue,1);time+=100;
+    if(!volume.capture(gpu,eye,opt,watchReq)||lastEye.distanceTo(new T.Vector3(20,0,0))<3.49)throw Error('Observation camera inside subject');
+    const beforeEffect=volume.stats().riftVolumeCaptures;
+    if(!volume.capture(gpu,eye,opt,watchReq,[{id:'new-impact',phase:'impact'}])||seenEvents!==1||volume.stats().riftVolumeCaptures!==beforeEffect+1||volume.stats().riftVolumeEffectEvents!==1)throw Error('New impact failed to refresh stationary observation');
+    if(!volume.capture(gpu,eye,opt,watchReq,[])||seenEvents!==0||volume.stats().riftVolumeEffectEvents!==0)throw Error('Expired impact remained in observation capture');
+    watched.position.x=21;volume.update({...watchValue,target:{fly:{x:21,y:0,z:0}}},1);
+    if(!volume.capture(gpu,eye,opt,watchReq)||Math.abs(lastEye.x-21)>.001)throw Error('Moving observation anchor not followed');
+    watched.geometry.dispose();watched.material.dispose();
+    eye.position.set(0,0,7);eye.lookAt(0,0,0);eye.updateMatrixWorld(true);
     // An authorized guest uses the filtered grant map, never the source map.
     const projected={width:64,height:64,id:'filtered-view'},grant={map:projected},publicOpt={...opt,mode:'selected',building:false,portalViews:new Map([[2,grant]])};
     volume.update({...value,id:2,shared:true,obstacles:'dark',grant},1);time+=100;
