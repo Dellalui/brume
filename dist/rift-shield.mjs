@@ -5,7 +5,7 @@ const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 const EPS=1e-8;
 let current=null,preview=null;
 // A source-side optical volume is separate from the post-arrival shield.
-export function setRiftPreviewShield(owner,map,level,center,radius,{outgoing=true,incoming=true,destination=null}={}){preview={owner,map,level,center:{...center},radius,outgoing,incoming,destination:destination&&{...destination},ready:false};}
+export function setRiftPreviewShield(owner,map,level,center,radius,{outgoing=true,incoming=true,transferIncoming=false,destination=null}={}){preview={owner,map,level,center:{...center},radius,outgoing,incoming,transferIncoming,destination:destination&&{...destination},ready:false};}
 export function markRiftPreviewShieldReady(owner,ready){if(preview?.owner===owner)preview.ready=!!ready;}
 export function clearRiftPreviewShield(owner){if(preview?.owner===owner)preview=null;}
 export function activeRiftProtection(map,level=map?.editLevel||0){return preview&&preview.map===map&&preview.level===level?preview:activeRiftShield(map,level);}
