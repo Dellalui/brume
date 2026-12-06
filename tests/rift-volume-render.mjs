@@ -11,8 +11,9 @@ const v=createRiftVolumeVisual({clock:()=>clock}),opts={map,mode:'mj',building:t
 assert(v.update(value,1));assert(v.capture(gpu,camera,opts,request));assert.equal(draws,1);
 const shell=v.group.getObjectByName('Surface dimensionnelle sphérique'),inner=v.group.getObjectByName('Vue intérieure sphérique');
 assert(!shell.visible&&inner.visible);assert(inner.material.depthTest&&inner.material.depthWrite&&!inner.material.transparent);assert.equal(inner.material.uniforms.proximity.value,0);assert.equal(shell.material.side,T.DoubleSide);assert(inner.material.uniforms.remote.value.isTexture&&!inner.material.uniforms.remote.value.isCubeTexture);assert.equal(shell.material.uniforms.remote.value,inner.material.uniforms.remote.value);
+assert(inner.material.uniforms.remoteDepth.value.isDepthTexture);assert.equal(shell.material.uniforms.remoteDepth.value,inner.material.uniforms.remoteDepth.value);assert.deepEqual(inner.material.uniforms.viewCenter.value.toArray(),[0,0,0]);
 assert.equal(v.stats().riftVolumePixels,1280*720);assert.equal(v.stats().riftVolumeSpatialReady,1);assert.equal(target,null);assert(excluded.visible&&gpu.shadowMap.enabled&&gpu.info.autoReset&&!gpu.autoClear);assert.equal(shader.uniforms.riftClipMode.value,0);
-clock=1;camera.position.x+=.2;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert.equal(draws,2,'translation needs same-frame perspective');
+clock=1;camera.position.x+=.2;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert.equal(draws,2,'translation needs same-frame perspective');assert(Math.abs(inner.material.uniforms.viewCenter.value.x+.2)<1e-8);
 clock=2;camera.rotation.y=.4;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert.equal(draws,3,'rotation needs same-frame perspective');
 clock=3;assert(v.capture(gpu,camera,opts,request));assert.equal(draws,3,'stationary capture can be reused');
 clock=4;available=false;assert(!v.capture(gpu,camera,opts,request));assert.equal(inner.material.uniforms.hasView.value,1,'unchanged view remains valid');
@@ -21,5 +22,5 @@ clock=6;assert(v.capture(gpu,camera,opts,request));assert.equal(draws,4);
 clock=7;camera.position.x=25;camera.updateMatrixWorld(true);assert(v.capture(gpu,camera,opts,request));assert(shell.visible&&!inner.visible);assert.equal(draws,5);
 clock=8;camera.position.x=26;camera.updateMatrixWorld(true);fail=true;assert(!v.capture(gpu,camera,opts,request));assert.equal(shell.material.uniforms.hasView.value,0);assert.equal(shader.uniforms.riftClipMode.value,0);assert.equal(target,null);assert(excluded.visible);fail=false;
 clock=9;width=1920;height=1080;assert(v.capture(gpu,camera,opts,request));assert.equal(v.stats().riftVolumePixels,1600*900);
-v.update(null,3);assert.equal(v.stats().riftVolumePixels,0);assert.equal(v.stats().riftVolumeSpatialReady,0);assert(!v.group.visible);v.dispose();assert.equal(v.group.children.length,0);box.geometry.dispose();m.dispose();
+v.update(null,3);assert.equal(v.stats().riftVolumePixels,0);assert.equal(v.stats().riftVolumeSpatialReady,0);assert.equal(inner.material.uniforms.remoteDepth.value,null);assert(!v.group.visible);v.dispose();assert.equal(v.group.children.length,0);box.geometry.dispose();m.dispose();
 console.log('PASS: exact translated live perspective, no stale capture, both clip directions, restoration and disposal (mock GPU).');

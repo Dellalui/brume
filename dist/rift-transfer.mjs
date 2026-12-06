@@ -53,7 +53,20 @@ export function riftVolumeExit(center,radius,from,to){
  const t=(-bb+Math.sqrt(disc))/aa;if(t< -1e-7||t>1+1e-7)return null;
  return add(from,d,clamp(t,0,1));
 }
-export function createRiftTransfer({clear,clip}){
+// Ground-targeted spheres should preserve the camera's clearance above the
+// source floor. Keep the impact column and a single rigid translation.
+// Explicit airborne destinations and obstructed aligned poses keep the
+// original collision-checked landing.
+export function alignRiftLandingToFloor(map,source,landing,surface,clear){
+ if(!finite(source)||!finite(landing)||typeof surface!=='function')return landing;
+ const a=surface(map,source),b=surface(map,landing);
+ if(!Number.isFinite(a)||!Number.isFinite(b))return landing;
+ const clearance=source.y-a,targetClearance=landing.y-b;
+ if(clearance<.19||targetClearance<.19||targetClearance>2.5)return landing;
+ const aligned={...landing,y:b+clearance};
+ return clear(map,aligned,aligned)?aligned:landing;
+}
+export function createRiftTransfer({clear,clip,surface=null}){
  let state=null,serial=0;
  const keys=new Set(),protectionOwner={};
  function reset(){clearRiftPreviewShield(protectionOwner);state=null;keys.clear();}
@@ -65,7 +78,8 @@ export function createRiftTransfer({clear,clip}){
  }
  function impact(map,id,point,direction,camera,now){
   if(state?.phase!=='flight'||state.id!==id||state.map!==map)return false;
-  const landing=now<=state.expires&&findRiftLanding(map,point,finite(direction)?direction:state.direction,clear);
+  let landing=now<=state.expires&&findRiftLanding(map,point,finite(direction)?direction:state.direction,clear);
+  if(landing&&state.volume.riftVolume)landing=alignRiftLandingToFloor(map,camera.fly,landing,surface,clear);
   const target=landing?{...copy(camera),followId:null,mode:'fly',fly:landing,anchor:{...landing},tilt:.16,roll:0}:null;
   const volume=state.volume;
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));

@@ -139,6 +139,12 @@ function flyEmbedded(a,boxes){
 // between worlds or let collision recovery accept an embedded endpoint.
 // Snapshot the same collision volumes once for a spherical boundary mask.
 // Bucket the horizontal footprint, including the camera safety radius.
+export function portalSupportHeight(map,p){
+ if(!p||![p.x,p.y,p.z].every(Number.isFinite)||!W.activeCell(map,p.x,p.z))return undefined;
+ const floors=W.surfaces(map,p.x,p.z,.38);
+ let floor;for(const h of floors)if(h<=p.y-.19+1e-6&&(floor===undefined||h>floor))floor=h;
+ return floor;
+}
 export function createPortalBoundaryQuery(map,center,extent){
  const radius=.19,cell=2,bins=new Map();
  const key=(x,z)=>x+','+z;
