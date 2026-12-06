@@ -179,7 +179,7 @@ gl_FragColor.rgb=mix(vec3(0.0052,0.0110,0.0097),gl_FragColor.rgb,visibility);`);
   try{
    // Retain real impact particles/geometry, but avoid the extra scene
    // color/depth copy for a secondary window during an overloaded frame.
-   if(spherical){v.visuals.render(renderer,scene,eye,()=>{renderScene(renderer,scene,eye);return null;},(r,s,c)=>renderScene(r,s,c));return;}
+   if(spherical){v.visuals.render(renderer,scene,eye,()=>{renderScene(renderer,scene,eye);return null;},(r,s,c)=>renderScene(r,s,c));const stats=v.visuals.stats();return stats.active+stats.simplified;}
    if(lightweight){renderScene(renderer,scene,eye);return;}
    v.visuals.render(renderer,scene,eye,({needSceneDepth=false}={})=>{
     if(!needSceneDepth){renderer.render(scene,eye);return null;}
@@ -1031,8 +1031,9 @@ if(initialReadyMap!==opts.map)initialReadyMap=null;if(usesBlockTrees(opts.map)&&
    let v=sharedSphereVisual(o,grant);
    if(!v&&o.portalConfig?.sphereRadius){
     const s=linkedSphereSource(source,o,W),observed=player?null:resolvePortalObservation(universe,source,o,W),dest=player?null:observed||resolvePortalDestination(universe,source,o,W),anchor=player?grant.frame:observed?.frame||dest?.sphere?.destination,observation=player?grant.frame?.observation:observed?.frame.observation;
+    if((o.portalConfig.viewMode==='observe')!==!!observation)continue;
     if(!s||!anchor||![anchor.x,anchor.y,anchor.z].every(Number.isFinite))continue;
-    v={id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:{x:anchor.x,y:anchor.y,z:anchor.z}},targetMap:dest?.target,observation,sourceHeading:s.sourceHeading,sourcePitch:s.sourcePitch,targetHeading:observation?anchor.heading:player?anchor.heading:dest.heading,targetPitch:observation?anchor.pitch:player?anchor.pitch:dest.pitch,progress:1,warp:0,obstacles:'dark',shared:true,permanent:true,external:s.external,internal:s.internal,distortion:o.portalConfig.distortion??.72,grant};
+    v={id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:{x:anchor.x,y:anchor.y,z:anchor.z}},targetMap:dest?.target,observation,sourceHeading:s.sourceHeading,sourcePitch:s.sourcePitch,targetHeading:observation||player?anchor.heading:dest.heading,targetPitch:observation||player?anchor.pitch:dest.pitch,progress:1,warp:0,obstacles:'dark',shared:true,permanent:true,external:s.external,internal:s.internal,distortion:o.portalConfig.distortion??.72,grant};
    }
    if(!v)continue;
    const offset=Math.hypot(eye.x-v.center.x,eye.y-v.center.y,eye.z-v.center.z);if(offset>v.radius&&!frustum.intersectsSphere(new T.Sphere(new T.Vector3(v.center.x,v.center.y,v.center.z),v.radius*1.16)))continue;
