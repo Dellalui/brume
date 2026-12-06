@@ -26,7 +26,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  bool remoteSurfaceAtSeam(vec2 uv,float seam){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return false;float d=texture2D(remoteDepth,uv).r;if(d>=1.)return false;float z=depthCoefficients.y/(2.*d-1.+depthCoefficients.x);return z>0.&&z<=seam+.19;}
  float remoteEyeDepth(vec2 uv){if(hasView<.5)return 1.e20;float d=texture2D(remoteDepth,uv).r;return d>=1.?1.e20:depthCoefficients.y/(2.*d-1.+depthCoefficients.x);}
  vec3 obstacleColor(vec3 n){if(darkObstacles<.5)return vec3(0.);float f=membrane(n,time);return pow(f,3.)*vec3(.12,.025,.27);}
- float sphereWarpWeight(float rim){return smoothstep(.02,.8,rim);}
+ float sphereWarpWeight(float rim){return .4+.6*smoothstep(0.,.8,rim);}
  vec2 warpedUV(vec2 uv,vec3 eyeN,float rim,float flow){
   if(distortion<=0.||hasView<.5)return uv;
   vec2 shift=eyeN.xy*(.018*distortion*sphereWarpWeight(rim)*(.8+.2*sin(time*1.7+flow*3.)));
