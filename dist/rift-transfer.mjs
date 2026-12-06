@@ -85,7 +85,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));
   if(!portal){reset();return false;}
   state={id,map,phase:'opening',at:now,target,portal,volume,duration:state.duration,readyAt:null,ready:false};
-  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,transferIncoming:volume.riftVolumeIncoming,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
+  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,shared:volume.riftVolumeShared,transferIncoming:volume.riftVolumeIncoming,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
@@ -147,7 +147,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
  }
  function visual(map,now){
   if(state?.map!==map)return null;
-  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,shared:state.volume?.riftVolumeShared===true,obstacles:state.volume?.riftVolumeShared?'dark':'black',progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
+  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,shared:state.volume?.riftVolumeShared===true,outgoing:state.volume?.riftVolumeOutgoing,incoming:state.volume?.riftVolumeIncoming,protect:state.volume?.riftVolumeProtect,obstacles:state.volume?.riftVolumeShared?'dark':'black',progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
   if(state.phase==='arrival'){const progress=1-clamp((now-state.at)/RIFT_ARRIVAL_MS,0,1);return {...state.exit,id:state.id,arrival:true,progress,warp:progress};}
   return null;
  }
