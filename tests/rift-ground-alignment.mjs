@@ -7,6 +7,7 @@ assert.deepEqual(alignRiftLandingToFloor(map,source,landing,()=>undefined,clear)
 assert.deepEqual(alignRiftLandingToFloor(map,source,landing,floor,()=>false),landing);
 const air={...landing,y:12};assert.deepEqual(alignRiftLandingToFloor(map,source,air,floor,clear),air);
 assert.deepEqual(alignRiftLandingToFloor(map,{...source,y:2.1},landing,floor,clear),landing);
+assert.deepEqual(alignRiftLandingToFloor(map,{...source,y:80},landing,floor,clear),landing,'high source must not lift a ground destination into the sky');
 const ctrl=createRiftTransfer({clear,clip:(_m,_a,b)=>b,surface:floor}),dir={x:1,y:0,z:0},camera={mode:'fly',fly:source,angle:0,tilt:0,roll:0},impact={x:41,y:20,z:7.5};
 let id=ctrl.arm(map,dir,0,2000,{riftVolume:true,riftVolumeRadius:5});
 assert(ctrl.impact(map,id,impact,dir,camera,100));
