@@ -8,7 +8,7 @@ assert.equal(riftVolumeExit(center,10,center,p(11,4,20)),null);
 assert.equal(riftVolumeExit(center,10,p(-1,4,20),center),null);
 assert.deepEqual(translateRiftVolume(p(12,5,21),center,p(100,50,80)),p(102,51,81));
 let blockExit=false,blockSource=false,clipExit=false;const ctrl=createRiftTransfer({clear:(_m,_from,to)=>!(blockExit&&to.x>45)&&!(blockSource&&to.x>=18&&to.x<=21),clip:(_m,a,b)=>blockSource?{...a,x:17}:clipExit?{...a,x:a.x+.25}:b});
-const id=ctrl.arm(map,dir,0,2000,{riftVolume:true});assert(ctrl.impact(map,id,impact,dir,camera,100));
+const id=ctrl.arm(map,dir,0,2000,{riftVolume:true,riftVolumeShared:false});assert(ctrl.impact(map,id,impact,dir,camera,100));
 const visual=ctrl.visual(map,200),dest=visual.target.fly;assert(visual.spherical);assert.deepEqual(visual.center,center);assert.equal(visual.radius,10);
 let protection=activeRiftProtection(map);assert(protection);assert.equal(protection.radius,10);assert.equal(activeRiftProtection(other),null);assert.equal(shieldStopsShot(protection,p(-5,20,4),p(10,20,4)),1/3);
 assert.equal(ctrl.tryMove(map,center,p(15,4,20),200),null);assert.equal(ctrl.tryMove(map,center,p(21,4,20),200).crossing,false);
@@ -18,17 +18,19 @@ assert.equal(ctrl.distanceToBoundary(map,center),10);assert.equal(ctrl.distanceT
 blockSource=true;const sourceBlocked=ctrl.tryMove(map,center,p(21,4,20),415);assert(!sourceBlocked.crossing);assert.equal(sourceBlocked.position.x,17);blockSource=false;
 const crossing=ctrl.tryMove(map,center,p(21,4,20),420,{...camera,angle:.9,tilt:-.1});assert(crossing.crossing&&crossing.seamless);const arrival=crossing.camera;
 assert(Math.abs(arrival.fly.x-dest.x-11)<1e-8);assert.equal(arrival.angle,.9);assert.equal(arrival.tilt,-.1);assert.equal(activeRiftProtection(map),null);assert.equal(ctrl.visual(map,420),null);assert(!ctrl.active&&!ctrl.busy());
-const clippedId=ctrl.arm(map,dir,500,2000,{riftVolume:true});assert(ctrl.impact(map,clippedId,impact,dir,camera,600));ctrl.markReady(map,900);clipExit=true;const clipped=ctrl.tryMove(map,center,p(22,4,20),910);assert(clipped.seamless);assert(Math.abs(clipped.position.x-dest.x-10.25)<1e-8);clipExit=false;
-const again=ctrl.arm(map,dir,1000,2000,{riftVolume:true,riftVolumeProtect:false,riftVolumeOutgoing:false});assert(ctrl.impact(map,again,impact,dir,camera,1100));
+const clippedId=ctrl.arm(map,dir,500,2000,{riftVolume:true,riftVolumeShared:false});assert(ctrl.impact(map,clippedId,impact,dir,camera,600));ctrl.markReady(map,900);clipExit=true;const clipped=ctrl.tryMove(map,center,p(22,4,20),910);assert(clipped.seamless);assert(Math.abs(clipped.position.x-dest.x-10.25)<1e-8);clipExit=false;
+const again=ctrl.arm(map,dir,1000,2000,{riftVolume:true,riftVolumeShared:false,riftVolumeProtect:false,riftVolumeOutgoing:false});assert(ctrl.impact(map,again,impact,dir,camera,1100));
 protection=activeRiftProtection(map);assert.equal(shieldStopsShot(protection,p(-5,20,4),p(10,20,4)),null);assert.equal(shieldStopsShot(protection,p(10,20,4),p(30,20,4)),0);
 ctrl.markReady(map,1400);assert.deepEqual(ctrl.tick(map,26400),{expired:true});assert.equal(activeRiftProtection(map),null);
-const last=ctrl.arm(map,dir,30000,2000,{riftVolume:true});assert(ctrl.impact(map,last,impact,dir,camera,30100));ctrl.reset();assert.equal(activeRiftProtection(map),null);
+const last=ctrl.arm(map,dir,30000,2000,{riftVolume:true,riftVolumeShared:false});assert(ctrl.impact(map,last,impact,dir,camera,30100));ctrl.reset();assert.equal(activeRiftProtection(map),null);
 console.log('PASS: six-axis spherical exit, blocked source/destination, clipped remaining movement, immediate handoff and orientation, expiry, cancellation and protection switches.');
 
 // Persistence is explicit; it must never move the original aperture or renew its timer.
 assert.equal(riftVolumeOptions({}).riftVolumePersist,false);
+assert.equal(riftVolumeOptions({riftVolume:true}).riftVolumeShared,true);
+assert.equal(riftVolumeOptions({riftVolume:true}).riftVolumePersist,true);
 assert.equal(riftVolumeOptions({}).riftVolumeIncoming,false);
-const pid=ctrl.arm(map,dir,40000,2000,{riftVolume:true,riftVolumeRadius:5,riftVolumeDuration:3,riftVolumePersist:true,riftVolumeIncoming:true,riftVolumeOutgoing:false});
+const pid=ctrl.arm(map,dir,40000,2000,{riftVolume:true,riftVolumeShared:false,riftVolumeRadius:5,riftVolumeDuration:3,riftVolumePersist:true,riftVolumeIncoming:true,riftVolumeOutgoing:false});
 assert(ctrl.impact(map,pid,impact,dir,camera,40100));ctrl.markReady(map,40400);
 const fixed=ctrl.visual(map,40400);
 assert(ctrl.persistent&&ctrl.contains(map,center));assert.equal(activeRiftProtection(map).transferIncoming,true);
