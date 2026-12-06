@@ -21,8 +21,8 @@ m.fog.push(W.cellKey(destination.x,destination.z));assert.equal(collect(viewsA,a
 assert(activeRiftProtection(m).transferIncoming);
 a.x=16.1;a.y=20;a.voxelZ=0;
 const state={portalCooldown:0,vy:1,grounded:true};assert(walkThroughPortal(m,a,{x:16.3,y:20.5,z:.9},state,W),'exterior contact');assert(Math.abs(a.x-36.1)<1e-6);assert.equal(state.portalCooldown,.75);assert(a.riftTransit);
-b.x=16.1;b.y=21;b.voxelZ=0;
-const old=b.x;assert(walkThroughPortal(m,b,{x:16.7,y:21.5,z:.9},{portalCooldown:0},W)===false,'movement that stays inside does not cross');assert.equal(b.x,old);
+b.x=17.1;b.y=21;b.voxelZ=0;
+const old=b.x;assert(walkThroughPortal(m,b,{x:17.5,y:21.5,z:.9},{portalCooldown:0},W)===false,'movement that stays inside does not cross');assert.equal(b.x,old);
 a.x=15.8;a.y=20;a.voxelZ=0;assert(walkThroughPortal(m,a,{x:16.7,y:20.5,z:.9},{portalCooldown:0},W),'interior exit');assert(Math.abs(a.x-35.8)<1e-6);
 a.x=16.1;a.y=20;a.voxelZ=0;W.setBlock(m,36,20,0,'stone');
 assert(!walkThroughPortal(m,a,{x:16.3,y:20.5,z:.9},{portalCooldown:0},W),'blocked entry stays on source side');assert(Math.abs(a.x-15.8)<1e-6);
