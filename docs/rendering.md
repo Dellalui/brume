@@ -91,3 +91,6 @@ Les trois nouveaux profils locaux Faible/Moyen/Élevé modifient uniquement les 
 ### Portails sphériques V6.2
 
 L’horizon distant des sphères est distinct de celui des portes planes (256–512 cases MJ, 64–256 invité selon projection autorisée). Le détail proche reste borné à 64 cases ; LOD de terrain au-delà. Voir l’audit V6.2 pour les limites et mesures à établir.
+
+
+**V7.0** : la vue des sphères connectées réutilise V6.2, une seule capture active priorisée dans le frustum, aperçu filaire pour les autres et absence de récursion. Voir `linked-spheres.md`.
