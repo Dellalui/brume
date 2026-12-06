@@ -96,7 +96,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  function capture(gpu,camera,opts,request,events=[]){
   if(!current||!mesh)return false;
   if((opts.mode!=='mj'?!current.shared||!current.grant||opts.portalViews?.get(current.id)!==current.grant:!opts.building&&!current.shared)||!camera.isPerspectiveCamera){group.visible=false;releaseView();releaseBoundary();return false;}
-  const u=mesh.material.uniforms,target=current.target.fly,captureMap=opts.mode==='mj'?opts.map:current.grant.map;
+  const u=mesh.material.uniforms,target=current.target.fly,captureMap=opts.mode==='mj'?(current.targetMap||opts.map):current.grant.map;
   const visibility=captureMap.portalViewVisibilityVersion||0;
   if(grantMap!==captureMap||grantVisibility!==visibility){releaseView();releaseBoundary();grantMap=captureMap;grantVisibility=visibility;}
   u.darkObstacles.value=Number(current.obstacles==='dark');
@@ -137,7 +137,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;gpu.setRenderTarget(view);
    const renderScene=(renderer,scene,eye)=>renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared,state.sky);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
+   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&captureMap===opts.map?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
    u.depthCoefficients.value.set(virtual.projectionMatrix.elements[10],virtual.projectionMatrix.elements[14]);valid=true;lastInside=inside;lastRemoteFar=remoteFar;lastHorizon=horizon;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
    const cost=Math.max(0,clock()-now);cpuMs=captures?cpuMs*.8+cost*.2:cost;cpuTotal+=cost;cpuMax=Math.max(cpuMax,cost);captures++;return ready;
   }catch{valid=false;publish();last=now;return false;}
