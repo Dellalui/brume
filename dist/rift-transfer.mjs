@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const riftDuration=value=>Number.isFinite(Number(value))&&value!==''&&value!=null?clamp(Number(value),1,120):10;
 export function riftVolumeOptions(raw={}){
  const n=(v,d,min,max)=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?clamp(Number(v),min,max):d;
- return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolumePersist===true};
+ return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolumeShared===true||raw.riftVolumePersist===true,riftVolumeShared:raw.riftVolumeShared===true};
 }
 const copy=c=>({...c,fly:{...c.fly},anchor:c.anchor?{...c.anchor}:undefined});
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
@@ -147,7 +147,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
  }
  function visual(map,now){
   if(state?.map!==map)return null;
-  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
+  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,shared:state.volume?.riftVolumeShared===true,obstacles:state.volume?.riftVolumeShared?'dark':'black',progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
   if(state.phase==='arrival'){const progress=1-clamp((now-state.at)/RIFT_ARRIVAL_MS,0,1);return {...state.exit,id:state.id,arrival:true,progress,warp:progress};}
   return null;
  }
