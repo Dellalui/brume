@@ -3,7 +3,7 @@ const finite=p=>p&&[p.x,p.y,p.z].every(Number.isFinite);
 const point=p=>({x:p.x,y:p.y,z:p.z});
 export function normalizeSharedSphere(raw){
  if(!raw||!finite(raw.center)||!finite(raw.destination)||!Number.isFinite(raw.radius)||raw.radius<1||raw.radius>20)return null;
- return {center:point(raw.center),destination:point(raw.destination),radius:raw.radius,external:raw.external!==false,internal:raw.internal!==false,obstacles:['black','dark'].includes(raw.obstacles)?raw.obstacles:'dark'};
+ return {center:point(raw.center),destination:point(raw.destination),radius:raw.radius,external:raw.external!==false,internal:raw.internal!==false,obstacles:['black','dark'].includes(raw.obstacles)?raw.obstacles:'dark',outgoing:raw.outgoing!==false,incoming:raw.incoming===true,protect:raw.protect!==false};
 }
 export function sphereCrossing(s,from,to){
  if(!s||!finite(from)||!finite(to))return null;
@@ -23,7 +23,7 @@ export function sharedSphereVisual(o,grant=null){
  return {id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:s.destination},progress:1,warp:0,obstacles:s.obstacles,shared:true,grant};
 }
 export function makeSharedSphere(map,visual,id,until,options={}){
- const s=normalizeSharedSphere({center:visual.center,destination:visual.target?.fly,radius:visual.radius,external:options.external,internal:options.internal,obstacles:options.obstacles});
+ const s=normalizeSharedSphere({center:visual.center,destination:visual.target?.fly,radius:visual.radius,external:options.external,internal:options.internal,obstacles:options.obstacles,outgoing:visual.outgoing,incoming:visual.incoming,protect:visual.protect});
  if(!s||!Number.isFinite(until))return null;
  const group=(map.groups||[]).find(g=>g.visible!==false&&!g.locked);if(!group)return null;
  return {id,type:'portal',name:'Sphère dimensionnelle',x:s.center.x-.5,y:s.center.z-.5,w:1,d:1,height:1,baseZ:s.center.y-.5,level:map.editLevel||0,group:group.id,visible:true,secret:false,blocking:false,blocksSight:false,shadow:false,scale:1,facing:0,target:map.id,spawnX:Math.floor(s.destination.x),spawnY:Math.floor(s.destination.z),spawnLevel:map.editLevel||0,portalConfig:{shape:'circle',enabled:true,automatic:true,liveView:true,viewAccess:'all',passCharacters:true,passProjectiles:false,passOffensiveSpells:false,riftUntil:until,riftDuration:Math.max(1,Math.min(120,options.duration||25)),riftSphere:s}};
