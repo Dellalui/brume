@@ -65,11 +65,11 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   // Readiness for the initial publication and traversal is strict. Once
   // this exact resident scene/region/revision has completed, normal
   // background maintenance need not interrupt optical rendering.
-  if(!state?.ready){gpuStatus=null;return state?{...state,captureAvailable:captureMatches(state)||sphere&&state.nearReady===true,handoffReady:false}:state;}
+  if(!state?.ready){gpuStatus=null;return state?{...state,captureAvailable:captureMatches(state)||sphere&&(state.opticalNearReady??state.nearReady)===true,handoffReady:false}:state;}
   if(!warmGpu){rememberCapture(state);return {...state,retained:parked,captureAvailable:true};}
   const status=warmGpu(state,eye,{player:opts.mode!=='mj'||!!spareObservation,retained:parked});gpuStatus={...status,core:spare,map:state.map,epoch:state.epoch,revision:state.revision,region:state.region};
   if(status.captureReady)rememberCapture(state);
-  return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady,captureAvailable:captureMatches(state)||sphere&&state.nearReady===true};
+  return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady,captureAvailable:captureMatches(state)||sphere&&(state.opticalNearReady??state.nearReady)===true};
  }
  function sameGpuState(state){return !!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region);}
  function warmedFor(state){return !warmGpu||sameGpuState(state)&&gpuStatus.handoffReady;}
@@ -99,7 +99,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const horizon=portalPreviewHorizon(map,opts,observation,sphereRadius);
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
   if(requested&&requested.key!==key){
-   const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)||sphereRadius>0&&s.nearReady===true}:null;
+   const s=spare.portalSnapshot();return covers(s,map,exit)&&s.epoch===epoch&&spareObservation===observationKey?{...s,observationKey,ready:s.ready&&(!warmGpu||sameGpuState(s)&&gpuStatus.captureReady),handoffReady:!warmGpu||sameGpuState(s)&&gpuStatus.handoffReady,captureAvailable:captureMatches(s)||sphereRadius>0&&(s.opticalNearReady??s.nearReady)===true}:null;
   }
   requested={map,key,observationKey};
   const old=spare.portalSnapshot(),same=old?.map===map&&old.epoch===epoch&&preparationKey===key;
