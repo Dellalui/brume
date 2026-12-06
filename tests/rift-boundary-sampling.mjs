@@ -10,5 +10,7 @@ const half=sampleRiftBoundary(center,10,p=>{assert(Math.abs(Math.hypot(p.x-cente
 assert.equal(half.blocked,4096);assert(half.data.slice(0,4096).every(x=>x===255));assert(half.data.slice(4096).every(x=>x===0));
 const sides=sampleRiftBoundary(center,10,p=>p.x<center.x,128);
 assert.equal(sides.blocked,4096);assert.equal(sides.data[32*128+64],255);assert.equal(sides.data[32*128],0);
-assert.equal(sampleRiftBoundary(center,20,()=>true).width,480);
+assert.equal(sampleRiftBoundary(center,20,()=>true).width,640);
+assert.equal(sampleRiftBoundary(center,1,()=>true).width,256);
+assert.equal(sampleRiftBoundary(center,10,()=>true).width,320);
 console.log('PASS: deterministic spherical mask, directional mapping, translated center, resolution and all/none/half solid cases.');
