@@ -246,6 +246,7 @@ export function portalLanding(world,from,actor,portal,W,options={}){
 // but neither an unreachable ceiling nor a rectangle outside its contour
 // is a walkable entrance. The presentation may use a small visual margin.
 export function portalBodyContact(map,actor,portal,W,{reach=.10,margin=0,pose=null}={}){
+ if(portal?.portalConfig?.riftSphere)return null;
  const frame=portalFrame(map,portal,W),basis=portalBasis(frame),center=W.center(actor);
  const height=actor.bodyHeight||actor.height||1.8,foot={x:pose?.x??center.x,y:pose?.z??W.elevation(actor,map),z:pose?.y??center.y};
  const f=localVector(sub(foot,frame),basis),ny=basis.back.y;
@@ -263,6 +264,7 @@ export function portalBodyContact(map,actor,portal,W,{reach=.10,margin=0,pose=nu
 // Independent of dynamic mesh clipping and sprite occlusion. All picking
 // and pathfinding use the same normalized aperture, including pitch.
 export function portalApertureRay(map,portal,origin,direction,reach,W){
+ if(portal?.portalConfig?.riftSphere)return null;
  if(!Number.isFinite(reach)||reach<=0)return null;
  const n=Math.hypot(direction.x,direction.y,direction.z);if(n<1e-8||!Number.isFinite(n))return null;
  const to={x:origin.x+direction.x/n*reach,y:origin.y+direction.y/n*reach,z:origin.z+direction.z/n*reach};
