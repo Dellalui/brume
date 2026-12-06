@@ -286,7 +286,7 @@ export function linkedSphereLanding(world,from,actor,portal,W,options={}){
   landing={x,y,z:target.blocks?z:undefined,level};
  }
  const facing=actor.facing||0,forward=sphereRotate(dest.sphere,{x:Math.sin(facing),y:0,z:-Math.cos(facing)});
- return {...dest,landing,facing:Math.hypot(forward.x,forward.z)>1e-8?Math.atan2(forward.x,-forward.z):facing,airborne:!!(target.blocks&&W.actorSpaceFree(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025})),adjusted:false,rift:true};
+ return {...dest,landing,rotation:(dest.sphere.sourceHeading||0)-(dest.sphere.targetHeading||0),facing:Math.hypot(forward.x,forward.z)>1e-8?Math.atan2(forward.x,-forward.z):facing,airborne:!!(target.blocks&&W.actorSpaceFree(target,landing.x,landing.y,{...actor,x:landing.x,y:landing.y,level:landing.level,voxelZ:landing.z-.025})),adjusted:false,rift:true};
 }
 export function portalLanding(world,from,actor,portal,W,options={}){
  if(portal?.portalConfig?.sphereRadius)return linkedSphereLanding(world,from,actor,portal,W,options);
@@ -446,7 +446,7 @@ export function walkThroughPortal(map,actor,from,state,W,{publicOnly=true}={}){
  if(portal.portalConfig?.sphereRadius){
   const result=linkedSphereLanding({maps:[map]},map,actor,portal,W,{publicOnly,fromPose:from});
   if(result.error){actor.x=from.x-(actor.w||1)/2;actor.y=from.y-(actor.d||1)/2;actor.voxelZ=from.z-(actor.bodyHeight||actor.height||1.8)/2;return false;}
-  applyPortalLanding(actor,result);state.portalCooldown=.75;state.grounded=false;return true;
+  applyPortalLanding(actor,result);state.portalRotation=result.rotation||0;state.portalCooldown=.75;state.grounded=false;return true;
  }
  const sphere=normalizeSharedSphere(portal.portalConfig?.riftSphere);
  if(sphere){
