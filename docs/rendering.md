@@ -103,3 +103,6 @@ L’horizon distant des sphères est distinct de celui des portes planes (256–
 
 
 **V7.4** : caméra distante et masque angulaire partagent la transformation rigide des sphères permanentes ; capture proche publiée indépendante de la promotion et conservation stricte d'une vue stationnaire correspondante. Télémétrie `riftVolumeCaptureStatus` et `riftVolumeCaptureError`. Voir AUDIT.md.
+
+
+**V7.5** : les captures de sphères permanentes MJ réutilisent les effets de projectile et d’impact de la carte distante, sans seconde simulation ni nouveau tampon. Validation graphique à confirmer.
