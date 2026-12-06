@@ -128,6 +128,10 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     const boundaryUniforms=volume.group.getObjectByName('Vue intérieure sphérique').material.uniforms;
     const blackMask=new T.DataTexture(new Uint8Array([255,255,255,255]),2,2,T.RedFormat,T.UnsignedByteType);blackMask.needsUpdate=true;boundaryUniforms.boundaryMap.value=blackMask;boundaryUniforms.hasBoundary.value=1;
     near.position.set(-3,0,-4.3);capture();inspect();const blackIndex=(Math.floor(n/2)*n+Math.floor(n/2))*4;if(pixels[blackIndex]>5||pixels[blackIndex+1]>5||pixels[blackIndex+2]>5)throw Error('Blocked boundary is not black');
+    // V6 dark obstacles retain a visible energy membrane rather than pure black.
+    volume.update({...value,shared:true,obstacles:'dark'},1);time+=100;capture();inspect();
+    if(pixels[blackIndex+2]<=15||pixels[blackIndex+1]>=190)throw Error('Dark obstacle membrane missing');
+    volume.update(value,1);time+=100;
     // A real surface at the seam (including the collision safety skin)
     // is visible; a remote surface farther behind does not hide a solid exit.
     const seamFloor=block(remoteWorld,20,0,-5.08,0xff0000,2,2,.04);
@@ -153,6 +157,15 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
     if(sliced.yellow<100||pixels[mid]>150&&pixels[mid+1]>150)throw Error('Fragment clip must split a straddling object '+JSON.stringify(sliced));
     remoteWorld.remove(spanning);remoteWorld.add(remoteInside,r,b);
     eye.position.set(0,0,7);eye.lookAt(0,0,0);capture();const outside=inspect();if(outside.magenta<100||outside.red>5||outside.blue>5)throw Error('Outside should see destination interior only '+JSON.stringify(outside));
+    // V6 exterior looks past the near boundary into the real distant scene.
+    remoteWorld.remove(remoteInside);volume.update({...value,id:2,shared:true,obstacles:'dark'},1);capture();const through=inspect();
+    if(through.red<20||through.blue<20)throw Error('Shared exterior lost distant geometry '+JSON.stringify(through));
+    remoteWorld.add(remoteInside);
+    // An authorized guest uses the filtered grant map, never the source map.
+    const projected={width:64,height:64,id:'filtered-view'},grant={map:projected},publicOpt={...opt,mode:'selected',building:false,portalViews:new Map([[2,grant]])};
+    volume.update({...value,id:2,shared:true,obstacles:'dark',grant},1);time+=100;
+    if(!volume.capture(gpu,eye,publicOpt,arg=>{if(arg.map!==projected)throw Error('Private chart requested by guest');return {map:projected,scene:remoteWorld,ready:true,handoffReady:true,revision:1,epoch:1};}))throw Error('Authorized guest capture refused');
+    if(volume.capture(gpu,eye,{...publicOpt,portalViews:new Map()},()=>{throw Error('Revoked grant requested scene');})||volume.group.visible)throw Error('Revoked guest capture remains visible');
     // Normal scene rendering after a capture must restore disabled clipping.
     gpu.setRenderTarget(target);const remoteEye=new T.PerspectiveCamera(70,1,.05,60);remoteEye.position.set(20,0,0);remoteEye.lookAt(20,0,-1);remoteEye.updateMatrixWorld(true);gpu.render(remoteWorld,remoteEye);gpu.readRenderTargetPixels(target,0,0,n,n,pixels);
     if(pixels[mid]<180||pixels[mid+2]<180)throw Error('Spherical clip leaked into normal draw');
