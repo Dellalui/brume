@@ -59,17 +59,17 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   return !!(stableCapture&&stableCapture.core===spare&&stableCapture.map===state?.map&&stableCapture.epoch===state?.epoch&&stableCapture.revision===state?.revision&&stableCapture.region===state?.region&&stableCapture.scene===state?.scene&&stableCapture.observationKey===spareObservation&&stableCapture.visibilityVersion===(state?.map?.portalViewVisibilityVersion||0));
  }
  function rememberCapture(state){stableCapture={core:spare,map:state.map,epoch:state.epoch,revision:state.revision,region:state.region,scene:state.scene,observationKey:spareObservation,visibilityVersion:state.map?.portalViewVisibilityVersion||0};}
- function warmed(state,eye,opts,parked=false){
+ function warmed(state,eye,opts,parked=false,sphere=false){
   if(state)state={...state,observationKey:spareObservation};
   if(!captureMatches(state))stableCapture=null;
   // Readiness for the initial publication and traversal is strict. Once
   // this exact resident scene/region/revision has completed, normal
   // background maintenance need not interrupt optical rendering.
-  if(!state?.ready){gpuStatus=null;return state?{...state,captureAvailable:captureMatches(state),handoffReady:false}:state;}
+  if(!state?.ready){gpuStatus=null;return state?{...state,captureAvailable:captureMatches(state)||sphere&&state.nearReady===true,handoffReady:false}:state;}
   if(!warmGpu){rememberCapture(state);return {...state,retained:parked,captureAvailable:true};}
   const status=warmGpu(state,eye,{player:opts.mode!=='mj'||!!spareObservation,retained:parked});gpuStatus={...status,core:spare,map:state.map,epoch:state.epoch,revision:state.revision,region:state.region};
   if(status.captureReady)rememberCapture(state);
-  return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady,captureAvailable:captureMatches(state)};
+  return {...state,retained:parked,ready:state.ready&&status.captureReady,warmupProgress:status.progress,handoffReady:status.handoffReady,captureAvailable:captureMatches(state)||sphere&&state.nearReady===true};
  }
  function sameGpuState(state){return !!(gpuStatus&&gpuStatus.core===spare&&gpuStatus.map===state?.map&&gpuStatus.epoch===state?.epoch&&gpuStatus.revision===state?.revision&&gpuStatus.region===state?.region);}
  function warmedFor(state){return !warmGpu||sameGpuState(state)&&gpuStatus.handoffReady;}
@@ -94,7 +94,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   const far=sphereRadius>0&&!observation?sphereDetailDistance(map,opts,sphereRadius):Math.max(16,Math.min(map.renderSettings?.far??80,observation?48:32));
   // A moving observation uses a bounded resident working set. Don't
   // recenter it just because the watched actor crossed a chunk boundary.
-  const reuse=observation&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
+  const reuse=(observation||sphereRadius>0)&&residentRequest?.map===map&&residentRequest.epoch===epoch&&residentRequest.observationKey===observationKey&&residentRequest.far===far&&portalRegionCoversExit(residentRequest.region,map,exit.x,exit.z,20);
   const region=reuse?residentRequest.region:spare.portalRegion(map,exit,far);
   const horizon=portalPreviewHorizon(map,opts,observation,sphereRadius);
   const key=JSON.stringify([map.id,epoch,revision(map),region.key,horizon,observationKey,map.portalViewActorVersion||0,opts.localVideo?.lod,opts.localVideo?.forestLOD,opts.localVideo?.forestClusters,opts.localVideo?.terrainMesh,opts.localVideo?.blockMesh]);
@@ -111,7 +111,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
   if(due&&frameBudget&&!frameBudget.allow(map.id,{urgent,kind})){
    // Do not expose a snapshot for a different request just because work
    // was deferred. A stable same-request capture remains usable.
-   return same&&covers(old,map,exit)?warmed(old,eye,opts):null;
+   return same&&covers(old,map,exit)?warmed(old,eye,opts,false,sphereRadius>0):null;
   }
   if(due){
    const before=clock();prepareCalls++;let timing=null;
@@ -120,7 +120,7 @@ export function createPortalScenePool(primary,{make,prepare,clock=()=>performanc
    finally{const elapsed=clock()-before;frameBudget?.record(kind,elapsed);prepareMs+=elapsed;prepareMaxMs=Math.max(prepareMaxMs,elapsed);const snapshot=spare?.portalSnapshot();if(snapshot?.preparing)prepareWaitingCalls++;const phases=spare?.frameStats?.()?.phaseMs||{};preparePhases={portalPrepStreamMs:phases['streaming / préparation']||0,portalPrepGroundMs:phases.sol||0,portalPrepHorizonMs:phases.horizon||0,portalPrepOcclusionMs:phases.occlusion||0,portalPrepReliefMs:phases.relief||0,portalPrepObjectsMs:phases.objets||0,portalPrepLightsMs:phases.lumières||0,portalPrepEntryMs:phases['lecture GPU / début rendu']||0,portalPrepCameraMs:phases['caméra']||0,portalPrepDisposeMs:phases['libération maillages']||0,portalPrepLiquidMs:(phases['flux liquides']||0)+(phases['préparation liquides portail']||0),portalPrepReliefIndexMs:phases['index relief']||0,portalPrepEnvironmentMs:phases['environnement portail']||0,portalPrepSetupMs:timing?.setupMs||0,portalPrepLightBuildMs:timing?.lightBuildMs||0,portalPrepRenderMs:timing?.renderMs||0,portalPrepOtherMs:Math.max(0,elapsed-(timing?.setupMs||0)-Object.values(phases).reduce((sum,n)=>sum+(Number.isFinite(n)?n:0),0))};}
   }
   const s=spare.portalSnapshot();
-  return covers(s,map,exit)&&s.epoch===epoch?warmed(s,eye,opts):null;
+  return covers(s,map,exit)&&s.epoch===epoch?warmed(s,eye,opts,false,sphereRadius>0):null;
  }
  function secondaryLiquidStats(){
   const stats=spare?.frameStats?.()||{};
