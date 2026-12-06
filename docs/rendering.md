@@ -94,3 +94,6 @@ L’horizon distant des sphères est distinct de celui des portes planes (256–
 
 
 **V7.0** : la vue des sphères connectées réutilise V6.2, une seule capture active priorisée dans le frustum, aperçu filaire pour les autres et absence de récursion. Voir `linked-spheres.md`.
+
+
+**V7.1** : les surfaces sphériques permanentes utilisent le réglage de distorsion existant, appliqué à la capture distante avec garde de profondeur, sans nouveau tampon ou nouvelle passe. La collision et le masque restent indépendants. Voir AUDIT.md.
