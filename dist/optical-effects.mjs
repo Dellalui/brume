@@ -197,7 +197,7 @@ export function createOpticalEffects(){
   },hide(){mesh.visible=false;},dispose(){entries.delete(mesh);scene.remove(mesh);material.dispose();}};
  }
  function releaseTarget(){target?.dispose();target=null}
- function render(gpu,world,camera,drawWorld=()=>gpu.render(world,camera)){
+ function render(gpu,world,camera,drawWorld=()=>gpu.render(world,camera),drawOptical=(r,s,c)=>r.render(s,c)){
   let active=false;for(const m of entries)if(m.visible){active=true;break}
   const infoAuto=gpu.info?.autoReset;
   if(!active||!gpu.copyFramebufferToTexture||!gpu.getDrawingBufferSize){drawWorld();if(target)releaseTarget();return}
@@ -228,7 +228,7 @@ export function createOpticalEffects(){
    gpu.copyFramebufferToTexture(target);
    for(const mesh of entries){mesh.material.uniforms.sceneColor.value=target;mesh.material.uniforms.sceneLinear.value=framebuffer?1:0;}
    for(const {mesh} of gravity){const u=mesh.material.uniforms;u.sceneDepth.value=depth?.isDepthTexture?depth:null;u.hasDepth.value=depth?.isDepthTexture?1:0;}
-   gpu.autoClear=false;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=false;gpu.render(scene,camera);
+   gpu.autoClear=false;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=false;drawOptical(gpu,scene,camera);
   }finally{
    for(const {entry,body,group,parent,index} of moved){body.setLensed(false);parent.add(group);const at=parent.children.indexOf(group);if(at!==index){parent.children.splice(at,1);parent.children.splice(index,0,group);}scene.remove(entry.wrapper);}
    gpu.autoClear=auto;if(gpu.info)gpu.info.autoReset=infoAuto;if(gpu.shadowMap)gpu.shadowMap.autoUpdate=shadowAuto
