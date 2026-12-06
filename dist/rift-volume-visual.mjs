@@ -31,7 +31,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
    vertexShader:`varying vec3 worldPoint;varying vec3 worldNormal;varying vec4 screenClip;varying vec3 eyePoint;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;worldNormal=normalize(mat3(modelMatrix)*normal);vec4 e=modelViewMatrix*vec4(position,1.);eyePoint=e.xyz;gl_Position=projectionMatrix*e;screenClip=gl_Position;}`,
    fragmentShader:`uniform sampler2D remote,remoteDepth,boundaryMap;uniform vec2 depthCoefficients;uniform float hasView,hasBoundary,darkObstacles,time,proximity,sphereRadius,sharedExterior;varying vec3 worldPoint,worldNormal,eyePoint;varying vec4 screenClip;\n    ${membrane}\n    void main(){
     vec2 screenUV=screenClip.xy/max(.00001,screenClip.w)*.5+.5;
-    vec3 n=normalize(worldNormal),eyeRay=normalize(eyePoint),ray=normalize(cameraPosition-worldPoint)*-1.;
+    vec3 n=normalize(worldNormal),eyeRay=normalize(eyePoint),ray=transpose(mat3(viewMatrix))*eyeRay;
     float incidence=max(0.,-dot(n,ray));
     // If a ray enters air but exits into solid terrain, close the missing
     // back section instead of displaying the sky below a sliced map.
