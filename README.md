@@ -320,3 +320,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **Portail sphérique V6.1 (en validation)** : vide noir opaque, filaments violets et couronne gravitationnelle extérieure ; règles V6 inchangées. Voir [audit V6.1](AUDIT.md#portail-sphérique-v61--vide-noir-et-couronne-gravitationnelle-2026-12-06).
+
+
+**Portail sphérique V6.2 (en validation)** : vue extérieure analytique à proximité, halo continu et horizon distant indépendant (256–512 cases MJ, 64–256 invité selon autorisation). Voir AUDIT.md.
