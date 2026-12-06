@@ -65,7 +65,10 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  function capture(gpu,camera,opts,request,events=[]){
   if(!current||!mesh||opts.mode!=='mj'||!opts.building||!camera.isPerspectiveCamera)return false;
   const u=mesh.material.uniforms,target=current.target.fly;
-  center.set(current.center.x,current.center.y,current.center.z);const inside=camera.position.distanceToSquared(center)<current.radius**2;mesh.visible=!inside;inner.visible=inside;
+  center.set(current.center.x,current.center.y,current.center.z);const distance2=camera.position.distanceToSquared(center),inside=distance2<current.radius**2;mesh.visible=!inside;inner.visible=inside;
+  // A persistent sphere may be left far behind the player. There is no
+  // optical work to submit beyond the camera's far plane.
+  if(!inside&&distance2>(camera.far+current.radius)**2){mesh.visible=false;publish(false);return false;}
   u.proximity.value=inside?Math.max(0,Math.min(1,(camera.position.distanceTo(center)/current.radius-.55)/.45)):0;
   u.depthCoefficients.value.set(camera.projectionMatrix.elements[10],camera.projectionMatrix.elements[14]);
   if(inside){const v=inner.material.uniforms;v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
