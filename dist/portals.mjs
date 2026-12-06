@@ -20,9 +20,9 @@ export function normalizePortalConfig(raw={}){
   intensity:Number.isFinite(raw.intensity)?clamp(raw.intensity,.1,2):1,
   animation:Number.isFinite(raw.animation)?clamp(raw.animation,0,3):1,
   viewMode:raw.viewMode==='observe'?'observe':'spatial',followActorId:typeof raw.followActorId==='string'?raw.followActorId.slice(0,200):'',followActorMap:typeof raw.followActorMap==='string'?raw.followActorMap.slice(0,200):'',followCutaway:raw.followCutaway!==false,
-  liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:raw.passProjectiles!==false,passOffensiveSpells:raw.passOffensiveSpells!==false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
+  liveView:raw.liveView!==false,passCharacters:raw.passCharacters!==false,passProjectiles:!(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20)||raw.riftUntil?raw.passProjectiles!==false:false,passOffensiveSpells:!(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20)||raw.riftUntil?raw.passOffensiveSpells!==false:false,pitch:portalPitch(raw.pitch),exitPitch:portalPitch(raw.exitPitch),
   viewAccess:raw.viewAccess===undefined?(raw.viewMode==='observe'?'mj':'all'):['all','selected','mj'].includes(raw.viewAccess)?raw.viewAccess:'mj',
-  sphereRadius:raw.sphereRadius===undefined?undefined:Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20?raw.sphereRadius:undefined,viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{}),...(normalizeSharedSphere(raw.riftSphere)?{riftSphere:normalizeSharedSphere(raw.riftSphere)}:{})}:{})};
+  ...(Number.isFinite(raw.sphereRadius)&&raw.sphereRadius>=1&&raw.sphereRadius<=20&&!raw.riftUntil?{sphereRadius:raw.sphereRadius}:{}),viewActors:[...new Set((Array.isArray(raw.viewActors)?raw.viewActors:[]).filter(id=>typeof id==='string'&&id.length>0&&id.length<=200))].slice(0,256),...(Number.isFinite(raw.riftUntil)&&raw.riftUntil>0?{riftUntil:raw.riftUntil,riftDuration:Number.isFinite(raw.riftDuration)?clamp(raw.riftDuration,1,120):10,...(raw.riftShield===true?shieldOptions(raw):{}),...(normalizeSharedSphere(raw.riftSphere)?{riftSphere:normalizeSharedSphere(raw.riftSphere)}:{})}:{})};
 }
 export function normalizePortalVideo(v={}){
  v=v&&typeof v==='object'?v:{};
@@ -387,6 +387,7 @@ export function crossedPortal(map,actor,from,W,{otherMap=false}={}){
  const to=portalPose(map,actor,W);if(Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z)<1e-6)return null;
  let winner=null,first=Infinity;
  for(const o of portalIndex(map)){
+  if(otherMap&&o.portalConfig?.sphereRadius)continue; // cross-chart character transit requires session support
   if(!o.portalConfig||!portalActive(map,o,true)||!normalizePortalConfig(o.portalConfig).automatic||!portalPassageAllowed(o,'character')||!o.target||(otherMap?o.target===map.id:o.target!==map.id)||W.levelOf(actor)!==W.levelOf(o))continue;
   const p=W.center(o),sphere=normalizeSharedSphere(o.portalConfig.riftSphere)||linkedSphereSource(map,o,W),a={x:from.x,y:from.z,z:from.y},b={x:to.x,y:to.z,z:to.y},cross=sphere?sphereCrossing(sphere,a,b):apertureCrossing(portalFrame(map,o,W),o,a,b,normalizePortalConfig(o.portalConfig).shape);
   if(!cross||cross.t>=first)continue;
