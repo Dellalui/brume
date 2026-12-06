@@ -122,6 +122,7 @@ export const portalFragment=`
  }
 `;
 export function createPortalModel(o){
+ if(o.portalConfig?.riftSphere)return new T.Group(); // drawn by the shared spatial sphere renderer
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';
  const material=new T.ShaderMaterial({vertexShader:portalVertex,fragmentShader:portalFragment,uniforms:{elapsed:{value:0},opacity:{value:1},enabled:{value:Number(c.enabled)},distortion:{value:c.distortion},intensity:{value:c.intensity},detail:{value:2},shape:{value:portalShapeIndex(c.shape)},frameWidth:{value:c.frameWidth},hasView:{value:0},viewBlend:{value:1},loading:{value:0},tint:{value:new T.Color(c.color)},destination:{value:null},captureViewProjection:{value:new T.Matrix4()},captureCached:{value:0},captureAspect:{value:1},captureRect:{value:new T.Vector4(0,0,1,1)},proximity:{value:0},nearClip:{value:0},highlight:{value:0},bodyOverlap:{value:0},riftStyle:{value:Number(!!c.riftUntil)},riftProgress:{value:1}},transparent:true,depthWrite:true,depthTest:true,side:T.DoubleSide,forceSinglePass:true,toneMapped:false});

@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const riftDuration=value=>Number.isFinite(Number(value))&&value!==''&&value!=null?clamp(Number(value),1,120):10;
 export function riftVolumeOptions(raw={}){
  const n=(v,d,min,max)=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?clamp(Number(v),min,max):d;
- return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolumePersist===true};
+ return {riftVolume:raw.riftVolume===true,riftVolumeRadius:n(raw.riftVolumeRadius,10,1,20),riftVolumeDuration:n(raw.riftVolumeDuration,25,1,120),riftVolumeOutgoing:raw.riftVolumeOutgoing!==false,riftVolumeProtect:raw.riftVolumeProtect!==false,riftVolumeIncoming:raw.riftVolumeIncoming===true,riftVolumePersist:raw.riftVolume===true&&raw.riftVolumeShared!==false||raw.riftVolumePersist===true,riftVolumeShared:raw.riftVolume===true&&raw.riftVolumeShared!==false};
 }
 const copy=c=>({...c,fly:{...c.fly},anchor:c.anchor?{...c.anchor}:undefined});
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
@@ -85,7 +85,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
   const portal=target&&camera.mode==='fly'&&finite(camera.fly)&&(volume.riftVolume?{center:{...camera.fly},eye:{...camera.fly},pose:copy(camera),radius:volume.riftVolumeRadius,spherical:true}:riftPlaneAt(map,camera,clear));
   if(!portal){reset();return false;}
   state={id,map,phase:'opening',at:now,target,portal,volume,duration:state.duration,readyAt:null,ready:false};
-  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,transferIncoming:volume.riftVolumeIncoming,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
+  if(portal.spherical)setRiftPreviewShield(protectionOwner,map,map.editLevel||0,{x:portal.center.x,y:portal.center.z,z:portal.center.y},portal.radius,{outgoing:volume.riftVolumeOutgoing,incoming:volume.riftVolumeProtect,shared:volume.riftVolumeShared,transferIncoming:volume.riftVolumeIncoming,destination:{x:landing.x,y:landing.z,z:landing.y}});return true;
  }
  function markReady(map,now,ready=true){
   if(state?.map!==map||!(opened()||busy()))return;
@@ -147,7 +147,7 @@ export function createRiftTransfer({clear,clip,surface=null}){
  }
  function visual(map,now){
   if(state?.map!==map)return null;
-  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
+  if(opened()||busy())return {...state.portal,id:state.id,target:state.target,shared:state.volume?.riftVolumeShared===true,outgoing:state.volume?.riftVolumeOutgoing,incoming:state.volume?.riftVolumeIncoming,protect:state.volume?.riftVolumeProtect,obstacles:state.volume?.riftVolumeShared?'dark':'black',progress:state.phase==='opening'?clamp((now-state.at)/RIFT_OPEN_MS,0,1):1,warp:busy()?clamp((now-state.at)/RIFT_CROSS_MS,0,1):0,arrival:false};
   if(state.phase==='arrival'){const progress=1-clamp((now-state.at)/RIFT_ARRIVAL_MS,0,1);return {...state.exit,id:state.id,arrival:true,progress,warp:progress};}
   return null;
  }

@@ -22,7 +22,10 @@ const body=`
   highp vec4 pos=riftClipInverse*vec4(ndc,1.0);
   highp vec3 relative=pos.xyz/pos.w-riftClipCenter;
   highp float d2=dot(relative,relative);
-  if((d2-riftClipRadius2)*riftClipMode<0.0)discard;
+  if(riftClipMode==2.0){
+   highp vec3 p=pos.xyz/pos.w,dir=normalize(p);highp float along=dot(dir,riftClipCenter),disc=along*along-dot(riftClipCenter,riftClipCenter)+riftClipRadius2;
+   if(disc<0.0||length(p)<along-sqrt(max(0.0,disc)))discard;
+  }else if((d2-riftClipRadius2)*riftClipMode<0.0)discard;
  }
 `;
 export function injectRiftSphereClip(source){
@@ -43,7 +46,7 @@ export function installRiftSphereClip(material){
  material.customProgramCacheKey=function(){return (base??originalKey?.call(this)??'')+'|rift-sphere-clip-v1';};
  installed.add(material);material.needsUpdate=true;
 }
-export function renderRiftSphereClip(renderer,scene,camera,center,radius,inside,width,height){
+export function renderRiftSphereClip(renderer,scene,camera,center,radius,inside,width,height,throughExterior=false){
  if(uniforms.riftClipMode.value!==0)throw Error('Nested spherical clip');
  // The renderer's automatically generated background is intentionally not
  // patched. It supplies the sky where no destination geometry is present.
@@ -55,7 +58,7 @@ export function renderRiftSphereClip(renderer,scene,camera,center,radius,inside,
  uniforms.riftClipRadius2.value=radius*radius;
  uniforms.riftClipViewport.value.set(width,height);
  uniforms.riftClipInverse.value.copy(camera.projectionMatrixInverse);
- uniforms.riftClipMode.value=inside?1:-1;
+ uniforms.riftClipMode.value=inside?1:throughExterior?2:-1;
  try{renderer.render(scene,camera);}
  finally{uniforms.riftClipMode.value=0;}
 }

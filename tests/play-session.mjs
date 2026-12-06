@@ -1,3 +1,4 @@
+import {makeSharedSphere} from '../dist/rift-shared-sphere.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -47,6 +48,18 @@ try{
  portal.portalConfig.viewAccess='mj';await sync(true,[],{portalMaps:[]});
  await assert.rejects(guest('image/portal-image',{},'GET'),/inaccessible/);
  assert.deepEqual((await guest('state',{knownMap:authorized.mapVersion,knownPortalViews:{[portal.id]:view.version}})).portalViews,[]);
+ // Real HTTP session: both guests receive independent, authorized V6 projections.
+ const sphere=makeSharedSphere(map,{center:{x:5.5,y:1.5,z:8.5},target:{fly:{x:20.5,y:1.5,z:16.5}},radius:2},'rift-sphere-network',Date.now()+25000,{duration:25});
+ map.objects.push(sphere);await sync(true);
+ const sphereA=await guest('state'),sphereB=await guest2('state');
+ const ga=sphereA.portalViews.find(v=>v.id===sphere.id),gb=sphereB.portalViews.find(v=>v.id===sphere.id);
+ assert(ga&&gb&&ga.map.id!==gb.map.id,'both guests receive separate destination views');
+ for(const state of [sphereA,sphereB]){assert(state.map.objects.some(o=>o.id===sphere.id&&o.portalConfig.riftSphere.radius===2));assert(!JSON.stringify(state.portalViews).includes('private-sheet'));}
+ map.fog.push(W.cellKey(20.5,16.5));await sync(true);
+ for(const client of [guest,guest2]){const state=await client('state');assert(!state.portalViews.some(v=>v.id===sphere.id));assert(!state.map.objects.some(o=>o.id===sphere.id));}
+ map.fog.pop();sphere.portalConfig.riftUntil=Date.now()-1;await sync(true);
+ assert(!(await guest('state')).portalViews.some(v=>v.id===sphere.id));
+ map.objects=map.objects.filter(o=>o!==sphere);await sync(true);
  await manage('settings',{settings:{health:false,bars:false,names:true}});s=await guest('state');assert(!Object.hasOwn(s.actors.find(o=>o.id==='a'),'hp'));assert.deepEqual(s.actors.find(o=>o.id==='a').bars,[]);
  const stream=s.walk.stream,frames=[{seq:1,angle:0,forward:1,side:0},{seq:2,angle:0,forward:1,side:0}];
  assert.equal(normalizeIntent({kind:'walk',stream,frames:Array.from({length:13},(_,i)=>({seq:i+1,angle:0,forward:1,side:0}))}),null);
