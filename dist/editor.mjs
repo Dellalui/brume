@@ -1129,7 +1129,7 @@ function pruneRifts(force=false){
 function publishSharedSphere(m,now){
  const visual=rift.visual(m,now);if(!visual?.shared||!rift.ready||sharedSphereRecord)return;
  const id='rift-sphere-'+Date.now()+'-'+visual.id,remaining=rift.remaining(now),o=makeSharedSphere(m,visual,id,Date.now()+remaining,{duration:remaining/1000,external:true,internal:true,obstacles:'dark'});
- if(!o)return;sharedSphereRecord={map:m,id};m.objects.push(o);temporaryRiftChanged(m);pruneRifts(true);
+ if(!o){cancelRift();toast('Aucun groupe visible disponible pour partager la sphère.');return;}sharedSphereRecord={map:m,id};m.objects.push(o);temporaryRiftChanged(m);pruneRifts(true);
 }
 function renderRiftFrame(opts){
  const now=opts.feedbackTime??performance.now(),visual=rift.visual(opts.map,now)||riftWarp.sample(now);
