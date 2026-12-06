@@ -5,6 +5,7 @@ import {createRiftBoundaryMask} from './rift-boundary-mask.mjs';
 import {renderRiftSphereClip} from './rift-sphere-clip.mjs';
 import {portalRegionCoversExit} from './portal-visuals.mjs';
 import {sphereRotate} from './rift-shared-sphere.mjs';
+import {portalObservationKey} from './portals.mjs';
 // A fixed source-to-destination translation, applied to the observer only.
 // Real destination geometry is clipped at the translated spherical boundary.
 // Each moving frame uses its own perspective, never a stale panorama.
@@ -125,10 +126,10 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   const horizon=sphereHorizon(captureMap,opts),remoteFar=sphereCaptureFar(camera.far,Math.sqrt(distance2),horizon);
   if(inside||outsideNear){const v=inner.material.uniforms;v.outsideNear.value=Number(outsideNear);v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
   // An intentionally non-teleporting side shows the local chart through a sparse membrane.
-  if(current.permanent&&(inside?current.internal===false:current.external===false)){captureStatus='local-side';publish(false);return false;}
+  if(current.permanent&&!current.observation&&(inside?current.internal===false:current.external===false)){captureStatus='local-side';publish(false);return false;}
   const targetMoved=remoteAnchor.x!==target.x||remoteAnchor.y!==target.y||remoteAnchor.z!==target.z;
   const quality=opts.localVideo?.portalQuality||opts.map.renderSettings?.portalQuality||'high';
-  const captureKey=JSON.stringify([current.id,current.center,current.radius,target,current.sourceHeading||0,current.sourcePitch||0,current.targetHeading||0,current.targetPitch||0,captureMap.id,opts.portalTerrainEpoch?.(captureMap)??opts.terrainEpoch,captureMap.blockRevision,captureMap.buildRevision,captureMap.forestRevision,captureMap.editLevel,visibility,quality,!!current.shared,!!current.permanent]);
+  const captureKey=JSON.stringify([current.id,current.center,current.radius,target,current.sourceHeading||0,current.sourcePitch||0,current.targetHeading||0,current.targetPitch||0,captureMap.id,opts.portalTerrainEpoch?.(captureMap)??opts.terrainEpoch,captureMap.blockRevision,captureMap.buildRevision,captureMap.forestRevision,captureMap.editLevel,visibility,quality,!!current.shared,!!current.permanent,portalObservationKey(current.observation)]);
   const samePose=valid&&!targetMoved&&lastCaptureKey===captureKey&&lastInside===inside&&lastRemoteFar===remoteFar&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply
   // a capture yet, the source remains visible through the pending membrane.
@@ -136,27 +137,29 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   if(!request||!gpu.getDrawingBufferSize||!gpu.setRenderTarget){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   gpu.getDrawingBufferSize(size);if(!size.x||!size.y)return false;
   const {width:w,height:h}=riftSpatialSize(size.x,size.y,quality,gpu.capabilities?.maxTextureSize||Infinity);
-  if(view&&(view.width!==w||view.height!==h||lastQuality!==quality||targetMoved))releaseView();
+  if(view&&(view.width!==w||view.height!==h||lastQuality!==quality))releaseView();
   virtual.copy(camera,false);virtual.matrixAutoUpdate=true;virtual.position.copy(camera.position).sub(center).applyQuaternion(rotationQuat).add(delta.set(target.x,target.y,target.z));virtual.quaternion.copy(camera.quaternion).premultiply(rotationQuat);virtual.scale.setScalar(1);virtual.updateMatrixWorld(true);
   virtual.projectionMatrix.copy(camera.projectionMatrix);virtual.far=remoteFar;
   if(remoteFar!==camera.far){virtual.projectionMatrix.elements[10]=-(remoteFar+camera.near)/(remoteFar-camera.near);virtual.projectionMatrix.elements[14]=-2*remoteFar*camera.near/(remoteFar-camera.near);}
   virtual.projectionMatrixInverse.copy(virtual.projectionMatrix).invert();
-  const state=request({map:captureMap,eye:virtual.clone(),exit:target,opts,quality,sphereRadius:current.radius});
-  if(!state||state.map!==captureMap||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,captureMap,target.x,target.z,Math.max(16,current.radius))){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
+  const state=request({map:captureMap,eye:virtual.clone(),exit:target,opts,quality,sphereRadius:current.radius,observation:current.observation||null});
+  if(!state||state.map!==captureMap||(state.observationKey||'')!==portalObservationKey(current.observation)||!(state.ready||state.captureAvailable)||!portalRegionCoversExit(state.region,captureMap,target.x,target.z,Math.max(16,current.radius))){captureStatus=samePose&&current.permanent?'held':'waiting';return false;}
   if(identity!==current.id||revision!==state.revision||epoch!==state.epoch){releaseView();identity=current.id;revision=state.revision;epoch=state.epoch;}
-  syncBoundary(captureMap,target,current.radius,state.epoch);
+  if(current.observation)releaseBoundary();else syncBoundary(captureMap,target,current.radius,state.epoch);
   const ready=state.ready===true&&state.handoffReady!==false,now=clock();
-  if(view&&valid&&!riftSpatialDue({samePose,age:now-last,quality,cpuMs,adaptive:opts.localVideo?.portalAdaptive!==false})){cached++;captureStatus='cached';publish();return ready;}
+  if(view&&valid&&!events.length&&!riftSpatialDue({samePose,age:now-last,quality,cpuMs,adaptive:opts.localVideo?.portalAdaptive!==false})){cached++;captureStatus='cached';publish();return ready;}
   const prior=gpu.getRenderTarget(),face=gpu.getActiveCubeFace?.()??0,mip=gpu.getActiveMipmapLevel?.()??0,auto=gpu.autoClear,shadow=gpu.shadowMap,enabled=shadow?.enabled,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate,infoAuto=gpu.info?.autoReset,hidden=[];
   if(state.sky)skyPosition.copy(state.sky.position);
   try{
    if(!view){const depthTexture=new T.DepthTexture(w,h,T.UnsignedIntType);depthTexture.minFilter=depthTexture.magFilter=T.NearestFilter;view=new T.WebGLRenderTarget(w,h,{depthBuffer:true,depthTexture,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});view.texture.generateMipmaps=false;lastQuality=quality;remoteAnchor.set(target.x,target.y,target.z);}
-   for(const node of [...(state.exclude||[]),...(state.portalEntries||[...(state.cache?.values()||[])]).map(e=>e.root).filter(r=>r?.userData.portalSurface)])if(node?.visible){node.visible=false;hidden.push(node);}
+   for(const node of [...(state.exclude||[]),...(state.portalEntries||[...(state.cache?.values()||[])]).map(e=>e.root).filter(r=>r?.userData.portalSurface)])if(node?.visible&&!(current.permanent&&opts.mode==='mj'&&node===state.portalAmbientLayer)){node.visible=false;hidden.push(node);}
+   if(current.observation){const actor=captureMap.objects?.find(o=>o.id===current.observation.actorId);if(actor)state.updateObservation?.(virtual,current.observation,{x:target.x,y:target.z,z:target.y-.9},actor);}
    if(state.sky)state.sky.position.copy(virtual.position);
    if(shadow){shadow.enabled=state.retained===true&&state.shadowsEnabled===true;shadow.autoUpdate=false;shadow.needsUpdate=false;}
    if(gpu.info)gpu.info.autoReset=false;gpu.autoClear=true;gpu.setRenderTarget(view);
-   const renderScene=(renderer,scene,eye)=>renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared,state.sky);
-   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&(captureMap===opts.map||current.permanent&&captureMap===current.targetMap)?events:[],quality,{lightweight:true,renderScene});else renderScene(gpu,state.scene,virtual);
+   remoteAnchor.set(target.x,target.y,target.z);
+   const renderScene=(renderer,scene,eye)=>current.observation&&inside?renderer.render(scene,eye):renderRiftSphereClip(renderer,scene,eye,remoteAnchor,current.radius,inside,w,h,!!current.shared,state.sky);
+   if(state.renderPortalCapture)state.renderPortalCapture(gpu,virtual,opts.mode==='mj'&&(captureMap===opts.map||current.permanent&&captureMap===current.targetMap)?events:[],quality,{lightweight:true,spherical:!!current.permanent,renderScene});else renderScene(gpu,state.scene,virtual);
    u.depthCoefficients.value.set(virtual.projectionMatrix.elements[10],virtual.projectionMatrix.elements[14]);valid=true;lastCaptureKey=captureKey;captureStatus=ready?'ready':'near-ready';captureError='';lastInside=inside;lastRemoteFar=remoteFar;lastHorizon=horizon;lastWorld.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);publish();last=now;
    const cost=Math.max(0,clock()-now);cpuMs=captures?cpuMs*.8+cost*.2:cost;cpuTotal+=cost;cpuMax=Math.max(cpuMax,cost);captures++;return ready;
   }catch(error){valid=false;captureStatus='error';const message=String(error?.message||error);if(captureError!==message)console.warn('[Brume] Capture sphérique : '+message);captureError=message;publish();last=now;return false;}
