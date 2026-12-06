@@ -33,5 +33,5 @@ export function walkPlayer(map,actor,angle,forward,side,dt,speed=3.5,state=creat
  for(let i=0;i<steps;i++){const nz=z+dz/steps;if(free(x,y,nz,h)){z=nz;continue}let lo=0,hi=1;for(let j=0;j<10;j++){const mid=(lo+hi)/2;if(free(x,y,z+dz/steps*mid,h))lo=mid;else hi=mid}z+=dz/steps*lo;state.vy=0;break}
  state.grounded=supported(x,y,z);if(state.grounded&&state.vy<0)state.vy=0;
  const changed=Math.abs(x-p.x)+Math.abs(y-p.y)+Math.abs(z-base)>1e-5;
- actor.x=x-(actor.w||1)/2;actor.y=y-(actor.d||1)/2;actor.voxelZ=z;return (changed&&walkThroughPortal(map,actor,beforePortal,state,W))||changed;
+ actor.x=x-(actor.w||1)/2;actor.y=y-(actor.d||1)/2;actor.voxelZ=z;return (changed&&walkThroughPortal(map,actor,beforePortal,state,W,{publicOnly:input.publicOnly!==false}))||changed;
 }
