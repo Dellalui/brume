@@ -329,3 +329,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.1 (en validation)** : franchissement sphérique en déplacement libre et en jeu local inter-cartes ; `Distorsion optique` fonctionne de 0 à 1,5. Voir AUDIT.md pour les limites réseau et de validation.
+
+
+**V7.2 (en validation)** : franchissement entrée/sortie par défaut, modes entrée libre ou TP à l’entrée uniquement, membrane ajourée pendant l’attente de la vue distante. Voir `docs/linked-spheres.md`.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as W from '../dist/world.mjs';
 import * as C from '../dist/construction.mjs';
 import {inventoryFamilyFor} from '../dist/canvas-hud.mjs';
-import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal,linkedSphereLanding,portalLanding,crossedPortal} from '../dist/portals.mjs';
+import {configureNewPortal,normalizePortalConfig,linkedSphereSource,resolvePortalDestination,flyPortalCrossing,portalSegmentCrossing,portalPassageAllowed,portalApertureRay,walkThroughPortal,linkedSphereLanding,portalLanding,crossedPortal,portalHandoffWait} from '../dist/portals.mjs';
 import {createPortalPlayerViews} from '../dist/portal-player-view.mjs';
 import {publicGeometry} from '../dist/play-protocol.mjs';
 const a=W.newMap('a','A',64,64),b=W.newMap('b','B',64,64),world={maps:[a,b]};
@@ -28,6 +28,18 @@ for(const axis of ['x','y','z'])for(const sign of [-1,1]){
  const reverse=flyPortalCrossing(world,a,{...remote,[axis]:remote[axis]+sign*4},{...remote,[axis]:remote[axis]+sign*6},.7,W);
  assert(reverse?.spherical);assert.equal(reverse.linked,p);
 }
+assert.equal(normalizePortalConfig({sphereRadius:5}).sphereCrossingMode,'both');
+assert.equal(normalizePortalConfig({sphereRadius:5,sphereCrossingMode:'invalid'}).sphereCrossingMode,'both');
+for(const mode of ['both','exit','enter']){
+ p.portalConfig.sphereCrossingMode=mode;
+ for(const axis of ['x','y','z'])for(const sign of [-1,1]){
+  const outer={...center,[axis]:center[axis]+sign*6},inner={...center,[axis]:center[axis]+sign*4};
+  assert.equal(!!flyPortalCrossing(world,a,outer,inner,0,W),mode!=='exit');
+  assert.equal(!!flyPortalCrossing(world,a,inner,outer,0,W),mode!=='enter');
+ }
+ assert(portalApertureRay(a,p,{...center,x:center.x-7},{x:1,y:0,z:0},10,W),'optical selection is independent of transit direction');
+}
+p.portalConfig.sphereCrossingMode='both';
 const exact=flyPortalCrossing(world,a,{...center,x:center.x-6},{...center,x:center.x-5},0,W);assert(exact.position.x>remote.x-5);assert(!flyPortalCrossing(world,a,exact.position,{...exact.position,x:exact.position.x+.1},0,W),'continuing across exact seam must not trigger return');
 assert(portalApertureRay(a,p,{...center,x:center.x-7},{x:1,y:0,z:0},10,W));
 const actor=W.newObject('hero',center.x-5-.5+.1,20,'hero');actor.voxelZ=0;a.objects.push(actor);
@@ -45,6 +57,7 @@ q.x+=2;assert.equal(resolvePortalDestination(world,a,p,W).sphere.destination.x,r
 a.objects=a.objects.filter(o=>o!==q);b.objects.push(q);p.target=b.id;q.target=a.id;
 const cross=flyPortalCrossing(world,a,{...center,x:center.x-6},{...center,x:center.x-4},0,W);
 assert.equal(cross.target,b);assert.equal(cross.linked,q);
+const wait=portalHandoffWait(null,a,cross,0,{warming:true});assert(!wait.expired);assert(portalHandoffWait(wait,a,cross,2001,{warming:true}).expired);
 assert(!publicGeometry(a).objects.find(o=>o.id===p.id).target,'cross-map private link is not exposed');
 assert(views.collect(world,a,actor).get(p.id));
 actor.x=center.x-5-.5+.1;actor.y=20;actor.voxelZ=0;

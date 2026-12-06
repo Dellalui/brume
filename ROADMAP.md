@@ -424,3 +424,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.1 — en validation** : transfert de personnages inter-cartes en jeu local, arrivée balayée contrôlée, réglage de distorsion sphérique ; transit des invités inter-cartes et projectiles permanents restent à traiter. Voir AUDIT.md.
+
+
+**V7.2 — en validation** : modes directionnels, visite 3D MJ corrigée et membrane ajourée en attente ; validation navigateur, transfert invité inter-cartes et projectiles permanents restent ouverts.

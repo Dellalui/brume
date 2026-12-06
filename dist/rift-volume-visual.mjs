@@ -40,12 +40,13 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
  }
  vec3 portalImage(vec2 uv,float flow,vec3 fallback){if(hasView<.5||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){return mix(vec3(.045,.018,.09),fallback,flow);}return texture2D(remote,uv).rgb;}`;
  function make(){
-  const material=new T.ShaderMaterial({side:T.FrontSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},remoteDepth:{value:null},depthCoefficients:{value:new T.Vector2()},hasView:{value:0},boundaryMap:{value:null},hasBoundary:{value:0},darkObstacles:{value:0},time:{value:0},proximity:{value:0},sphereRadius:{value:1},sharedExterior:{value:0},distortion:{value:0}},
+  const material=new T.ShaderMaterial({side:T.FrontSide,forceSinglePass:true,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:{value:null},remoteDepth:{value:null},depthCoefficients:{value:new T.Vector2()},hasView:{value:0},boundaryMap:{value:null},hasBoundary:{value:0},darkObstacles:{value:0},time:{value:0},proximity:{value:0},sphereRadius:{value:1},sharedExterior:{value:0},distortion:{value:0},openPending:{value:0}},
    vertexShader:`varying vec3 worldPoint;varying vec3 worldNormal;varying vec4 screenClip;varying vec3 eyePoint;void main(){vec4 p=modelMatrix*vec4(position,1.);worldPoint=p.xyz;worldNormal=normalize(mat3(modelMatrix)*normal);vec4 e=modelViewMatrix*vec4(position,1.);eyePoint=e.xyz;gl_Position=projectionMatrix*e;screenClip=gl_Position;}`,
-   fragmentShader:`uniform sampler2D remote,remoteDepth,boundaryMap;uniform vec2 depthCoefficients;uniform float hasView,hasBoundary,darkObstacles,time,proximity,sphereRadius,sharedExterior,distortion;varying vec3 worldPoint,worldNormal,eyePoint;varying vec4 screenClip;\n    ${membrane}\n    void main(){
+   fragmentShader:`uniform sampler2D remote,remoteDepth,boundaryMap;uniform vec2 depthCoefficients;uniform float hasView,hasBoundary,darkObstacles,time,proximity,sphereRadius,sharedExterior,distortion,openPending;varying vec3 worldPoint,worldNormal,eyePoint;varying vec4 screenClip;\n    ${membrane}\n    void main(){
     vec2 screenUV=screenClip.xy/max(.00001,screenClip.w)*.5+.5;
     vec3 n=normalize(worldNormal),eyeRay=normalize(eyePoint),ray=transpose(mat3(viewMatrix))*eyeRay;
     float incidence=max(0.,-dot(n,ray));
+    if(openPending>.5&&hasView<.5){float f=membrane(n,time);float r=pow(1.-abs(dot(n,ray)),2.);if(f<.72&&r<.82)discard;gl_FragColor=vec4(vec3(.24,.09,.46)*(max(f,r)),1.);return;}
     // If a ray enters air but exits into solid terrain, close the missing
     // back section instead of displaying the sky below a sliced map.
     vec3 farNormal=normalize(n+2.*incidence*ray);
@@ -79,9 +80,9 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   // Analytic ray/sphere surface: write the true boundary depth. Opaque
   // source geometry nearer than the boundary wins; farther geometry is hidden.
   // Unlike the old overlay, this also preserves ordinary transparent depth tests.
-  const u=material.uniforms,insideMaterial=new T.ShaderMaterial({transparent:false,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:u.remote,remoteDepth:u.remoteDepth,depthCoefficients:u.depthCoefficients,hasView:u.hasView,boundaryMap:u.boundaryMap,hasBoundary:u.hasBoundary,darkObstacles:u.darkObstacles,time:u.time,proximity:u.proximity,sharedExterior:u.sharedExterior,distortion:u.distortion,outsideNear:{value:0},sourceProjection:{value:new T.Matrix4()},viewCenter:{value:new T.Vector3()},radius:{value:1},cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()}},
+  const u=material.uniforms,insideMaterial=new T.ShaderMaterial({transparent:false,depthTest:true,depthWrite:true,toneMapped:false,uniforms:{remote:u.remote,remoteDepth:u.remoteDepth,depthCoefficients:u.depthCoefficients,hasView:u.hasView,boundaryMap:u.boundaryMap,hasBoundary:u.hasBoundary,darkObstacles:u.darkObstacles,time:u.time,proximity:u.proximity,sharedExterior:u.sharedExterior,distortion:u.distortion,openPending:u.openPending,outsideNear:{value:0},sourceProjection:{value:new T.Matrix4()},viewCenter:{value:new T.Vector3()},radius:{value:1},cameraWorld:{value:new T.Matrix4()},inverseProjection:{value:new T.Matrix4()}},
    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-   fragmentShader:`uniform sampler2D remote,remoteDepth,boundaryMap;uniform vec2 depthCoefficients;uniform float hasView,hasBoundary,darkObstacles,time,radius,proximity,outsideNear,sharedExterior,distortion;uniform vec3 viewCenter;uniform mat4 cameraWorld,inverseProjection,sourceProjection;varying vec2 vUv;
+   fragmentShader:`uniform sampler2D remote,remoteDepth,boundaryMap;uniform vec2 depthCoefficients;uniform float hasView,hasBoundary,darkObstacles,time,radius,proximity,outsideNear,sharedExterior,distortion,openPending;uniform vec3 viewCenter;uniform mat4 cameraWorld,inverseProjection,sourceProjection;varying vec2 vUv;
    ${membrane}
    void main(){vec4 v=inverseProjection*vec4(vUv*2.-1.,1.,1.);vec3 dir=normalize(v.xyz/max(.00001,v.w));vec3 a=-viewCenter;float b=dot(a,dir),c=dot(a,a)-radius*radius,disc=b*b-c;if(disc<0.)discard;float root=sqrt(max(0.,disc));float t=-b+(outsideNear>.5?-root:root);if(t<0.)discard;
     // Compute in eye coordinates to avoid cancellation at large world positions.
@@ -89,6 +90,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
     // with them for the same depth. This does not change the collision radius.
     float bias=max(.006,radius*.001);vec4 depthClip=sourceProjection*vec4(dir*(t+bias),1.);if(depthClip.w<=0.)discard;gl_FragDepth=clamp(.5+.5*depthClip.z/depthClip.w,0.,1.);
     vec3 n=normalize(mat3(cameraWorld)*(a+dir*t));float seam=-dir.z*t;
+    if(openPending>.5&&hasView<.5){float f=membrane(n,time);float r=pow(1.-abs(dot(n,normalize(mat3(cameraWorld)*dir))),2.);if(f<.72&&r<.82)discard;gl_FragColor=vec4(vec3(.24,.09,.46)*max(f,r),1.);return;}
     bool nearBlocked=blockedBoundary(n)&&!remoteSurfaceAtSeam(vUv,seam);
     vec3 opposite=normalize(mat3(cameraWorld)*(a+dir*(t+2.*root)));
     bool farBlocked=outsideNear>.5&&sharedExterior>.5&&blockedBoundary(opposite)&&remoteEyeDepth(vUv)>(t+2.*root)*-dir.z+.19;
@@ -111,7 +113,7 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   const u=mesh.material.uniforms,target=current.target.fly,captureMap=opts.mode==='mj'?(current.targetMap||opts.map):current.grant.map;
   const visibility=captureMap.portalViewVisibilityVersion||0;
   if(grantMap!==captureMap||grantVisibility!==visibility){releaseView();releaseBoundary();grantMap=captureMap;grantVisibility=visibility;}
-  u.darkObstacles.value=Number(current.obstacles==='dark');
+  u.darkObstacles.value=Number(current.obstacles==='dark');u.openPending.value=Number(!!current.permanent);
   center.set(current.center.x,current.center.y,current.center.z);const distance2=camera.position.distanceToSquared(center),inside=distance2<current.radius**2;const outsideNear=!inside&&Math.sqrt(distance2)-current.radius<camera.near*2;mesh.visible=!inside&&!outsideNear;inner.visible=inside||outsideNear;halo.visible=!inside;
   // A persistent sphere may be left far behind the player. There is no
   // optical work to submit beyond the camera's far plane.
@@ -119,6 +121,8 @@ export function createRiftVolumeVisual({clock=()=>performance.now()}={}){
   u.proximity.value=inside?Math.max(0,Math.min(1,(camera.position.distanceTo(center)/current.radius-.55)/.45)):0;
   const horizon=sphereHorizon(captureMap,opts),remoteFar=sphereCaptureFar(camera.far,Math.sqrt(distance2),horizon);
   if(inside||outsideNear){const v=inner.material.uniforms;v.outsideNear.value=Number(outsideNear);v.viewCenter.value.copy(center).sub(camera.position).applyQuaternion(inverseEyeRotation.copy(camera.quaternion).invert());v.radius.value=current.radius;v.cameraWorld.value.copy(camera.matrixWorld);v.inverseProjection.value.copy(camera.projectionMatrixInverse);v.sourceProjection.value.copy(camera.projectionMatrix);}
+  // An intentionally non-teleporting side shows the local chart through a sparse membrane.
+  if(current.permanent&&(inside?current.internal===false:current.external===false)){publish(false);return false;}
   const targetMoved=remoteAnchor.x!==target.x||remoteAnchor.y!==target.y||remoteAnchor.z!==target.z;
   const samePose=valid&&!targetMoved&&lastInside===inside&&lastRemoteFar===remoteFar&&lastWorld.equals(camera.matrixWorld)&&lastProjection.equals(camera.projectionMatrix);
   // Never project a stale image onto a new view. If the pool cannot supply

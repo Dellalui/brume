@@ -1031,11 +1031,11 @@ if(initialReadyMap!==opts.map)initialReadyMap=null;if(usesBlockTrees(opts.map)&&
    if(!v&&o.portalConfig?.sphereRadius){
     const s=linkedSphereSource(source,o,W),dest=player?null:resolvePortalDestination(universe,source,o,W),anchor=player?grant.frame:dest?.sphere?.destination;
     if(!s||!anchor||![anchor.x,anchor.y,anchor.z].every(Number.isFinite))continue;
-    v={id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:{x:anchor.x,y:anchor.y,z:anchor.z}},targetMap:dest?.target,progress:1,warp:0,obstacles:'dark',shared:true,distortion:o.portalConfig.distortion??.72,grant};
+    v={id:o.id,spherical:true,center:s.center,radius:s.radius,target:{fly:{x:anchor.x,y:anchor.y,z:anchor.z}},targetMap:dest?.target,progress:1,warp:0,obstacles:'dark',shared:true,permanent:true,external:s.external,internal:s.internal,distortion:o.portalConfig.distortion??.72,grant};
    }
    if(!v)continue;
    const offset=Math.hypot(eye.x-v.center.x,eye.y-v.center.y,eye.z-v.center.z);if(offset>v.radius&&!frustum.intersectsSphere(new T.Sphere(new T.Vector3(v.center.x,v.center.y,v.center.z),v.radius*1.16)))continue;
-   const d=Math.max(0,offset-v.radius);
+   const d=opts.portalCrossingId===o.id?-1:Math.max(0,offset-v.radius);
    if(d<score){score=d;best=v;}
   }
   if(best){opts={...opts,riftTransferVisual:best};last=opts;}

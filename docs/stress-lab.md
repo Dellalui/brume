@@ -213,3 +213,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V7.1** : `17c6-portail-spherique` appelle désormais le vrai franchissement caméra dans les deux sens et exporte `linkedSphereActualTransit:true`. Tests écrits, exécution intégrée à confirmer.
+
+
+**V7.2** : `17c6-portail-spherique` vérifie également l’entrée locale sans TP et le franchissement à la sortie, avec `linkedSphereFreeEntry:true`. Test ajouté, exécution intégrée à confirmer.
