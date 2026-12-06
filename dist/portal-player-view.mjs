@@ -15,8 +15,10 @@ function regionFor(frame){
 function permittedNear(source,actor,o,walls){
  if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
  const p=W.center(o),a=W.center(actor),range=normalizePlayerViewDistance(actor.vision?.renderDistance);
- if(Math.hypot(p.x-a.x,p.y-a.y)>range||fogged(source,p))return false;
+ if(Math.hypot(p.x-a.x,p.y-a.y)>range+(o.portalConfig?.riftSphere?.radius||0)||fogged(source,p))return false;
  const frame=portalFrame(source,o,W);
+ const r=o.portalConfig?.riftSphere?.radius;
+ if(r){const eye={x:a.x,y:W.elevation(actor,source)+W.eyeHeight(actor),z:a.y},dx=eye.x-frame.x,dy=eye.y-frame.y,dz=eye.z-frame.z,len=Math.hypot(dx,dy,dz);const t=len>r?r/len:0;const p={x:frame.x+dx*t,y:frame.z+dz*t,z:frame.y+dy*t};return allowedPoint(source,actor,p,range,walls);}
  return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},range,walls);
 }
 function remoteActors(target,frame,level,actor,settings){
@@ -33,7 +35,7 @@ function makeProjection(source,o,dest,frame,actor,settings,anchor=frame){
  map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
  // Static objects in manual fog are omitted. Physical terrain uses the
  // same manual fog shader as normal player exploration.
- const objects=map.objects.filter(o=>!fogged(target,W.center(o)));
+ const objects=map.objects.filter(o=>!o.portalConfig?.riftSphere&&!fogged(target,W.center(o)));
  map.objects=objects;
  return {map,objects};
 }
