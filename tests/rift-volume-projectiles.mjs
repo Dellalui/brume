@@ -4,7 +4,7 @@ import {createThrowQueue,throwConfig} from '../dist/throw-effects.mjs';
 import {createRiftTransfer} from '../dist/rift-transfer.mjs';
 const map=W.newMap('volume','Volume test',64,64);W.prepareBlocks(map);map.objects=[];
 const camera={mode:'fly',fly:{x:10.5,y:4.25,z:20.5},angle:0,tilt:0,roll:0},direction={x:1,y:0,z:0},point={x:40,y:20.5,z:4.25};
-const ctrl=createRiftTransfer({clear:()=>true,clip:(_m,_a,b)=>b}),cfg=throwConfig({preset:'rift-transfer',riftVolume:true,riftVolumeRadius:5});
+const ctrl=createRiftTransfer({clear:()=>true,clip:(_m,_a,b)=>b}),cfg=throwConfig({preset:'rift-transfer',riftVolume:true,riftVolumeShared:false,riftVolumeRadius:5});
 assert.equal(cfg.riftTargetMode,'impact');assert.equal(cfg.riftShield,false);assert.equal(cfg.riftVolumeRadius,5);assert.equal(cfg.riftVolumeDuration,25);
 assert.equal(throwConfig({preset:'rift-transfer',riftShield:true}).riftVolume,false);
 W.setBlock(map,50,20,4,'stone');
@@ -27,7 +27,7 @@ try{
  q=createThrowQueue();hits=[];assert(q.fire(map,true,{x:2,y:20.5,z:4.25},direction,item,W,430));q.advance(map,true,730,p=>hits.push(p));assert.equal(hits[0].x,4,'source obstruction wins over portal');
  W.setBlock(map,4,20,4,null);ctrl.reset();
  // Finite-range spherical spells may open in empty air above the voxel ceiling.
- const high={x:10.5,y:20.5,z:60},airSpell={preset:'rift-transfer',riftVolume:true,range:12,speed:100};
+ const high={x:10.5,y:20.5,z:60},airSpell={preset:'rift-transfer',riftVolume:true,riftVolumeShared:false,range:12,speed:100};
  q=createThrowQueue();hits=[];assert(q.fire(map,true,high,direction,airSpell,W,0));q.advance(map,true,150,(p,c)=>hits.push({p,c}));
  assert.equal(hits.length,1);assert.deepEqual(hits[0].p,{...high,x:22.5});assert(hits[0].c.riftVolume);
  q=createThrowQueue();assert(q.fire(map,true,high,direction,{...airSpell,riftVolume:false},W,0));q.advance(map,true,150,()=>assert.fail('classic missed ray unexpectedly opens a portal'));
