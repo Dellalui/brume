@@ -167,7 +167,8 @@ export const CATEGORIES=[
  {id:'furniture',name:'Mobilier et rangement',types:['table','chair','bench','bed','shelf','chest','barrel','crate','sacks','rug']},
  {id:'nature',name:'Nature',types:['tree','rock','bush','flowers','grass','mushroom','crystal','pond']},
  {id:'camp',name:'Campement',types:['tent','cart','campfire']},
- {id:'tools',name:'Lumières, images et passages',types:['light','image','portal']}
+ {id:'tools',name:'Lumières et images',types:['light','image']},
+ {id:'movement',name:'Déplacement · Portails',types:['portal']}
 ];
 export function placementError(map,o){if(!validObject(map,o))return 'Hors de la carte ou dans une zone inactive';if(character(o)){const candidate={...map,objects:map.objects.filter(t=>t.id!==o.id)};if(!cellFree(candidate,o.x,o.y,o))return 'Un obstacle occupe cette position'}if(o.blocking&&!((o.type==='door'||o.type==='build_door')&&o.open)){const obs=[o];for(const a of map.objects)if(a.id!==o.id&&character(a)&&!cellFree(map,a.x,a.y,a,obs))return 'Cet obstacle bloquerait un personnage'}return ''}
 

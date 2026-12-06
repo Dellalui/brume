@@ -14,7 +14,7 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const enabled=checkbox('portalEnabled','Portail actif',config.enabled);
  const automatic=checkbox('portalAutomatic','Traversée automatique (personnages et vol MJ)',legacy?false:config.automatic);
  const mapInput=field('Monde de destination',select('portalTarget',[['','Aucune destination'],...world.maps.map(m=>[m.id,m.name+(m===map?' (ici)':'')])],o.target||''));
- const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail'],['observe','Observer un joueur / PNJ']],config.viewMode==='observe'?'observe':o.targetPortal?'linked':'coordinates'));
+ const destinationMode=field('Type de destination',select('portalDestinationMode',[['coordinates','Coordonnées uniques'],['linked','Autre portail'],['observe','Observer un joueur / PNJ']],config.viewMode==='observe'?'observe':o.targetPortal||config.sphereRadius?'linked':'coordinates'));
  const coordinateBox=node('div'),coordinateRow=node('div');coordinateRow.className='row';coordinateBox.append(coordinateRow);
  const x=field('Arrivée X',number('spawnX','',0,W.INFINITE_MAP_SIZE),coordinateRow),y=field('Arrivée Y',number('spawnY','',0,W.INFINITE_MAP_SIZE),coordinateRow);
  const z=field('Altitude Z (vide : sol)',number('spawnZ',o.spawnZ,-10000,10000,.1),coordinateBox);
@@ -54,6 +54,8 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
  const pitch=field('Inclinaison verticale (°)',number('portalPitch',config.pitch*180/Math.PI,-90,90,.1));
  const rotationHelp=node('p','Anneau vert Y : orientation. Anneau rouge X : inclinaison verticale, jusqu’à une ouverture horizontale. Maj : pas de 15°.');rotationHelp.className='micro';root.append(rotationHelp);
  const shape=field('Forme',select('portalShape',PORTAL_SHAPE_OPTIONS,config.shape));
+ const sphereRadius=field('Rayon sphérique (0 = portail plan)',number('portalSphereRadius',config.sphereRadius||0,0,20,.5));
+ const sphereHelp=node('p','De 1 à 20 cases : sphère permanente centrée sur le portail. Placez une deuxième sphère de même rayon, puis choisissez Autre portail et liez le retour. Le passage des tirs et des sorts est réservé à une évolution ultérieure.');sphereHelp.className='micro';root.append(sphereHelp);
  const frameWidth=field('Épaisseur du bord lumineux',number('portalFrameWidth',config.frameWidth,.015,.2,.005));
  const frameHelp=node('p','Le bord et la membrane suivent la même ouverture. La largeur et la hauteur définissent son enveloppe.');frameHelp.className='micro';root.append(frameHelp);
  const colorInput=node('input');colorInput.type='color';colorInput.id='portalTint';colorInput.value=config.color;field('Teinte lumineuse',colorInput);
@@ -76,23 +78,28 @@ export function mountPortalInspector(root,{world,map,portal:o,W,change,locked,no
   const label=node('label');label.className='check';label.append(input,doc.createTextNode(a.name+' · '+m.name));permissions.append(label);
  }
  if(!actorInputs.size)permissions.append(node('p','Aucun personnage dans la campagne.'));
- const updateAccess=()=>{const observe=destinationMode.value==='observe';if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
- access.onchange=updateAccess;liveView.onchange=updateAccess;destinationMode.onchange=()=>{toggle();if(destinationMode.value==='observe')access.value='mj';updateAccess();};updateAccess();
+ const updateAccess=()=>{const observe=destinationMode.value==='observe',sphere=Number(sphereRadius.value)>=1;if(observe)liveView.checked=true;permissions.hidden=access.value!=='selected';access.disabled=locked||!liveView.checked;for(const input of [automatic,liveView,passCharacters,passProjectiles,passOffensiveSpells]){input.disabled=locked||observe;input.parentElement.hidden=observe;}if(sphere){passProjectiles.checked=false;passOffensiveSpells.checked=false;passProjectiles.disabled=true;passOffensiveSpells.disabled=true;}passHelp.hidden=observe;const reverse=root.querySelector('#reversePortal');if(reverse)reverse.disabled=locked||observe;};
+ sphereRadius.onchange=()=>{if(Number(sphereRadius.value)>=1){destinationMode.value='linked';toggle();}updateAccess();};access.onchange=updateAccess;liveView.onchange=updateAccess;destinationMode.onchange=()=>{toggle();if(destinationMode.value==='observe')access.value='mj';updateAccess();};updateAccess();
  const read=()=>{
-  const observe=destinationMode.value==='observe';if(observe&&!observedActor.value)throw Error('Choisissez le joueur ou PNJ à observer.');const [followActorMap,followActorId]=observe?JSON.parse(observedActor.value):['',''];
+  const radius=Number(sphereRadius.value);if(!Number.isFinite(radius)||radius<0||radius>20||radius>0&&radius<1)throw Error('Rayon sphérique : 0 ou 1 à 20 cases.');
+  const observe=destinationMode.value==='observe';if(radius&&observe)throw Error('Une sphère ne peut pas suivre un personnage.');if(observe&&!observedActor.value)throw Error('Choisissez le joueur ou PNJ à observer.');const [followActorMap,followActorId]=observe?JSON.parse(observedActor.value):['',''];
   const values=[distortion,intensity,animation,frameWidth].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(values.some((n,i)=>!Number.isFinite(n)||n<Number([distortion,intensity,animation,frameWidth][i].min)||n>Number([distortion,intensity,animation,frameWidth][i].max)))throw Error('Paramètres visuels hors limites.');
   if(rotation.value.trim()===''||!Number.isFinite(Number(rotation.value)))throw Error('Orientation invalide.');
   const inclinations=[pitch,exitPitch].map(n=>n.value.trim()===''?NaN:Number(n.value));
   if(inclinations.some(n=>!Number.isFinite(n)||Math.abs(n)>90))throw Error('Inclinaison hors limites (-90 à 90°).');
-  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,viewMode:observe?'observe':'spatial',followActorId,followActorMap,followCutaway:cut.checked,liveView:observe||liveView.checked,passCharacters:passCharacters.checked,passProjectiles:passProjectiles.checked,passOffensiveSpells:passOffensiveSpells.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
+  const next={...o,facing:W.mod(Number(rotation.value),360)*Math.PI/180,portalConfig:normalizePortalConfig({pitch:inclinations[0]*Math.PI/180,exitPitch:inclinations[1]*Math.PI/180,shape:shape.value,...(radius?{sphereRadius:radius}:{}),color:colorInput.value,enabled:enabled.checked,automatic:automatic.checked,viewMode:observe?'observe':'spatial',followActorId,followActorMap,followCutaway:cut.checked,liveView:observe||liveView.checked,passCharacters:passCharacters.checked,passProjectiles:passProjectiles.checked,passOffensiveSpells:passOffensiveSpells.checked,viewAccess:access.value,viewActors:[...actorInputs].filter(([,input])=>input.checked).map(([id])=>id),distortion:values[0],intensity:values[1],animation:values[2],frameWidth:values[3]})};
+  if(radius){next.name=o.portalConfig?.sphereRadius?o.name:'Portail sphérique';}
   const placement=W.placementError(map,next);if(placement)throw Error(placement);
   clearPortalLink(next);
   if(observe)return next;
   const target=world.maps.find(m=>m.id===mapInput.value);if(!target)return next;
+  if(radius&&destinationMode.value==='linked'&&!link.value)return next;
   next.target=target.id;
+  if(radius&&destinationMode.value!=='linked')throw Error('Reliez la sphère à un autre portail sphérique.');
   if(destinationMode.value==='linked'){
-   if(!target.objects.some(p=>p.type==='portal'&&p.id===link.value&&!(target===map&&p.id===o.id)))throw Error('Sélectionnez un portail existant.');
+   const linked=target.objects.find(p=>p.type==='portal'&&p.id===link.value&&!(target===map&&p.id===o.id));if(!linked)throw Error('Sélectionnez un portail existant.');
+   if(radius?linked.portalConfig?.sphereRadius!==radius:!!linked.portalConfig?.sphereRadius)throw Error('Les deux extrémités doivent être compatibles (même rayon sphérique).');
    next.targetPortal=link.value;
   }else{
    const origin=W.mapSpawn(target),relative=W.isInfiniteMap(target);

@@ -16,9 +16,9 @@ function regionFor(frame,terrainDistance=PORTAL_PLAYER_FAR){
 function permittedNear(source,actor,o,walls){
  if(!portalViewAllowed(source,o,actor)||W.levelOf(actor)!==W.levelOf(o))return false;
  const p=W.center(o),a=W.center(actor),range=normalizePlayerViewDistance(actor.vision?.renderDistance);
- if(Math.hypot(p.x-a.x,p.y-a.y)>range+(o.portalConfig?.riftSphere?.radius||0)||fogged(source,p))return false;
+ if(Math.hypot(p.x-a.x,p.y-a.y)>range+(o.portalConfig?.riftSphere?.radius||o.portalConfig?.sphereRadius||0)||fogged(source,p))return false;
  const frame=portalFrame(source,o,W);
- const r=o.portalConfig?.riftSphere?.radius;
+ const r=o.portalConfig?.riftSphere?.radius||o.portalConfig?.sphereRadius;
  if(r){const eye={x:a.x,y:W.elevation(actor,source)+W.eyeHeight(actor),z:a.y},dx=eye.x-frame.x,dy=eye.y-frame.y,dz=eye.z-frame.z,len=Math.hypot(dx,dy,dz);if(len<=r)return true;const t=r/len;const p={x:frame.x+dx*t,y:frame.z+dz*t,z:frame.y+dy*t};return allowedPoint(source,actor,p,range,walls);}
  return allowedPoint(source,actor,{x:frame.x,y:frame.z,z:frame.y},range,walls);
 }
@@ -37,7 +37,7 @@ function makeProjection(source,o,dest,frame,actor,settings,anchor=frame){
  map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
  // Static objects in manual fog are omitted. Physical terrain uses the
  // same manual fog shader as normal player exploration.
- const objects=map.objects.filter(o=>!o.portalConfig?.riftSphere&&!fogged(target,W.center(o)));
+ const objects=map.objects.filter(o=>!o.portalConfig?.riftSphere&&!o.portalConfig?.sphereRadius&&!fogged(target,W.center(o)));
  map.objects=objects;
  return {map,objects};
 }
@@ -59,7 +59,7 @@ export function createPortalPlayerViews(){
    const observation=resolvePortalObservation(world,source,o,W,{publicOnly:true}),dest=observation||resolvePortalDestination(world,source,o,W,{publicOnly:true});if(!dest)continue;
    const frame=observation?observation.frame:portalDestinationFrame(dest,o,W);
    if(fogged(dest.target,{x:frame.x,y:frame.z}))continue;
-   selected.push({o,dest,frame,distance:Math.max(0,Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)-(o.portalConfig?.riftSphere?.radius||0))});
+   selected.push({o,dest,frame,distance:Math.max(0,Math.hypot(W.center(o).x-a.x,W.center(o).y-a.y)-(o.portalConfig?.riftSphere?.radius||o.portalConfig?.sphereRadius||0))});
   }
   selected.sort((a,b)=>a.distance-b.distance||String(a.o.id).localeCompare(String(b.o.id)));
   const result=new Map();

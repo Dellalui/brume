@@ -46,6 +46,7 @@ export function publicGeometry(map,{region=null,portalLinks=true}={}){
     const publicLink=portalLinks&&(!o.portalConfig.riftSphere||!map.fog?.includes(W.cellKey(W.center(o).x,W.center(o).y)))&&(!o.portalConfig.riftUntil||o.portalConfig.passCharacters!==false&&o.portalConfig.viewAccess==='all')&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true});
     if(publicLink)Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
     if(o.portalConfig.riftSphere&&!publicLink)return null;
+    if(o.portalConfig.sphereRadius&&(map.fog?.includes(W.cellKey(W.center(o).x,W.center(o).y))||!portalLinks))return null;
    }
    return pub;
   }).filter(Boolean);

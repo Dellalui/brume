@@ -418,3 +418,6 @@ Validation : trois programmes unitaires exécutés localement sur les six blobs 
 
 
 **V6.2** : rendu extérieur et horizon des sphères séparés des portes planes (en validation). **V7 proposé** : portails sphériques permanents reliés par identifiants, mêmes cartes ou cartes distinctes, sélection du portail visible, franchissement et autorité réseau adaptés ; voir `docs/linked-spheres.md`. Aucun état de réalisation V7 coché.
+
+
+**V7.0 — première intégration, en validation** : item dédié, catégorie Déplacement, liaisons permanentes de même rayon, rendu et vol MJ inter-cartes, marche libre locale et vues filtrées. Reste : transit personnage inter-cartes, tirs, pathfinding, validation et mesures. Voir `docs/linked-spheres.md` et AUDIT.md.

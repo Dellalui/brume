@@ -122,6 +122,8 @@ export const portalFragment=`
  }
 `;
 export function createPortalModel(o){
+ if(o.portalConfig?.sphereRadius){const g=new T.Group(),r=o.portalConfig.sphereRadius;
+  const m=new T.Mesh(new T.SphereGeometry(r,32,20),new T.MeshBasicMaterial({color:0x9b58e8,transparent:true,opacity:.35,wireframe:true,depthWrite:false}));m.position.y=portalHalfHeight(o.height);m.userData.ownedGeometry=true;m.userData.noShadow=true;g.add(m);g.userData.spherePreview=m;return g;}
  if(o.portalConfig?.riftSphere)return new T.Group(); // drawn by the shared spatial sphere renderer
  const c=normalizePortalConfig(o.portalConfig),w=portalHalfWidth(o.w)*2,h=portalHalfHeight(o.height)*2,group=new T.Group();
  group.name='Portail · faille lumineuse';

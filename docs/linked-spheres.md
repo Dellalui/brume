@@ -1,6 +1,6 @@
 # V7 — Portails sphériques connectés (proposition de conception)
  
-Statut : non implémenté. Le correctif V6.2 concerne seulement le rendu et le streaming des sphères existantes. Cette proposition reprend les liens de portail existants, sans créer un nouveau système de sauvegarde.
+Statut : V7.0 partiellement implémentée, non validée. Les limites de la première version figurent ci-dessous. Cette proposition reprend les liens de portail existants, sans créer un nouveau système de sauvegarde.
  
 ## Comportement recommandé
  
@@ -27,3 +27,12 @@ Statut : non implémenté. Le correctif V6.2 concerne seulement le rendu et le s
 - Ajouter à la carte de stress une paire permanente, un trajet aller-retour répété, des horizons éloignés, des vues concurrentes et changements de qualité. Mesurer le coût, la mémoire et le nombre de scènes/captures ; la version Rust réutilisera les vecteurs JSON des cas de traversée.
  
 Décisions proposées sans validation explicite : même rayon, liaison bidirectionnelle par défaut, un seul rendu distant actif, récursion initialement désactivée. Ne pas annoncer V7 comme livrée tant que l'éditeur, le rendu, la traversée réseau et les tests nécessaires ne sont pas réalisés.
+
+
+## V7.0 — objets sphériques permanents et catalogue (2026-12-06)
+
+Le catalogue créatif comporte désormais `Jeu > Déplacement`, avec un portail plan et un item `Portail sphérique` distinct (rayon initial de cinq cases). La palette de construction classique classe aussi les portails dans Déplacement. Les objets déjà posés et les anciens créneaux restent compatibles. L’inspecteur accepte un rayon de 1 à 20, ou zéro pour un portail plan, et le bouton de liaison aller-retour réutilise les identifiants existants. La destination est calculée depuis le centre actuel de l’objet lié, même entre cartes. Deux rayons identiques sont requis. Les failles temporaires conservent leur expiration et leurs règles.
+
+La vue distante réutilise le shader V6.2 et son horizon étendu, avec une seule scène secondaire ; la sphère visible la plus proche est prioritaire, les autres utilisent un aperçu filaire. Les vues des invités restent filtrées. Le vol libre MJ utilise le franchissement sphérique balayé sur la même carte ou entre cartes ; le déplacement libre des personnages utilise le chemin sphérique existant sur la même carte. Le passage des personnages entre cartes, le clic/pathfinding à travers la sphère et les projectiles/sorts permanents ne sont pas livrés dans V7.0. Les tirs sont explicitement désactivés dans la configuration. Les réglages visuels des portails plans ne pilotent pas tous le shader sphérique ; la récursion et les captures simultanées restent désactivées. Le rayon est modifiable après placement, et les centres utilisent la position et la hauteur des objets. La liaison réciproque est créée explicitement par le bouton de retour.
+
+Tests : `tests/linked-spheres.mjs` couvre les items, la pose, les six axes, la traversée intérieure/extérieure, les liens déplacés et invalides, la traversée locale des personnages et les projections publiques. Le scénario optionnel 17c6 crée une paire permanente à la fin, vérifie la capture et la résolution aller-retour, puis supprime les objets de test. Ces nouveaux tests et les tests WebGL, de performances et de durée restent à exécuter. Ne pas considérer V7 comme complètement validée.
