@@ -30,8 +30,8 @@ function remoteActors(target,frame,level,actor,settings){
  return target.objects.filter(o=>W.character(o)&&actorVisible(target,eye,o,walls)).map(o=>publicActor(o,settings,false));
 }
 function makeProjection(source,o,dest,frame,actor,settings,anchor=frame){
- const target=dest.target,distance=dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):PORTAL_PLAYER_FAR,region=regionFor(anchor,distance),map=publicGeometry(target,{region,portalLinks:false});
- if(dest.sphere)map.portalSphereViewDistance=distance;
+ const target=dest.target,distance=o.portalConfig?.sphereRadius||dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):PORTAL_PLAYER_FAR,region=regionFor(anchor,distance),map=publicGeometry(target,{region,portalLinks:false});
+ if(o.portalConfig?.sphereRadius||dest.sphere)map.portalSphereViewDistance=distance;
  map.id='portal-view:'+JSON.stringify([source.id,o.id,actor.id]);
  map.name='Vue du portail';map.editLevel=dest.level;map.showUpper=false;map.effectsVisible=false;
  map.environment=target.environment?structuredClone(target.environment):undefined;map.lighting=target.lighting?structuredClone(target.lighting):undefined;
@@ -69,7 +69,7 @@ export function createPortalPlayerViews(){
    // alone must not replace the public map and restart GPU preparation.
    const oldAnchor=entry?.target===target?entry.anchor:null,keep=frame.observation&&oldAnchor?.observation&&Math.abs(frame.x-oldAnchor.x)<=20&&Math.abs(frame.z-oldAnchor.z)<=20;
    const anchor=frame.observation?{x:keep?oldAnchor.x:Math.floor(frame.x/16)*16+8,z:keep?oldAnchor.z:Math.floor(frame.z/16)*16+8,observation:frame.observation}:frame;
-   const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey,dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):null]);
+   const key=JSON.stringify([revision(target),epochFor(target),anchor,dest.level,target.fog,target.groups?.map(g=>[g.id,g.visible]),target.blockLighting,target.renderSettings,settingsKey,o.portalConfig?.sphereRadius||dest.sphere?sphereGuestDistance(normalizePlayerViewDistance(actor.vision?.renderDistance)):null]);
    if(!entry||entry.target!==target||entry.key!==key){
     const projection=makeProjection(source,o,dest,frame,actor,settings,anchor);
     entry={...projection,target,key,anchor,frame,version:String(++serial),actorVersion:0,actorKey:'',actors:[],at:-Infinity};
