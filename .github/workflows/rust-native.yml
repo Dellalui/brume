@@ -1,0 +1,41 @@
+name: Rust native (isolated branch)
+on:
+  push:
+    branches: [rust-native-no-merge]
+    paths:
+      - 'native/**'
+      - '.github/workflows/rust-native.yml'
+      - 'dist/assets/materials/grass.jpg'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.ref == 'refs/heads/rust-native-no-merge'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup default stable
+      - run: cargo test --no-default-features
+      - run: cargo run --release --no-default-features --bin stress-flat -- 216000 2 stress-standard.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-flat-stress
+          path: native/stress-standard.json
+  windows:
+    if: github.ref == 'refs/heads/rust-native-no-merge'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup default stable
+      - run: cargo build --release --bin brume-native
+      - uses: actions/upload-artifact@v7
+        with:
+          name: brume-native-windows
+          path: native/target/release/brume-native.exe
