@@ -127,7 +127,7 @@ let cpuReady=false;const cpuPool=createPortalScenePool(cpuPrimary,{clock:()=>100
 cpuPool.begin(opts);assert(!cpuPool.request(req).ready);assert(cpuPool.warming(b));assert(!cpuPool.warming(c));assert(!cpuPool.canPromote(b,q,6));cpuPool.dispose();assert(!cpuPool.warming(b));
 
 // Progressive preview and arrival retain exact near terrain/guard band.
-const {portalPreviewHorizon,portalArrivalReady}=await import('../dist/portal-stream.mjs');
+const {portalArrivalReady}=await import('../dist/portal-stream.mjs');
 const organic={...b,terrainGenerator:{version:5,treeMode:'organic'}},legacy={...b,terrainGenerator:{version:5,treeMode:'blocks'}};
 assert.equal(portalPreviewHorizon(organic,opts),64);assert.equal(portalPreviewHorizon(legacy,opts),128);assert.equal(portalPreviewHorizon({...organic,width:32,height:32},opts),0);
 const nearRegion=createRenderRegion({position:q},organic,{farOverride:32});

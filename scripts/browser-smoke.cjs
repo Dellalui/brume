@@ -2,7 +2,7 @@ const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict'),http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 (async()=>{
  const root=path.resolve(__dirname,'..'),output=process.env.BRUME_SCREENSHOTS,errors=[];
- const server=http.createServer((req,res)=>{if(req.url==='/fixture'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body style="margin:0"></body></html>');return}let f=path.join(root,decodeURIComponent(req.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';if(!f.startsWith(root+path.sep)){res.statusCode=403;res.end();return}try{res.setHeader('Content-Type',/\.m?js$/.test(f)?'text/javascript':f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':f.endsWith('.png')?'image/png':f.endsWith('.webp')?'image/webp':'application/octet-stream');res.end(fs.readFileSync(f))}catch{res.statusCode=404;res.end()}});
+ const server=http.createServer((req,res)=>{if(req.url==='/fixture'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="margin:0"></body></html>');return}let f=path.join(root,decodeURIComponent(req.url.split('?')[0]));if(f.endsWith('/'))f+='index.html';if(!f.startsWith(root+path.sep)){res.statusCode=403;res.end();return}try{res.setHeader('Content-Type',/\.m?js$/.test(f)?'text/javascript':f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':f.endsWith('.png')?'image/png':f.endsWith('.webp')?'image/webp':'application/octet-stream');res.end(fs.readFileSync(f))}catch{res.statusCode=404;res.end()}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
  let browser;
  try{
@@ -14,10 +14,16 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   assert(await page.evaluate(()=>!!document.createElement('canvas').getContext('webgl2')));
   await page.waitForSelector('#canvasInterface',{state:'attached'});
   await page.locator('#buildMode').click();await page.keyboard.press('Escape');await page.locator('#inventoryLauncher').click();
-  const geometry=await page.evaluate(async()=>{const {hudLayout,inventoryLayout}=await import('/dist/canvas-hud.mjs');const v=document.querySelector('#viewport').getBoundingClientRect();const l=hudLayout(v.width,v.height);return {left:v.left,top:v.top,...l,inventory:inventoryLayout(l.panel,'throws')}});
+  // The inventory has five families, each with its own sub-tabs (canvas-hud.mjs
+  // HUD_FAMILIES). Select a category by clicking its family, then its sub-tab,
+  // using the layout computed for that category rather than fixed indices.
+  const layoutFor=category=>page.evaluate(async category=>{const {hudLayout,inventoryLayout,HUD_FAMILIES,inventoryFamilyFor}=await import('/dist/canvas-hud.mjs');const v=document.querySelector('#viewport').getBoundingClientRect();const l=hudLayout(v.width,v.height),family=inventoryFamilyFor(category);return {left:v.left,top:v.top,...l,inventory:inventoryLayout(l.panel,category),family:HUD_FAMILIES.indexOf(family),sub:family[2].findIndex(([id])=>id===category),families:HUD_FAMILIES.length}},category);
+  const geometry=await layoutFor('throws');assert.equal(geometry.families,5);
   const p=geometry.panel,g=geometry.inventory;
-  const tab=async i=>{await page.mouse.click(geometry.left+g.tabs[i].x+g.tabs[i].w/2,geometry.top+g.tabs[i].y+g.tabs[i].h/2);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
-  await tab(5);
+  const frames=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const press=async r=>{const x=geometry.left+r.x+r.w/2,y=geometry.top+r.y+r.h/2;await page.mouse.move(x,y);await frames();await page.mouse.down();await frames();await page.mouse.up();await frames()};
+  const tab=async category=>{const l=await layoutFor(category);assert(l.family>=0&&l.sub>=0,'catégorie inconnue '+category);await press(l.inventory.tabs[l.family]);await press(l.inventory.subtabs[l.sub]);};
+  await tab('throws');
   assert.equal(await page.locator('#inventoryItems,#hotbar,#creativeInventory,#selectionBar,#contextMenu').count(),0);
   assert(await page.evaluate(()=>{const c=document.querySelector('#canvasInterface'),v=c.getBoundingClientRect(),ctx=c.getContext('2d');return ctx.getImageData(Math.floor(v.width/2*c.width/v.width),Math.floor(25*c.height/v.height),1,1).data[3]>0}));
   const top=g.top;
@@ -25,7 +31,7 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
   await page.keyboard.type('Singularit');await page.keyboard.press('Enter');
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   await page.mouse.click(geometry.left+g.grid.x+g.cw/2,geometry.top+g.grid.y+g.ch/2);
-  await tab(9);
+  await tab('settings');
   await page.locator('#throwRange').fill('0');await page.locator('#throwRange').press('Tab');
   assert.equal(await page.locator('.effect-layer-card').count(),4);
   await page.getByRole('button',{name:'Tout ensemble',exact:true}).click();
