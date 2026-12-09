@@ -56,3 +56,7 @@ Références antérieures : la [projection QSC](https://proj.org/en/stable/opera
 ### V0.2.1
 
 La classification cartésienne est conservée. Le prototype remplace les coupes uniformes à mi-arête par des coupes interpolées selon le champ signé, et la projection UV dominante par un matériau triplanaire continu. Voir la révision du [prototype](hybrid-planets.md). Aucune transformation radiale des cellules ; le futur catalogue des formes constructibles reste à définir.
+
+### V0.3.0
+
+Le référentiel du corps reste stable, avec rotation relative du Soleil et de la Lune. La planète suit un champ oblate cartésien, pas un étirement de maillage. Voir [contrat astronomique](astronomy.md). Distances graphiques des astres compressées ; aucune navigation interplanétaire ni extension des coordonnées globales n'est validée.

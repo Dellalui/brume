@@ -2,6 +2,7 @@
 use std::collections::BTreeSet;
 pub mod settings;
 pub mod planet;
+pub mod astronomy;
 pub mod motion;
 pub mod frame_history;
 pub use settings::{Setting, Settings};

@@ -22,6 +22,8 @@ mod menu;
 mod planet_view;
 mod planet_material;
 mod planet_smoke;
+mod sky_view;
+use sky_view::Sky as SkyClock;
 use planet_material::{PlanetMaterial,PlanetMaterialPlugin};
 use menu::{Options,Menu,Requests};
 use planet_view::PlanetScene;
@@ -84,7 +86,7 @@ fn main() {
     let mut choice=MapChoice::Planet64;
     for arg in std::env::args(){choice=match arg.as_str(){"--prairie"=>MapChoice::Prairie,"--planet32"=>MapChoice::Planet32,"--planet64"=>MapChoice::Planet64,"--planet128"=>MapChoice::Planet128,_=>choice};}
     let smoke=std::env::args().any(|a|a=="--planet-smoke");
-    if smoke {choice=MapChoice::Planet32;settings=Settings{vsync:false,hud:false,..Settings::default()};}
+    if smoke {choice=MapChoice::Planet32;settings=Settings{vsync:false,hud:false,..Settings::default()};settings.sky.paused=true;}
     App::new()
         .insert_resource(planet_smoke::Smoke::new(smoke))
         .insert_resource(ClearColor(SKY))
@@ -95,9 +97,10 @@ fn main() {
         .init_resource::<Menu>()
         .insert_resource(Requests{map:Some(choice),..default()})
         .init_resource::<PlanetScene>()
+        .init_resource::<SkyClock>()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Brume Rust | Prairie et planetes hybrides".into(),
+                title: "Brume Rust | Systeme planetaire".into(),
                 resolution: if smoke {(800.0,450.0).into()}else{(1280.0,720.0).into()},
                 present_mode: if settings.vsync { PresentMode::Fifo } else { PresentMode::AutoNoVsync },
                 ..default()
@@ -105,8 +108,8 @@ fn main() {
             ..default()
         }))
         .add_plugins(PlanetMaterialPlugin)
-        .add_systems(Startup, (setup, menu::setup))
-        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, hud, requests, menu::sync, planet_smoke::capture).chain())
+        .add_systems(Startup, (setup, menu::setup, sky_view::setup))
+        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, sky_view::update, hud, requests, menu::sync, planet_smoke::capture).chain())
         .run();
 }
 
@@ -154,7 +157,7 @@ fn setup(
     let grass = images.add(grass_texture());
     commands.insert_resource(Shared {
         mesh: meshes.add(mesh),
-        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone())}),
+        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone()),sun:Vec4::new(1.0,0.0,0.0,1.0),shape:Vec4::X}),
         material: materials.add(StandardMaterial {
             base_color_texture: Some(grass),
             unlit: true,
@@ -182,15 +185,19 @@ fn setup(
 
 fn switch_world(mut commands:Commands,keys:Res<ButtonInput<KeyCode>>,mut requests:ResMut<Requests>,
                 menu:Res<Menu>,mut planet:ResMut<PlanetScene>,mut terrain:ResMut<Terrain>,
-                mut view:ResMut<View>,mut stats:ResMut<FrameStats>,mut clear:ResMut<ClearColor>) {
-    let choice=requests.map.take().or_else(||{
+                mut view:ResMut<View>,mut stats:ResMut<FrameStats>,mut clear:ResMut<ClearColor>,
+                options:Res<Options>,mut sky:ResMut<SkyClock>) {
+    let explicit=requests.map.take().or_else(||{
         if keys.just_pressed(KeyCode::F2)&&!menu.open{Some(planet.choice.next())}else{None}
     });
-    let Some(choice)=choice else{return;};
+    let flattening=options.0.sky.flattening_ppm();
+    let reshape=!menu.open&&planet.spec.is_some_and(|s|s.flattening_ppm()!=flattening);
+    let Some(choice)=explicit.or_else(||reshape.then_some(planet.choice)) else{return;};
+    if explicit.is_some(){sky.0=Default::default();}
     if let Some((e,_))=terrain.group.take(){commands.entity(e).despawn();}
     for (_,e) in std::mem::take(&mut terrain.entities){commands.entity(e).despawn();}
     *terrain=Terrain::default();*view=View::default();*stats=FrameStats::default();
-    planet.select(choice,&mut commands);
+    planet.select(choice,flattening,&mut commands);
     clear.0=if planet.active(){SPACE}else{SKY};
 }
 fn axis(positive: bool, negative: bool) -> f64 {
@@ -335,7 +342,8 @@ fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,
         let up=Vec3::from_array(f.up().map(|x|x as f32));
         let q=Transform::from_translation(p).looking_to(forward,up).rotation;
         let near=(f.altitude(spec)*0.0001).clamp(0.1,1000.0) as f32;
-        let far=(planet::length(f.position)+3.0*spec.radius() as f64+100.0).clamp(2048.0,1.0e8) as f32;
+        let far=(planet::length(f.position)+3.0*spec.radius() as f64+100.0)
+            .max(brume_native::astronomy::sky_depth(f.position,spec)*1.25).clamp(2048.0,1.0e8) as f32;
         Some((p,q,near,far,SPACE,1.0e8,2.0e8))
     }else{
         view.origin.map(|origin|{
@@ -363,7 +371,7 @@ fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,
 }
 fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Options>,menu:Res<Menu>,
        mut stats:ResMut<FrameStats>,mut texts:Query<&mut Text,With<Hud>>,
-       mut panels:Query<&mut Visibility,With<HudPanel>>,planet:Res<PlanetScene>) {
+       mut panels:Query<&mut Visibility,With<HudPanel>>,planet:Res<PlanetScene>,sky:Res<SkyClock>) {
     if options.is_changed()||menu.is_changed(){
         for mut v in &mut panels{*v=if options.0.hud&&!menu.open{Visibility::Inherited}else{Visibility::Hidden};}
     }
@@ -383,7 +391,7 @@ fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Opti
     if !options.0.hud{return;}
     let s=stats.latest;
     if planet.active(){
-        let msg=planet.hud(s,options.0);
+        let msg=planet.hud(s,options.0,sky.0);
         for mut text in &mut texts{if text.0!=msg{text.0=msg.clone();}}
         return;
     }
@@ -399,7 +407,7 @@ fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Opti
 }
 
 fn requests(mut requests:ResMut<Requests>,options:Res<Options>,mut menu:ResMut<Menu>,
-            stats:Res<FrameStats>,terrain:Res<Terrain>,view:Res<View>,planet:Res<PlanetScene>,mut exit:EventWriter<AppExit>) {
+            stats:Res<FrameStats>,terrain:Res<Terrain>,view:Res<View>,planet:Res<PlanetScene>,sky:Res<SkyClock>,mut exit:EventWriter<AppExit>) {
     if requests.save {
         requests.save=false;
         menu.status=match std::fs::write(SETTINGS_FILE,options.0.encode()){
@@ -414,7 +422,7 @@ fn requests(mut requests:ResMut<Requests>,options:Res<Options>,mut menu:ResMut<M
             menu.status="Reprendre le vol avant d'exporter ces reglages.".into();
             println!("{}",menu.status);
         } else if planet.active(){
-            menu.status=match std::fs::write(PLANET_TRACE_FILE,planet.trace(s,c)){
+            menu.status=match std::fs::write(PLANET_TRACE_FILE,planet.trace(s,c,sky.0)){
                 Ok(())=>format!("Trace exportee : {PLANET_TRACE_FILE}"),Err(e)=>format!("Erreur export : {e}")};
             println!("{}",menu.status);
         } else {

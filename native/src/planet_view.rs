@@ -5,7 +5,7 @@ use bevy::{
     render::{render_asset::RenderAssetUsages,render_resource::PrimitiveTopology},
 };
 use brume_native::{
-    FrameSummary,Settings,
+    FrameSummary,Settings,astronomy::{CelestialClock,SPIN_RATES,TIME_RATES},
     planet::{self,MapChoice,PlanetSpec,PlanetFlight,SurfaceMesh,Chunk3,INSTALL_BUDGETS},
 };
 use std::{sync::{mpsc::{self,Receiver,Sender,SyncSender,TryRecvError},Mutex},time::Instant};
@@ -22,10 +22,10 @@ fn worker(rx:Receiver<BuildRequest>) {
         // before any geometry for them starts.
         let req=rx.try_iter().last().unwrap_or(first);
         let mut p=planet::plan(req.spec);
-        let radius=req.spec.radius();
+        let spawn=PlanetFlight::new(req.spec).position.map(|v|v.round() as i64);
         p.surface.sort_by_key(|c|{
             let o=c.origin();
-            let x=o[0]+8;let y=o[1]+8-radius-12;let z=o[2]+8;
+            let x=o[0]+8-spawn[0];let y=o[1]+8-spawn[1];let z=o[2]+8-spawn[2];
             x*x+y*y+z*z
         });
         if req.result.send(Message::Plan{chunks:p.surface.len(),solid:p.solid_nodes,
@@ -76,10 +76,10 @@ impl Default for PlanetScene {
 impl PlanetScene {
     pub fn active(&self)->bool {self.spec.is_some()}
     pub fn ready(&self)->bool {!self.active()||self.complete}
-    pub fn select(&mut self,choice:MapChoice,commands:&mut Commands) {
+    pub fn select(&mut self,choice:MapChoice,flattening_ppm:u32,commands:&mut Commands) {
         self.results=None; // disconnect and unblock an obsolete producer
         for e in self.entities.drain(..){commands.entity(e).despawn();}
-        self.choice=choice;self.spec=choice.radius().and_then(PlanetSpec::new);
+        self.choice=choice;self.spec=choice.radius().and_then(|r|PlanetSpec::with_flattening(r,flattening_ppm));
         self.flight=self.spec.map(PlanetFlight::new);self.auto=false;self.clock=0.0;
         self.expected=0;self.received=0;self.triangles=0;self.vertex_bytes=0;
         self.solid=0;self.empty=0;self.nodes=0;self.generation_cpu_ms=0.0;
@@ -119,22 +119,26 @@ impl PlanetScene {
         let fast=keys.pressed(KeyCode::ShiftLeft)||keys.pressed(KeyCode::ShiftRight);
         f.step(spec,[forward,right,up],dt,fast,settings);
     }
-    pub fn hud(&self,s:FrameSummary,settings:Settings)->String {
+    pub fn hud(&self,s:FrameSummary,settings:Settings,clock:CelestialClock)->String {
         let Some(spec)=self.spec else{return String::new();};
         let Some(f)=&self.flight else{return String::new();};
-        format!("BRUME RUST | {} | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nAltitude {:.2} u | Rayon {} u | Gravite {:.2} u/s2 | {}\n{} / {} chunks de surface | {} triangles | {:.1} Mio sommets bruts\nOctree : {} noeuds pleins / {} vides | CPU mesh {:.0} ms | pic installation {:.2} ms\n{} | Charge {} chunks/image | Vol {:.1} u/s\nZQSD/WASD | Souris + clic droit | Espace/Ctrl : altitude | Maj\nG : chute libre / vol | F2 : carte | F5 : retour | F6 : stress {} | F8 : trace",
+        format!("BRUME RUST | {} | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nAltitude {:.2} u | Rayon {} u | Gravite {:.2} u/s2 | {}\nRotation {}% | Temps x{} {} | Aplatissement {:.3}% | Soleil {:.0} deg\n{} / {} chunks de surface | {} triangles | {:.1} Mio sommets bruts\nOctree : {} noeuds pleins / {} vides | CPU mesh {:.0} ms | pic installation {:.2} ms\n{} | Charge {} chunks/image | Vol {:.1} u/s\nZQSD/WASD | Souris + clic droit | Espace/Ctrl : altitude | Maj\nG : chute libre / vol | F2 : carte | F5 : retour | F6 : stress {} | F8 : trace",
             self.choice.name(),s.fps,s.low_1_fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
             f.altitude(spec),spec.radius(),planet::length(spec.gravity(f.position)),
             if f.falling{"Chute libre"}else{"Vol assiste"},
+            SPIN_RATES[settings.sky.spin],TIME_RATES[settings.sky.time_rate],if settings.sky.paused{"PAUSE"}else{""},
+            spec.flattening_ppm() as f64/10000.0,
+            planet::dot(f.up(),clock.sun_direction(settings.sky)).clamp(-1.0,1.0).asin().to_degrees(),
             self.received,self.expected,self.triangles,self.vertex_bytes as f64/1048576.0,
             self.solid,self.empty,self.generation_cpu_ms,self.peak_install_ms,
             if self.failed{"Erreur generation : F2 pour changer de carte"}else if self.complete{"Surface complete"}else{"Generation progressive"},
             INSTALL_BUDGETS[settings.load],f.speed(),if self.auto{"ON"}else{"OFF"})
     }
-    pub fn trace(&self,s:FrameSummary,c:Settings)->String {
+    pub fn trace(&self,s:FrameSummary,c:Settings,clock:CelestialClock)->String {
         let radius=self.spec.map(PlanetSpec::radius).unwrap_or(0);
-        format!("{{\"scenario\":\"hybrid-planet-v1\",\"radius\":{},\"complete\":{},\"failed\":{},\"stress_auto\":{},\"samples\":{},\"fps\":{:.3},\"mean_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"max_ms\":{:.3},\"low_1_fps\":{:.3},\"low_01_fps\":{:.3},\"above_33_ms\":{},\"boundary_chunks\":{},\"received_chunks\":{},\"mesh_instances\":{},\"triangles\":{},\"raw_vertex_bytes\":{},\"octree_nodes\":{},\"implicit_solid_nodes\":{},\"implicit_empty_nodes\":{},\"worker_mesh_cpu_ms\":{:.3},\"peak_main_install_ms\":{:.3},\"install_budget\":{},\"speed\":{},\"boost_tenths\":{},\"smoothing_ms\":{},\"sensitivity_percent\":{},\"fov_degrees\":{},\"vsync\":{},\"msaa\":{},\"gpu_measured\":false,\"ram_measured\":false}}",
-            radius,self.complete,self.failed,self.auto,s.count,s.fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
+        format!("{{\"scenario\":\"hybrid-planet-v2\",\"radius\":{},\"flattening_ppm\":{},\"spin_percent\":{},\"time_rate\":{},\"time_paused\":{},\"tilt_centideg\":{},\"sun_intensity_percent\":{},\"sun_visible\":{},\"moon_visible\":{},\"simulated_seconds\":{:.3},\"complete\":{},\"failed\":{},\"stress_auto\":{},\"samples\":{},\"fps\":{:.3},\"mean_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"max_ms\":{:.3},\"low_1_fps\":{:.3},\"low_01_fps\":{:.3},\"above_33_ms\":{},\"boundary_chunks\":{},\"received_chunks\":{},\"mesh_instances\":{},\"triangles\":{},\"raw_vertex_bytes\":{},\"octree_nodes\":{},\"implicit_solid_nodes\":{},\"implicit_empty_nodes\":{},\"worker_mesh_cpu_ms\":{:.3},\"peak_main_install_ms\":{:.3},\"install_budget\":{},\"speed\":{},\"boost_tenths\":{},\"smoothing_ms\":{},\"sensitivity_percent\":{},\"fov_degrees\":{},\"vsync\":{},\"msaa\":{},\"gpu_measured\":false,\"ram_measured\":false}}",
+            radius,self.spec.map(PlanetSpec::flattening_ppm).unwrap_or(0),SPIN_RATES[c.sky.spin],TIME_RATES[c.sky.time_rate],c.sky.paused,c.sky.tilt_centideg,c.sky.intensity_percent,c.sky.sun_visible,c.sky.moon_visible,clock.simulated_seconds,
+            self.complete,self.failed,self.auto,s.count,s.fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
             s.low_1_fps,s.low_01_fps,s.above_33_ms,self.expected,self.received,self.entities.len(),self.triangles,
             self.vertex_bytes,self.nodes,self.solid,self.empty,self.generation_cpu_ms,self.peak_install_ms,
             INSTALL_BUDGETS[c.load],c.speed,c.boost_tenths,c.smoothing_ms,c.sensitivity_percent,c.fov_degrees,c.vsync,c.msaa)

@@ -13,6 +13,10 @@ pub(crate) struct PlanetMaterial {
     #[texture(0)]
     #[sampler(1)]
     pub grass:Option<Handle<Image>>,
+    #[uniform(2)]
+    pub sun:Vec4,
+    #[uniform(3)]
+    pub shape:Vec4,
 }
 impl Material for PlanetMaterial {
     fn fragment_shader()->ShaderRef {ShaderRef::Handle(SHADER.clone())}

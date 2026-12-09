@@ -42,3 +42,7 @@ Les bandes concentriques et damiers observés dans V0.2.0 proviennent vraisembla
 La référence de triangles et le test de fermeture restent en place, le test d'arêtes compare maintenant des positions quantifiées de manière fine et le test de régression compare l'erreur quadratique radiale des coupes interpolées aux anciennes coupes. Le matériau n'est pas appliqué à la prairie. Les trois échantillonnages peuvent augmenter le coût GPU ; vérifier le rendu réel, la compilation du pipeline WGSL et le frame pacing avant de valider la correction. La V0.2.0 demeure accessible par son commit pour la comparaison A/B.
 
 Contrôle indépendant exécuté sur R16 (calcul JavaScript, conversions locales f32 et arêtes quantifiées au 1/100000) : 28632 triangles, zéro arête ouverte, écart radial maximal 0,123 unité, rapport des erreurs quadratiques cumulées interpolation/milieu = 0,0244 (erreur RMS réduite d'environ 84,4 %). Ce résultat est purement géométrique. Le nouveau smoke graphique logiciel vérifie la présence d'une surface d'herbe rendue et exporte une capture ; les comparaisons visuelles sur le PC de référence restent indispensables.
+
+## V0.3.0
+
+Le champ de densité peut désormais être oblate, sans déformation des cellules. Le contrat de génération et l'éclairage céleste sont décrits dans [astronomie](astronomy.md). Les comptes historiques restent des références pour f=0 seulement ; ne pas les présenter comme les comptes du preset Terre. Le LOD reste à implémenter.

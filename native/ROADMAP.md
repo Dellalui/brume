@@ -4,6 +4,7 @@
 - [ ] **N01.2 (P0 architectural) : mondes étendus et compatibilité planétaire.** Valider les repères, identifiants de mondes, coordonnées entières et locales, voisinages de chunks et contrat de données avant de figer les API d'édition de N02. Voir [architecture spatiale](docs/spatial-architecture.md).
 - [ ] **N01.3 : preuve de topologie sphérique.** Prototype voxel hybride validé comme direction : grille cubique constante, facettes, gravité radiale et trois rayons. V0.2.0 : code ajouté, CI et recette graphique à vérifier. LOD adaptatif et streaming planétaire à réaliser séparément avant les grandes planètes.
 - [ ] N01.4 : LOD volumétrique adaptatif, maillage indexé/compact, transitions de résolution, streaming borné par budget mémoire et visibilité, tests de changement de repère pour les grandes planètes.
+- [ ] N01.5 : système planétaire simple (V0.3.0) : Soleil, Lune sans cratères, lumière jour/nuit, rotation et forme oblate réglables, preset Terre. Code et tests ajoutés ; validation graphique et matérielle à confirmer. Voir [astronomie](docs/astronomy.md).
 - [ ] N02 : édition des blocs et colonnes, relief, collisions et persistance.
 - [ ] N03 : génération exacte du terrain et biomes, LOD.
 - [ ] N04 : végétation, eau, éclairage, ombres.

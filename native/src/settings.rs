@@ -1,4 +1,5 @@
 //! Local viewer preferences, independent of Bevy and campaign data.
+use crate::astronomy::{SkySettings,SPIN_RATES,TIME_RATES};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub speed: u16,
@@ -11,19 +12,21 @@ pub struct Settings {
     pub msaa: bool,
     pub grouped: bool,
     pub hud: bool,
+    pub sky:SkySettings,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self { speed: 10, boost_tenths: 42, smoothing_ms: 60,
                sensitivity_percent: 100, fov_degrees: 45, load: crate::DEFAULT_LOAD,
-               vsync: true, msaa: true, grouped: true, hud: true }
+               vsync: true, msaa: true, grouped: true, hud: true, sky:SkySettings::default() }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Setting { Speed, Boost, Smoothing, Sensitivity, Fov, Horizon, Vsync, Msaa, Grouped, Hud }
+pub enum Setting { Speed, Boost, Smoothing, Sensitivity, Fov, Horizon, Vsync, Msaa, Grouped, Hud, Spin, TimeRate, PauseTime, Tilt, Shape, SunIntensity, SunVisible, MoonVisible }
 impl Setting {
     pub const ALL: [Self; 10] = [Self::Speed, Self::Boost, Self::Smoothing, Self::Sensitivity,
         Self::Fov, Self::Horizon, Self::Vsync, Self::Msaa, Self::Grouped, Self::Hud];
+    pub const SKY:[Self;8]=[Self::Spin,Self::TimeRate,Self::PauseTime,Self::Tilt,Self::Shape,Self::SunIntensity,Self::SunVisible,Self::MoonVisible];
     pub fn name(self) -> &'static str {
         match self {
             Self::Speed => "Vitesse de vol", Self::Boost => "Acceleration (Maj)",
@@ -31,9 +34,12 @@ impl Setting {
             Self::Fov => "Champ de vision vertical", Self::Horizon => "Horizon / charge planete",
             Self::Vsync => "Synchronisation verticale", Self::Msaa => "Anticrenelage",
             Self::Grouped => "Rendu prairie", Self::Hud => "Diagnostics en jeu",
+            Self::Spin=>"Rotation (Terre = 100%)",Self::TimeRate=>"Vitesse du temps",Self::PauseTime=>"Horloge",
+            Self::Tilt=>"Inclinaison axe",Self::Shape=>"Facteur aplatissement",Self::SunIntensity=>"Intensite soleil",
+            Self::SunVisible=>"Disque solaire",Self::MoonVisible=>"Lune visible",
         }
     }
-    pub fn toggle(self) -> bool { matches!(self, Self::Vsync | Self::Msaa | Self::Grouped | Self::Hud) }
+    pub fn toggle(self) -> bool { matches!(self, Self::Vsync | Self::Msaa | Self::Grouped | Self::Hud | Self::PauseTime | Self::SunVisible | Self::MoonVisible) }
 }
 fn bounded(value: i32, min: i32, max: i32) -> i32 { value.clamp(min, max) }
 impl Settings {
@@ -51,6 +57,14 @@ impl Settings {
             Setting::Msaa => self.msaa = !self.msaa,
             Setting::Grouped => self.grouped = !self.grouped,
             Setting::Hud => self.hud = !self.hud,
+            Setting::Spin=>self.sky.spin=bounded(self.sky.spin as i32+d,0,(SPIN_RATES.len()-1) as i32) as usize,
+            Setting::TimeRate=>self.sky.time_rate=bounded(self.sky.time_rate as i32+d,0,(TIME_RATES.len()-1) as i32) as usize,
+            Setting::PauseTime=>self.sky.paused=!self.sky.paused,
+            Setting::Tilt=>self.sky.tilt_centideg=bounded(i32::from(self.sky.tilt_centideg)+100*d,0,9000) as u16,
+            Setting::Shape=>self.sky.shape_percent=bounded(i32::from(self.sky.shape_percent)+25*d,0,1000) as u16,
+            Setting::SunIntensity=>self.sky.intensity_percent=bounded(i32::from(self.sky.intensity_percent)+10*d,0,200) as u16,
+            Setting::SunVisible=>self.sky.sun_visible=!self.sky.sun_visible,
+            Setting::MoonVisible=>self.sky.moon_visible=!self.sky.moon_visible,
         }
     }
     pub fn label(self, field: Setting) -> String {
@@ -65,12 +79,22 @@ impl Settings {
             Setting::Msaa => if self.msaa { "MSAA x4" } else { "Desactive" }.into(),
             Setting::Grouped => if self.grouped { "Groupe (prairie)" } else { "Par chunk (A/B)" }.into(),
             Setting::Hud => if self.hud { "Visible" } else { "Masque" }.into(),
+            Setting::Spin=>format!("{} %",SPIN_RATES[self.sky.spin]),
+            Setting::TimeRate=>format!("x{}",TIME_RATES[self.sky.time_rate]),
+            Setting::PauseTime=>if self.sky.paused{"Pause"}else{"Active"}.into(),
+            Setting::Tilt=>format!("{:.2} deg",self.sky.tilt_centideg as f64/100.0),
+            Setting::Shape=>format!("x{:.2} / {:.3}%",self.sky.shape_percent as f64/100.0,self.sky.flattening_ppm() as f64/10000.0),
+            Setting::SunIntensity=>format!("{} %",self.sky.intensity_percent),
+            Setting::SunVisible=>if self.sky.sun_visible{"Visible"}else{"Masque"}.into(),
+            Setting::MoonVisible=>if self.sky.moon_visible{"Visible"}else{"Masquee"}.into(),
         }
     }
     pub fn encode(self) -> String {
-        format!("version=1\nspeed={}\nboost={}\nsmoothing={}\nsensitivity={}\nfov={}\nload={}\nvsync={}\nmsaa={}\ngrouped={}\nhud={}\n",
+        format!("version=1\nspeed={}\nboost={}\nsmoothing={}\nsensitivity={}\nfov={}\nload={}\nvsync={}\nmsaa={}\ngrouped={}\nhud={}\nspin={}\ntime_rate={}\npaused={}\ntilt={}\nshape={}\nsun_intensity={}\nsun_visible={}\nmoon_visible={}\n",
             self.speed, self.boost_tenths, self.smoothing_ms, self.sensitivity_percent,
-            self.fov_degrees, self.load, self.vsync, self.msaa, self.grouped, self.hud)
+            self.fov_degrees, self.load, self.vsync, self.msaa, self.grouped, self.hud,
+            self.sky.spin,self.sky.time_rate,self.sky.paused,self.sky.tilt_centideg,self.sky.shape_percent,
+            self.sky.intensity_percent,self.sky.sun_visible,self.sky.moon_visible)
     }
     pub fn decode(text: &str) -> Self {
         let mut s = Self::default();
@@ -90,6 +114,14 @@ impl Settings {
                 "msaa" => if let Some(v)=b { s.msaa=v; },
                 "grouped" => if let Some(v)=b { s.grouped=v; },
                 "hud" => if let Some(v)=b { s.hud=v; },
+                "spin"=>if let Some(v)=n{s.sky.spin=bounded(v,0,(SPIN_RATES.len()-1) as i32) as usize;},
+                "time_rate"=>if let Some(v)=n{s.sky.time_rate=bounded(v,0,(TIME_RATES.len()-1) as i32) as usize;},
+                "paused"=>if let Some(v)=b{s.sky.paused=v;},
+                "tilt"=>if let Some(v)=n{s.sky.tilt_centideg=bounded(v,0,9000) as u16;},
+                "shape"=>if let Some(v)=n{s.sky.shape_percent=bounded(v,0,1000) as u16;},
+                "sun_intensity"=>if let Some(v)=n{s.sky.intensity_percent=bounded(v,0,200) as u16;},
+                "sun_visible"=>if let Some(v)=b{s.sky.sun_visible=v;},
+                "moon_visible"=>if let Some(v)=b{s.sky.moon_visible=v;},
                 _ => {}
             }
         }
@@ -99,6 +131,15 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sky_preferences_round_trip_and_legacy_settings_load(){
+        let mut s=Settings::default();
+        for f in Setting::SKY{s.adjust(f,1);}
+        assert_eq!(Settings::decode(&s.encode()),s);
+        assert_eq!(Settings::decode("version=1\nspeed=20").sky,SkySettings::default());
+        let bad=Settings::decode("version=1\nspin=99\ntime_rate=-5\nshape=9999\ntilt=99999\nsun_intensity=-1");
+        assert_eq!((bad.sky.spin,bad.sky.time_rate,bad.sky.shape_percent,bad.sky.tilt_centideg,bad.sky.intensity_percent),(6,0,1000,9000,0));
+    }
     #[test]
     fn settings_round_trip_and_default() {
         let mut s = Settings::default();

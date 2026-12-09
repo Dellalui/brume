@@ -38,29 +38,40 @@ impl MapChoice {
 }
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct PlanetSpec { radius:i64 }
+pub struct PlanetSpec { radius:i64, flattening_ppm:u32 }
 impl PlanetSpec {
     pub fn new(radius:i64)->Option<Self> {
-        (16..=128).contains(&radius).then_some(Self{radius})
+        Self::with_flattening(radius,0)
+    }
+    pub fn with_flattening(radius:i64,flattening_ppm:u32)->Option<Self> {
+        (16..=128).contains(&radius).then_some(Self{radius,flattening_ppm:flattening_ppm.min(150_000)})
     }
     pub fn radius(self)->i64 {self.radius}
+    pub fn flattening_ppm(self)->u32 {self.flattening_ppm}
+    pub fn polar_ratio(self)->f64 {1.0-f64::from(self.flattening_ppm)/1e6}
+    pub fn radius_along(self,dir:V)->f64 {
+        let u=unit(dir);
+        self.radius as f64/(1.0+u[1]*u[1]*(1.0/self.polar_ratio().powi(2)-1.0)).sqrt()
+    }
+    pub fn altitude_at(self,p:V)->f64 {length(p)-self.radius_along(p)}
     pub fn inside(self,p:[i64;3])->bool {
         // Reject unbounded coordinates before squaring.
         if p.iter().any(|v|v.unsigned_abs()>self.radius as u64){return false;}
-        p.iter().map(|v|v*v).sum::<i64>()<=self.radius*self.radius
+        self.density(p)>0.0
     }
     /// Signed lattice field. Half-integer threshold avoids exact-zero vertices
     /// while preserving the original solid/empty classifications.
     pub fn density(self,p:[i64;3])->f64 {
         // f64 avoids integer overflow for arbitrary public inputs.
         let q=p.map(|v|v as f64);
-        self.radius as f64*self.radius as f64+0.5-dot(q,q)
+        self.radius as f64*self.radius as f64+0.5-q[0]*q[0]-q[2]*q[2]-(q[1]/self.polar_ratio()).powi(2)
     }
     pub fn surface_floor(self)->f64 {self.radius as f64+CLEARANCE}
+    pub fn surface_floor_at(self,dir:V)->f64 {self.radius_along(dir)+CLEARANCE}
     pub fn gravity(self,position:V)->V {
         let r=length(position);
         if !r.is_finite()||r<=1e-12{return [0.0;3];}
-        let radius=self.radius as f64;
+        let radius=self.radius_along(position);
         let g=if r<radius {SURFACE_GRAVITY*r/radius}else{SURFACE_GRAVITY*(radius/r).powi(2)};
         scale(position,-g/r)
     }
@@ -79,15 +90,13 @@ pub enum CellClass { Solid,Empty,Boundary }
 /// entire sample box is solid or empty needs no generated mesh or voxel array.
 pub fn classify(spec:PlanetSpec,origin:[i64;3],size:i64)->CellClass {
     if size<=0||size>1024||origin.iter().any(|v|v.unsigned_abs()>4096){return CellClass::Empty;}
-    let mut lo=0_i64;let mut hi=0_i64;
-    for a in origin {
-        let b=a+size;
-        let near=if a<=0&&b>=0{0}else{a.abs().min(b.abs())};
-        let far=a.abs().max(b.abs());
-        lo+=near*near;hi+=far*far;
-    }
-    let r2=spec.radius*spec.radius;
-    if lo>r2 {CellClass::Empty} else if hi<=r2 {CellClass::Solid} else {CellClass::Boundary}
+    let near=origin.map(|a|{let b=a+size;if a<=0&&b>=0{0}else{a.abs().min(b.abs())}});
+    let far=origin.map(|a|a.abs().max((a+size).abs()));
+    // Evaluate the same monotone field as the surface lattice, in the same
+    // order, so classification and meshing agree even very near the boundary.
+    if spec.density(near)<=0.0{CellClass::Empty}
+    else if spec.density(far)>0.0{CellClass::Solid}
+    else{CellClass::Boundary}
 }
 #[derive(Default,Debug)]
 pub struct PlanetPlan {
@@ -211,11 +220,12 @@ pub struct PlanetFlight {
 }
 impl PlanetFlight {
     pub fn new(spec:PlanetSpec)->Self {
-        Self{position:[0.0,spec.radius as f64+12.0,0.0],heading:[0.0,0.0,-1.0],pitch:-0.40,falling:false,velocity:[0.0;3]}
+        let up=[3.0_f64.sqrt()*0.5,0.5,0.0];
+        Self{position:scale(up,spec.radius_along(up)+12.0),heading:[0.0,0.0,-1.0],pitch:-0.40,falling:false,velocity:[0.0;3]}
     }
     pub fn up(&self)->V {unit(self.position)}
     pub fn forward(&self)->V {add(scale(self.heading,self.pitch.cos()),scale(self.up(),self.pitch.sin()))}
-    pub fn altitude(&self,spec:PlanetSpec)->f64 {length(self.position)-spec.radius as f64}
+    pub fn altitude(&self,spec:PlanetSpec)->f64 {spec.altitude_at(self.position)}
     pub fn speed(&self)->f64 {length(self.velocity)}
     pub fn stop(&mut self){self.velocity=[0.0;3];}
     pub fn toggle_fall(&mut self){self.falling=!self.falling;self.velocity[2]=0.0;}
@@ -258,15 +268,18 @@ impl PlanetFlight {
         }
         // Conservative outer envelope of the hybrid surface mesh, not a full
         // per-facet collision solver. No underground entry in this prototype.
-        let new_r=(r+delta[2]).max(spec.surface_floor());
-        if r+delta[2]<=spec.surface_floor(){self.velocity[2]=0.0;}
+        // Following latitude preserves radial altitude above the oblate surface.
+        let desired=r-spec.radius_along(up)+delta[2]+spec.radius_along(next_up);
+        let floor=spec.surface_floor_at(next_up);
+        let new_r=desired.max(floor);
+        if desired<=floor{self.velocity[2]=0.0;}
         self.position=scale(next_up,new_r);
     }
     pub fn stress(&mut self,spec:PlanetSpec,seconds:f64) {
         let a=seconds*0.25;
         let (s,c)=a.sin_cos();
         let height=8.0+spec.radius as f64*(0.6+0.6*(a*0.5).sin());
-        self.position=scale([s,c,0.0],spec.radius as f64+height);
+        let up=[s,c,0.0];self.position=scale(up,spec.radius_along(up)+height);
         self.heading=[c,-s,0.0];self.pitch=-0.75;self.falling=false;self.velocity=[0.0;3];
     }
 }
@@ -312,8 +325,8 @@ mod tests {
         assert_eq!(a.normals,b.normals);assert_eq!(a.uvs,b.uvs);
         assert_eq!(a.positions.len(),a.colors.len());
     }
-    #[test] fn entire_small_planet_is_closed_across_chunk_seams(){
-        let s=spec(16);let mut edges:BTreeMap<([i64;3],[i64;3]),u32>=BTreeMap::new();
+    fn verify_closed_surface(s:PlanetSpec)->usize {
+        let mut edges:BTreeMap<([i64;3],[i64;3]),u32>=BTreeMap::new();
         let mut triangles=0;
         for c in plan(s).surface {
             let o=c.origin();let mesh=mesh_chunk(s,c);
@@ -324,7 +337,7 @@ mod tests {
                 let p=|v:[f32;3]|std::array::from_fn(|k|((o[k] as f64+v[k] as f64)*100_000.0).round() as i64);
                 for v in t{
                     let w=add(v.map(f64::from),o.map(|x|x as f64));
-                    assert!((length(w)-16.0).abs()<0.20,"large radial deviation {w:?}");
+                    assert!(s.altitude_at(w).abs()<0.20,"large radial deviation {w:?}");
                     assert!(v.iter().all(|x|x.is_finite()&&*x>=0.0&&*x<=16.0));
                 }
                 let a=t[0].map(f64::from);let b=t[1].map(f64::from);let d=t[2].map(f64::from);
@@ -337,8 +350,17 @@ mod tests {
                 }
             }
         }
-        assert_eq!(triangles,28632); // independent lattice reference fixture
         assert!(edges.values().all(|&n|n==2),"surface has an open or non-manifold edge");
+        triangles
+    }
+    #[test] fn entire_small_planet_is_closed_across_chunk_seams(){
+        assert_eq!(verify_closed_surface(spec(16)),28632);
+    }
+    #[test] fn oblate_surface_stays_closed_at_earth_and_extreme_flattening(){
+        for (flattening,expected) in [(3353,28608),(150000,25952)]{
+            let s=PlanetSpec::with_flattening(16,flattening).unwrap();
+            assert_eq!(verify_closed_surface(s),expected);
+        }
     }
     #[test] fn interpolated_cuts_reduce_terracing_and_are_canonical(){
         let mut old_error=0.0_f64;let mut new_error=0.0_f64;
@@ -361,6 +383,32 @@ mod tests {
         }}}
         assert!(new_error<old_error*0.10,"squared error did not decrease enough");
     }
+    #[test] fn oblate_density_changes_poles_without_scaling_voxels(){
+        let p=PlanetSpec::with_flattening(64,100_000).unwrap();
+        assert!((p.radius_along([0.0,1.0,0.0])-57.6).abs()<1e-9);
+        assert_eq!(p.radius_along([1.0,0.0,0.0]),64.0);
+        assert!(p.inside([64,0,0])&&!p.inside([0,64,0]));
+        assert!(p.inside([0,57,0])&&!p.inside([0,58,0]));
+        let plan=plan(p);
+        assert!(!plan.surface.is_empty());
+        for c in plan.surface {
+            let o=c.origin();let mesh=mesh_chunk(p,c);
+            for v in mesh.positions{
+                let world=add(v.map(f64::from),o.map(|x|x as f64));
+                assert!(p.altitude_at(world).abs()<0.5);
+            }
+        }
+    }
+    #[test] fn oblate_orbit_retains_local_altitude_and_floor(){
+        let p=PlanetSpec::with_flattening(64,150_000).unwrap();let mut f=PlanetFlight::new(p);
+        let cfg=Settings{smoothing_ms:0,..Settings::default()};
+        f.heading=unit(cross([0.0,0.0,1.0],f.up()));
+        for _ in 0..4000 {f.step(p,[1.0,0.0,0.0],0.01,false,cfg);
+            assert!((f.altitude(p)-12.0).abs()<1e-7);}
+        f.toggle_fall();
+        for _ in 0..4000 {f.step(p,[0.0;3],0.01,false,cfg);}
+        assert!((f.altitude(p)-CLEARANCE).abs()<1e-8);
+    }
     #[test] fn radial_gravity_is_finite_and_weakens_in_space(){
         let s=spec(32);
         assert_eq!(s.gravity([0.0;3]),[0.0;3]);
@@ -370,6 +418,7 @@ mod tests {
     }
     #[test] fn flight_crosses_poles_without_roll_discontinuity(){
         let s=spec(32);let mut f=PlanetFlight::new(s);
+        f.heading=unit(cross([0.0,0.0,1.0],f.up()));
         let start=f.position;let settings=Settings{smoothing_ms:0,..Settings::default()};
         let period=std::f64::consts::TAU*length(start)/10.0;
         let steps=4000;
