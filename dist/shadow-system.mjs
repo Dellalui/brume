@@ -111,7 +111,7 @@ export function pointShadowResolution(distance,previous=256){return previous===1
 export function createLocalShadowQueue({interval=32,maxUploadDelay=24}={}){
  const pending=new Map(),last=new Map();
  let updates=0;
- function request(l,now){if(l.castShadow&&!pending.has(l))pending.set(l,now)}
+ function request(l,now){if(l.castShadow&&!l.userData?.idle&&!pending.has(l))pending.set(l,now)}
  function mark(spheres,sun,points,now){
   if(!spheres.length)return;
   const add=l=>request(l,now);
@@ -119,7 +119,7 @@ export function createLocalShadowQueue({interval=32,maxUploadDelay=24}={}){
   for(const l of points)if(l.castShadow&&spheres.some(s=>!l.distance||s.center.distanceToSquared(l.position)<=(s.radius+l.distance)**2))add(l);
  }
  function take(now,uploading=false,minInterval=interval){
-  for(const l of pending.keys())if(!l.castShadow)pending.delete(l);
+  for(const l of pending.keys())if(!l.castShadow||l.userData?.idle)pending.delete(l);
   let selected=null,oldest=Infinity;
   for(const [l,since]of pending){
    if(now-(last.get(l)??-Infinity)<Math.max(interval,minInterval))continue;
