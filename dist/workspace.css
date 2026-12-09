@@ -255,3 +255,19 @@ body.workspace-ui #mapActions{position:absolute;inset:70px 12px auto auto;width:
 #newWorldDialog #newWorldReroll{flex:0 0 auto;align-self:end}
 #newWorldDialog .world-appearance{margin:10px 0;padding:8px;border:1px solid #4e5844;border-radius:6px}
 @media(max-width:520px){#newWorldDialog .world-generation-grid{grid-template-columns:1fr}}
+
+/* Save state beside the Save button (dist/save-indicator.mjs). Shown at every
+   width; the status bar copy is hidden under 720 px. */
+.workspace-ui .save-state{display:inline-flex;align-items:center;gap:6px;font-size:11px;line-height:1;color:#a9c5a7;white-space:nowrap}
+.workspace-ui .save-state[hidden]{display:none}
+.workspace-ui .save-state::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.workspace-ui .save-state[data-state="saving"]{color:#dbc18a}
+.workspace-ui .save-state[data-state="saving"]::before{animation:save-state-pulse 1s ease-in-out infinite alternate}
+.workspace-ui .save-state[data-state="saved"]{color:#a5c8aa}
+.workspace-ui .save-state[data-state="failed"]{color:#f0a48f;font-weight:650}
+.workspace-ui .save-state-export{min-height:26px;padding:4px 8px;font-size:11px;border:1px solid #f0a48f;background:#3a1f1a;color:#ffd9cf;border-radius:7px}
+@keyframes save-state-pulse{from{opacity:.35}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.workspace-ui .save-state[data-state="saving"]::before{animation:none}}
+@media(min-width:721px){.workspace-ui .save-state:not([data-state="failed"]){display:none}}
+@media(max-width:720px){.workspace-ui .save-state[data-state="failed"]{position:fixed;right:8px;top:calc(var(--header) + 6px);z-index:9000;padding:4px 4px 4px 10px;background:#2a1714;border:1px solid #f0a48f;border-radius:9px;box-shadow:0 6px 18px #0008}}
+@media(max-width:720px){.workspace-ui .topbar:has(.save-state[data-state="failed"]){z-index:9001}}
