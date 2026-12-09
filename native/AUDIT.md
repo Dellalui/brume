@@ -25,3 +25,7 @@ Hypothèses issues de la lecture du code : FPS moyennés sans percentiles ; parc
 Tests supplémentaires écrits : 3 réglages, 5 mouvement, 2 diagnostics, 3 streaming/géométrie et 1 test ECS de clic menu. Exécution à vérifier dans la CI ; pas de benchmark graphique réalisé ici. Ne pas confondre deux triangles géométriques résidents avec une mesure de draw calls. F6 et les cinq charges restent disponibles ; la scène est volontairement limitée à la prairie. Aucun changement de sauvegarde, réseau ou main.
 
 Les traces refusent les réglages non mesurés ; les compteurs CPU sont remis à zéro au changement de profil. Le rectangle de rendu est recréé uniquement quand ses dimensions changent afin de recalculer la boîte englobante Bevy.
+
+## Décision de périmètre — planètes (2026-12-09)
+
+Le créateur demande que la possibilité de créer des planètes devienne un critère majeur de l'architecture native. Le code courant reste limité à une grille horizontale de 262144 unités, coordonnées de chunks i32, positions globales f64 et rendu relatif f32. Le rendu adaptatif n'est pas encore implémenté. Le contrat proposé est documenté dans [architecture spatiale](docs/spatial-architecture.md), et la roadmap priorise la validation du socle avant N02. Cette intervention est exclusivement documentaire : aucun code, test, workflow, sauvegarde ou résultat de performance n'a été changé. Les décisions de projection, de format, de rayon et de gravité ne sont pas encore validées en exécution.

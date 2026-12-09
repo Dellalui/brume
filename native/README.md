@@ -20,6 +20,10 @@ La photo d'herbe est **exactement le JPEG Grass004** de `dist/assets/materials/g
 - PageUp/PageDown : cinq horizons (rayons 4, 8, 12, 16, 24 chunks, soit 81, 289, 625, 1089, 2401 chunks maximum).
 - F5 : retour au départ ; F6 : vol automatique reproductible ; F1 / Échap : paramètres ; F8 : export de trace.
 
+## Orientation architecturale : planètes
+
+La création de planètes est une exigence de conception de Brume Rust. Le moteur plat actuel n'est pas encore planétaire. Le [contrat spatial proposé](docs/spatial-architecture.md) et les étapes N01.2/N01.3 de la roadmap doivent éviter de figer des API de terrain exclusivement planes. Les choix détaillés restent à valider ; la version Web et ses sauvegardes sont inchangées.
+
 ## Architecture et performances
 
 Bevy 0.15.3, rendu natif wgpu ; le noyau logique ne dépend pas de Bevy. Le mode groupé (par défaut depuis V0.1.1) fusionne la couverture uniforme en un rectangle de quatre sommets et deux triangles. Le mode historique utilise un maillage partagé et un matériau pour toutes les instances de chunks, réutilisées aux franchissements. Uniquement les différences de couverture sont appliquées. Les positions globales sont calculées en f64, l'origine de rendu se recale par groupes de 64 chunks afin de conserver la précision GPU. L'horizon se fond dans le ciel. Pas de génération volumétrique, ni de cache de données vierges inutile. Le HUD compte les triangles résidents, pas les draw calls GPU.

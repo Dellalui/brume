@@ -18,6 +18,10 @@ Reproduire intégralement les fonctionnalités, l'éditeur, l'interface, le mond
 
 Le prototype Macroquad de laboratoire n'est pas la référence de parité. L'architecture native reste à valider avant implémentation majeure.
 
+## Exigence d'évolution : planètes
+
+La version native doit pouvoir évoluer vers des mondes planétaires sphériques configurables, en plus des cartes planes existantes. Préparer l'architecture spatiale avant de figer les interfaces d'édition, de génération et de stockage. Voir [architecture spatiale et critères de validation](native/docs/spatial-architecture.md). Cette extension ne constitue pas un engagement à modifier main ni à porter toutes les fonctions spatiales immédiatement.
+
 ## Validation
 
 Appliquer le protocole de tests de Brume : cas de référence Web/Rust déterministes, compatibilité des campagnes, tests graphiques et multijoueur, carte de stress, sessions prolongées et mesures avant/après sur la même machine. Distinguer tests écrits, tests exécutés et résultats mesurés. Un portage n'est déclaré complet qu'après vérification de la parité fonctionnelle.
