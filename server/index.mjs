@@ -92,10 +92,29 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
  const demoAdmin=process.argv.includes('--demo-admin');
  // Do not honor the production data directory or token in test mode.
  const directory=demoAdmin?resolve('data','demo-admin'):resolve(process.env.BRUME_DATA_DIR||'data'),host=demoAdmin?'127.0.0.1':process.env.BRUME_HOST||'127.0.0.1',port=Number(process.env.PORT||(demoAdmin?8081:8080));
+ if(!Number.isInteger(port)||port<0||port>65535){console.error('Brume : PORT doit être un entier entre 0 et 65535.');process.exit(1);}
  if(demoAdmin&&process.env.BRUME_HOST&&!['127.0.0.1','localhost','::1'].includes(process.env.BRUME_HOST))throw Error('Le mode admin de test ne peut pas être exposé au réseau.');
  mkdirSync(directory,{recursive:true,mode:0o700});
  const tokenPath=join(directory,'access-token');let token=demoAdmin?'admin':process.env.BRUME_TOKEN;
  if(!token){try{writeFileSync(tokenPath,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600,flush:true});}catch(error){if(error.code!=='EEXIST')throw error;}token=readFileSync(tokenPath,'utf8').trim();}
- const server=createBrumeServer({directory,token,demoAdmin});server.listen(port,host,()=>console.log('Brume SQLite'+(demoAdmin?' [DÉMO ADMIN LOCALE]':'')+' : http://'+host+':'+server.address().port+' ; clé : '+(demoAdmin?'admin (test uniquement)':process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
+ const server=createBrumeServer({directory,token,demoAdmin});
+ // Handle the real bind failure, not a racy preflight port probe. A busy
+ // port can belong to another Brume instance or an unrelated service.
+ server.once('error',error=>{
+  const address=host.includes(':')?'['+host+']':host;
+  if(error.code==='EADDRINUSE'){
+   console.error('Brume : adresse '+address+':'+port+' déjà utilisée (EADDRINUSE).');
+   console.error('Un serveur peut être déjà actif. Vérifiez http://'+address+':'+port+'/ et arrêtez uniquement le processus identifié si nécessaire.');
+   console.error('Windows (PowerShell) : Get-NetTCPConnection -LocalPort '+port+' -State Listen | Select-Object LocalAddress,OwningProcess');
+   console.error('Si le port appartient à un autre service, choisissez un port libre avec PORT (par exemple 8082). Ne lancez pas deux instances sur le même dossier de données.');
+  }else if(error.code==='EACCES'){
+   console.error('Brume : accès refusé à '+address+':'+port+' (EACCES). Choisissez un port autorisé avec PORT.');
+  }else{
+   console.error('Brume : démarrage HTTP impossible ('+(error.code||'erreur')+') : '+error.message);
+  }
+  process.exitCode=1;
+  server.close();
+ });
+ server.listen(port,host,()=>console.log('Brume SQLite'+(demoAdmin?' [DÉMO ADMIN LOCALE]':'')+' : http://'+host+':'+server.address().port+' ; clé : '+(demoAdmin?'admin (test uniquement)':process.env.BRUME_TOKEN?'variable BRUME_TOKEN':tokenPath)+' ; données : '+directory));
  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
 }

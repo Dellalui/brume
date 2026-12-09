@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {request} from 'node:http';
+import {spawn,spawnSync} from 'node:child_process';
+import {request,createServer} from 'node:http';
 import {mkdtempSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -46,5 +46,21 @@ try{
  const state=await createServerAPI({baseURL,token:reopened.token,projectId:project.id}).load();
  assert.deepEqual(state.world,bundle.world,'demo SQLite file persists across restart');
  assert(!existsSync(real));
+ await stop();
+ // Hold a real loopback socket open. The CLI must report the bind error
+ // without crashing, changing ports or interfering with its owner.
+ const blocker=createServer((req,res)=>res.end('existing service'));
+ await new Promise((ok,fail)=>{blocker.once('error',fail);blocker.listen(0,'127.0.0.1',ok);});
+ try{
+  const port=blocker.address().port;
+  const result=spawnSync(process.execPath,[entry,'--demo-admin'],{cwd,env:{...process.env,PORT:String(port),BRUME_HOST:'127.0.0.1',BRUME_DATA_DIR:real},encoding:'utf8',timeout:15000,windowsHide:true});
+  assert(!result.error,String(result.error));assert.equal(result.status,1,result.stdout+result.stderr);
+  assert.match(result.stderr,/EADDRINUSE/);assert(result.stderr.includes('127.0.0.1:'+port));
+  assert.match(result.stderr,/Get-NetTCPConnection/);assert.doesNotMatch(result.stderr,/Unhandled 'error' event|at Server\.setupListenHandle/);
+  assert.equal(await(await fetch('http://127.0.0.1:'+port+'/')).text(),'existing service');
+  assert(!existsSync(real));
+ }finally{await new Promise(ok=>blocker.close(ok));}
+ const invalid=spawnSync(process.execPath,[entry,'--demo-admin'],{cwd,env:{...process.env,PORT:'65536',BRUME_HOST:'127.0.0.1'},encoding:'utf8',timeout:15000,windowsHide:true});
+ assert(!invalid.error,String(invalid.error));assert.equal(invalid.status,1);assert.match(invalid.stderr,/PORT doit être un entier/);
  console.log('PASS: explicit localhost admin test code, production rejects weak keys, proxy/host rejection, isolated SQLite files and persistence after actual CLI restart.');
 }finally{await stop();rmSync(cwd,{recursive:true,force:true});}

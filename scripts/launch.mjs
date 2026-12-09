@@ -13,6 +13,7 @@ const help=()=>console.log([
  '  --demo     SQLite de test, code admin, localhost:8081',
  '  --offline  ne pas interroger Git, lancer les fichiers presents',
  'Sans option : serveur SQLite normal, localhost:8080, cle forte.',
+ 'La variable PORT permet de choisir un autre port HTTP libre (ex. 8082).',
  'Arretez le serveur precedent et sauvegardez vos campagnes avant une mise a jour.'
 ].join('\n'));
 function git(argv,{allowFailure=false,quiet=false}={}){
