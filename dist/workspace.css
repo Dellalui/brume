@@ -271,3 +271,20 @@ body.workspace-ui #mapActions{position:absolute;inset:70px 12px auto auto;width:
 @media(min-width:721px){.workspace-ui .save-state:not([data-state="failed"]){display:none}}
 @media(max-width:720px){.workspace-ui .save-state[data-state="failed"]{position:fixed;right:8px;top:calc(var(--header) + 6px);z-index:9000;padding:4px 4px 4px 10px;background:#2a1714;border:1px solid #f0a48f;border-radius:9px;box-shadow:0 6px 18px #0008}}
 @media(max-width:720px){.workspace-ui .topbar:has(.save-state[data-state="failed"]){z-index:9001}}
+
+/* Accessible inventory controls (canvas-hud.mjs createInventoryAccess): laid
+   exactly over the canvas drawings, invisible except for the keyboard focus
+   ring, so the canvas keeps its look. Pointer input goes to the canvas. */
+.inventory-access{position:absolute;inset:0;z-index:40;pointer-events:none}
+.inventory-access[hidden]{display:none}
+.inventory-access [role=tab],.inventory-access-search{position:absolute;margin:0;padding:0;border:0;border-radius:7px;background:transparent;color:transparent;font-size:12px;opacity:1;outline:none;pointer-events:none;box-sizing:border-box;caret-color:transparent}
+.inventory-access-search{padding:0 12px 0 25px;color:transparent}
+.inventory-access-search::placeholder{color:transparent}
+.inventory-access-search::-webkit-search-cancel-button{display:none}
+.inventory-access [role=tab]:focus-visible,.inventory-access-search:focus-visible{outline:2px solid #f3d999;outline-offset:2px;box-shadow:0 0 0 4px #0b1714}
+.inventory-access-search:focus{pointer-events:auto;caret-color:#f3d999}
+
+/* While the inventory is open, the RAM/FPS diagnostics leave its path; they
+   come back when it closes. */
+body.inventory-open #performanceDock,body.inventory-open #performanceProfiler{display:none}
+body.inventory-open #generalSettingsButton{display:none}

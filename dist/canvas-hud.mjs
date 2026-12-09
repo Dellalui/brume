@@ -18,10 +18,17 @@ export const HUD_CATEGORIES=HUD_FAMILIES.flatMap(f=>f[2]);
 export const inventoryFamilyFor=category=>HUD_FAMILIES.find(f=>f[2].some(([id])=>id===category))||HUD_FAMILIES[0];
 export const contains=(r,x,y)=>x>=r.x&&y>=r.y&&x<r.x+r.w&&y<r.y+r.h;
 export function hitTest(regions,x,y){for(let i=regions.length-1;i>=0;i--)if(contains(regions[i],x,y))return regions[i];return null}
+// Below COMPACT_HEIGHT of panel space the inventory switches to a compact
+// layout: one-line header, smaller tabs, and a grid that always keeps at least
+// one row visible and scrolls, instead of shrinking to 0 px in a low window.
+export const COMPACT_HEIGHT=470,COMPACT_MIN=290;
 export function hudLayout(w,h){
  const margin=w>=500?48:24,width=Math.min(1080,Math.max(1,w-margin)),x=(w-width)/2;
  const slot=Math.max(1,Math.min(66,Math.floor((w-36)/11))),barW=slot*11+12,barX=(w-barW)/2,barY=Math.max(0,h-slot-42);
- const panel={x,y:16,w:width,h:Math.max(1,barY-74)};
+ const top=h<560?6:16,panel={x,y:top,w:width,h:Math.max(1,barY-top-(h<560?14:58))};panel.compact=panel.h<COMPACT_HEIGHT;
+ // Too short for header, tabs, search, one tile row and footer above the bar:
+ // the panel covers the bar instead of spilling over it (click still equips).
+ if(panel.compact&&panel.h<COMPACT_MIN)panel.h=Math.max(panel.h,h-top-6),panel.coversBar=true;
  return{panel,slot,barX,barY,barW}
 }
 // One geometry source for drawing, hit testing, forms and browser tests.
@@ -39,18 +46,22 @@ export function playerBodyLayout(w,h,expanded=null){
  return{x:10,y:wide?Math.max(8,h-height-91):10,w:width,h:height,open,wide};
 }
 export function inventoryLayout(p,category='blocks'){
- const pad=p.w>=560?22:12,gap=6,cols=p.w>=550?5:3;
- const rows=Math.ceil(HUD_FAMILIES.length/cols),tw=(p.w-2*pad-(cols-1)*gap)/cols,th=p.w>=550?38:29,step=th+gap;
- const tabs=HUD_FAMILIES.map((_,i)=>({x:p.x+pad+(i%cols)*(tw+gap),y:p.y+70+Math.floor(i/cols)*step,w:tw,h:th}));
- const familyTabs=inventoryFamilyFor(category)[2],subCols=Math.min(familyTabs.length,p.w>=550?5:3),subRows=Math.ceil(familyTabs.length/subCols),subW=(p.w-2*pad-(subCols-1)*gap)/subCols,subH=p.w>=550?31:26,subY=p.y+70+rows*step+3;
+ const compact=!!p.compact,pad=p.w>=560?22:12,gap=compact?4:6,cols=compact?(p.w>=420?5:3):(p.w>=550?5:3),head=compact?40:70;
+ const rows=Math.ceil(HUD_FAMILIES.length/cols),tw=(p.w-2*pad-(cols-1)*gap)/cols,th=compact?28:(p.w>=550?38:29),step=th+gap;
+ const tabs=HUD_FAMILIES.map((_,i)=>({x:p.x+pad+(i%cols)*(tw+gap),y:p.y+head+Math.floor(i/cols)*step,w:tw,h:th}));
+ const familyTabs=inventoryFamilyFor(category)[2],subCols=Math.min(familyTabs.length,p.w>=550||compact&&p.w>=420?5:3),subRows=Math.ceil(familyTabs.length/subCols),subW=(p.w-2*pad-(subCols-1)*gap)/subCols,subH=compact?24:(p.w>=550?31:26),subY=p.y+head+rows*step+(compact?1:3);
  const subtabs=familyTabs.map((_,i)=>({x:p.x+pad+(i%subCols)*(subW+gap),y:subY+Math.floor(i/subCols)*(subH+gap),w:subW,h:subH}));
- const top=subY+subRows*(subH+gap)+5,footerY=p.y+p.h-50,extra=category==='schemas'?34:0;
- const fw=category==='blocks'?Math.min(180,p.w*.30):0,search={x:p.x+pad,y:top,w:Math.max(1,p.w-2*pad-(fw?fw+gap:0)),h:36};
- const family={x:search.x+search.w+gap,y:top,w:fw,h:36};
- const grid={x:p.x+pad,y:top+48,w:p.w-2*pad,h:Math.max(0,footerY-top-60-extra)};
- const tileGap=10,n=Math.max(1,Math.floor((grid.w+tileGap-9)/(p.w>=550?128:91))),cw=(grid.w-9-(n-1)*tileGap)/n,ch=p.w>=550?94:85;
- const forms={x:p.x+pad,y:top+36,w:p.w-2*pad,h:Math.max(0,p.y+p.h-top-50)};
- return{pad,tabs,subtabs,top,footerY,extra,search,family,grid,n,cw,ch,tileGap,forms}
+ const top=subY+subRows*(subH+gap)+(compact?2:5),footerH=compact?30:50,extra=category==='schemas'?34:0,sh=compact?30:36;
+ const ch=p.w>=550?94:85;
+ // The grid keeps at least one tile row; the footer moves down with it and the
+ // panel content scrolls inside the grid instead of collapsing.
+ const gridY=top+sh+(compact?6:12),room=p.y+p.h-footerH-gridY-(compact?4:12)-extra,gridH=Math.max(compact?Math.min(ch,Math.max(48,room)):0,room),footerY=compact?Math.max(p.y+p.h-footerH,gridY+gridH+4+extra):p.y+p.h-50;
+ const fw=category==='blocks'?Math.min(180,p.w*.30):0,search={x:p.x+pad,y:top,w:Math.max(1,p.w-2*pad-(fw?fw+gap:0)),h:sh};
+ const family={x:search.x+search.w+gap,y:top,w:fw,h:sh};
+ const grid={x:p.x+pad,y:gridY,w:p.w-2*pad,h:gridH};
+ const tileGap=compact?8:10,n=Math.max(1,Math.floor((grid.w+tileGap-9)/(p.w>=550?128:91))),cw=(grid.w-9-(n-1)*tileGap)/n;
+ const forms={x:p.x+pad,y:top+(compact?30:36),w:p.w-2*pad,h:Math.max(compact?120:0,p.y+p.h-top-(compact?34:50))};
+ return{pad,tabs,subtabs,top,footerY,footerH,extra,search,family,grid,n,cw,ch,tileGap,forms,compact}
 }
 export function drawFormIcon(ctx,x,y,size,d,shape,imageFor){
  const faces=formIconPolygons(shape),def=d.material||{};
@@ -63,6 +74,39 @@ export function drawFormIcon(ctx,x,y,size,d,shape,imageFor){
   ctx.fillStyle='rgba(0,0,0,'+(1-f.shade)+')';ctx.fill();ctx.strokeStyle='#ffffff35';ctx.lineWidth=.65;ctx.stroke();
  }
  ctx.restore();
+}
+
+// Real HTML controls over the canvas inventory: the family and sub-category
+// tabs as ARIA tab lists and the search as an <input>, positioned exactly on
+// the canvas drawings. They are transparent (the canvas keeps the dark-green
+// and gold look) but reachable with Tab, arrows, Enter and screen readers.
+// Pointer clicks still land on the canvas, which owns hover and drag.
+function createInventoryAccess(doc,viewport,api,{schedule,setSearching}){
+ const root=doc.createElement('div');root.id='inventoryAccess';root.className='inventory-access';root.hidden=true;root.setAttribute('role','region');root.setAttribute('aria-label','Inventaire de construction');
+ const families=doc.createElement('div');families.setAttribute('role','tablist');families.setAttribute('aria-label','Familles');
+ const subs=doc.createElement('div');subs.setAttribute('role','tablist');subs.setAttribute('aria-label','Catégories');
+ const search=doc.createElement('input');search.type='search';search.id='inventorySearch';search.className='inventory-access-search';search.placeholder='Rechercher…';search.setAttribute('aria-label','Rechercher dans l’inventaire');search.autocomplete='off';search.spellcheck=false;
+ const count=doc.createElement('span');count.className='sr-only';count.setAttribute('role','status');count.setAttribute('aria-live','polite');
+ root.append(families,subs,search,count);viewport.append(root);
+ const place=(el,r)=>{el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=Math.max(1,r.w)+'px';el.style.height=Math.max(1,r.h)+'px'};
+ const tab=(list,id,label,selected,run)=>{const b=doc.createElement('button');b.type='button';b.setAttribute('role','tab');b.dataset.id=id;b.textContent=label;b.onclick=()=>{run();for(const t of list.children){const on=t===b;t.setAttribute('aria-selected',String(on));t.setAttribute('tabindex',on?'0':'-1')}schedule()};list.append(b);return b};
+ function arrows(list,e){const tabs=[...list.children],i=tabs.indexOf(doc.activeElement);if(i<0)return;let j=null;if(e.key==='ArrowRight'||e.key==='ArrowDown')j=(i+1)%tabs.length;else if(e.key==='ArrowLeft'||e.key==='ArrowUp')j=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=tabs.length-1;if(j===null)return;e.preventDefault();e.stopPropagation();tabs[j].click();tabs[j].focus()}
+ families.addEventListener('keydown',e=>arrows(families,e));subs.addEventListener('keydown',e=>arrows(subs,e));
+ search.addEventListener('input',()=>{api.search(search.value.slice(0,120));schedule()});
+ search.addEventListener('focus',()=>setSearching(true));search.addEventListener('blur',()=>setSearching(false));
+ search.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();if(search.value){search.value='';api.search('');schedule()}else search.blur()}else if(e.key==='Enter'){e.preventDefault();search.blur()}});
+ let subKey='',lastCount=null;
+ function sync(view){
+  if(!view){if(!root.hidden){if(root.contains(doc.activeElement))doc.activeElement.blur();root.hidden=true}subKey='';lastCount=null;return}
+  const {state:s,layout:g}=view,active=inventoryFamilyFor(s.category);root.hidden=false;
+  const fk=active[0];if(families.children.length!==HUD_FAMILIES.length){families.replaceChildren();HUD_FAMILIES.forEach(([id,label,children])=>tab(families,id,label,id===fk,()=>{if(id!==inventoryFamilyFor(api.state().category)[0])api.category(children[0][0])}))}
+  if(fk!==subKey){const hadFocus=subs.contains(doc.activeElement);subKey=fk;subs.replaceChildren();active[2].forEach(([id,label])=>tab(subs,id,label,id===s.category,()=>api.category(id)));if(hadFocus)subs.querySelector('[data-id="'+s.category+'"]')?.focus()}
+  [...families.children].forEach((b,i)=>{const on=b.dataset.id===fk;b.setAttribute('aria-selected',String(on));b.setAttribute('tabindex',on?'0':'-1');if(g.tabs[i])place(b,g.tabs[i])});
+  [...subs.children].forEach((b,i)=>{const on=b.dataset.id===s.category;b.setAttribute('aria-selected',String(on));b.setAttribute('tabindex',on?'0':'-1');if(g.subtabs[i])place(b,g.subtabs[i])});
+  const advanced=['settings','zone','trees'].includes(s.category);search.hidden=advanced;if(!advanced){place(search,g.search);if(doc.activeElement!==search&&search.value!==(s.query||''))search.value=s.query||''}
+  const n=advanced?null:s.items.length;if(n!==lastCount){lastCount=n;count.textContent=n===null?'':n+' élément'+(n>1?'s':'')}
+ }
+ return {sync,root,search,dispose(){root.remove()}};
 }
 export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldId='map'}={}){
  const viewport=doc.getElementById(viewportId),world=doc.getElementById(worldId),win=doc.defaultView,layer=doc.createElement('canvas'),ctx=layer.getContext('2d');
@@ -81,6 +125,7 @@ export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldI
  function button(r,id,label,run,selected=false,disabled=false){const hover=contains(r,cursor.x,cursor.y);arcaneTile(ctx,r,{selected,hover});const symbol=id.startsWith('category-')?CATEGORY_SIGILS[id.slice(9)]:null;
  if(symbol&&r.w>=120){text(symbol,r.x+20,r.y+r.h/2,22,18,colors.gold,'center',650);text(label,r.x+r.w/2+9,r.y+r.h/2,r.w-42,13,disabled?colors.muted:colors.fg,'center',selected?700:500)}else if(symbol&&r.w>=62){text(symbol,r.x+r.w/2,r.y+r.h*.31,r.w-14,13,colors.gold,'center',650);text(label,r.x+r.w/2,r.y+r.h*.73,r.w-10,10,colors.fg,'center',selected?700:500)}
  else text(label,r.x+r.w/2,r.y+r.h/2,r.w-8,Math.min(13,r.h*.46),disabled?colors.muted:colors.fg,'center',selected?700:500);if(!disabled)region(r,id,run)}
+ const access=guest?null:createInventoryAccess(doc,viewport,api,{schedule,setSearching:v=>{searching=v;if(v)familyOpen=false;schedule()}});
  const properties=createCanvasProperties(doc,viewport,ctx,{region,button,text,schedule,hover:r=>contains(r,cursor.x,cursor.y),close:api.closeProperties,image:imageFor});
  function icon(d,x,y,s){if(isPortalItem(d.item)&&d.item.sphereRadius){ctx.save();ctx.beginPath();ctx.arc(x,y,s*.39,0,Math.PI*2);ctx.fillStyle='#241133';ctx.fill();ctx.strokeStyle='#c38aff';ctx.lineWidth=1.5;ctx.stroke();ctx.beginPath();ctx.ellipse(x,y,s*.16,s*.38,-.55,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.ellipse(x,y,s*.38,s*.13,-.55,0,Math.PI*2);ctx.stroke();ctx.restore();return;}if(isPortalItem(d.item)){const pts=portalIconPoints(portalItemShape(d.item));ctx.save();ctx.beginPath();for(let i=0;i<pts.length;i++){const [px,py]=pts[i];if(i===0)ctx.moveTo(x+px*s*.38,y-py*s*.46);else ctx.lineTo(x+px*s*.38,y-py*s*.46)}ctx.closePath();ctx.fillStyle='#294451';ctx.fill();ctx.strokeStyle='#b5e6ff';ctx.lineWidth=1.5;ctx.stroke();ctx.restore();return}if(d.block){const shape=formId(d.item?.shape);if(isForm(shape)||shape==='legacy-corner'){drawFormIcon(ctx,x,y,s,d,shape,imageFor);return}texturedCube(ctx,x,y,s,d,imageFor);return}if(d.thumbnail){const img=imageFor(d.thumbnail);if(img.complete&&img.naturalWidth){const k=s/Math.max(img.naturalWidth,img.naturalHeight),w=img.naturalWidth*k,h=img.naturalHeight*k;ctx.drawImage(img,x-w/2,y-h/2,w,h);return}}
  const col=d.color||colors.gold;sigil(ctx,x,y,s*.48,col);ctx.save();ctx.shadowColor=col;ctx.shadowBlur=d.item?.kind==='throw'?7:0;text(d.symbol||'◇',x,y,s*1.5,s*.8,col,'center',700);ctx.restore()}
@@ -203,27 +248,28 @@ export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldI
   const sw=(r.w-2*pad-(actions.length-1)*gap)/actions.length;
   actions.forEach(([id,label],i)=>button({x:r.x+pad+i*(sw+gap),y:r.y+50,w:sw,h:21},'camera-'+id,label,act(id),false,id==='light'&&!s.player?.hasLight));
  }
- function drawInventory(s,l){const p=l.panel;if(p.h<70)return;panel(p);region(p,'inventory-panel',()=>{searching=false;familyOpen=false});
-  text('◇  ATELIER DU MAÎTRE DU JEU  ◇',p.x+p.w/2,p.y+18,p.w-90,11,colors.gold,'center',700);text('Inventaire de construction',p.x+p.w/2,p.y+42,p.w-90,p.w<450?19:26,colors.fg,'center',650);separator(ctx,p.x+22,p.y+61,p.w-44);
-  button({x:p.x+p.w-43,y:p.y+9,w:32,h:34},'close','×',api.close);
+ function drawInventory(s,l){const p=l.panel;if(p.h<40)return;panel(p);region(p,'inventory-panel',()=>{searching=false;familyOpen=false});
+  if(p.compact){text('Inventaire de construction',p.x+p.w/2,p.y+19,p.w-90,p.w<450?15:18,colors.fg,'center',650);separator(ctx,p.x+22,p.y+35,p.w-44);button({x:p.x+p.w-39,y:p.y+5,w:30,h:28},'close','×',api.close);}
+  else{text('◇  ATELIER DU MAÎTRE DU JEU  ◇',p.x+p.w/2,p.y+18,p.w-90,11,colors.gold,'center',700);text('Inventaire de construction',p.x+p.w/2,p.y+42,p.w-90,p.w<450?19:26,colors.fg,'center',650);separator(ctx,p.x+22,p.y+61,p.w-44);
+  button({x:p.x+p.w-43,y:p.y+9,w:32,h:34},'close','×',api.close);}
   const g=inventoryLayout(p,s.category);const active=inventoryFamilyFor(s.category);HUD_FAMILIES.forEach(([id,label,children],i)=>button(g.tabs[i],'category-'+id,label,()=>{searching=false;familyOpen=false;if(id!==active[0])api.category(children[0][0])},id===active[0]));
   active[2].forEach(([id,label],i)=>button(g.subtabs[i],'subcategory-'+id,label,()=>{searching=false;familyOpen=false;api.category(id)},id===s.category));
   const top=g.top,advanced=['settings','zone','trees'].includes(s.category);
   if(advanced){text(s.category==='trees'?'Générateur de végétation':s.category==='zone'?'⌗  Sélection de zone':'✧  Forge arcanique · Réglages',p.x+p.w/2,top+14,p.w-28,16,colors.gold,'center',650);return}
   const sr=g.search,fw=g.family.w;box(sr,'#0a1919',searching?colors.gold:colors.edge);
-  text('⌕',sr.x+12,sr.y+18,16,15,colors.gold,'center');text(s.query||'Rechercher…',sr.x+25,sr.y+18,sr.w-32,12,s.query?colors.fg:colors.muted);region(sr,'search',()=>{searching=true;familyOpen=false;world.focus({preventScroll:true})});
+  text('⌕',sr.x+12,sr.y+18,16,15,colors.gold,'center');text(s.query||'Rechercher…',sr.x+25,sr.y+18,sr.w-32,12,s.query?colors.fg:colors.muted);region(sr,'search',()=>{searching=true;familyOpen=false;if(access)access.search.focus({preventScroll:true});else world.focus({preventScroll:true})});
   const fr=g.family;if(fw)button(fr,'family',(s.families[s.family]||'Toutes les familles')+' ▾',()=>{familyOpen=!familyOpen;searching=false});
   const {footerY,extra}=g;grid=g.grid;
   if(grid.h>0){const {n,cw,ch,tileGap:gap}=g;maxScroll=Math.max(0,Math.ceil(s.items.length/n)*(ch+gap)-gap-grid.h);scroll=Math.max(0,Math.min(maxScroll,scroll));ctx.save();ctx.beginPath();ctx.rect(grid.x,grid.y,grid.w,grid.h);ctx.clip();s.items.forEach((d,i)=>{const r={x:grid.x+(i%n)*(cw+gap),y:grid.y+Math.floor(i/n)*(ch+gap)-scroll,w:cw,h:ch};if(r.y+r.h>grid.y&&r.y<grid.y+grid.h)item(r,'item-'+i,d,()=>api.equip(d.item),JSON.stringify(d.item)===JSON.stringify(s.slots[s.active]?.item),null,grid)});if(!s.items.length)text('Aucun élément correspondant',grid.x+8,grid.y+18,grid.w-16,12,colors.muted);ctx.restore();if(maxScroll>0){const th=Math.max(18,grid.h*grid.h/(grid.h+maxScroll));box({x:grid.x+grid.w-3,y:grid.y+(grid.h-th)*scroll/maxScroll,w:3,h:th},colors.gold,null,2)}}
   if(extra)button({x:p.x+12,y:footerY-29,w:Math.min(230,p.w-24),h:26},'schema-zone','Sélectionner une zone',api.zone);
-  separator(ctx,p.x+g.pad,footerY,p.w-2*g.pad);const focused=regions.findLast(r=>r.inventory&&contains(r,cursor.x,cursor.y));const detail=focused?s.items[Number(focused.id.slice(5))]:null;text(detail?detail.name+(detail.hardness!=null?' · Dureté '+String(detail.hardness).replace('.',','):''):s.items.length+' éléments · créneau '+(s.active+1),p.x+g.pad,footerY+24,p.w-170,12,colors.gold);button({x:p.x+p.w-147,y:footerY+9,w:125,h:32},'advanced','Réglages · R',api.settings);
+  separator(ctx,p.x+g.pad,footerY,p.w-2*g.pad);const focused=regions.findLast(r=>r.inventory&&contains(r,cursor.x,cursor.y));const detail=focused?s.items[Number(focused.id.slice(5))]:null;text(detail?detail.name+(detail.hardness!=null?' · Dureté '+String(detail.hardness).replace('.',','):''):s.items.length+' éléments · créneau '+(s.active+1),p.x+g.pad,footerY+(g.compact?15:24),p.w-170,12,colors.gold);button(g.compact?{x:p.x+p.w-136,y:footerY+3,w:114,h:24}:{x:p.x+p.w-147,y:footerY+9,w:125,h:32},'advanced','Réglages · R',api.settings);
   if(familyOpen&&fw){const opts=[['all','Toutes les familles'],...Object.entries(s.families)],r={x:fr.x,y:fr.y+fr.h+3,w:fw,h:opts.length*27+8};panel(r);region(r,'family-panel',()=>{});opts.forEach(([id,label],i)=>button({x:r.x+4,y:r.y+4+i*27,w:r.w-8,h:25},'family-'+id,label,()=>{familyOpen=false;api.family(id)},id===s.family))}
  }
  function drawSelection(s,w,h){if(!s.selection)return;const bars=s.selection.bars||[],shown=bars.slice(0,6),height=96+Math.ceil(shown.length/2)*27;const r={x:12,y:Math.max(8,h-height-24),w:Math.min(w-24,s.selection.character?350:290),h:height};if(r.w<90)return;panel(r);region(r,'selection-panel',()=>{});const left=r.x+12,space=Math.max(35,r.w-(s.selection.character?165:108));text('SÉLECTION',left,r.y+12,space,9,colors.gold,'left',700);text(s.selection.name,left,r.y+29,space,13,colors.fg,'left',650);text(s.selection.meta,left,r.y+45,space,10,colors.muted);button({x:r.x+r.w-84,y:r.y+13,w:34,h:35},'focus','⌖',api.focus);button({x:r.x+r.w-44,y:r.y+13,w:34,h:35},'inspect','☷',api.inspect);if(s.selection.character)button({x:r.x+r.w-155,y:r.y+13,w:66,h:35},'control-selection','Contrôler',api.controlSelection);const cw=(r.w-32)/2;shown.forEach((bar,i)=>{const x=r.x+12+(i%2)*(cw+8),y=r.y+62+Math.floor(i/2)*27;text(bar.name,x,y,cw*.60,10,colors.muted);text(bar.value+'/'+bar.max,x+cw,y,cw*.40,10,colors.fg,'right');box({x,y:y+8,w:cw,h:5},'#0b1818',null,2);ctx.fillStyle=bar.color;ctx.fillRect(x,y+8,cw*bar.value/bar.max,5)});const fw=(r.w-30)/2;if(s.selection.character){button({x:r.x+12,y:r.y+r.h-32,w:fw,h:24},'pin-selection',s.selection.pinned?'Retirer du suivi':'Épingler',()=>api.toggleMonitor(s.selection.id),s.selection.pinned);button({x:r.x+18+fw,y:r.y+r.h-32,w:fw,h:24},'deselect-selection','Désélectionner',api.deselect)}else button({x:r.x+12,y:r.y+r.h-32,w:r.w-24,h:24},'deselect-selection','Désélectionner',api.deselect)}
  function drawContext(s,w,h){const m=s.context;if(!m)return;const width=Math.min(245,w-12),height=35+m.actions.length*32+8,r={x:Math.max(6,Math.min(m.x,w-width-6)),y:Math.max(6,Math.min(m.y,h-height-6)),w:width,h:height};panel(r);region(r,'context-panel',()=>{});text(m.name,r.x+12,r.y+17,r.w-24,13,colors.gold,'left',650);m.actions.forEach((a,i)=>button({x:r.x+6,y:r.y+34+i*32,w:r.w-12,h:29},'context-'+i,a.label,a.run))}
  function draw(){frame=0;if(!active)return;origin=viewport.getBoundingClientRect();const w=origin.width,h=origin.height;if(w<1||h<1)return;const dpr=Math.min(2,win.devicePixelRatio||1),bw=Math.max(1,Math.round(w*dpr)),bh=Math.max(1,Math.round(h*dpr));if(layer.width!==bw||layer.height!==bh){layer.width=bw;layer.height=bh}ctx.setTransform(bw/w,0,0,bh/h,0,0);ctx.clearRect(0,0,w,h);regions=[];grid=null;maxScroll=0;
   const s=api.state();layer.style.pointerEvents=s.open?'auto':'none';layout=hudLayout(w,h);const forms=doc.getElementById('creativeForms');if(forms&&s.open&&['settings','zone','trees'].includes(s.category)){const r=inventoryLayout(layout.panel,s.category).forms;Object.assign(forms.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',bottom:'auto',transform:'none'});}if(s.category!==lastCategory||s.query!==lastQuery||s.family!==lastFamily){scroll=0;lastCategory=s.category;lastQuery=s.query;lastFamily=s.family}if(!s.open){searching=false;familyOpen=false;drag=null}
-  if(s.building)drawBar(s,layout,w);else if(s.player)drawPlayerBar(s,w,h);if(s.open)drawInventory(s,layout);else drawSelection(s,w,h);drawCameraDock(s,w,h);drawInteraction(s,w,h);if(!s.open&&!s.player)drawMonitor(s,w,h);properties.draw(s,w,h);
+  if(s.building&&!(s.open&&layout.panel.coversBar))drawBar(s,layout,w);else if(s.player)drawPlayerBar(s,w,h);if(s.open)drawInventory(s,layout);else drawSelection(s,w,h);access?.sync(s.open?{state:s,layout:inventoryLayout(layout.panel,s.category),panel:layout.panel}:null);if(!guest)doc.body.classList.toggle('inventory-open',!!s.open);drawCameraDock(s,w,h);drawInteraction(s,w,h);if(!s.open&&!s.player)drawMonitor(s,w,h);properties.draw(s,w,h);
   if(!s.weather){weatherExpanded=false;weatherPage='presets';}
   drawWeatherHud(ctx,s,w,h,weatherExpanded,{panel,region,button,text,box,toggle:()=>{weatherExpanded=!weatherExpanded},act:(id,value)=>api.weatherAction?.(id,value),advanced:()=>api.weatherAdvanced?.(),cursor:()=>cursor,page:weatherPage,setPage:p=>{weatherPage=p}});
   drawContext(s,w,h);
@@ -242,7 +288,7 @@ export function mountCanvasHUD(doc,api,{guest=false,viewportId='viewport',worldI
  on(viewport,'wheel',e=>{if(!target(e))return;consume(e);if(properties.wheel(point(e),e.deltaY))return;if(grid&&contains(grid,...Object.values(point(e)))){scroll=Math.max(0,Math.min(maxScroll,scroll+e.deltaY));schedule()}},{capture:true,passive:false});
  on(viewport,'dragover',e=>{const hit=target(e);if(hit?.dropTarget)e.preventDefault()},true);
  on(viewport,'drop',e=>{const hit=target(e);if(hit?.dropTarget){consume(e);hit.dropTarget.ondrop?.(e);schedule()}},true);
- function handleKey(e){if(properties.key(e))return true;if(!searching||!api.state().open||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return false;let q=api.state().query;if(e.key==='Escape'||e.key==='Enter'||e.key==='Tab'){searching=false;schedule()}else if(e.key==='Backspace')api.search(q.slice(0,-1));else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)api.search((q+e.key).slice(0,120));else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')api.search('');else return false;e.preventDefault();return true}
+ function handleKey(e){if(properties.key(e))return true;if(access&&e.target===access.search)return false;if(!searching||!api.state().open||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return false;let q=api.state().query;if(e.key==='Escape'||e.key==='Enter'||e.key==='Tab'){searching=false;schedule()}else if(e.key==='Backspace')api.search(q.slice(0,-1));else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)api.search((q+e.key).slice(0,120));else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a')api.search('');else return false;e.preventDefault();return true}
  const resize=new win.ResizeObserver(schedule);resize.observe(viewport);on(win,'resize',schedule);on(doc,'pointerlockchange',schedule);
- draw();return{schedule,containsEvent,handleKey,dispose(){active=false;if(frame)win.cancelAnimationFrame(frame);resize.disconnect();properties.dispose();for(const off of listeners)off();layer.remove();if(!guest)doc.body.classList.remove('native-canvas-ui','canvas-camera-dock','canvas-inspector')}};
+ draw();return{schedule,containsEvent,handleKey,dispose(){active=false;if(frame)win.cancelAnimationFrame(frame);resize.disconnect();properties.dispose();access?.dispose();for(const off of listeners)off();layer.remove();if(!guest)doc.body.classList.remove('native-canvas-ui','canvas-camera-dock','canvas-inspector','inventory-open')}};
 }
