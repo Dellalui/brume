@@ -19,3 +19,5 @@ Les étapes suivantes ne sont pas engagées par cette liste. Aucun changement de
 ### N01.1 — Fluidité et paramètres
 
 - [ ] Valider vol lissé et direct, menu modal, persistance des préférences, streaming incrémental et rendu groupé/par chunk sur Windows. Code ajouté ; validation matérielle et CI à confirmer.
+
+- [ ] N01.3a : vérifier les facettes interpolées et la projection triplanaire V0.2.1 sur les trois rayons, à proximité des pôles et diagonales ; comparer les captures et le frame pacing avec V0.2.0.

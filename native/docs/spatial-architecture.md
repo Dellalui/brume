@@ -52,3 +52,7 @@ N02 et suivants : intégrer les outils existants sur les contrats validés. N10 
 Rayons au-delà du prototype, formes et matériaux des blocs partiels, format de coordonnées et de migration, collisions, gravité des objets, profondeur exploitable, LOD, architecture de référentiels multiples. Ne pas imposer ces choix à la campagne avant essais et validation.
 
 Références antérieures : la [projection QSC](https://proj.org/en/stable/operations/projections/qsc.html) reste une alternative de représentation de surface, mais pas la topologie de matière retenue ; [Large world coordinates](https://docs.godotengine.org/en/stable/tutorials/physics/large_world_coordinates.html) reste une référence pour les compromis de précision.
+
+### V0.2.1
+
+La classification cartésienne est conservée. Le prototype remplace les coupes uniformes à mi-arête par des coupes interpolées selon le champ signé, et la projection UV dominante par un matériau triplanaire continu. Voir la révision du [prototype](hybrid-planets.md). Aucune transformation radiale des cellules ; le futur catalogue des formes constructibles reste à définir.

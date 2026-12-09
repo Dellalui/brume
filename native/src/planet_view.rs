@@ -166,7 +166,7 @@ pub(crate) fn install(mut commands:Commands,mut scene:ResMut<PlanetScene>,
                 if mesh.triangles()>0 {
                     let [x,y,z]=chunk.origin();
                     let e=commands.spawn((Mesh3d(meshes.add(bevy_mesh(mesh))),
-                        MeshMaterial3d(shared.material.clone()),Transform::from_xyz(x as f32,y as f32,z as f32))).id();
+                        MeshMaterial3d(shared.planet_material.clone()),Transform::from_xyz(x as f32,y as f32,z as f32))).id();
                     scene.entities.push(e);
                 }
                 installed+=1;

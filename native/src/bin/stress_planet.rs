@@ -24,7 +24,7 @@ fn main(){
         // Each mesh is released before the next, unlike the GPU viewer.
     }
     let mesh_ms=start.elapsed().as_secs_f64()*1000.0;
-    // Exact fixture counts from an independent Cartesian lattice reference.
+    // Classification and triangle topology are unchanged by interpolated cuts.
     if let Some((chunks,tris))=match radius{16=>Some((32,28632)),32=>Some((80,115368)),
         64=>Some((296,461520)),128=>Some((1184,1846704)),_=>None}{
         assert_eq!(p.surface.len(),chunks);assert_eq!(triangles,tris);

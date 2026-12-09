@@ -20,6 +20,9 @@ use brume_native::{
 use std::{collections::BTreeMap,time::Instant};
 mod menu;
 mod planet_view;
+mod planet_material;
+mod planet_smoke;
+use planet_material::{PlanetMaterial,PlanetMaterialPlugin};
 use menu::{Options,Menu,Requests};
 use planet_view::PlanetScene;
 use brume_native::planet::{self,MapChoice};
@@ -64,6 +67,7 @@ struct Terrain {
 struct Shared {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
+    planet_material: Handle<PlanetMaterial>,
 }
 #[derive(Component)]
 struct Flyer;
@@ -79,7 +83,10 @@ fn main() {
     if std::env::args().any(|a|a=="--uncapped"){settings.vsync=false;}
     let mut choice=MapChoice::Planet64;
     for arg in std::env::args(){choice=match arg.as_str(){"--prairie"=>MapChoice::Prairie,"--planet32"=>MapChoice::Planet32,"--planet64"=>MapChoice::Planet64,"--planet128"=>MapChoice::Planet128,_=>choice};}
+    let smoke=std::env::args().any(|a|a=="--planet-smoke");
+    if smoke {choice=MapChoice::Planet32;settings=Settings{vsync:false,hud:false,..Settings::default()};}
     App::new()
+        .insert_resource(planet_smoke::Smoke::new(smoke))
         .insert_resource(ClearColor(SKY))
         .init_resource::<View>()
         .init_resource::<Terrain>()
@@ -91,14 +98,15 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Brume Rust | Prairie et planetes hybrides".into(),
-                resolution: (1280.0, 720.0).into(),
+                resolution: if smoke {(800.0,450.0).into()}else{(1280.0,720.0).into()},
                 present_mode: if settings.vsync { PresentMode::Fifo } else { PresentMode::AutoNoVsync },
                 ..default()
             }),
             ..default()
         }))
+        .add_plugins(PlanetMaterialPlugin)
         .add_systems(Startup, (setup, menu::setup))
-        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, hud, requests, menu::sync).chain())
+        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, hud, requests, menu::sync, planet_smoke::capture).chain())
         .run();
 }
 
@@ -136,6 +144,7 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut planet_materials: ResMut<Assets<PlanetMaterial>>,
 ) {
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, POSITIONS.to_vec())
@@ -145,6 +154,7 @@ fn setup(
     let grass = images.add(grass_texture());
     commands.insert_resource(Shared {
         mesh: meshes.add(mesh),
+        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone())}),
         material: materials.add(StandardMaterial {
             base_color_texture: Some(grass),
             unlit: true,

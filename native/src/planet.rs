@@ -6,6 +6,8 @@ pub const SIDE: i64 = 16;
 pub const INSTALL_BUDGETS: [usize;5] = [1,2,4,6,8];
 pub const CLEARANCE: f64 = 3.5;
 pub const SURFACE_GRAVITY: f64 = 9.81;
+/// Keep a modest, intentional voxel faceting instead of midpoint terraces.
+pub const INTERPOLATION: f64 = 0.85;
 type V = [f64; 3];
 
 pub fn add(a:V,b:V)->V {[a[0]+b[0],a[1]+b[1],a[2]+b[2]]}
@@ -46,6 +48,13 @@ impl PlanetSpec {
         // Reject unbounded coordinates before squaring.
         if p.iter().any(|v|v.unsigned_abs()>self.radius as u64){return false;}
         p.iter().map(|v|v*v).sum::<i64>()<=self.radius*self.radius
+    }
+    /// Signed lattice field. Half-integer threshold avoids exact-zero vertices
+    /// while preserving the original solid/empty classifications.
+    pub fn density(self,p:[i64;3])->f64 {
+        // f64 avoids integer overflow for arbitrary public inputs.
+        let q=p.map(|v|v as f64);
+        self.radius as f64*self.radius as f64+0.5-dot(q,q)
     }
     pub fn surface_floor(self)->f64 {self.radius as f64+CLEARANCE}
     pub fn gravity(self,position:V)->V {
@@ -123,26 +132,32 @@ const CORNERS:[[i64;3];8]=[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,
 // Identical Freudenthal triangulation in every cell: face diagonals agree
 // between adjacent cells and adjacent chunks. No radial shrinking.
 const TETS:[[usize;4];6]=[[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
-fn middle(a:V,b:V)->V {scale(add(a,b),0.5)}
+/// Canonical direction guarantees the same cut on shared tetrahedral/chunk edges.
+/// The cell lattice stays fixed. Only the location of the surface cut changes.
+fn surface_cut(mut a:V,mut b:V,mut da:f64,mut db:f64)->V {
+    if b<a {std::mem::swap(&mut a,&mut b);std::mem::swap(&mut da,&mut db);}
+    debug_assert!((da>0.0)!=(db>0.0));
+    let t=(da/(da-db)).clamp(0.0,1.0);
+    add(a,scale(sub(b,a),0.5*(1.0-INTERPOLATION)+INTERPOLATION*t))
+}
 fn emit(mesh:&mut SurfaceMesh,origin:[i64;3],a:V,mut b:V,mut c:V,outward:V) {
     let mut n=cross(sub(b,a),sub(c,a));
     if dot(n,outward)<0.0 {std::mem::swap(&mut b,&mut c);n=scale(n,-1.0);}
     let n=unit(n);
     if length(n)<0.5{return;}
-    let sun=unit([0.35,0.8,0.45]);
-    let shade=(0.60+0.40*dot(n,sun).max(0.0)) as f32;
-    let axis=if n[0].abs()>=n[1].abs()&&n[0].abs()>=n[2].abs(){0}
-             else if n[1].abs()>=n[2].abs(){1}else{2};
+    // Material evaluates triplanar UVs in body space and combines a
+    // continuous radial normal with the actual flat face normal for lighting.
+    // Keep the vertex interface for existing tools; no dominant-axis cuts.
     for v in [a,b,c] {
         let w=add(v,origin.map(|i|i as f64));
-        let uv=match axis {0=>[w[2]*0.5,w[1]*0.5],1=>[w[0]*0.5,w[2]*0.5],_=>[w[0]*0.5,w[1]*0.5]};
         mesh.positions.push(v.map(|x|x as f32));
         mesh.normals.push(n.map(|x|x as f32));
-        mesh.uvs.push(uv.map(|x|x as f32));
-        mesh.colors.push([shade,shade,shade,1.0]);
+        mesh.uvs.push([w[0] as f32*0.5,w[2] as f32*0.5]);
+        mesh.colors.push([1.0;4]);
     }
 }
-fn tetra(mesh:&mut SurfaceMesh,origin:[i64;3],p:[V;4],flags:[bool;4]) {
+fn tetra(mesh:&mut SurfaceMesh,origin:[i64;3],p:[V;4],density:[f64;4]) {
+    let flags=density.map(|d|d>0.0);
     let mut inside=[0_usize;4];let mut outside=[0_usize;4];
     let(mut ni,mut no)=(0,0);
     for i in 0..4 {
@@ -151,17 +166,16 @@ fn tetra(mesh:&mut SurfaceMesh,origin:[i64;3],p:[V;4],flags:[bool;4]) {
     if ni==0||no==0{return;}
     let centroid=|indices:&[usize]|scale(indices.iter().fold([0.0;3],|a,&i|add(a,p[i])),1.0/indices.len() as f64);
     let direction=sub(centroid(&outside[..no]),centroid(&inside[..ni]));
-    // Mid-edge cuts deliberately keep a small fixed catalogue of angular
-    // shapes rather than smoothing or stretching the original cubes.
+    let cut=|i:usize,j:usize|surface_cut(p[i],p[j],density[i],density[j]);
     if ni==1 {
-        let a=p[inside[0]];
-        emit(mesh,origin,middle(a,p[outside[0]]),middle(a,p[outside[1]]),middle(a,p[outside[2]]),direction);
+        let a=inside[0];
+        emit(mesh,origin,cut(a,outside[0]),cut(a,outside[1]),cut(a,outside[2]),direction);
     }else if no==1 {
-        let a=p[outside[0]];
-        emit(mesh,origin,middle(a,p[inside[0]]),middle(a,p[inside[1]]),middle(a,p[inside[2]]),direction);
+        let a=outside[0];
+        emit(mesh,origin,cut(a,inside[0]),cut(a,inside[1]),cut(a,inside[2]),direction);
     }else{
-        let(a,b,c,d)=(middle(p[inside[0]],p[outside[0]]),middle(p[inside[0]],p[outside[1]]),
-                      middle(p[inside[1]],p[outside[1]]),middle(p[inside[1]],p[outside[0]]));
+        let(a,b,c,d)=(cut(inside[0],outside[0]),cut(inside[0],outside[1]),
+                      cut(inside[1],outside[1]),cut(inside[1],outside[0]));
         emit(mesh,origin,a,b,c,direction);emit(mesh,origin,a,c,d,direction);
     }
 }
@@ -173,16 +187,16 @@ pub fn mesh_chunk(spec:PlanetSpec,chunk:Chunk3)->SurfaceMesh {
     let o=chunk.origin();
     if classify(spec,o,SIDE)!=CellClass::Boundary{return mesh;}
     const N:usize=17;
-    let mut samples=[false;N*N*N];
+    let mut samples=[0.0_f64;N*N*N];
     let index=|x:usize,y:usize,z:usize|x+N*(y+N*z);
     for z in 0..N {for y in 0..N {for x in 0..N {
-        samples[index(x,y,z)]=spec.inside([o[0]+x as i64,o[1]+y as i64,o[2]+z as i64]);
+        samples[index(x,y,z)]=spec.density([o[0]+x as i64,o[1]+y as i64,o[2]+z as i64]);
     }}}
     for z in 0..16 {for y in 0..16 {for x in 0..16 {
-        let flags=CORNERS.map(|d|samples[index(x+d[0] as usize,y+d[1] as usize,z+d[2] as usize)]);
-        if flags.iter().all(|&b|b)||flags.iter().all(|&b|!b){continue;}
+        let density=CORNERS.map(|d|samples[index(x+d[0] as usize,y+d[1] as usize,z+d[2] as usize)]);
+        if density.iter().all(|&d|d>0.0)||density.iter().all(|&d|d<0.0){continue;}
         let p=CORNERS.map(|d|[x as f64+d[0] as f64,y as f64+d[1] as f64,z as f64+d[2] as f64]);
-        for t in TETS {tetra(&mut mesh,o,t.map(|i|p[i]),t.map(|i|flags[i]));}
+        for t in TETS {tetra(&mut mesh,o,t.map(|i|p[i]),t.map(|i|density[i]));}
     }}}
     mesh
 }
@@ -242,7 +256,7 @@ impl PlanetFlight {
             let h=rotate(self.heading,axis,angle);
             self.heading=unit(sub(h,scale(next_up,dot(h,next_up))));
         }
-        // Conservative outer envelope of the midpoint mesh, not a full
+        // Conservative outer envelope of the hybrid surface mesh, not a full
         // per-facet collision solver. No underground entry in this prototype.
         let new_r=(r+delta[2]).max(spec.surface_floor());
         if r+delta[2]<=spec.surface_floor(){self.velocity[2]=0.0;}
@@ -305,11 +319,13 @@ mod tests {
             let o=c.origin();let mesh=mesh_chunk(s,c);
             for (i,t) in mesh.positions.chunks_exact(3).enumerate(){
                 triangles+=1;
-                let p=|v:[f32;3]|[o[0]*2+(v[0]*2.0) as i64,o[1]*2+(v[1]*2.0) as i64,o[2]*2+(v[2]*2.0) as i64];
+                // Shared face vertices are bit-identical in body coordinates
+                // for axes on the seam; quantize only for whole-body edge keys.
+                let p=|v:[f32;3]|std::array::from_fn(|k|((o[k] as f64+v[k] as f64)*100_000.0).round() as i64);
                 for v in t{
                     let w=add(v.map(f64::from),o.map(|x|x as f64));
-                    assert!((length(w)-16.0).abs()<=3.0_f64.sqrt()+1e-8);
-                    assert!(v.iter().all(|x|(*x*2.0).fract()==0.0));
+                    assert!((length(w)-16.0).abs()<0.20,"large radial deviation {w:?}");
+                    assert!(v.iter().all(|x|x.is_finite()&&*x>=0.0&&*x<=16.0));
                 }
                 let a=t[0].map(f64::from);let b=t[1].map(f64::from);let d=t[2].map(f64::from);
                 let normal=unit(cross(sub(b,a),sub(d,a)));
@@ -323,6 +339,27 @@ mod tests {
         }
         assert_eq!(triangles,28632); // independent lattice reference fixture
         assert!(edges.values().all(|&n|n==2),"surface has an open or non-manifold edge");
+    }
+    #[test] fn interpolated_cuts_reduce_terracing_and_are_canonical(){
+        let mut old_error=0.0_f64;let mut new_error=0.0_f64;
+        let s=spec(16);
+        // Exhaustive axis and tetra-diagonal edge crossings near the surface.
+        for x in -17..=17 {for y in -17..=17 {for z in -17..=17 {
+            let a=[x,y,z];let da=s.density(a);
+            for d in [[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]] {
+                let b=[x+d[0],y+d[1],z+d[2]];let db=s.density(b);
+                if (da>0.0)==(db>0.0){continue;}
+                let a=a.map(|v|v as f64);let b=b.map(|v|v as f64);
+                let cut=surface_cut(a,b,da,db);
+                assert_eq!(cut,surface_cut(b,a,db,da));
+                let ideal=(16.0_f64*16.0+0.5).sqrt();
+                let mid=scale(add(a,b),0.5);
+                old_error+=(length(mid)-ideal).powi(2);
+                new_error+=(length(cut)-ideal).powi(2);
+                for i in 0..3{assert!(cut[i]>=a[i]&&cut[i]<=b[i]);}
+            }
+        }}}
+        assert!(new_error<old_error*0.10,"squared error did not decrease enough");
     }
     #[test] fn radial_gravity_is_finite_and_weakens_in_space(){
         let s=spec(32);

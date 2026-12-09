@@ -1,0 +1,45 @@
+name: Rust native graphics smoke
+on:
+  push:
+    branches: [rust-native-no-merge]
+    paths:
+      - 'native/src/planet*.rs'
+      - 'native/src/planet_surface.wgsl'
+      - 'native/src/main.rs'
+      - 'native/Cargo.toml'
+      - '.github/workflows/rust-native-graphics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planet:
+    if: github.ref == 'refs/heads/rust-native-no-merge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup default stable
+      - name: Software Vulkan and X11 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev libxkbcommon-dev libudev-dev pkg-config
+      - run: cargo build --release --bin brume-native
+      - name: Render R32 and verify grass coverage from GPU readback
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          set -o pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' ./target/release/brume-native --planet-smoke 2>&1 | tee stress-planet-smoke.log
+          grep -q BRUME_PLANET_GPU_SMOKE stress-planet-smoke.log
+          test -s stress-planet-smoke.jpg
+          if grep -Ei 'shader.*(error|failed)|error.*(shader|pipeline)|validation error' stress-planet-smoke.log; then exit 1; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-planet-graphics-smoke
+          path: |
+            native/stress-planet-smoke.jpg
+            native/stress-planet-smoke.log
