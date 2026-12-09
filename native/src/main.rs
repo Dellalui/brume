@@ -9,12 +9,19 @@ use bevy::{
         render_asset::RenderAssetUsages,
         render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
     },
-    window::PresentMode,
+    window::{PresentMode, PrimaryWindow},
+    time::Real,
 };
 use brume_native::{
-    Chunk, Flight, Stream, CHUNK_SIZE, DEFAULT_LOAD, INDICES, NORMALS, POSITIONS, RADII, UVS,
+    Chunk, ChunkRect, Flight, FlightMotion, Stream, Settings, Setting, FrameHistory, FrameSummary,
+    stable_render_origin, flat_rect_geometry, interpolated_stress_position,
+    CHUNK_SIZE, INDICES, NORMALS, POSITIONS, RADII, UVS,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap,time::Instant};
+mod menu;
+use menu::{Options,Menu,Requests};
+const SETTINGS_FILE:&str="brume-native-settings.txt";
+const TRACE_FILE:&str="stress-frame-timing.json";
 
 const SKY: Color = Color::srgb(0.63, 0.76, 0.86);
 const GRASS: &[u8] = include_bytes!("../../dist/assets/materials/grass.jpg");
@@ -22,16 +29,15 @@ const GRASS: &[u8] = include_bytes!("../../dist/assets/materials/grass.jpg");
 #[derive(Resource)]
 struct View {
     flight: Flight,
-    load: usize,
+    motion: FlightMotion,
     origin: Option<Chunk>,
     auto: bool,
-    auto_tick: u64,
-    auto_accum: f64,
+    auto_clock: f64,
 }
 impl Default for View {
     fn default() -> Self {
-        Self { flight: Flight::default(), load: DEFAULT_LOAD, origin: None,
-               auto: false, auto_tick: 0, auto_accum: 0.0 }
+        Self { flight: Flight::default(), motion: FlightMotion::default(), origin: None,
+               auto: false, auto_clock: 0.0 }
     }
 }
 
@@ -43,6 +49,11 @@ struct Terrain {
     spawned: u64,
     retired: u64,
     transitions: u64,
+    group: Option<(Entity,[i32;2])>,
+    mode: Option<bool>,
+    last_stream_ms: f64,
+    peak_stream_ms: f64,
+    profile: Option<(Settings,bool)>,
 }
 #[derive(Resource)]
 struct Shared {
@@ -53,27 +64,33 @@ struct Shared {
 struct Flyer;
 #[derive(Component)]
 struct Hud;
-#[derive(Resource, Default)]
-struct FrameStats { elapsed: f32, frames: u32, fps: f32 }
+#[derive(Component)]
+struct HudPanel;
+#[derive(Resource,Default)]
+struct FrameStats { history:FrameHistory, latest:FrameSummary, elapsed:f64, was_menu:bool, sampled:Option<(Settings,bool)> }
 
 fn main() {
-    let uncapped = std::env::args().any(|a| a == "--uncapped");
+    let mut settings=std::fs::read_to_string(SETTINGS_FILE).ok().map(|s|Settings::decode(&s)).unwrap_or_default();
+    if std::env::args().any(|a|a=="--uncapped"){settings.vsync=false;}
     App::new()
         .insert_resource(ClearColor(SKY))
         .init_resource::<View>()
         .init_resource::<Terrain>()
         .init_resource::<FrameStats>()
+        .insert_resource(Options(settings))
+        .init_resource::<Menu>()
+        .init_resource::<Requests>()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Brume Rust | Etape 01 - Prairie".into(),
                 resolution: (1280.0, 720.0).into(),
-                present_mode: if uncapped { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                present_mode: if settings.vsync { PresentMode::Fifo } else { PresentMode::AutoNoVsync },
                 ..default()
             }),
             ..default()
         }))
-        .add_systems(Startup, setup)
-        .add_systems(Update, (fly, stream, camera, hud).chain())
+        .add_systems(Startup, (setup, menu::setup))
+        .add_systems(Update, (menu::keys, menu::click, fly, stream, camera, hud, requests, menu::sync).chain())
         .run();
 }
 
@@ -128,12 +145,13 @@ fn setup(
         }),
     });
     commands.spawn((
-        Flyer, Camera3d::default(), Tonemapping::None,
+        Flyer, Camera3d::default(), Tonemapping::None, Msaa::Sample4,
         Projection::Perspective(PerspectiveProjection { near: 0.1, far: 1024.0, ..default() }),
         DistanceFog { color: SKY, falloff: FogFalloff::Linear { start: 130.0, end: 175.0 }, ..default() },
         Transform::from_xyz(0.5, 12.0, 0.5).with_rotation(Quat::from_rotation_x(-0.4)),
     ));
     commands.spawn((
+        HudPanel,
         Node { position_type: PositionType::Absolute, top: Val::Px(12.0),
                left: Val::Px(12.0), padding: UiRect::all(Val::Px(10.0)), ..default() },
         BackgroundColor(Color::srgba(0.035, 0.08, 0.055, 0.87)),
@@ -149,125 +167,208 @@ fn axis(positive: bool, negative: bool) -> f64 {
 }
 
 fn fly(
-    mut view: ResMut<View>, time: Res<Time>, keys: Res<ButtonInput<KeyCode>>,
+    mut view: ResMut<View>, time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>, mut mouse: EventReader<MouseMotion>,
-    mut exit: EventWriter<AppExit>,
+    menu:Res<Menu>, mut options:ResMut<Options>, windows:Query<&Window,With<PrimaryWindow>>,
 ) {
-    let dt = time.delta_secs_f64().min(0.1);
-    let delta = mouse.read().fold(Vec2::ZERO, |a, e| a + e.delta);
-    if keys.just_pressed(KeyCode::Escape) { exit.send(AppExit::Success); }
-    if keys.just_pressed(KeyCode::PageUp) { view.load = (view.load + 1).min(RADII.len() - 1); }
-    if keys.just_pressed(KeyCode::PageDown) { view.load = view.load.saturating_sub(1); }
-    if keys.just_pressed(KeyCode::F5) {
-        view.flight = Flight::default();
-        view.auto = false;
-        view.auto_tick = 0;
-        view.auto_accum = 0.0;
+    let dt=time.delta_secs_f64().min(0.1);
+    let delta=mouse.read().fold(Vec2::ZERO,|a,e|a+e.delta);
+    let focused=windows.get_single().map(|w|w.focused).unwrap_or(false);
+    if menu.open || !focused {view.motion.reset();return;}
+    if keys.just_pressed(KeyCode::PageUp){options.0.adjust(Setting::Horizon,1);}
+    if keys.just_pressed(KeyCode::PageDown){options.0.adjust(Setting::Horizon,-1);}
+    if keys.just_pressed(KeyCode::F5){
+        view.flight=Flight::default();view.auto=false;view.auto_clock=0.0;view.motion.reset();
     }
-    if keys.just_pressed(KeyCode::F6) {
-        view.auto = !view.auto;
-        view.auto_tick = 0;
-        view.auto_accum = 0.0;
+    if keys.just_pressed(KeyCode::F6){
+        view.auto=!view.auto;view.auto_clock=0.0;view.motion.reset();
     }
-    if buttons.pressed(MouseButton::Right) {
-        view.flight.look(delta.x as f64 * 0.0025, delta.y as f64 * 0.0025);
+    let settings=options.0;
+    if buttons.pressed(MouseButton::Right){
+        let s=0.0025*f64::from(settings.sensitivity_percent)/100.0;
+        view.flight.look(delta.x as f64*s,delta.y as f64*s);
     }
-    let dx = axis(keys.pressed(KeyCode::ArrowRight), keys.pressed(KeyCode::ArrowLeft));
-    let dy = axis(keys.pressed(KeyCode::ArrowDown), keys.pressed(KeyCode::ArrowUp));
-    view.flight.look(dx * dt * 1.7, dy * dt * 1.7);
+    let dx=axis(keys.pressed(KeyCode::ArrowRight),keys.pressed(KeyCode::ArrowLeft));
+    let dy=axis(keys.pressed(KeyCode::ArrowDown),keys.pressed(KeyCode::ArrowUp));
+    view.flight.look(dx*dt*1.7,dy*dt*1.7);
     if view.auto {
-        view.auto_accum += dt * 60.0;
-        let n = view.auto_accum.floor() as u64;
-        view.auto_accum -= n as f64;
-        view.auto_tick += n;
-        let (x, z) = brume_native::stress_position(view.auto_tick);
-        view.flight.x = x;
-        view.flight.z = z;
-        view.flight.y = 25.0;
+        view.auto_clock+=dt*60.0;
+        let(x,z)=interpolated_stress_position(view.auto_clock);
+        view.flight.x=x;view.flight.z=z;view.flight.y=25.0;
         return;
     }
-    let f = axis(keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::KeyZ), keys.pressed(KeyCode::KeyS));
-    let r = axis(keys.pressed(KeyCode::KeyD), keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::KeyQ));
-    let u = axis(keys.pressed(KeyCode::Space),
-                 keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
-    let fast = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    view.flight.advance(f, r, u, dt, fast);
+    let f=axis(keys.pressed(KeyCode::KeyW)||keys.pressed(KeyCode::KeyZ),keys.pressed(KeyCode::KeyS));
+    let r=axis(keys.pressed(KeyCode::KeyD),keys.pressed(KeyCode::KeyA)||keys.pressed(KeyCode::KeyQ));
+    let u=axis(keys.pressed(KeyCode::Space),keys.pressed(KeyCode::ControlLeft)||keys.pressed(KeyCode::ControlRight));
+    let fast=keys.pressed(KeyCode::ShiftLeft)||keys.pressed(KeyCode::ShiftRight);
+    let view=&mut *view;
+    view.motion.step(&mut view.flight,[f,r,u],dt,fast,settings);
 }
 
-fn tile_transform(chunk: Chunk, origin: Chunk) -> Transform {
-    let [x, z] = chunk.relative_to(origin);
-    Transform::from_xyz(x, 0.0, z)
+fn tile_transform(chunk:Chunk,origin:Chunk)->Transform {
+    let [x,z]=chunk.relative_to(origin);Transform::from_xyz(x,0.0,z)
+}
+fn rectangle_mesh(dimensions:[i32;2])->Mesh {
+    let (p,u)=flat_rect_geometry(dimensions);
+    Mesh::new(PrimitiveTopology::TriangleList,RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION,p.to_vec())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL,NORMALS.to_vec())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0,u.to_vec())
+        .with_inserted_indices(Indices::U32(INDICES.to_vec()))
 }
 
-fn stream(mut commands: Commands, mut view: ResMut<View>, mut terrain: ResMut<Terrain>, shared: Res<Shared>) {
-    let center = view.flight.chunk();
-    let origin = center.render_origin();
-    let rebased = view.origin != Some(origin);
-    if let Some(delta) = terrain.plan.update(center, RADII[view.load]) {
-        terrain.transitions += 1;
-        // Recycle departing entities for incoming chunks. The common mesh
-        // and material are never rebuilt while crossing a chunk boundary.
-        let mut pool = Vec::with_capacity(delta.leaving.len());
-        for chunk in delta.leaving {
-            if let Some(e) = terrain.entities.remove(&chunk) { pool.push(e); }
+fn stream(mut commands:Commands,mut view:ResMut<View>,mut terrain:ResMut<Terrain>,
+          shared:Res<Shared>,options:Res<Options>,mut meshes:ResMut<Assets<Mesh>>) {
+    let center=view.flight.chunk();
+    let radius=RADII[options.0.load];
+    let origin=stable_render_origin(view.origin,center);
+    let rebased=view.origin!=Some(origin);
+    let changed_mode=terrain.mode!=Some(options.0.grouped);
+    let profile=(options.0,view.auto);
+    if terrain.profile!=Some(profile){
+        terrain.profile=Some(profile);terrain.last_stream_ms=0.0;terrain.peak_stream_ms=0.0;
+    }
+    let start=Instant::now();
+    let delta=terrain.plan.update(center,radius);
+    if delta.is_none()&&!rebased&&!changed_mode{return;}
+    if delta.is_some(){terrain.transitions+=1;}
+    if changed_mode {
+        if let Some((e,_))=terrain.group.take(){commands.entity(e).despawn();}
+        let old=std::mem::take(&mut terrain.entities);
+        terrain.retired+=old.len() as u64;
+        for (_,e) in old {commands.entity(e).despawn();}
+        terrain.mode=Some(options.0.grouped);
+    }
+    if options.0.grouped {
+        // Flat terrain is a contiguous rectangle of identical material. Keep
+        // all logical chunks, but submit one quad instead of hundreds of entities.
+        let rect=ChunkRect::around(center,radius);
+        let dim=rect.dimensions();
+        let transform=tile_transform(rect.min,origin);
+        // A changed mesh size gets a fresh entity so Bevy recomputes its AABB.
+        // Ordinary chunk crossings only move the existing entity.
+        if terrain.group.is_some_and(|(_,previous)|previous!=dim) {
+            if let Some((e,_))=terrain.group.take(){commands.entity(e).despawn();terrain.retired+=1;}
         }
-        for chunk in delta.entering {
-            let transform = tile_transform(chunk, origin);
-            let e = if let Some(e) = pool.pop() {
-                commands.entity(e).insert(transform);
-                terrain.recycled += 1;
-                e
+        if let Some((e,_))=terrain.group {
+            commands.entity(e).insert(transform);
+        } else {
+            let e=commands.spawn((Mesh3d(meshes.add(rectangle_mesh(dim))),
+                MeshMaterial3d(shared.material.clone()),transform)).id();
+            terrain.group=Some((e,dim));
+            terrain.spawned+=1;
+        }
+    } else {
+        let (entering,leaving)=if changed_mode {
+            (terrain.plan.resident().iter().copied().collect::<Vec<_>>(),Vec::new())
+        } else if let Some(d)=delta {(d.entering,d.leaving)} else {(Vec::new(),Vec::new())};
+        let mut pool=Vec::with_capacity(leaving.len());
+        for c in leaving {if let Some(e)=terrain.entities.remove(&c){pool.push(e);}}
+        for c in entering {
+            let transform=tile_transform(c,origin);
+            let e=if let Some(e)=pool.pop(){
+                commands.entity(e).insert(transform);terrain.recycled+=1;e
             } else {
-                terrain.spawned += 1;
-                commands.spawn((Mesh3d(shared.mesh.clone()), MeshMaterial3d(shared.material.clone()), transform)).id()
+                terrain.spawned+=1;commands.spawn((Mesh3d(shared.mesh.clone()),
+                    MeshMaterial3d(shared.material.clone()),transform)).id()
             };
-            terrain.entities.insert(chunk, e);
+            terrain.entities.insert(c,e);
         }
-        for e in pool {
-            commands.entity(e).despawn();
-            terrain.retired += 1;
+        for e in pool {commands.entity(e).despawn();terrain.retired+=1;}
+        if rebased {
+            for (&c,&e) in &terrain.entities {commands.entity(e).insert(tile_transform(c,origin));}
         }
-        debug_assert_eq!(terrain.entities.len(), terrain.plan.resident().len());
+        debug_assert_eq!(terrain.entities.len(),terrain.plan.resident().len());
     }
-    if rebased {
-        for (&chunk, &e) in &terrain.entities {
-            commands.entity(e).insert(tile_transform(chunk, origin));
-        }
-        view.origin = Some(origin);
-    }
+    if rebased{view.origin=Some(origin);}
+    terrain.last_stream_ms=start.elapsed().as_secs_f64()*1000.0;
+    terrain.peak_stream_ms=terrain.peak_stream_ms.max(terrain.last_stream_ms);
 }
 
-fn camera(view: Res<View>, mut cameras: Query<(&mut Transform, &mut DistanceFog), With<Flyer>>) {
-    let Some(origin) = view.origin else { return; };
-    for (mut transform, mut fog) in &mut cameras {
-        let p = view.flight.render_position(origin);
-        transform.translation = Vec3::from_array(p);
-        transform.rotation = Quat::from_euler(EulerRot::YXZ, view.flight.yaw as f32,
-                                             view.flight.pitch as f32, 0.0);
-        let reach = f32::from(RADII[view.load]) * CHUNK_SIZE as f32;
-        let altitude = view.flight.y as f32;
-        fog.falloff = FogFalloff::Linear {
-            start: altitude.hypot(reach * 0.68),
-            end: altitude.hypot(reach * 0.94),
-        };
+fn camera(view:Res<View>,options:Res<Options>,
+          mut windows:Query<&mut Window,With<PrimaryWindow>>,
+          mut cameras:Query<(&mut Transform,&mut DistanceFog,&mut Projection,&mut Msaa),With<Flyer>>) {
+    let settings=options.0;
+    if options.is_changed(){
+        for mut window in &mut windows {
+            let present=if settings.vsync{PresentMode::Fifo}else{PresentMode::AutoNoVsync};
+            if window.present_mode!=present{window.present_mode=present;}
+        }
+    }
+    let Some(origin)=view.origin else{return;};
+    for(mut transform,mut fog,mut projection,mut msaa) in &mut cameras {
+        let p=Vec3::from_array(view.flight.render_position(origin));
+        let q=Quat::from_euler(EulerRot::YXZ,view.flight.yaw as f32,view.flight.pitch as f32,0.0);
+        if transform.translation!=p||transform.rotation!=q{transform.translation=p;transform.rotation=q;}
+        if options.is_changed(){
+            if let Projection::Perspective(p)=&mut *projection{
+                p.fov=f32::from(settings.fov_degrees).to_radians();
+            }
+            let target=if settings.msaa{Msaa::Sample4}else{Msaa::Off};
+            if *msaa!=target{*msaa=target;}
+        }
+        let reach=f32::from(RADII[settings.load])*CHUNK_SIZE as f32;
+        let altitude=view.flight.y as f32;
+        let start=altitude.hypot(reach*0.68);
+        let end=altitude.hypot(reach*0.94);
+        let same=matches!(&fog.falloff,FogFalloff::Linear{start:a,end:b} if (*a-start).abs()<0.01&&(*b-end).abs()<0.01);
+        if !same{fog.falloff=FogFalloff::Linear{start,end};}
     }
 }
+fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Options>,menu:Res<Menu>,
+       mut stats:ResMut<FrameStats>,mut texts:Query<&mut Text,With<Hud>>,
+       mut panels:Query<&mut Visibility,With<HudPanel>>) {
+    if options.is_changed()||menu.is_changed(){
+        for mut v in &mut panels{*v=if options.0.hud&&!menu.open{Visibility::Inherited}else{Visibility::Hidden};}
+    }
+    if menu.open {
+        if stats.sampled.is_some_and(|p|p!=(options.0,view.auto)){
+            stats.history.clear();stats.latest=FrameSummary::default();stats.sampled=None;
+        }
+        stats.was_menu=true;return;
+    }
+    let profile=(options.0,view.auto);
+    if stats.was_menu || stats.sampled!=Some(profile){stats.history.clear();stats.latest=FrameSummary::default();stats.elapsed=0.0;stats.was_menu=false;stats.sampled=Some(profile);}
+    let dt=time.delta_secs_f64();
+    stats.history.push(dt);stats.elapsed+=dt;
+    if stats.elapsed<0.75{return;}
+    stats.elapsed=0.0;stats.latest=stats.history.summary();
+    if !options.0.hud{return;}
+    let s=stats.latest;let c=view.flight.chunk();let count=terrain.plan.resident().len();
+    let instances=if options.0.grouped {usize::from(terrain.group.is_some())}else{terrain.entities.len()};
+    let msg=format!(
+        "BRUME RUST | 01 PRAIRIE | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nPosition {:.1} / {:.1} / {:.1} | Chunk {}, {}\n{} chunks logiques | {} instances terrain | {} triangles\nStreaming CPU dernier {:.3} ms | pic {:.3} ms\nVol {:.1} u/s | Horizon +/-{} | {}\nZQSD/WASD | Souris + clic droit | Espace/Ctrl | Maj\nF1/Echap : parametres | F5 : retour | F6 : stress {} | F8 : trace",
+        s.fps,s.low_1_fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
+        view.flight.x,view.flight.y,view.flight.z,c.x,c.z,count,instances,instances*2,
+        terrain.last_stream_ms,terrain.peak_stream_ms,view.motion.speed(),RADII[options.0.load],
+        if options.0.vsync{"VSync"}else{"Sans VSync"},if view.auto{"ON"}else{"OFF"});
+    for mut text in &mut texts{if text.0!=msg{text.0=msg.clone();}}
+}
 
-fn hud(time: Res<Time>, view: Res<View>, terrain: Res<Terrain>, mut stats: ResMut<FrameStats>,
-       mut texts: Query<&mut Text, With<Hud>>) {
-    stats.elapsed += time.delta_secs();
-    stats.frames += 1;
-    if stats.elapsed < 0.25 { return; }
-    stats.fps = stats.frames as f32 / stats.elapsed;
-    stats.elapsed = 0.0;
-    stats.frames = 0;
-    let c = view.flight.chunk();
-    let count = terrain.entities.len();
-    let message = format!(
-        "BRUME RUST  |  01 PRAIRIE  |  {:.0} FPS\nPosition {:.1} / {:.1} / {:.1}  |  Chunk {}, {}\n{} chunks  |  {} triangles du terrain (residents)\nHorizon +/-{}  |  Charge {}/5  |  Crees {}  Recycles {}  Libérés {}\nZQSD/WASD : vol  |  Clic droit + souris / fleches : orienter\nEspace : monter  |  Ctrl : descendre  |  Maj : accelerer\nPageUp/Down : horizon  |  F5 : retour  |  F6 : stress {}  |  Echap : quitter",
-        stats.fps, view.flight.x, view.flight.y, view.flight.z, c.x, c.z, count, count * 2,
-        RADII[view.load], view.load + 1, terrain.spawned, terrain.recycled, terrain.retired,
-        if view.auto { "ON" } else { "OFF" }
-    );
-    for mut text in &mut texts { text.0 = message.clone(); }
+fn requests(mut requests:ResMut<Requests>,options:Res<Options>,mut menu:ResMut<Menu>,
+            stats:Res<FrameStats>,terrain:Res<Terrain>,view:Res<View>,mut exit:EventWriter<AppExit>) {
+    if requests.save {
+        requests.save=false;
+        menu.status=match std::fs::write(SETTINGS_FILE,options.0.encode()){
+            Ok(())=>"Parametres enregistres.".into(),Err(e)=>format!("Erreur sauvegarde : {e}")};
+    }
+    if requests.export {
+        requests.export=false;
+        let s=stats.history.summary();
+        let c=options.0;
+        if stats.sampled!=Some((c,view.auto))||s.count==0{
+            menu.status="Reprendre le vol avant d'exporter ces reglages.".into();
+            println!("{}",menu.status);
+        } else {
+        let instances=if c.grouped{usize::from(terrain.group.is_some())}else{terrain.entities.len()};
+        let report=format!("{{\"scenario\":\"flat-frame-timing-v2\",\"samples\":{},\"fps\":{:.3},\"mean_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"max_ms\":{:.3},\"low_1_fps\":{:.3},\"low_01_fps\":{:.3},\"above_33_ms\":{},\"logical_chunks\":{},\"terrain_instances\":{},\"stream_last_cpu_ms\":{:.4},\"stream_peak_cpu_ms\":{:.4},\"radius\":{},\"speed\":{},\"boost_tenths\":{},\"smoothing_ms\":{},\"sensitivity_percent\":{},\"fov_degrees\":{},\"vsync\":{},\"msaa\":{},\"grouped\":{},\"stress_auto\":{},\"gpu_measured\":false,\"ram_measured\":false}}",
+            s.count,s.fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,s.low_1_fps,s.low_01_fps,s.above_33_ms,
+            terrain.plan.resident().len(),instances,terrain.last_stream_ms,terrain.peak_stream_ms,RADII[c.load],
+            c.speed,c.boost_tenths,c.smoothing_ms,c.sensitivity_percent,c.fov_degrees,c.vsync,c.msaa,c.grouped,view.auto);
+        menu.status=match std::fs::write(TRACE_FILE,report){
+            Ok(())=>format!("Trace exportee : {TRACE_FILE}"),Err(e)=>format!("Erreur export : {e}")};
+        println!("{}",menu.status);
+        }
+    }
+    if requests.quit {requests.quit=false;exit.send(AppExit::Success);}
 }

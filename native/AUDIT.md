@@ -15,3 +15,13 @@ Bevy 0.15.3 choisi pour le socle PBR/wgpu, version explicite pour stabiliser les
 - Aucun accroissement permanent du nombre de chunks/entités à charge fixe ; compteur de recyclage augmente.
 - Bench CPU planner et test graphique long, mesure de mémoire réelle et de FPS sur machine de référence.
 - Aucun changement des sauvegardes ou de main ; aucune fusion.
+
+## V0.1.1 — saccades perçues malgré ~100 FPS
+
+Observation utilisateur : le déplacement semble saccadé malgré le compteur. Pas de trace de frame pacing ou mesure matérielle avant modification ; la cause précise n'est pas établie. La CI core de a92cafc a terminé avec succès (tests et stress CPU).
+
+Hypothèses issues de la lecture du code : FPS moyennés sans percentiles ; parcours F6 à pas entiers ; calcul complet de la couverture aux frontières ; rebase possible en oscillant à la frontière de 64 chunks ; coût ECS/rendu des centaines d'instances ; présentation non synchronisée sur certains écrans. Correctifs : temps réel, intégration continue indépendante du FPS, interpolation F6, streaming par bandes, rebase à hystérésis, rectangle plat groupé avec mode historique A/B, menu et diagnostics d'intervalles d'image.
+
+Tests supplémentaires écrits : 3 réglages, 5 mouvement, 2 diagnostics, 3 streaming/géométrie et 1 test ECS de clic menu. Exécution à vérifier dans la CI ; pas de benchmark graphique réalisé ici. Ne pas confondre deux triangles géométriques résidents avec une mesure de draw calls. F6 et les cinq charges restent disponibles ; la scène est volontairement limitée à la prairie. Aucun changement de sauvegarde, réseau ou main.
+
+Les traces refusent les réglages non mesurés ; les compteurs CPU sont remis à zéro au changement de profil. Le rectangle de rendu est recréé uniquement quand ses dimensions changent afin de recalculer la boîte englobante Bevy.

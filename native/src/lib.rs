@@ -1,5 +1,11 @@
 //! Pure, renderer-independent horizontal world and streaming contracts.
 use std::collections::BTreeSet;
+pub mod settings;
+pub mod motion;
+pub mod frame_history;
+pub use settings::{Setting, Settings};
+pub use motion::{FlightMotion, interpolated_stress_position};
+pub use frame_history::{FrameHistory, FrameSummary};
 
 pub const CHUNK_SIZE: i32 = 16;
 pub const WORLD_SIZE: i32 = 262_144;
@@ -57,6 +63,51 @@ pub fn desired_chunks(center: Chunk, radius: u8) -> BTreeSet<Chunk> {
     result
 }
 
+/// Inclusive chunk rectangle; only entering and leaving strips are enumerated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChunkRect { pub min: Chunk, pub max: Chunk }
+impl ChunkRect {
+    pub fn around(center: Chunk, radius: u8) -> Self {
+        let r=i32::from(radius.min(RADII[4]));
+        Self { min:Chunk{x:(center.x-r).max(0),z:(center.z-r).max(0)},
+               max:Chunk{x:(center.x+r).min(WORLD_CHUNKS-1),z:(center.z+r).min(WORLD_CHUNKS-1)} }
+    }
+    pub fn dimensions(self)->[i32;2] { [self.max.x-self.min.x+1,self.max.z-self.min.z+1] }
+    fn append(out:&mut Vec<Chunk>, x0:i32,x1:i32,z0:i32,z1:i32) {
+        for x in x0..=x1 {for z in z0..=z1 {out.push(Chunk{x,z});}}
+    }
+    pub fn difference(self, other:Option<Self>)->Vec<Chunk> {
+        let mut out=Vec::new();
+        let Some(o)=other else {
+            Self::append(&mut out,self.min.x,self.max.x,self.min.z,self.max.z);return out;
+        };
+        let x0=self.min.x.max(o.min.x); let x1=self.max.x.min(o.max.x);
+        let z0=self.min.z.max(o.min.z); let z1=self.max.z.min(o.max.z);
+        if x0>x1 || z0>z1 {Self::append(&mut out,self.min.x,self.max.x,self.min.z,self.max.z);return out;}
+        Self::append(&mut out,self.min.x,x0-1,self.min.z,self.max.z);
+        Self::append(&mut out,x1+1,self.max.x,self.min.z,self.max.z);
+        Self::append(&mut out,x0,x1,self.min.z,z0-1);
+        Self::append(&mut out,x0,x1,z1+1,self.max.z);
+        out.sort_unstable();
+        out
+    }
+}
+/// Hysteresis: don't rebase every time the camera crosses a grid line.
+pub fn stable_render_origin(previous:Option<Chunk>, center:Chunk)->Chunk {
+    match previous {
+        Some(o) if (o.x-center.x).abs()<=32 && (o.z-center.z).abs()<=32 => o,
+        _=>center,
+    }
+}
+/// Merge a rectangle of identical flat chunks without changing UV frequency.
+pub fn flat_rect_geometry(dimensions:[i32;2])->([[f32;3];4],[[f32;2];4]) {
+    let w=dimensions[0] as f32; let d=dimensions[1] as f32;
+    let x=w*CHUNK_SIZE as f32;let z=d*CHUNK_SIZE as f32;
+    let u=w*UV_REPEATS;let v=d*UV_REPEATS;
+    ([[0.0,0.0,0.0],[x,0.0,0.0],[x,0.0,z],[0.0,0.0,z]],
+     [[0.0,0.0],[u,0.0],[u,v],[0.0,v]])
+}
+
 #[derive(Debug)]
 pub struct Delta {
     pub entering: Vec<Chunk>,
@@ -77,10 +128,12 @@ impl Stream {
         {
             return None;
         }
-        let next = desired_chunks(center, radius);
-        let entering = next.difference(&self.resident).copied().collect();
-        let leaving = self.resident.difference(&next).copied().collect();
-        self.resident = next;
+        let previous = self.key.map(|(c,r)| ChunkRect::around(c,r));
+        let next = ChunkRect::around(center,radius);
+        let entering = next.difference(previous);
+        let leaving = previous.map(|p| p.difference(Some(next))).unwrap_or_default();
+        for c in &leaving { self.resident.remove(c); }
+        self.resident.extend(entering.iter().copied());
         self.key = Some((center, radius));
         Some(Delta { entering, leaving })
     }
@@ -307,5 +360,47 @@ mod tests {
                 assert!(d.entering.iter().all(|p| s.resident().contains(p)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod streaming_v2_tests {
+    use super::*;
+    #[test]
+    fn incremental_rectangles_match_original_set_difference() {
+        let centers=[Chunk{x:0,z:0},Chunk{x:1,z:2},Chunk{x:8192,z:8192},Chunk{x:8193,z:8192},
+            Chunk{x:8193,z:8194},Chunk{x:WORLD_CHUNKS-1,z:WORLD_CHUNKS-1},Chunk{x:0,z:120}];
+        let mut s=Stream::default();
+        let mut prev=BTreeSet::new();
+        for c in centers {
+            for r in [4,8,12,24,4] {
+                let next=desired_chunks(c,r);
+                if let Some(d)=s.update(c,r) {
+                    assert_eq!(d.entering,next.difference(&prev).copied().collect::<Vec<_>>());
+                    assert_eq!(d.leaving,prev.difference(&next).copied().collect::<Vec<_>>());
+                }
+                assert_eq!(s.resident(),&next);prev=next;
+            }
+        }
+    }
+    #[test]
+    fn render_origin_does_not_oscillate_across_boundary() {
+        let a=Chunk{x:8192,z:8192};
+        let b=Chunk{x:8191,z:8191};
+        let o=stable_render_origin(None,a);
+        assert_eq!(stable_render_origin(Some(o),b),o);
+        let far=Chunk{x:8192+33,z:8192};
+        assert_eq!(stable_render_origin(Some(o),far),far);
+        assert_eq!(stable_render_origin(Some(far),Chunk{x:far.x-1,z:far.z}),far);
+    }
+    #[test]
+    fn merged_mesh_preserves_coverage_and_texture_scale_at_edges() {
+        let (p,u)=flat_rect_geometry([25,25]);
+        assert_eq!(p[2],[400.0,0.0,400.0]);
+        assert_eq!(u[2],[200.0,200.0]);
+        let (p,u)=flat_rect_geometry([13,25]);
+        assert_eq!(p[2],[208.0,0.0,400.0]);
+        assert_eq!(u[2],[104.0,200.0]);
+        assert_eq!(flat_rect_geometry([1,1]),(POSITIONS,UVS));
     }
 }
