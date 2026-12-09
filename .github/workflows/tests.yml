@@ -1,5 +1,7 @@
 name: Tests and packaged site
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,6 +18,8 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - name: Generated modulepreload lists are current
+        run: node scripts/modulepreload.mjs --check
       - name: Portal silhouette and border WebGL2 parity
         if: ${{ !cancelled() }}
         run: node scripts/portal-shapes-browser.cjs

@@ -5,6 +5,21 @@ import shutil
 import sys
 from pathlib import Path
 
+PRELOAD_START = "<!-- modulepreload:start"
+
+def version_preloads(page: str, mapping: str, revision: str) -> str:
+    """Generated modulepreload links (scripts/modulepreload.mjs) must fetch the
+    same versioned URLs the import map resolves to, or each module would be
+    downloaded twice. The import map must also precede them: it is moved to
+    the head, before the first preload, and the entry keeps only its script."""
+    if PRELOAD_START not in page:
+        return page
+    page = re.sub(r'(<link rel="modulepreload" href=")([^"?]+)(")',
+                  lambda m: m.group(1) + m.group(2) + "?v=" + revision + m.group(3), page)
+    tag = '<script type="importmap">' + mapping + '</script>\n'
+    page = page.replace(tag, "", 1)
+    return page.replace(PRELOAD_START, tag + PRELOAD_START, 1)
+
 def version_site(dist: Path, revision: str):
     if not re.fullmatch(r"[a-f0-9]{7,64}", revision):
         raise ValueError("Expected Git revision")
@@ -44,6 +59,7 @@ def version_site(dist: Path, revision: str):
             raise ValueError("Missing stylesheet: " + css)
         html = html.replace(old, 'href="' + css + '?v=' + revision + '"')
     html = html.replace("</head>", '<meta name="brume-revision" content="' + revision + '"></head>', 1)
+    html = version_preloads(html, mapping, revision)
     index.write_text(html, encoding="utf-8")
     guest = dist / "jouer.html"
     if guest.exists():
@@ -53,6 +69,7 @@ def version_site(dist: Path, revision: str):
             raise ValueError("Expected one guest entry")
         page = page.replace(guest_entry, '<script type="importmap">' + mapping + '</script>\n' + '<script type="module" src="play-guest.mjs?v=' + revision + '"></script>')
         page = page.replace('href="play-session.css"', 'href="play-session.css?v=' + revision + '"')
+        page = version_preloads(page, mapping, revision)
         guest.write_text(page, encoding="utf-8")
     dashboard = dist / "projects.html"
     if dashboard.exists():
@@ -63,6 +80,7 @@ def version_site(dist: Path, revision: str):
         page = page.replace(dashboard_entry, '<script type="importmap">' + mapping + '</script>\n' + '<script type="module" src="projects.mjs?v=' + revision + '"></script>')
         page = page.replace('href="projects.css"', 'href="projects.css?v=' + revision + '"')
         page = page.replace('</head>', '<meta name="brume-revision" content="' + revision + '"></head>', 1)
+        page = version_preloads(page, mapping, revision)
         dashboard.write_text(page, encoding="utf-8")
 
 if __name__ == "__main__":

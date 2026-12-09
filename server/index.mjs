@@ -1,8 +1,9 @@
 import {createServer} from 'node:http';
-import {createReadStream,readFileSync,writeFileSync,mkdirSync,statSync,realpathSync,existsSync} from 'node:fs';
-import {resolve,join,extname,sep} from 'node:path';
+import {readFileSync,writeFileSync,mkdirSync,statSync,realpathSync,existsSync} from 'node:fs';
+import {resolve,join,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {createStaticFiles} from './static-files.mjs';
 import {createSQLiteStorage,StorageError} from './storage.mjs';
 import {createProjectService} from './projects.mjs';
 import {createPlayService} from './play-sessions.mjs';
@@ -30,7 +31,7 @@ async function body(req,maxBytes=MAX_CAMPAIGN_BYTES){
 // loopback-only demo instance with its own data directory.
 export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
  if(demoAdmin?token!=='admin':typeof token!=='string'||token.length<24)throw Error(demoAdmin?'Code de démonstration invalide':'Clé serveur de 24 caractères minimum');
- const store=createSQLiteStorage(directory),projects=createProjectService(directory),play=createPlayService(directory,projects),terrain=createTerrainChunkService(directory),publicRoot=realpathSync(dist);
+ const store=createSQLiteStorage(directory),projects=createProjectService(directory),play=createPlayService(directory,projects),terrain=createTerrainChunkService(directory),publicRoot=realpathSync(dist),statics=createStaticFiles({types});
  const server=createServer({requestTimeout:120000,headersTimeout:30000,maxHeaderSize:16384},async(req,res)=>{
   try{
    if(demoAdmin&&(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host||'')||Object.keys(req.headers).some(k=>k==='forwarded'||k.startsWith('x-forwarded-'))))throw new StorageError(403,'Mode admin de test réservé au localhost, sans proxy');
@@ -79,10 +80,9 @@ export function createBrumeServer({directory,token,dist=root,demoAdmin=false}){
    if(!path.startsWith('/dist/'))return json(res,404,{error:'Ressource inconnue'});
    const relative=decodeURIComponent(path.slice(6))||'index.html',file=resolve(publicRoot,relative);
    if(!file.startsWith(publicRoot+sep)||!existsSync(file)||!statSync(file).isFile()||!realpathSync(file).startsWith(publicRoot+sep))return json(res,404,{error:'Ressource inconnue'});
-   res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cache-Control','no-cache');res.setHeader('Referrer-Policy','no-referrer');
-   if(file===join(publicRoot,'index.html')||file===join(publicRoot,'projects.html')||file===join(publicRoot,'jouer.html')){const html=readFileSync(file,'utf8').replace('</head>','<meta name="brume-storage" content="server">'+(demoAdmin?'<meta name="brume-demo-admin" content="true">':'')+'</head>');res.setHeader('Cache-Control','no-store');return res.end(method==='HEAD'?undefined:html);}
-   if(method==='HEAD')return res.end();
-   const stream=createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
+   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
+   if(file===join(publicRoot,'index.html')||file===join(publicRoot,'projects.html')||file===join(publicRoot,'jouer.html'))return await statics.serve(req,res,file,{transform:html=>html.replace('</head>','<meta name="brume-storage" content="server">'+(demoAdmin?'<meta name="brume-demo-admin" content="true">':'')+'</head>')});
+   return await statics.serve(req,res,file);
   }catch(error){const status=error.status||((error instanceof SyntaxError||error.message&&/invalide|interdite|inconnu|complexe|manquante|nécessaire|absente|prise en charge|trop grande/i.test(error.message))?400:500);if(status===500)console.error('Stockage Brume :',error.message);if(!res.headersSent)json(res,status,{error:status===500?'Erreur de stockage serveur':error.message});else res.destroy();}
  });
  server.on('close',()=>{terrain.close();play.close();projects.close();store.close();});
