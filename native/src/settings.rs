@@ -22,11 +22,11 @@ impl Default for Settings {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Setting { Speed, Boost, Smoothing, Sensitivity, Fov, Horizon, Vsync, Msaa, Grouped, Hud, Spin, TimeRate, PauseTime, Tilt, Shape, SunIntensity, SunVisible, MoonVisible, Atmosphere }
+pub enum Setting { Speed, Boost, Smoothing, Sensitivity, Fov, Horizon, Vsync, Msaa, Grouped, Hud, Spin, TimeRate, PauseTime, Tilt, Shape, SunIntensity, SunVisible, MoonVisible, Atmosphere, SolarGlow }
 impl Setting {
     pub const ALL: [Self; 10] = [Self::Speed, Self::Boost, Self::Smoothing, Self::Sensitivity,
         Self::Fov, Self::Horizon, Self::Vsync, Self::Msaa, Self::Grouped, Self::Hud];
-    pub const SKY:[Self;9]=[Self::Spin,Self::TimeRate,Self::PauseTime,Self::Tilt,Self::Shape,Self::SunIntensity,Self::SunVisible,Self::MoonVisible,Self::Atmosphere];
+    pub const SKY:[Self;10]=[Self::Spin,Self::TimeRate,Self::PauseTime,Self::Tilt,Self::Shape,Self::SunIntensity,Self::SunVisible,Self::MoonVisible,Self::Atmosphere,Self::SolarGlow];
     pub fn name(self) -> &'static str {
         match self {
             Self::Speed => "Vitesse de vol", Self::Boost => "Acceleration (Maj)",
@@ -36,10 +36,10 @@ impl Setting {
             Self::Grouped => "Rendu prairie", Self::Hud => "Diagnostics en jeu",
             Self::Spin=>"Rotation (Terre = 100%)",Self::TimeRate=>"Vitesse du temps",Self::PauseTime=>"Horloge",
             Self::Tilt=>"Inclinaison axe",Self::Shape=>"Facteur aplatissement",Self::SunIntensity=>"Intensite soleil",
-            Self::SunVisible=>"Disque solaire",Self::MoonVisible=>"Lune visible",Self::Atmosphere=>"Atmosphere (prototype)",
+            Self::SunVisible=>"Disque solaire",Self::MoonVisible=>"Lune visible",Self::Atmosphere=>"Atmosphere (prototype)",Self::SolarGlow=>"Eclat solaire",
         }
     }
-    pub fn toggle(self) -> bool { matches!(self, Self::Vsync | Self::Msaa | Self::Grouped | Self::Hud | Self::PauseTime | Self::SunVisible | Self::MoonVisible | Self::Atmosphere) }
+    pub fn toggle(self) -> bool { matches!(self, Self::Vsync | Self::Msaa | Self::Grouped | Self::Hud | Self::PauseTime | Self::SunVisible | Self::MoonVisible | Self::Atmosphere | Self::SolarGlow) }
 }
 fn bounded(value: i32, min: i32, max: i32) -> i32 { value.clamp(min, max) }
 impl Settings {
@@ -66,6 +66,7 @@ impl Settings {
             Setting::SunVisible=>self.sky.sun_visible=!self.sky.sun_visible,
             Setting::MoonVisible=>self.sky.moon_visible=!self.sky.moon_visible,
             Setting::Atmosphere=>self.sky.atmosphere=!self.sky.atmosphere,
+            Setting::SolarGlow=>self.sky.solar_glow=!self.sky.solar_glow,
         }
     }
     pub fn label(self, field: Setting) -> String {
@@ -89,14 +90,15 @@ impl Settings {
             Setting::SunVisible=>if self.sky.sun_visible{"Visible"}else{"Masque"}.into(),
             Setting::MoonVisible=>if self.sky.moon_visible{"Visible"}else{"Masquee"}.into(),
             Setting::Atmosphere=>if self.sky.atmosphere{"Coque 100 km"}else{"Vide spatial"}.into(),
+            Setting::SolarGlow=>if self.sky.solar_glow{"Halo + bloom"}else{"Disque seul"}.into(),
         }
     }
     pub fn encode(self) -> String {
-        format!("version=1\nspeed={}\nboost={}\nsmoothing={}\nsensitivity={}\nfov={}\nload={}\nvsync={}\nmsaa={}\ngrouped={}\nhud={}\nspin={}\ntime_rate={}\npaused={}\ntilt={}\nshape={}\nsun_intensity={}\nsun_visible={}\nmoon_visible={}\natmosphere={}\n",
+        format!("version=1\nspeed={}\nboost={}\nsmoothing={}\nsensitivity={}\nfov={}\nload={}\nvsync={}\nmsaa={}\ngrouped={}\nhud={}\nspin={}\ntime_rate={}\npaused={}\ntilt={}\nshape={}\nsun_intensity={}\nsun_visible={}\nmoon_visible={}\natmosphere={}\nsolar_glow={}\n",
             self.speed, self.boost_tenths, self.smoothing_ms, self.sensitivity_percent,
             self.fov_degrees, self.load, self.vsync, self.msaa, self.grouped, self.hud,
             self.sky.spin,self.sky.time_rate,self.sky.paused,self.sky.tilt_centideg,self.sky.shape_percent,
-            self.sky.intensity_percent,self.sky.sun_visible,self.sky.moon_visible,self.sky.atmosphere)
+            self.sky.intensity_percent,self.sky.sun_visible,self.sky.moon_visible,self.sky.atmosphere,self.sky.solar_glow)
     }
     pub fn decode(text: &str) -> Self {
         let mut s = Self::default();
@@ -125,6 +127,7 @@ impl Settings {
                 "sun_visible"=>if let Some(v)=b{s.sky.sun_visible=v;},
                 "moon_visible"=>if let Some(v)=b{s.sky.moon_visible=v;},
                 "atmosphere"=>if let Some(v)=b{s.sky.atmosphere=v;},
+                "solar_glow"=>if let Some(v)=b{s.sky.solar_glow=v;},
                 _ => {}
             }
         }

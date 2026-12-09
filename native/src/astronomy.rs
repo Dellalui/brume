@@ -16,6 +16,17 @@ pub const MOON_DISTANCE_M:f64=384_400_000.0;
 pub const YEAR_SECONDS:f64=365.25636*86_400.0;
 pub const MOON_INCLINATION:f64=5.145_f64 * std::f64::consts::PI/180.0;
 pub const SUN_ANGULAR_RADIUS:f64=SUN_RADIUS_M/AU_M;
+/// Visual reference gains, not photometric measurements. The Moon has no
+/// independent emission/light source. All reflected terms follow sunlight.
+pub const MOON_EARTHSHINE_GAIN:f64=0.018;
+pub const MOON_GROUND_GAIN:f64=0.012;
+pub const SOLAR_HALO_RADII:f64=5.0;
+/// Lambert sphere integrated over its visible disk, 1 at full phase.
+pub fn lambert_phase(cos_angle:f64)->f64 {
+    let c=cos_angle.clamp(-1.0,1.0);
+    let alpha=c.acos();
+    ((alpha.sin()+(std::f64::consts::PI-alpha)*c)/std::f64::consts::PI).clamp(0.0,1.0)
+}
 pub const ATMOSPHERE_HEIGHT_M:f64=100_000.0;
 pub const ATMOSPHERE_SCALE_HEIGHT_M:f64=8_000.0;
 pub fn scale_reference(m:f64,spec:PlanetSpec)->f64 {m/EARTH_EQUATORIAL_M*spec.radius() as f64}
@@ -23,11 +34,11 @@ pub fn scale_reference(m:f64,spec:PlanetSpec)->f64 {m/EARTH_EQUATORIAL_M*spec.ra
 pub struct SkySettings {
     pub spin:usize, pub time_rate:usize, pub paused:bool,
     pub tilt_centideg:u16, pub shape_percent:u16, pub intensity_percent:u16,
-    pub sun_visible:bool, pub moon_visible:bool, pub atmosphere:bool,
+    pub sun_visible:bool, pub moon_visible:bool, pub atmosphere:bool, pub solar_glow:bool,
 }
 impl Default for SkySettings {
     fn default()->Self {Self{spin:3,time_rate:0,paused:false,tilt_centideg:2344,
-        shape_percent:100,intensity_percent:100,sun_visible:true,moon_visible:true,atmosphere:false}}
+        shape_percent:100,intensity_percent:100,sun_visible:true,moon_visible:true,atmosphere:false,solar_glow:true}}
 }
 impl SkySettings {
     pub fn spin_ratio(self)->f64 {f64::from(SPIN_RATES[self.spin.min(SPIN_RATES.len()-1)])/100.0}
@@ -67,6 +78,35 @@ impl CelestialClock {
     pub fn moon_offset(self,spec:PlanetSpec)->[f64;3] {
         let(s,c)=(self.moon_angle+1.15).sin_cos();
         planet::scale([c,s*MOON_INCLINATION.sin(),-s*MOON_INCLINATION.cos()],scale_reference(MOON_DISTANCE_M,spec))
+    }
+    /// Right-handed lunar body frame, in inertial ecliptic axes. Local +Z
+    /// faces Earth, +Y is the fixed orbit normal. Independent of Earth spin.
+    pub fn moon_axes(self,spec:PlanetSpec)->[[f64;3];3] {
+        let z=planet::unit(planet::scale(self.moon_offset(spec),-1.0));
+        let y=[0.0,MOON_INCLINATION.cos(),MOON_INCLINATION.sin()];
+        let x=planet::unit(planet::cross(y,z));
+        let y=planet::unit(planet::cross(z,x));
+        [x,y,z]
+    }
+    pub fn moon_to_inertial(self,spec:PlanetSpec,v:[f64;3])->[f64;3] {
+        let [x,y,z]=self.moon_axes(spec);
+        planet::add(planet::add(planet::scale(x,v[0]),planet::scale(y,v[1])),planet::scale(z,v[2]))
+    }
+    pub fn moon_sun_direction(self,spec:PlanetSpec)->[f64;3] {
+        planet::unit(planet::sub(self.sun_offset(spec),self.moon_offset(spec)))
+    }
+    /// Visible illuminated area fraction, measured from a specified observer.
+    pub fn moon_phase(self,spec:PlanetSpec,observer:[f64;3])->f64 {
+        let view=planet::unit(planet::sub(observer,self.moon_offset(spec)));
+        ((1.0+planet::dot(view,self.moon_sun_direction(spec)))*0.5).clamp(0.0,1.0)
+    }
+    pub fn moon_earthshine(self,spec:PlanetSpec,settings:SkySettings)->f64 {
+        let phase=lambert_phase(planet::dot(self.sun_inertial(),planet::unit(self.moon_offset(spec))));
+        settings.intensity()*MOON_EARTHSHINE_GAIN*phase
+    }
+    pub fn moon_ground_light(self,spec:PlanetSpec,settings:SkySettings)->f64 {
+        let earth=planet::unit(planet::scale(self.moon_offset(spec),-1.0));
+        settings.intensity()*MOON_GROUND_GAIN*lambert_phase(planet::dot(earth,self.moon_sun_direction(spec)))
     }
     pub fn moon_heliocentric(self,spec:PlanetSpec)->[f64;3] {
         planet::add(self.earth_position(spec),self.moon_offset(spec))
@@ -191,6 +231,44 @@ mod tests {
         let(a,b)=atmosphere_segment(p,[100.0,0.0,0.0],[-1.0,0.0,0.0]).unwrap();
         assert!((b-a-h).abs()<1e-8);
         assert!((b-36.0).abs()<1e-8);
+    }
+    #[test] fn synchronous_moon_keeps_same_face_and_orbital_pole(){
+        let p=PlanetSpec::new(64).unwrap();
+        let mut c=CelestialClock::default();let s=SkySettings::default();
+        let start=c.moon_axes(p);
+        for i in 0..=720 {
+            c.moon_angle=TAU*f64::from(i)/720.0;
+            c.spin_angle=(c.moon_angle*31.7).rem_euclid(TAU);
+            let [x,y,z]=c.moon_axes(p);
+            let earth=planet::unit(planet::scale(c.moon_offset(p),-1.0));
+            assert!(planet::length(planet::sub(z,earth))<1e-12);
+            assert!(planet::length(planet::sub(y,start[1]))<1e-12);
+            assert!(planet::length(planet::sub(planet::cross(x,y),z))<1e-12);
+            assert!(planet::dot(x,y).abs()<1e-12);
+        }
+        let mut c=CelestialClock::default();let before=c.moon_axes(p);
+        c.advance(MOON_ORBIT_SECONDS,s);
+        assert!(planet::length(planet::sub(c.moon_axes(p)[2],before[2]))<1e-12);
+    }
+    #[test] fn lunar_phases_and_reflected_light_follow_the_sun(){
+        let p=PlanetSpec::new(64).unwrap();let mut c=CelestialClock::default();let s=SkySettings::default();
+        c.moon_angle=std::f64::consts::PI-1.15;
+        let full=c.moon_phase(p,[0.0;3]);let full_light=c.moon_ground_light(p,s);
+        assert!(full>0.99999&&full_light>MOON_GROUND_GAIN*0.999);
+        assert!(c.moon_earthshine(p,s)<1e-10);
+        c.moon_angle=-1.15;
+        assert!(c.moon_phase(p,[0.0;3])<1e-10);
+        assert!(c.moon_ground_light(p,s)<1e-10);
+        assert!((c.moon_earthshine(p,s)-MOON_EARTHSHINE_GAIN).abs()<1e-10);
+        c.moon_angle=std::f64::consts::FRAC_PI_2-1.15;
+        assert!((c.moon_phase(p,[0.0;3])-0.5).abs()<0.002);
+        assert!((lambert_phase(0.0)-1.0/std::f64::consts::PI).abs()<1e-12);
+        let dark=SkySettings{intensity_percent:0,..s};
+        assert_eq!(c.moon_ground_light(p,dark),0.0);
+        assert_eq!(c.moon_earthshine(p,dark),0.0);
+        // Hiding the visible bodies does not change their physical light.
+        let hidden=SkySettings{moon_visible:false,sun_visible:false,..s};
+        assert_eq!(c.moon_ground_light(p,hidden),c.moon_ground_light(p,s));
     }
     #[test] fn apparent_disk_is_finite_and_toggle_does_not_extinguish_sun(){
         let p=PlanetSpec::new(64).unwrap();let mut s=SkySettings::default();let c=CelestialClock::default();

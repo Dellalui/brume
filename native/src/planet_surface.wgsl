@@ -5,6 +5,7 @@
 @group(2) @binding(2) var<uniform> sunlight: vec4<f32>;
 @group(2) @binding(3) var<uniform> body_shape: vec4<f32>;
 @group(2) @binding(4) var<uniform> inverse_rotation: vec4<f32>;
+@group(2) @binding(5) var<uniform> moon: vec4<f32>;
 fn body_vector(v:vec3<f32>)->vec3<f32>{
     let q=inverse_rotation.xyz;
     return v+2.0*cross(q,cross(q,v)+inverse_rotation.w*v);
@@ -34,6 +35,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Facet lighting remains visible by day but cannot illuminate the night.
     let elevation = dot(ellipsoid_n, sun);
     let day = smoothstep(-0.02, 0.05, elevation);
-    let shade = 0.025 + sunlight.w * day * (0.10 + 0.90 * max(dot(light_n, sun), 0.0));
+    let moon_n = max(dot(ellipsoid_n, moon.xyz), 0.0);
+    // Phase-dependent reflected sunlight, only above the local horizon.
+    let reflected = moon.w * moon_n * (1.0-day);
+    let shade = 0.025 + reflected + sunlight.w * day * (0.10 + 0.90 * max(dot(light_n, sun), 0.0));
     return vec4<f32>(albedo * shade, 1.0);
 }

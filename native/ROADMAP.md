@@ -6,6 +6,7 @@
 - [ ] N01.4 : LOD volumétrique adaptatif, maillage indexé/compact, transitions de résolution, streaming borné par budget mémoire et visibilité, tests de changement de repère pour les grandes planètes.
 - [ ] N01.5 : système planétaire simple (V0.3.0) : Soleil, Lune sans cratères, lumière jour/nuit, rotation et forme oblate réglables, preset Terre. Code et tests ajoutés ; validation graphique et matérielle à confirmer. Voir [astronomie](docs/astronomy.md).
 - [ ] N01.5a : référentiels inertiels et rotation effective, rapports Terre–Lune–Soleil, orbite annuelle, coque atmosphérique optionnelle V0.3.1. Vérifier rendu, occultations, repère H et coût de propagation des transforms.
+- [ ] N01.5b : rendu solaire émissif, halo et bloom désactivables, réflexion et rotation synchrone lunaire (V0.3.2) ; vérifier captures GPU, phases, occultations et coût HDR/bloom sur matériel de référence.
 - [ ] N01.6 (après N01.4) : véritable planète terrestre à rayon en mètres, LOD continu jusqu'à l'échelle des blocs de 1 m, coordonnées locales précises, transitions espace/sol, sans charger toute la surface. Distinguer strictement les miniatures actuelles du terrain métrique.
 - [ ] N02 : édition des blocs et colonnes, relief, collisions et persistance.
 - [ ] N03 : génération exacte du terrain et biomes, LOD.

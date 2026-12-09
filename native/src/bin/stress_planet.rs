@@ -47,6 +47,13 @@ fn main(){
         let moon_distance=brume_native::astronomy::scale_reference(brume_native::astronomy::MOON_DISTANCE_M,spec);
         assert!((planet::length(clock.sun_offset(spec))-sun_distance).abs()<1e-7);
         assert!((planet::length(clock.moon_offset(spec))-moon_distance).abs()<1e-8);
+        let [x,y,z]=clock.moon_axes(spec);
+        let earth=planet::unit(planet::scale(clock.moon_offset(spec),-1.0));
+        assert!(planet::length(planet::sub(z,earth))<1e-9);
+        assert!(planet::length(planet::sub(planet::cross(x,y),z))<1e-9);
+        let phase=clock.moon_phase(spec,[0.0;3]);
+        assert!((0.0..=1.0).contains(&phase));
+        assert!((0.0..=brume_native::astronomy::MOON_GROUND_GAIN+1e-12).contains(&clock.moon_ground_light(spec,sky)));
         let sample=[1.0,-2.0,3.0];
         let back=clock.inertial_to_body(clock.body_to_inertial(sample,sky),sky);
         assert!(planet::length(planet::sub(sample,back))<1e-9);

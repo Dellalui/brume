@@ -24,6 +24,7 @@ mod planet_material;
 mod planet_smoke;
 mod sky_view;
 mod atmosphere_view;
+mod celestial_material;
 use sky_view::Sky as SkyClock;
 use planet_material::{PlanetMaterial,PlanetMaterialPlugin};
 use menu::{Options,Menu,Requests};
@@ -87,7 +88,7 @@ fn main() {
     let mut choice=MapChoice::Planet64;
     for arg in std::env::args(){choice=match arg.as_str(){"--prairie"=>MapChoice::Prairie,"--planet32"=>MapChoice::Planet32,"--planet64"=>MapChoice::Planet64,"--planet128"=>MapChoice::Planet128,_=>choice};}
     let smoke=std::env::args().any(|a|a=="--planet-smoke");
-    if smoke {choice=MapChoice::Planet32;settings=Settings{vsync:false,hud:false,..Settings::default()};settings.sky.paused=true;}
+    if smoke {choice=MapChoice::Planet32;settings=Settings{vsync:false,hud:false,..Settings::default()};settings.sky.paused=true;settings.sky.solar_glow=false;}
     App::new()
         .insert_resource(planet_smoke::Smoke::new(smoke))
         .insert_resource(ClearColor(SKY))
@@ -108,9 +109,9 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins((PlanetMaterialPlugin,atmosphere_view::AtmospherePlugin))
+        .add_plugins((PlanetMaterialPlugin,atmosphere_view::AtmospherePlugin,celestial_material::CelestialMaterialPlugin))
         .add_systems(Startup, (setup, menu::setup, sky_view::setup,atmosphere_view::setup))
-        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, sky_view::advance, camera, sky_view::update, atmosphere_view::update, hud, requests, menu::sync, planet_smoke::capture).chain())
+        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, sky_view::advance, camera, sky_view::update, sky_view::bloom, atmosphere_view::update, hud, requests, menu::sync, planet_smoke::capture).chain())
         .run();
 }
 
@@ -158,7 +159,7 @@ fn setup(
     let grass = images.add(grass_texture());
     commands.insert_resource(Shared {
         mesh: meshes.add(mesh),
-        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone()),sun:Vec4::new(1.0,0.0,0.0,1.0),shape:Vec4::X,inverse_rotation:Vec4::W}),
+        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone()),sun:Vec4::new(1.0,0.0,0.0,1.0),shape:Vec4::X,inverse_rotation:Vec4::W,moon:Vec4::X}),
         material: materials.add(StandardMaterial {
             base_color_texture: Some(grass),
             unlit: true,
