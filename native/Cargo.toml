@@ -1,6 +1,6 @@
 [package]
 name = "brume-native"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 default-run = "brume-native"
 publish = false
@@ -21,6 +21,10 @@ required-features = ["viewer"]
 [[bin]]
 name = "stress-flat"
 path = "src/bin/stress_flat.rs"
+
+[[bin]]
+name = "stress-planet"
+path = "src/bin/stress_planet.rs"
 
 [profile.release]
 opt-level = 3

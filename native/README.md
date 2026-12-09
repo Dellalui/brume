@@ -1,13 +1,13 @@
-# Brume Rust natif — étape 01 : prairie
+# Brume Rust natif — prairie et planètes hybrides
 
 Branche exclusive `rust-native-no-merge`. Ne jamais fusionner vers main.
 Référence Web : `1970e8cdfda0a1621ae47ebb533f3d3e0a871cb3`. Les sources Web restent intactes.
 
 ## Lancer
 
-Depuis une copie complète de cette branche, installer Rust stable (et le compilateur/linker C de la plateforme si nécessaire). Windows : ouvrir `native/LANCER.cmd`. Linux : `sh native/lancer.sh` (les bibliothèques système X11, Vulkan et un linker sont nécessaires selon la distribution). Depuis `native/` : `cargo run --release --bin brume-native`. Le premier build télécharge les dépendances. Une fenêtre native s'ouvre, sans serveur ni navigateur. Pour mesurer sans synchronisation verticale, ajouter `-- --uncapped`.
+Depuis une copie complète de cette branche, installer Rust stable (et le compilateur/linker C de la plateforme si nécessaire). Windows : ouvrir `native/LANCER.cmd`. Linux : `sh native/lancer.sh` (les bibliothèques système X11, Vulkan et un linker sont nécessaires selon la distribution). Depuis `native/` : `cargo run --release --bin brume-native`. Le premier build télécharge les dépendances. Une fenêtre native s'ouvre, sans serveur ni navigateur. V0.2.0 démarre sur la planète de rayon 64 ; F2 ou le menu permettent de sélectionner la prairie ou une autre planète. Utiliser `-- --prairie` pour retrouver directement la carte plate. Pour mesurer sans synchronisation verticale, ajouter `-- --uncapped`.
 
-## Étape volontairement limitée
+## Carte prairie (conservée)
 
 Terrain plat à Y=0, caméra volante seule, chunks X/Z de 16×16, enveloppe horizontale de 262144×262144 cellules comme `dist/chunk-index.mjs`, origine logique centrale. Rien à poser, détruire ou sauvegarder. Pas d'entités, de végétation 3D, d'eau, de combat, de réseau ni d'interface d'édition à ce stade. Aucune campagne Web n'est ouverte ou modifiée.
 
@@ -22,11 +22,11 @@ La photo d'herbe est **exactement le JPEG Grass004** de `dist/assets/materials/g
 
 ## Orientation architecturale : planètes
 
-La création de planètes est une exigence de conception de Brume Rust. Le moteur plat actuel n'est pas encore planétaire. Le [contrat spatial proposé](docs/spatial-architecture.md) et les étapes N01.2/N01.3 de la roadmap doivent éviter de figer des API de terrain exclusivement planes. Les choix détaillés restent à valider ; la version Web et ses sauvegardes sont inchangées.
+La création de planètes est une exigence de conception de Brume Rust. La V0.2.0 expérimente le voxel hybride à grille cartésienne fixe, validé par le créateur à la place du cube-sphère. Voir le [contrat spatial](docs/spatial-architecture.md) et le [prototype planétaire](docs/hybrid-planets.md). La version Web et ses sauvegardes sont inchangées.
 
 ## Architecture et performances
 
-Bevy 0.15.3, rendu natif wgpu ; le noyau logique ne dépend pas de Bevy. Le mode groupé (par défaut depuis V0.1.1) fusionne la couverture uniforme en un rectangle de quatre sommets et deux triangles. Le mode historique utilise un maillage partagé et un matériau pour toutes les instances de chunks, réutilisées aux franchissements. Uniquement les différences de couverture sont appliquées. Les positions globales sont calculées en f64, l'origine de rendu se recale par groupes de 64 chunks afin de conserver la précision GPU. L'horizon se fond dans le ciel. Pas de génération volumétrique, ni de cache de données vierges inutile. Le HUD compte les triangles résidents, pas les draw calls GPU.
+Bevy 0.15.3, rendu natif wgpu ; le noyau logique ne dépend pas de Bevy. Le mode groupé (par défaut depuis V0.1.1) fusionne la couverture uniforme en un rectangle de quatre sommets et deux triangles. Le mode historique utilise un maillage partagé et un matériau pour toutes les instances de chunks, réutilisées aux franchissements. Uniquement les différences de couverture sont appliquées. Les positions globales sont calculées en f64, l'origine de rendu se recale avec une hystérésis de 32 chunks afin de conserver la précision GPU. L'horizon se fond dans le ciel. Pas de génération volumétrique, ni de cache de données vierges inutile. Le HUD compte les triangles résidents, pas les draw calls GPU.
 
 ## Validation
 
@@ -51,3 +51,23 @@ La caméra utilise le temps réel de chaque image et une intégration analytique
 ### Recette A/B
 
 Même machine, écran, résolution, altitude, horizon et trajectoire F6. Comparer groupé/par chunk, puis VSync activée/désactivée, lissage direct/60 ms. Laisser chaque scénario parcourir plusieurs frontières ; exporter F8 à la fin de chaque essai et renommer le JSON avant l'essai suivant. Vérifier visuellement le menu, l'arrêt du mouvement, les bords, le changement de distance et le redémarrage avec paramètres enregistrés. Pour la comparaison avant/après, lancer aussi le commit précédent avec les mêmes conditions. Aucune mesure de fluidité réelle n'est déclarée avant cette recette.
+
+## V0.2.0 — trois planètes expérimentales
+
+F2 fait défiler les quatre cartes (prairie, R32, R64, R128). Le menu Paramètres propose les mêmes choix. Les options de lancement `--planet32`, `--planet64`, `--planet128`, `--prairie` sont facultatives. Les trois planètes ont une surface d'herbe à facettes et la même topologie, à des tailles différentes. Elles ne sont pas trois systèmes de blocs concurrents.
+
+- Grille cubique cartésienne de pas 1, chunks logiques 16×16×16, coordonnées signées locales au corps. Matière implicite à l'intérieur du rayon fini. Les coupes des cellules de surface donnent des facettes à mi-arête et des normales plates.
+- Octree de classification : ignore les noeuds uniformément pleins ou vides, descend aux chunks frontière. Un worker CPU persistant génère les maillages avec canal borné ; la carte précédente est déchargée et son travail restant annulé. Pas de génération de terrain dans l'espace.
+- Vol tangent avec transport de l'orientation autour du corps ; Espace/Ctrl modifient l'altitude radiale. G active la chute libre sous gravité radiale (9,81 u/s² au rayon nominal), une commande verticale revient au vol assisté. Pas de frontière carrée ni de plafond de vol imposé. Le champ intérieur est défini mais l'entrée dans la matière est bloquée par une enveloppe conservatrice (rayon + 3,5 unités), pas des collisions par facette.
+- F5 réinitialise la caméra ; F6 lance une trajectoire continue autour du corps avec variation d'altitude une fois le chargement terminé. F8 écrit `stress-planet-frame-timing.json`. Le déplacement est suspendu pendant le chargement initial pour ne pas traverser un sol partiellement présent.
+- Le réglage Horizon / charge planète conserve les cinq rayons de streaming de la prairie ; sur planète, il règle le budget maximum de 1/2/4/6/8 chunks installés par image, avec arrêt après environ 2 ms de travail d'installation mesuré (la dernière installation et les coûts GPU/ECS différés peuvent dépasser ce seuil). Le rendu groupé/par chunk est un réglage de la prairie uniquement.
+
+Le prototype conserve tous les maillages de surface des petites planètes après chargement. L'octree est une accélération de la classification, pas encore un LOD adaptatif ni un streaming de surface à grande échelle. Le coût augmente avec le rayon. Ne pas généraliser cette approche à une planète de taille terrestre. Les UV sont projetées selon l'axe dominant de la facette, des coutures de projection restent possibles ; le ciel est spatial, sans atmosphère. Aucun relief procédural, aucune édition, aucune exploration souterraine, aucune nouvelle sauvegarde ou simulation d'objets.
+
+```sh
+cargo test --no-default-features
+cargo test --release --bin brume-native
+cargo run --release --no-default-features --bin stress-planet -- 64 216000 stress-planet-64.json
+```
+
+Le stress CPU construit les maillages un par un et vérifie une heure simulée de vol orbital et de commandes alternées. La CI le lance sur R32, R64 et R128 ; les mesures GPU, RAM, fluidité et coutures visuelles restent à effectuer sur le PC de référence.

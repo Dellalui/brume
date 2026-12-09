@@ -1,6 +1,7 @@
 //! Pure, renderer-independent horizontal world and streaming contracts.
 use std::collections::BTreeSet;
 pub mod settings;
+pub mod planet;
 pub mod motion;
 pub mod frame_history;
 pub use settings::{Setting, Settings};

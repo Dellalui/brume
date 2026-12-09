@@ -1,0 +1,36 @@
+# Prototype V0.2.0 — voxel hybride
+
+## Contrat et géométrie
+
+Une planète expérimentale est un corps fini, identifié par le préréglage R32, R64 ou R128. Les cellules XYZ ont un pas constant de 1 unité, les chunks ont 16³ cellules. Une cellule n'est pas une portion de couche sphérique. Les échantillons de la grille entière sont solides si x²+y²+z² <= R². Les régions solides sont représentées implicitement ; l'extérieur est vide. Un octree de classification compare les distances minimale et maximale d'une boîte au centre. Les noeuds uniformes sont écartés ; les noeuds frontière descendent jusqu'à 16³ cellules. La racine englobe également de l'air autour du corps.
+
+Dans les cellules mixtes, six tétraèdres cohérents se partagent les mêmes diagonales de faces. Les arêtes qui traversent la limite sont coupées à leur milieu. Les triangles sont orientés vers l'extérieur avec des normales plates et une teinte directionnelle. Cette méthode conserve des coupes déterministes et une esthétique anguleuse ; elle ne prétend pas encore définir le catalogue final de blocs partiels constructibles. Grass004 et les mipmaps existantes sont réutilisées. Les UV dominantes sont calculées en coordonnées du corps ; leur changement d'axe peut produire des coutures visuelles, indépendamment de la fermeture géométrique.
+
+## Navigation
+
+La position caméra reste en f64 dans le repère du corps ; la verticale est le vecteur radial normalisé et l'orientation tangente est transportée autour de la sphère. Le vol horizontal suit une trajectoire courbe à altitude constante, le vol vertical change le rayon. G bascule vers une accélération radiale. A l'extérieur, g = 9,81 (R/r)² ; à l'intérieur, champ de référence d'une sphère de densité uniforme g = 9,81 r/R, nul au centre. Le modèle de gravité intérieur est une convention de test, pas une simulation de composition planétaire. L'enveloppe R+3,5 interdit de pénétrer dans la matière tant que les collisions ne sont pas portées. Aucun plafond de vol, aucune frontière carrée. La précision des très grandes altitudes reste à traiter ; les petites planètes utilisent des coordonnées de rendu locales au corps en f32 et une projection dont le plan lointain est borné.
+
+## Ressources et charge
+
+Un seul worker persistant, résultat borné à deux messages en attente. Un changement de carte déconnecte le résultat précédent, supprime les anciennes entités et coalesce les commandes obsolètes. Les maillages sont produits par chunk et installés progressivement sur le thread principal. Les handles sont détenus par les entités ; leur destruction permet à Bevy de libérer les ressources. Aucun maillage du centre ou du vide. Après génération, toute la surface de cette petite planète demeure résidente ; la consommation totale n'est donc pas indépendante du rayon. Le budget 1/2/4/6/8 installations par image est un plafond de nombre, pas une garantie de durée.
+
+| Rayon | Chunks frontière | Triangles | Données sommets brutes (Mio) |
+|---:|---:|---:|---:|
+| 32 | 80 | 115368 | 15,8 |
+| 64 | 296 | 461520 | 63,4 |
+| 128 | 1184 | 1846704 | 253,6 |
+
+Comptages de référence obtenus par un calcul indépendant exécuté en JavaScript. Les 48 octets par sommet (position, normale, UV, couleur) et 3 sommets non indexés par triangle donnent une taille de données théorique ; elle n'est pas une mesure de RAM ou VRAM. Le stress CPU Rust vérifie les comptes sur les trois tailles. LOD, déduplication des sommets et fusion des facettes coplanaires sont les pistes suivantes ; ne pas charger une planète géante à cette résolution intégrale.
+
+## Recette de validation
+
+1. Lancer `cargo test --no-default-features` et `cargo test --release --bin brume-native` ; le premier contient le contrôle de surface fermée R16 (28632 triangles attendus et exactement deux usages de chaque arête). Le second vérifie notamment l'annulation d'un worker et la sélection de carte.
+2. Exécuter `cargo run --release --no-default-features --bin stress-planet -- 64 216000 stress-planet-64.json`, puis R32 et R128. 216000 ticks = une heure simulée. La génération n'est pas un test graphique.
+3. Lancer la carte par défaut R64. Attendre la fin visible du chargement, faire le tour en volant, passer les deux pôles, regarder vers le centre, monter en espace, tester G à différentes altitudes. Vérifier qu'aucune limite carrée ni rotation brutale n'apparaît et que l'herbe conserve son échelle.
+4. F6 : trajectoire orbitale continue reproductible avec altitude variable. Tester les cinq budgets et les trois cartes, comparer à paramètres et matériel équivalents, exporter F8. Mesurer mémoire totale et GPU séparément, ne pas utiliser la taille des sommets comme proxy.
+5. Passer rapidement entre les quatre cartes via F2, y compris pendant une génération. Contrôler absence d'entités obsolètes, retour de la prairie, ressources libérées et comportement du menu. Comparer les compteurs après plusieurs cycles et sessions longues.
+6. Revoir visuellement les jointures de chunks et les UV ; normales à facettes intentionnelles. Les collisions, la sauvegarde, les permissions et le multijoueur ne sont pas concernés par ce prototype sans édition.
+
+## Étape suivante
+
+Conserver la grille XYZ stable. Introduire l'indexation des sommets et la fusion locale, puis un vrai LOD octree avec raccords sans fentes, horizon/frustum culling et chargement borné avant d'augmenter fortement le rayon. Définir les formes de blocs partiels et leurs collisions avant la construction/destruction. Les références globaux i64/i128 et la migration des données restent des chantiers séparés.

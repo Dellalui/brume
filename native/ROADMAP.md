@@ -2,7 +2,8 @@
 
 - [ ] N01 : prairie horizontale texturée, vol, streaming borné, stress test, recette visuelle. Code livré pour revue ; compiler, exécuter les tests et valider sur matériel.
 - [ ] **N01.2 (P0 architectural) : mondes étendus et compatibilité planétaire.** Valider les repères, identifiants de mondes, coordonnées entières et locales, voisinages de chunks et contrat de données avant de figer les API d'édition de N02. Voir [architecture spatiale](docs/spatial-architecture.md).
-- [ ] **N01.3 : preuve de topologie sphérique.** Prototype de cube-sphère texturé, six faces, transitions, précision locale, gravité radiale et LOD sans coutures. Pas de généralisation du rendu groupé plat aux sphères.
+- [ ] **N01.3 : preuve de topologie sphérique.** Prototype voxel hybride validé comme direction : grille cubique constante, facettes, gravité radiale et trois rayons. V0.2.0 : code ajouté, CI et recette graphique à vérifier. LOD adaptatif et streaming planétaire à réaliser séparément avant les grandes planètes.
+- [ ] N01.4 : LOD volumétrique adaptatif, maillage indexé/compact, transitions de résolution, streaming borné par budget mémoire et visibilité, tests de changement de repère pour les grandes planètes.
 - [ ] N02 : édition des blocs et colonnes, relief, collisions et persistance.
 - [ ] N03 : génération exacte du terrain et biomes, LOD.
 - [ ] N04 : végétation, eau, éclairage, ombres.

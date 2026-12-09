@@ -19,9 +19,14 @@ use brume_native::{
 };
 use std::{collections::BTreeMap,time::Instant};
 mod menu;
+mod planet_view;
 use menu::{Options,Menu,Requests};
+use planet_view::PlanetScene;
+use brume_native::planet::{self,MapChoice};
 const SETTINGS_FILE:&str="brume-native-settings.txt";
 const TRACE_FILE:&str="stress-frame-timing.json";
+const PLANET_TRACE_FILE:&str="stress-planet-frame-timing.json";
+const SPACE:Color=Color::srgb(0.025,0.035,0.055);
 
 const SKY: Color = Color::srgb(0.63, 0.76, 0.86);
 const GRASS: &[u8] = include_bytes!("../../dist/assets/materials/grass.jpg");
@@ -67,11 +72,13 @@ struct Hud;
 #[derive(Component)]
 struct HudPanel;
 #[derive(Resource,Default)]
-struct FrameStats { history:FrameHistory, latest:FrameSummary, elapsed:f64, was_menu:bool, sampled:Option<(Settings,bool)> }
+struct FrameStats { history:FrameHistory, latest:FrameSummary, elapsed:f64, was_menu:bool, sampled:Option<(Settings,bool,bool)> }
 
 fn main() {
     let mut settings=std::fs::read_to_string(SETTINGS_FILE).ok().map(|s|Settings::decode(&s)).unwrap_or_default();
     if std::env::args().any(|a|a=="--uncapped"){settings.vsync=false;}
+    let mut choice=MapChoice::Planet64;
+    for arg in std::env::args(){choice=match arg.as_str(){"--prairie"=>MapChoice::Prairie,"--planet32"=>MapChoice::Planet32,"--planet64"=>MapChoice::Planet64,"--planet128"=>MapChoice::Planet128,_=>choice};}
     App::new()
         .insert_resource(ClearColor(SKY))
         .init_resource::<View>()
@@ -79,10 +86,11 @@ fn main() {
         .init_resource::<FrameStats>()
         .insert_resource(Options(settings))
         .init_resource::<Menu>()
-        .init_resource::<Requests>()
+        .insert_resource(Requests{map:Some(choice),..default()})
+        .init_resource::<PlanetScene>()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Brume Rust | Etape 01 - Prairie".into(),
+                title: "Brume Rust | Prairie et planetes hybrides".into(),
                 resolution: (1280.0, 720.0).into(),
                 present_mode: if settings.vsync { PresentMode::Fifo } else { PresentMode::AutoNoVsync },
                 ..default()
@@ -90,7 +98,7 @@ fn main() {
             ..default()
         }))
         .add_systems(Startup, (setup, menu::setup))
-        .add_systems(Update, (menu::keys, menu::click, fly, stream, camera, hud, requests, menu::sync).chain())
+        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, hud, requests, menu::sync).chain())
         .run();
 }
 
@@ -162,6 +170,19 @@ fn setup(
     });
 }
 
+fn switch_world(mut commands:Commands,keys:Res<ButtonInput<KeyCode>>,mut requests:ResMut<Requests>,
+                menu:Res<Menu>,mut planet:ResMut<PlanetScene>,mut terrain:ResMut<Terrain>,
+                mut view:ResMut<View>,mut stats:ResMut<FrameStats>,mut clear:ResMut<ClearColor>) {
+    let choice=requests.map.take().or_else(||{
+        if keys.just_pressed(KeyCode::F2)&&!menu.open{Some(planet.choice.next())}else{None}
+    });
+    let Some(choice)=choice else{return;};
+    if let Some((e,_))=terrain.group.take(){commands.entity(e).despawn();}
+    for (_,e) in std::mem::take(&mut terrain.entities){commands.entity(e).despawn();}
+    *terrain=Terrain::default();*view=View::default();*stats=FrameStats::default();
+    planet.select(choice,&mut commands);
+    clear.0=if planet.active(){SPACE}else{SKY};
+}
 fn axis(positive: bool, negative: bool) -> f64 {
     i32::from(positive) as f64 - i32::from(negative) as f64
 }
@@ -170,13 +191,15 @@ fn fly(
     mut view: ResMut<View>, time: Res<Time<Real>>, keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>, mut mouse: EventReader<MouseMotion>,
     menu:Res<Menu>, mut options:ResMut<Options>, windows:Query<&Window,With<PrimaryWindow>>,
+    mut planet:ResMut<PlanetScene>,
 ) {
     let dt=time.delta_secs_f64().min(0.1);
     let delta=mouse.read().fold(Vec2::ZERO,|a,e|a+e.delta);
     let focused=windows.get_single().map(|w|w.focused).unwrap_or(false);
-    if menu.open || !focused {view.motion.reset();return;}
+    if menu.open || !focused {view.motion.reset();planet.stop();return;}
     if keys.just_pressed(KeyCode::PageUp){options.0.adjust(Setting::Horizon,1);}
     if keys.just_pressed(KeyCode::PageDown){options.0.adjust(Setting::Horizon,-1);}
+    if planet.active(){planet.fly(dt,&keys,&buttons,delta,options.0);return;}
     if keys.just_pressed(KeyCode::F5){
         view.flight=Flight::default();view.auto=false;view.auto_clock=0.0;view.motion.reset();
     }
@@ -218,7 +241,8 @@ fn rectangle_mesh(dimensions:[i32;2])->Mesh {
 }
 
 fn stream(mut commands:Commands,mut view:ResMut<View>,mut terrain:ResMut<Terrain>,
-          shared:Res<Shared>,options:Res<Options>,mut meshes:ResMut<Assets<Mesh>>) {
+          shared:Res<Shared>,options:Res<Options>,mut meshes:ResMut<Assets<Mesh>>,planet:Res<PlanetScene>) {
+    if planet.active(){return;}
     let center=view.flight.chunk();
     let radius=RADII[options.0.load];
     let origin=stable_render_origin(view.origin,center);
@@ -285,7 +309,7 @@ fn stream(mut commands:Commands,mut view:ResMut<View>,mut terrain:ResMut<Terrain
     terrain.peak_stream_ms=terrain.peak_stream_ms.max(terrain.last_stream_ms);
 }
 
-fn camera(view:Res<View>,options:Res<Options>,
+fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,
           mut windows:Query<&mut Window,With<PrimaryWindow>>,
           mut cameras:Query<(&mut Transform,&mut DistanceFog,&mut Projection,&mut Msaa),With<Flyer>>) {
     let settings=options.0;
@@ -295,49 +319,68 @@ fn camera(view:Res<View>,options:Res<Options>,
             if window.present_mode!=present{window.present_mode=present;}
         }
     }
-    let Some(origin)=view.origin else{return;};
+    let pose=if let (Some(spec),Some(f))=(planet.spec,&planet.flight){
+        let p=Vec3::from_array(f.position.map(|x|x as f32));
+        let forward=Vec3::from_array(f.forward().map(|x|x as f32));
+        let up=Vec3::from_array(f.up().map(|x|x as f32));
+        let q=Transform::from_translation(p).looking_to(forward,up).rotation;
+        let near=(f.altitude(spec)*0.0001).clamp(0.1,1000.0) as f32;
+        let far=(planet::length(f.position)+3.0*spec.radius() as f64+100.0).clamp(2048.0,1.0e8) as f32;
+        Some((p,q,near,far,SPACE,1.0e8,2.0e8))
+    }else{
+        view.origin.map(|origin|{
+            let p=Vec3::from_array(view.flight.render_position(origin));
+            let q=Quat::from_euler(EulerRot::YXZ,view.flight.yaw as f32,view.flight.pitch as f32,0.0);
+            let reach=f32::from(RADII[settings.load])*CHUNK_SIZE as f32;
+            let altitude=view.flight.y as f32;
+            (p,q,0.1,1024.0,SKY,altitude.hypot(reach*0.68),altitude.hypot(reach*0.94))
+        })
+    };
+    let Some((p,q,near,far,color,start,end))=pose else{return;};
     for(mut transform,mut fog,mut projection,mut msaa) in &mut cameras {
-        let p=Vec3::from_array(view.flight.render_position(origin));
-        let q=Quat::from_euler(EulerRot::YXZ,view.flight.yaw as f32,view.flight.pitch as f32,0.0);
         if transform.translation!=p||transform.rotation!=q{transform.translation=p;transform.rotation=q;}
-        if options.is_changed(){
-            if let Projection::Perspective(p)=&mut *projection{
-                p.fov=f32::from(settings.fov_degrees).to_radians();
-            }
-            let target=if settings.msaa{Msaa::Sample4}else{Msaa::Off};
-            if *msaa!=target{*msaa=target;}
+        if let Projection::Perspective(p)=&mut *projection{
+            let fov=f32::from(settings.fov_degrees).to_radians();
+            if p.fov!=fov{p.fov=fov;}
+            if p.near!=near{p.near=near;}if p.far!=far{p.far=far;}
         }
-        let reach=f32::from(RADII[settings.load])*CHUNK_SIZE as f32;
-        let altitude=view.flight.y as f32;
-        let start=altitude.hypot(reach*0.68);
-        let end=altitude.hypot(reach*0.94);
+        let target=if settings.msaa{Msaa::Sample4}else{Msaa::Off};
+        if *msaa!=target{*msaa=target;}
+        if fog.color!=color{fog.color=color;}
         let same=matches!(&fog.falloff,FogFalloff::Linear{start:a,end:b} if (*a-start).abs()<0.01&&(*b-end).abs()<0.01);
         if !same{fog.falloff=FogFalloff::Linear{start,end};}
     }
 }
 fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Options>,menu:Res<Menu>,
        mut stats:ResMut<FrameStats>,mut texts:Query<&mut Text,With<Hud>>,
-       mut panels:Query<&mut Visibility,With<HudPanel>>) {
+       mut panels:Query<&mut Visibility,With<HudPanel>>,planet:Res<PlanetScene>) {
     if options.is_changed()||menu.is_changed(){
         for mut v in &mut panels{*v=if options.0.hud&&!menu.open{Visibility::Inherited}else{Visibility::Hidden};}
     }
+    let auto=if planet.active(){planet.auto}else{view.auto};
+    let profile=(options.0,auto,planet.ready());
     if menu.open {
-        if stats.sampled.is_some_and(|p|p!=(options.0,view.auto)){
+        if stats.sampled.is_some_and(|p|p!=profile){
             stats.history.clear();stats.latest=FrameSummary::default();stats.sampled=None;
         }
         stats.was_menu=true;return;
     }
-    let profile=(options.0,view.auto);
     if stats.was_menu || stats.sampled!=Some(profile){stats.history.clear();stats.latest=FrameSummary::default();stats.elapsed=0.0;stats.was_menu=false;stats.sampled=Some(profile);}
     let dt=time.delta_secs_f64();
     stats.history.push(dt);stats.elapsed+=dt;
     if stats.elapsed<0.75{return;}
     stats.elapsed=0.0;stats.latest=stats.history.summary();
     if !options.0.hud{return;}
-    let s=stats.latest;let c=view.flight.chunk();let count=terrain.plan.resident().len();
+    let s=stats.latest;
+    if planet.active(){
+        let msg=planet.hud(s,options.0);
+        for mut text in &mut texts{if text.0!=msg{text.0=msg.clone();}}
+        return;
+    }
+    let c=view.flight.chunk();let count=terrain.plan.resident().len();
     let instances=if options.0.grouped {usize::from(terrain.group.is_some())}else{terrain.entities.len()};
     let msg=format!(
-        "BRUME RUST | 01 PRAIRIE | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nPosition {:.1} / {:.1} / {:.1} | Chunk {}, {}\n{} chunks logiques | {} instances terrain | {} triangles\nStreaming CPU dernier {:.3} ms | pic {:.3} ms\nVol {:.1} u/s | Horizon +/-{} | {}\nZQSD/WASD | Souris + clic droit | Espace/Ctrl | Maj\nF1/Echap : parametres | F5 : retour | F6 : stress {} | F8 : trace",
+        "BRUME RUST | 01 PRAIRIE | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nPosition {:.1} / {:.1} / {:.1} | Chunk {}, {}\n{} chunks logiques | {} instances terrain | {} triangles\nStreaming CPU dernier {:.3} ms | pic {:.3} ms\nVol {:.1} u/s | Horizon +/-{} | {}\nZQSD/WASD | Souris + clic droit | Espace/Ctrl | Maj\nF1/Echap : parametres | F2 : carte | F5 : retour | F6 : stress {} | F8 : trace",
         s.fps,s.low_1_fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
         view.flight.x,view.flight.y,view.flight.z,c.x,c.z,count,instances,instances*2,
         terrain.last_stream_ms,terrain.peak_stream_ms,view.motion.speed(),RADII[options.0.load],
@@ -346,7 +389,7 @@ fn hud(time:Res<Time<Real>>,view:Res<View>,terrain:Res<Terrain>,options:Res<Opti
 }
 
 fn requests(mut requests:ResMut<Requests>,options:Res<Options>,mut menu:ResMut<Menu>,
-            stats:Res<FrameStats>,terrain:Res<Terrain>,view:Res<View>,mut exit:EventWriter<AppExit>) {
+            stats:Res<FrameStats>,terrain:Res<Terrain>,view:Res<View>,planet:Res<PlanetScene>,mut exit:EventWriter<AppExit>) {
     if requests.save {
         requests.save=false;
         menu.status=match std::fs::write(SETTINGS_FILE,options.0.encode()){
@@ -356,8 +399,13 @@ fn requests(mut requests:ResMut<Requests>,options:Res<Options>,mut menu:ResMut<M
         requests.export=false;
         let s=stats.history.summary();
         let c=options.0;
-        if stats.sampled!=Some((c,view.auto))||s.count==0{
+        let auto=if planet.active(){planet.auto}else{view.auto};
+        if stats.sampled!=Some((c,auto,planet.ready()))||s.count==0{
             menu.status="Reprendre le vol avant d'exporter ces reglages.".into();
+            println!("{}",menu.status);
+        } else if planet.active(){
+            menu.status=match std::fs::write(PLANET_TRACE_FILE,planet.trace(s,c)){
+                Ok(())=>format!("Trace exportee : {PLANET_TRACE_FILE}"),Err(e)=>format!("Erreur export : {e}")};
             println!("{}",menu.status);
         } else {
         let instances=if c.grouped{usize::from(terrain.group.is_some())}else{terrain.entities.len()};

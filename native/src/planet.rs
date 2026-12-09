@@ -1,0 +1,363 @@
+//! Finite hybrid voxel planets. Integer Cartesian cells have unit size at
+//! every depth. Only boundary chunks are meshed; solid/empty regions stay implicit.
+use crate::Settings;
+
+pub const SIDE: i64 = 16;
+pub const INSTALL_BUDGETS: [usize;5] = [1,2,4,6,8];
+pub const CLEARANCE: f64 = 3.5;
+pub const SURFACE_GRAVITY: f64 = 9.81;
+type V = [f64; 3];
+
+pub fn add(a:V,b:V)->V {[a[0]+b[0],a[1]+b[1],a[2]+b[2]]}
+pub fn sub(a:V,b:V)->V {[a[0]-b[0],a[1]-b[1],a[2]-b[2]]}
+pub fn scale(a:V,k:f64)->V {[a[0]*k,a[1]*k,a[2]*k]}
+pub fn dot(a:V,b:V)->f64 {a[0]*b[0]+a[1]*b[1]+a[2]*b[2]}
+pub fn cross(a:V,b:V)->V {[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+pub fn length(a:V)->f64 {dot(a,a).sqrt()}
+pub fn unit(a:V)->V {let n=length(a);if n>1e-12 {scale(a,1.0/n)}else{[0.0;3]}}
+fn rotate(v:V,axis:V,angle:f64)->V {
+    let (s,c)=angle.sin_cos();
+    add(add(scale(v,c),scale(cross(axis,v),s)),scale(axis,dot(axis,v)*(1.0-c)))
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum MapChoice { Prairie, Planet32, Planet64, Planet128 }
+impl MapChoice {
+    pub const ALL:[Self;4]=[Self::Prairie,Self::Planet32,Self::Planet64,Self::Planet128];
+    pub fn name(self)->&'static str {
+        match self {Self::Prairie=>"Prairie",Self::Planet32=>"Planete R32",Self::Planet64=>"Planete R64",Self::Planet128=>"Planete R128"}
+    }
+    pub fn radius(self)->Option<i64> {
+        match self {Self::Prairie=>None,Self::Planet32=>Some(32),Self::Planet64=>Some(64),Self::Planet128=>Some(128)}
+    }
+    pub fn next(self)->Self {
+        Self::ALL[(Self::ALL.iter().position(|v|*v==self).unwrap()+1)%Self::ALL.len()]
+    }
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct PlanetSpec { radius:i64 }
+impl PlanetSpec {
+    pub fn new(radius:i64)->Option<Self> {
+        (16..=128).contains(&radius).then_some(Self{radius})
+    }
+    pub fn radius(self)->i64 {self.radius}
+    pub fn inside(self,p:[i64;3])->bool {
+        // Reject unbounded coordinates before squaring.
+        if p.iter().any(|v|v.unsigned_abs()>self.radius as u64){return false;}
+        p.iter().map(|v|v*v).sum::<i64>()<=self.radius*self.radius
+    }
+    pub fn surface_floor(self)->f64 {self.radius as f64+CLEARANCE}
+    pub fn gravity(self,position:V)->V {
+        let r=length(position);
+        if !r.is_finite()||r<=1e-12{return [0.0;3];}
+        let radius=self.radius as f64;
+        let g=if r<radius {SURFACE_GRAVITY*r/radius}else{SURFACE_GRAVITY*(radius/r).powi(2)};
+        scale(position,-g/r)
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq,PartialOrd,Ord,Hash)]
+pub struct Chunk3 { pub x:i64,pub y:i64,pub z:i64 }
+impl Chunk3 {
+    pub fn origin(self)->[i64;3] {[self.x*SIDE,self.y*SIDE,self.z*SIDE]}
+    pub fn containing(p:[i64;3])->Self {
+        Self{x:p[0].div_euclid(SIDE),y:p[1].div_euclid(SIDE),z:p[2].div_euclid(SIDE)}
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum CellClass { Solid,Empty,Boundary }
+/// The corners of the closed lattice sample box are included. A region whose
+/// entire sample box is solid or empty needs no generated mesh or voxel array.
+pub fn classify(spec:PlanetSpec,origin:[i64;3],size:i64)->CellClass {
+    if size<=0||size>1024||origin.iter().any(|v|v.unsigned_abs()>4096){return CellClass::Empty;}
+    let mut lo=0_i64;let mut hi=0_i64;
+    for a in origin {
+        let b=a+size;
+        let near=if a<=0&&b>=0{0}else{a.abs().min(b.abs())};
+        let far=a.abs().max(b.abs());
+        lo+=near*near;hi+=far*far;
+    }
+    let r2=spec.radius*spec.radius;
+    if lo>r2 {CellClass::Empty} else if hi<=r2 {CellClass::Solid} else {CellClass::Boundary}
+}
+#[derive(Default,Debug)]
+pub struct PlanetPlan {
+    pub surface:Vec<Chunk3>,pub solid_nodes:usize,pub empty_nodes:usize,pub visited_nodes:usize,
+}
+pub fn plan(spec:PlanetSpec)->PlanetPlan {
+    fn visit(spec:PlanetSpec,o:[i64;3],n:i64,p:&mut PlanetPlan) {
+        p.visited_nodes+=1;
+        match classify(spec,o,n) {
+            CellClass::Empty=>p.empty_nodes+=1,
+            CellClass::Solid=>p.solid_nodes+=1,
+            CellClass::Boundary if n==SIDE=>p.surface.push(Chunk3::containing(o)),
+            CellClass::Boundary=>{
+                let h=n/2;
+                for z in [0,h] {for y in [0,h] {for x in [0,h] {
+                    visit(spec,[o[0]+x,o[1]+y,o[2]+z],h,p);
+                }}}
+            }
+        }
+    }
+    // A power-of-two root contains the body plus air outside every extreme.
+    let mut half=SIDE;
+    while half<=spec.radius {half*=2;}
+    let mut p=PlanetPlan::default();
+    visit(spec,[-half;3],half*2,&mut p);
+    p.surface.sort_unstable();
+    p
+}
+
+#[derive(Default,Debug)]
+pub struct SurfaceMesh {
+    pub positions:Vec<[f32;3]>,
+    pub normals:Vec<[f32;3]>,
+    pub uvs:Vec<[f32;2]>,
+    pub colors:Vec<[f32;4]>,
+}
+impl SurfaceMesh {
+    pub fn triangles(&self)->usize {self.positions.len()/3}
+    pub fn vertex_bytes(&self)->usize {self.positions.len()*48}
+}
+const CORNERS:[[i64;3];8]=[[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+// Identical Freudenthal triangulation in every cell: face diagonals agree
+// between adjacent cells and adjacent chunks. No radial shrinking.
+const TETS:[[usize;4];6]=[[0,1,3,7],[0,3,2,7],[0,2,6,7],[0,6,4,7],[0,4,5,7],[0,5,1,7]];
+fn middle(a:V,b:V)->V {scale(add(a,b),0.5)}
+fn emit(mesh:&mut SurfaceMesh,origin:[i64;3],a:V,mut b:V,mut c:V,outward:V) {
+    let mut n=cross(sub(b,a),sub(c,a));
+    if dot(n,outward)<0.0 {std::mem::swap(&mut b,&mut c);n=scale(n,-1.0);}
+    let n=unit(n);
+    if length(n)<0.5{return;}
+    let sun=unit([0.35,0.8,0.45]);
+    let shade=(0.60+0.40*dot(n,sun).max(0.0)) as f32;
+    let axis=if n[0].abs()>=n[1].abs()&&n[0].abs()>=n[2].abs(){0}
+             else if n[1].abs()>=n[2].abs(){1}else{2};
+    for v in [a,b,c] {
+        let w=add(v,origin.map(|i|i as f64));
+        let uv=match axis {0=>[w[2]*0.5,w[1]*0.5],1=>[w[0]*0.5,w[2]*0.5],_=>[w[0]*0.5,w[1]*0.5]};
+        mesh.positions.push(v.map(|x|x as f32));
+        mesh.normals.push(n.map(|x|x as f32));
+        mesh.uvs.push(uv.map(|x|x as f32));
+        mesh.colors.push([shade,shade,shade,1.0]);
+    }
+}
+fn tetra(mesh:&mut SurfaceMesh,origin:[i64;3],p:[V;4],flags:[bool;4]) {
+    let mut inside=[0_usize;4];let mut outside=[0_usize;4];
+    let(mut ni,mut no)=(0,0);
+    for i in 0..4 {
+        if flags[i]{inside[ni]=i;ni+=1;}else{outside[no]=i;no+=1;}
+    }
+    if ni==0||no==0{return;}
+    let centroid=|indices:&[usize]|scale(indices.iter().fold([0.0;3],|a,&i|add(a,p[i])),1.0/indices.len() as f64);
+    let direction=sub(centroid(&outside[..no]),centroid(&inside[..ni]));
+    // Mid-edge cuts deliberately keep a small fixed catalogue of angular
+    // shapes rather than smoothing or stretching the original cubes.
+    if ni==1 {
+        let a=p[inside[0]];
+        emit(mesh,origin,middle(a,p[outside[0]]),middle(a,p[outside[1]]),middle(a,p[outside[2]]),direction);
+    }else if no==1 {
+        let a=p[outside[0]];
+        emit(mesh,origin,middle(a,p[inside[0]]),middle(a,p[inside[1]]),middle(a,p[inside[2]]),direction);
+    }else{
+        let(a,b,c,d)=(middle(p[inside[0]],p[outside[0]]),middle(p[inside[0]],p[outside[1]]),
+                      middle(p[inside[1]],p[outside[1]]),middle(p[inside[1]],p[outside[0]]));
+        emit(mesh,origin,a,b,c,direction);emit(mesh,origin,a,c,d,direction);
+    }
+}
+pub fn mesh_chunk(spec:PlanetSpec,chunk:Chunk3)->SurfaceMesh {
+    let mut mesh=SurfaceMesh::default();
+    // Public entry point rejects impossible chunks before multiplying indices.
+    let limit=(spec.radius+SIDE)/SIDE+1;
+    if [chunk.x,chunk.y,chunk.z].iter().any(|v|v.unsigned_abs()>limit as u64){return mesh;}
+    let o=chunk.origin();
+    if classify(spec,o,SIDE)!=CellClass::Boundary{return mesh;}
+    const N:usize=17;
+    let mut samples=[false;N*N*N];
+    let index=|x:usize,y:usize,z:usize|x+N*(y+N*z);
+    for z in 0..N {for y in 0..N {for x in 0..N {
+        samples[index(x,y,z)]=spec.inside([o[0]+x as i64,o[1]+y as i64,o[2]+z as i64]);
+    }}}
+    for z in 0..16 {for y in 0..16 {for x in 0..16 {
+        let flags=CORNERS.map(|d|samples[index(x+d[0] as usize,y+d[1] as usize,z+d[2] as usize)]);
+        if flags.iter().all(|&b|b)||flags.iter().all(|&b|!b){continue;}
+        let p=CORNERS.map(|d|[x as f64+d[0] as f64,y as f64+d[1] as f64,z as f64+d[2] as f64]);
+        for t in TETS {tetra(&mut mesh,o,t.map(|i|p[i]),t.map(|i|flags[i]));}
+    }}}
+    mesh
+}
+
+#[derive(Clone,Debug)]
+pub struct PlanetFlight {
+    pub position:V,
+    pub heading:V,
+    pub pitch:f64,
+    pub falling:bool,
+    velocity:V, // forward, strafe, radial
+}
+impl PlanetFlight {
+    pub fn new(spec:PlanetSpec)->Self {
+        Self{position:[0.0,spec.radius as f64+12.0,0.0],heading:[0.0,0.0,-1.0],pitch:-0.40,falling:false,velocity:[0.0;3]}
+    }
+    pub fn up(&self)->V {unit(self.position)}
+    pub fn forward(&self)->V {add(scale(self.heading,self.pitch.cos()),scale(self.up(),self.pitch.sin()))}
+    pub fn altitude(&self,spec:PlanetSpec)->f64 {length(self.position)-spec.radius as f64}
+    pub fn speed(&self)->f64 {length(self.velocity)}
+    pub fn stop(&mut self){self.velocity=[0.0;3];}
+    pub fn toggle_fall(&mut self){self.falling=!self.falling;self.velocity[2]=0.0;}
+    pub fn look(&mut self,dx:f64,dy:f64) {
+        if !dx.is_finite()||!dy.is_finite(){return;}
+        self.heading=unit(rotate(self.heading,self.up(),-dx));
+        self.pitch=(self.pitch-dy).clamp(-1.54,1.54);
+    }
+    pub fn step(&mut self,spec:PlanetSpec,axes:V,dt:f64,boost:bool,settings:Settings) {
+        if !dt.is_finite()||dt<=0.0||!axes.iter().all(|x|x.is_finite()){return;}
+        let dt=dt.min(0.1);let axes=axes.map(|v|v.clamp(-1.0,1.0));
+        if axes[2]!=0.0&&self.falling{self.falling=false;self.velocity[2]=0.0;}
+        let speed=settings.speed as f64*if boost{settings.boost_tenths as f64/10.0}else{1.0};
+        let target=scale(axes,speed/length(axes).max(1.0));
+        let tau=settings.smoothing_ms as f64/1000.0;
+        let alpha=if tau==0.0{1.0}else{-(-dt/tau).exp_m1()};
+        let mut delta=[0.0;3];
+        for i in 0..3 {
+            if i==2&&self.falling {
+                let g=dot(spec.gravity(self.position),self.up());
+                delta[i]=self.velocity[i]*dt+0.5*g*dt*dt;
+                self.velocity[i]=(self.velocity[i]+g*dt).max(-150.0);
+            }else{
+                let old=self.velocity[i];delta[i]=target[i]*dt+(old-target[i])*tau*alpha;
+                self.velocity[i]=old+(target[i]-old)*alpha;
+            }
+        }
+        let up=self.up();
+        let right=unit(cross(self.heading,up));
+        let tangent=add(scale(self.heading,delta[0]),scale(right,delta[1]));
+        let d=length(tangent);
+        let r=length(self.position);
+        let mut next_up=up;
+        if d>1e-10 {
+            let axis=unit(cross(up,tangent));
+            let angle=d/r;
+            next_up=unit(rotate(up,axis,angle));
+            let h=rotate(self.heading,axis,angle);
+            self.heading=unit(sub(h,scale(next_up,dot(h,next_up))));
+        }
+        // Conservative outer envelope of the midpoint mesh, not a full
+        // per-facet collision solver. No underground entry in this prototype.
+        let new_r=(r+delta[2]).max(spec.surface_floor());
+        if r+delta[2]<=spec.surface_floor(){self.velocity[2]=0.0;}
+        self.position=scale(next_up,new_r);
+    }
+    pub fn stress(&mut self,spec:PlanetSpec,seconds:f64) {
+        let a=seconds*0.25;
+        let (s,c)=a.sin_cos();
+        let height=8.0+spec.radius as f64*(0.6+0.6*(a*0.5).sin());
+        self.position=scale([s,c,0.0],spec.radius as f64+height);
+        self.heading=[c,-s,0.0];self.pitch=-0.75;self.falling=false;self.velocity=[0.0;3];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap,BTreeSet};
+    fn spec(r:i64)->PlanetSpec {PlanetSpec::new(r).unwrap()}
+    #[test] fn presets_are_finite_and_valid(){
+        assert_eq!(MapChoice::ALL.map(|m|m.radius()),[None,Some(32),Some(64),Some(128)]);
+        assert_eq!(MapChoice::Planet128.next(),MapChoice::Prairie);
+        assert!(PlanetSpec::new(0).is_none()&&PlanetSpec::new(129).is_none());
+        assert!(!spec(32).inside([i64::MIN,0,0]));
+    }
+    #[test] fn constant_cubic_grid_at_every_depth(){
+        assert_eq!(Chunk3::containing([-1,-16,-17]),Chunk3{x:-1,y:-1,z:-2});
+        assert!(spec(32).inside([0,0,0]));assert!(spec(32).inside([32,0,0]));
+        assert!(!spec(32).inside([33,0,0]));
+        assert_eq!(classify(spec(32),[0,0,0],16),CellClass::Solid);
+        assert_eq!(classify(spec(32),[32,32,32],16),CellClass::Empty);
+    }
+    #[test] fn octree_matches_exhaustive_boundary_chunk_scan(){
+        for r in [16,32,64,128] {
+            let s=spec(r);let p=plan(s);
+            let mut expected=BTreeSet::new();let extent=r/SIDE+2;
+            for x in -extent..=extent{for y in -extent..=extent{for z in -extent..=extent{
+                let c=Chunk3{x,y,z};if classify(s,c.origin(),SIDE)==CellClass::Boundary{expected.insert(c);}
+            }}}
+            assert_eq!(p.surface.iter().copied().collect::<BTreeSet<_>>(),expected);
+            assert_eq!(p.surface.len(),expected.len());
+            assert!(p.empty_nodes>0);
+            if r>=32 {assert!(p.solid_nodes>0);}
+        }
+    }
+    #[test] fn mesh_only_exists_at_boundary_and_is_reproducible(){
+        let s=spec(32);
+        assert_eq!(mesh_chunk(s,Chunk3{x:0,y:0,z:0}).triangles(),0);
+        assert_eq!(mesh_chunk(s,Chunk3{x:100,y:0,z:0}).triangles(),0);
+        let c=Chunk3{x:0,y:2,z:0};
+        let a=mesh_chunk(s,c);let b=mesh_chunk(s,c);
+        assert!(a.triangles()>0);assert_eq!(a.positions,b.positions);
+        assert_eq!(a.normals,b.normals);assert_eq!(a.uvs,b.uvs);
+        assert_eq!(a.positions.len(),a.colors.len());
+    }
+    #[test] fn entire_small_planet_is_closed_across_chunk_seams(){
+        let s=spec(16);let mut edges:BTreeMap<([i64;3],[i64;3]),u32>=BTreeMap::new();
+        let mut triangles=0;
+        for c in plan(s).surface {
+            let o=c.origin();let mesh=mesh_chunk(s,c);
+            for (i,t) in mesh.positions.chunks_exact(3).enumerate(){
+                triangles+=1;
+                let p=|v:[f32;3]|[o[0]*2+(v[0]*2.0) as i64,o[1]*2+(v[1]*2.0) as i64,o[2]*2+(v[2]*2.0) as i64];
+                for v in t{
+                    let w=add(v.map(f64::from),o.map(|x|x as f64));
+                    assert!((length(w)-16.0).abs()<=3.0_f64.sqrt()+1e-8);
+                    assert!(v.iter().all(|x|(*x*2.0).fract()==0.0));
+                }
+                let a=t[0].map(f64::from);let b=t[1].map(f64::from);let d=t[2].map(f64::from);
+                let normal=unit(cross(sub(b,a),sub(d,a)));
+                assert!(length(normal)>0.99);
+                assert!(dot(normal,mesh.normals[i*3].map(f64::from))>0.999);
+                for (u,v) in [(0,1),(1,2),(2,0)]{
+                    let (a,b)=(p(t[u]),p(t[v]));let key=if a<b{(a,b)}else{(b,a)};
+                    *edges.entry(key).or_default()+=1;
+                }
+            }
+        }
+        assert_eq!(triangles,28632); // independent lattice reference fixture
+        assert!(edges.values().all(|&n|n==2),"surface has an open or non-manifold edge");
+    }
+    #[test] fn radial_gravity_is_finite_and_weakens_in_space(){
+        let s=spec(32);
+        assert_eq!(s.gravity([0.0;3]),[0.0;3]);
+        assert!((s.gravity([32.0,0.0,0.0])[0]+9.81).abs()<1e-10);
+        assert!((s.gravity([0.0,-64.0,0.0])[1]-9.81/4.0).abs()<1e-10);
+        assert!((length(s.gravity([0.0,16.0,0.0]))-9.81/2.0).abs()<1e-10);
+    }
+    #[test] fn flight_crosses_poles_without_roll_discontinuity(){
+        let s=spec(32);let mut f=PlanetFlight::new(s);
+        let start=f.position;let settings=Settings{smoothing_ms:0,..Settings::default()};
+        let period=std::f64::consts::TAU*length(start)/10.0;
+        let steps=4000;
+        for _ in 0..steps{
+            f.step(s,[1.0,0.0,0.0],period/steps as f64,false,settings);
+            assert!(dot(f.up(),f.heading).abs()<1e-9);
+            assert!((length(f.heading)-1.0).abs()<1e-9);
+            assert!((length(f.position)-length(start)).abs()<1e-8);
+        }
+        assert!(length(sub(f.position,start))<1e-6);
+    }
+    #[test] fn orbit_is_not_bounded_by_a_square_or_ceiling(){
+        let s=spec(32);let mut f=PlanetFlight::new(s);
+        let settings=Settings{smoothing_ms:0,..Settings::default()};
+        for _ in 0..1000{f.step(s,[0.0,0.0,1.0],0.1,true,settings);}
+        assert!(f.altitude(s)>1000.0);
+        f.toggle_fall();for _ in 0..10{f.step(s,[0.0;3],0.1,false,settings);}
+        assert!(f.falling&&f.speed()>0.0);
+    }
+    #[test] fn fall_cannot_cross_the_conservative_surface(){
+        let s=spec(32);let mut f=PlanetFlight::new(s);f.toggle_fall();
+        for _ in 0..2000{f.step(s,[0.0;3],0.01,false,Settings::default());}
+        assert!((length(f.position)-s.surface_floor()).abs()<1e-9);
+        assert!(f.speed()<1e-9);
+        f.step(s,[0.0,0.0,1.0],0.1,false,Settings::default());
+        assert!(!f.falling&&f.altitude(s)>CLEARANCE);
+    }
+}

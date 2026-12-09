@@ -25,6 +25,15 @@ jobs:
         with:
           name: native-flat-stress
           path: native/stress-standard.json
+      - name: Finite planet meshes and one-hour CPU flight scenarios
+        run: |
+          for radius in 32 64 128; do
+            cargo run --release --no-default-features --bin stress-planet -- "$radius" 216000 "stress-planet-$radius.json" || exit 1
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-planet-stress
+          path: native/stress-planet-*.json
   windows:
     if: github.ref == 'refs/heads/rust-native-no-merge'
     runs-on: windows-latest

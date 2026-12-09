@@ -20,7 +20,7 @@ Le prototype Macroquad de laboratoire n'est pas la référence de parité. L'arc
 
 ## Exigence d'évolution : planètes
 
-La version native doit pouvoir évoluer vers des mondes planétaires sphériques configurables, en plus des cartes planes existantes. Préparer l'architecture spatiale avant de figer les interfaces d'édition, de génération et de stockage. Voir [architecture spatiale et critères de validation](native/docs/spatial-architecture.md). Cette extension ne constitue pas un engagement à modifier main ni à porter toutes les fonctions spatiales immédiatement.
+La version native doit pouvoir évoluer vers des mondes planétaires sphériques configurables, en plus des cartes planes existantes. Direction approuvée : voxel hybride, grille cubique cartésienne constante en profondeur et cellules de surface à facettes. Ne pas imposer une déformation radiale des blocs. Préparer l'architecture spatiale avant de figer les interfaces d'édition, de génération et de stockage. Voir [architecture spatiale et critères de validation](native/docs/spatial-architecture.md). Cette extension ne constitue pas un engagement à modifier main ni à porter toutes les fonctions spatiales immédiatement.
 
 ## Validation
 

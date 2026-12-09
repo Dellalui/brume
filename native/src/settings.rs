@@ -28,9 +28,9 @@ impl Setting {
         match self {
             Self::Speed => "Vitesse de vol", Self::Boost => "Acceleration (Maj)",
             Self::Smoothing => "Lissage du mouvement", Self::Sensitivity => "Sensibilite souris",
-            Self::Fov => "Champ de vision vertical", Self::Horizon => "Distance de rendu",
+            Self::Fov => "Champ de vision vertical", Self::Horizon => "Horizon / charge planete",
             Self::Vsync => "Synchronisation verticale", Self::Msaa => "Anticrenelage",
-            Self::Grouped => "Rendu du terrain", Self::Hud => "Diagnostics en jeu",
+            Self::Grouped => "Rendu prairie", Self::Hud => "Diagnostics en jeu",
         }
     }
     pub fn toggle(self) -> bool { matches!(self, Self::Vsync | Self::Msaa | Self::Grouped | Self::Hud) }
@@ -60,7 +60,7 @@ impl Settings {
             Setting::Smoothing => if self.smoothing_ms == 0 { "Direct".into() } else { format!("{} ms", self.smoothing_ms) },
             Setting::Sensitivity => format!("{} %", self.sensitivity_percent),
             Setting::Fov => format!("{} deg", self.fov_degrees),
-            Setting::Horizon => format!("+/-{} chunks", crate::RADII[self.load]),
+            Setting::Horizon => format!("+/-{} / {} ch./img", crate::RADII[self.load], crate::planet::INSTALL_BUDGETS[self.load]),
             Setting::Vsync => if self.vsync { "Active (FIFO)" } else { "Desactive" }.into(),
             Setting::Msaa => if self.msaa { "MSAA x4" } else { "Desactive" }.into(),
             Setting::Grouped => if self.grouped { "Groupe (prairie)" } else { "Par chunk (A/B)" }.into(),

@@ -1,14 +1,14 @@
 //! Native, modal settings UI. No campaign state is touched.
 use bevy::prelude::*;
-use brume_native::{Setting,Settings};
+use brume_native::{Setting,Settings,planet::MapChoice};
 #[derive(Resource)]
 pub struct Options(pub Settings);
 #[derive(Resource,Default)]
 pub struct Menu { pub open:bool, pub status:String }
 #[derive(Resource,Default)]
-pub struct Requests { pub save:bool, pub export:bool, pub quit:bool }
+pub struct Requests { pub save:bool, pub export:bool, pub quit:bool, pub map:Option<MapChoice> }
 #[derive(Component,Clone,Copy,Debug)]
-pub(crate) enum Action { Open, Adjust(Setting,i32), Reset, Save, Resume, Export, Quit }
+pub(crate) enum Action { Open, Adjust(Setting,i32), Reset, Save, Resume, Export, Quit, Map(MapChoice) }
 #[derive(Component)]
 pub(crate) struct Overlay;
 #[derive(Component)]
@@ -46,6 +46,10 @@ pub fn setup(mut commands:Commands) {
         },BackgroundColor(Color::srgb(0.045,0.085,0.06)))).with_children(|panel|{
             panel.spawn(text("BRUME   /   PARAMETRES",22.0,GOLD));
             panel.spawn(text("Vol et fluidite  |  Reglages appliques en direct",13.0,Color::srgb(0.77,0.83,0.78)));
+            panel.spawn(text("Choisir une carte (F2 : suivante)",14.0,GOLD));
+            panel.spawn(Node{column_gap:Val::Px(5.0),flex_wrap:FlexWrap::Wrap,..default()}).with_children(|row|{
+                for choice in MapChoice::ALL {button(row,choice.name(),Action::Map(choice),116.0);}
+            });
             for setting in Setting::ALL {
                 panel.spawn(Node{width:Val::Percent(100.0),height:Val::Px(29.0),
                     align_items:AlignItems::Center,column_gap:Val::Px(5.0),..default()}).with_children(|row|{
@@ -83,6 +87,7 @@ fn apply(action:Action,options:&mut Options,menu:&mut Menu,requests:&mut Request
         Action::Save=>requests.save=true,
         Action::Export=>requests.export=true,
         Action::Quit=>requests.quit=true,
+        Action::Map(choice)=>{requests.map=Some(choice);menu.open=false;},
     }
 }
 pub fn click(mut options:ResMut<Options>,mut menu:ResMut<Menu>,mut requests:ResMut<Requests>,
@@ -116,6 +121,15 @@ pub fn sync(options:Res<Options>,menu:Res<Menu>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn map_button_requests_only_the_selected_world(){
+        let mut options=Options(Settings::default());let mut menu=Menu::default();let mut requests=Requests::default();
+        apply(Action::Map(MapChoice::Planet128),&mut options,&mut menu,&mut requests);
+        assert!(requests.map.is_none());
+        menu.open=true;
+        apply(Action::Map(MapChoice::Planet64),&mut options,&mut menu,&mut requests);
+        assert_eq!(requests.map,Some(MapChoice::Planet64));assert!(!menu.open);
+    }
     #[test]
     fn ui_press_opens_and_changes_setting_once_only() {
         let mut app=App::new();
