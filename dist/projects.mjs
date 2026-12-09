@@ -22,7 +22,7 @@ function render(){
  const owned=projects.filter(p=>p.role==='owner'),shared=projects.filter(p=>p.role!=='owner');$('ownedCount').textContent=owned.length;$('sharedCount').textContent=shared.length;
  $('ownedTab').classList.toggle('active',tab==='owned');$('sharedTab').classList.toggle('active',tab==='shared');$('ownedTab').setAttribute('aria-pressed',String(tab==='owned'));$('sharedTab').setAttribute('aria-pressed',String(tab==='shared'));
  const root=$('projectList');root.replaceChildren();const visible=tab==='owned'?owned:shared;
- if(!visible.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=tab==='owned'?'Aucun projet pour le moment. Créez votre premier univers ou importez une campagne.':'Aucun projet partagé avec ce profil.';root.append(empty);return;}
+ if(!visible.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=tab==='owned'?'Aucun projet pour le moment. Créez votre premier univers ou importez une campagne.':'Aucun projet partagé avec ce profil.';if(tab==='owned'){const demo=document.createElement('button');demo.type='button';demo.className='primary demo-launch';demo.id='tryDemoEmpty';demo.textContent='Essayer la campagne de démonstration';demo.onclick=()=>tryDemo(demo);const row=document.createElement('div');row.className='actions';row.append(demo);empty.append(row);}root.append(empty);return;}
  for(const p of visible){
   const card=document.createElement('article');card.className='project-card';const art=document.createElement('div');art.className='project-art';const symbol=document.createElement('span');symbol.textContent='◈';symbol.setAttribute('aria-hidden','true');art.append(symbol);
   const content=document.createElement('div');content.className='project-content';const title=document.createElement('h3');title.textContent=p.name;
@@ -54,6 +54,22 @@ $('createForm').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$
  }catch(error){$('createStatus').textContent=error.message;}finally{busy=false;$('submitCreate').disabled=$('cancelCreate').disabled=false;}
 };
 $('createDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+// One click from the home page or the empty state to a playable campaign: the
+// demo world is created as a regular project of the active profile and opened
+// straight away. On the login screen it signs in with the selected fictitious
+// profile first (same check as the form).
+export const DEMO_PROJECT_NAME='Campagne de démonstration';
+async function tryDemo(button){
+ if(busy)return;busy=true;for(const b of document.querySelectorAll('.demo-launch'))b.disabled=true;message('Préparation de la campagne de démonstration…');
+ try{
+  if(!session){const profile=$('profile').value,password=$('demoPassword').value;if(!profileFor(profile)||password!==DEMO_PASSWORD)throw Error('Mot de passe de démonstration : demo');
+   if(server){const s=await createProjectAPI().login(profile,password,$('serverKey').value.trim());session={server:true,profile:s.profile,token:s.token};}else session={server:false,profile};storeProjectSession(session);}
+  const bundle=await buildCampaignBundle(W.defaultWorld(),()=>null);
+  const project=server?await api().create(DEMO_PROJECT_NAME,bundle):await local.create(session.profile,DEMO_PROJECT_NAME,bundle);
+  message('Ouverture de la campagne de démonstration…');selectProject(project.id);
+ }catch(error){message(error.message);busy=false;for(const b of document.querySelectorAll('.demo-launch'))b.disabled=false;}
+}
+$('tryDemo').onclick=e=>tryDemo(e.currentTarget);$('tryDemoLogin').onclick=e=>tryDemo(e.currentTarget);
 function openShare(p){sharedProject=p;$('shareName').textContent=p.name;$('shareStatus').textContent='';renderShares();$('shareDialog').showModal();}
 function renderShares(){
  const container=$('shareProfiles');container.replaceChildren();

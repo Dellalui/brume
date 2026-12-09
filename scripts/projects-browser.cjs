@@ -24,8 +24,13 @@ const assert=require('node:assert/strict'),http=require('node:http'),fs=require(
    await page.locator('#logout').click();await login('alice');await page.getByRole('heading',{name:'Test Alice',exact:true}).waitFor();await page.getByRole('button',{name:'Ouvrir Test Alice',exact:true}).click();
    await page.waitForFunction(()=>document.body.dataset.editorReady==='true'&&!document.querySelector('#app').inert,{}, {timeout:90000});
    await page.locator('#mapsButton').click();assert.equal(await page.locator('#editMapName').inputValue(),'Carte partagée');
+   // One click from the home page: the demo campaign is created and opened.
+   await page.locator('#projectBack').click();await page.waitForURL('**/projects.html');await page.locator('#logout').click();await page.locator('#loginPanel').waitFor({state:'visible'});
+   if(server)await page.locator('#serverKey').fill(key);await page.locator('#profile').selectOption('bob');
+   await page.locator('#tryDemoLogin').click();await page.waitForURL('**/index.html?workspace=1');await page.waitForFunction(()=>document.body.dataset.editorReady==='true'&&!document.querySelector('#app').inert,{}, {timeout:90000});
+   assert.equal(await page.evaluate(()=>globalThis.brumesProject.name),'Campagne de démonstration');assert.equal(await page.evaluate(()=>globalThis.brumesProject.role),'owner');
    assert.deepEqual(errors,[]);await context.close();
-   console.log('PASS: '+(server?'SQLite':'browser')+' dashboard login, separate project lists, share by profile without links, editor isolation, save and return.');
+   console.log('PASS: '+(server?'SQLite':'browser')+' dashboard login, separate project lists, share by profile without links, editor isolation, save and return, one-click demo campaign.');
   }
  }finally{if(browser)await browser.close();await Promise.all([new Promise(r=>staticServer.close(r)),new Promise(r=>backend.close(r))]);fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exitCode=1;});
