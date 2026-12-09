@@ -101,7 +101,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Brume Rust | Systeme planetaire".into(),
-                resolution: if smoke {(800.0,450.0).into()}else{(1280.0,720.0).into()},
+                resolution: if smoke {(800.0_f32,450.0_f32).into()}else{(1280.0_f32,720.0_f32).into()},
                 present_mode: if settings.vsync { PresentMode::Fifo } else { PresentMode::AutoNoVsync },
                 ..default()
             }),
