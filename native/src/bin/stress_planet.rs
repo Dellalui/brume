@@ -43,6 +43,13 @@ fn main(){
         clock.advance(1.0/60.0,sky);
         if clock.sunlight([1.0,0.0,0.0],sky)>0.0{day_ticks+=1;}else{night_ticks+=1;}
         assert!((planet::length(clock.sun_direction(sky))-1.0).abs()<1e-9);
+        let sun_distance=brume_native::astronomy::scale_reference(brume_native::astronomy::AU_M,spec);
+        let moon_distance=brume_native::astronomy::scale_reference(brume_native::astronomy::MOON_DISTANCE_M,spec);
+        assert!((planet::length(clock.sun_offset(spec))-sun_distance).abs()<1e-7);
+        assert!((planet::length(clock.moon_offset(spec))-moon_distance).abs()<1e-8);
+        let sample=[1.0,-2.0,3.0];
+        let back=clock.inertial_to_body(clock.body_to_inertial(sample,sky),sky);
+        assert!(planet::length(planet::sub(sample,back))<1e-9);
         let phase=(tick/600)%6;
         if tick%600==0{
             if phase==4&&!manual.falling{manual.toggle_fall();}

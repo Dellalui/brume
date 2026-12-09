@@ -55,14 +55,14 @@ pub fn setup(mut commands:Commands) {
             panel.spawn(Node{column_gap:Val::Px(7.0),..default()}).with_children(|row|{
                 button(row,"Vol / rendu",Action::Page(false),160.0);
                 button(row,"Astronomie",Action::Page(true),160.0);
-                button(row,"Terre 1:1",Action::Earth,125.0);
+                button(row,"Ref. Terre",Action::Earth,125.0);
             });
             for astronomy in [false,true] {
                 panel.spawn((Page(astronomy),Node{display:if astronomy{Display::None}else{Display::Flex},
                     flex_direction:FlexDirection::Column,row_gap:Val::Px(3.0),..default()})).with_children(|page|{
                     let fields:&[Setting]=if astronomy{&Setting::SKY}else{&Setting::ALL};
                     if astronomy{
-                        page.spawn(text("Terre 1:1 = rotation et forme, pas le rayon. Reprise : regeneration si forme changee.",12.0,Color::srgb(0.77,0.83,0.78)));
+                        page.spawn(text("Ref. Terre = ratios astronomiques, rotation et forme. Rayon voxel miniature.",12.0,Color::srgb(0.77,0.83,0.78)));
                     }
                     for &setting in fields {
                         page.spawn(Node{width:Val::Percent(100.0),height:Val::Px(29.0),
@@ -105,7 +105,7 @@ fn apply(action:Action,options:&mut Options,menu:&mut Menu,requests:&mut Request
         Action::Quit=>requests.quit=true,
         Action::Map(choice)=>{requests.map=Some(choice);menu.open=false;},
         Action::Page(astronomy)=>menu.astronomy=astronomy,
-        Action::Earth=>{options.0.sky=Default::default();menu.astronomy=true;menu.status="Preset Terre 1:1 applique. Rayon inchange.".into();},
+        Action::Earth=>{options.0.sky=Default::default();menu.astronomy=true;menu.status="Reference Terre appliquee. Rayon voxel inchange.".into();},
     }
 }
 pub fn click(mut options:ResMut<Options>,mut menu:ResMut<Menu>,mut requests:ResMut<Requests>,

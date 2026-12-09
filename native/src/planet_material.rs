@@ -17,6 +17,8 @@ pub(crate) struct PlanetMaterial {
     pub sun:Vec4,
     #[uniform(3)]
     pub shape:Vec4,
+    #[uniform(4)]
+    pub inverse_rotation:Vec4,
 }
 impl Material for PlanetMaterial {
     fn fragment_shader()->ShaderRef {ShaderRef::Handle(SHADER.clone())}

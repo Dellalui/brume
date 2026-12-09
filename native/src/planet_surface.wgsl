@@ -4,14 +4,19 @@
 @group(2) @binding(1) var grass_sampler: sampler;
 @group(2) @binding(2) var<uniform> sunlight: vec4<f32>;
 @group(2) @binding(3) var<uniform> body_shape: vec4<f32>;
+@group(2) @binding(4) var<uniform> inverse_rotation: vec4<f32>;
+fn body_vector(v:vec3<f32>)->vec3<f32>{
+    let q=inverse_rotation.xyz;
+    return v+2.0*cross(q,cross(q,v)+inverse_rotation.w*v);
+}
 
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
-    // All planet meshes are in the same body-centered reference frame.
-    // Evaluate the blend per fragment, not by the face's dominant axis.
-    let p = mesh.world_position.xyz;
+    // World positions rotate with the root. Transform back to body space
+    // before sampling so grass is attached to matter, not to the universe.
+    let p = body_vector(mesh.world_position.xyz);
     let radial = normalize(p);
-    let facet = normalize(mesh.world_normal);
+    let facet = normalize(body_vector(mesh.world_normal));
     let w = pow(abs(radial), vec3<f32>(4.0));
     let weights = w / max(w.x + w.y + w.z, 0.00001);
     let uv_scale = 0.5;

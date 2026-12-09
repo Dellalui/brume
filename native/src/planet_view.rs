@@ -41,12 +41,17 @@ fn worker(rx:Receiver<BuildRequest>) {
     }
 }
 
+#[derive(Component)]
+pub(crate) struct PlanetRoot;
+
 #[derive(Resource)]
 pub(crate) struct PlanetScene {
     pub choice:MapChoice,
     pub spec:Option<PlanetSpec>,
     pub flight:Option<PlanetFlight>,
     pub auto:bool,
+    pub inertial_view:bool,
+    root:Option<Entity>,
     clock:f64,
     jobs:Sender<BuildRequest>,
     results:Option<Mutex<Receiver<Message>>>,
@@ -68,7 +73,7 @@ impl Default for PlanetScene {
         let(jobs,rx)=mpsc::channel();
         std::thread::Builder::new().name("brume-planet-mesh".into())
             .spawn(move||worker(rx)).expect("create planet mesh worker");
-        Self{choice:MapChoice::Prairie,spec:None,flight:None,auto:false,clock:0.0,
+        Self{choice:MapChoice::Prairie,spec:None,flight:None,auto:false,inertial_view:false,root:None,clock:0.0,
             jobs,results:None,entities:Vec::new(),expected:0,received:0,triangles:0,vertex_bytes:0,
             solid:0,empty:0,nodes:0,generation_cpu_ms:0.0,peak_install_ms:0.0,complete:false,failed:false}
     }
@@ -79,12 +84,14 @@ impl PlanetScene {
     pub fn select(&mut self,choice:MapChoice,flattening_ppm:u32,commands:&mut Commands) {
         self.results=None; // disconnect and unblock an obsolete producer
         for e in self.entities.drain(..){commands.entity(e).despawn();}
+        if let Some(root)=self.root.take(){commands.entity(root).despawn();}
         self.choice=choice;self.spec=choice.radius().and_then(|r|PlanetSpec::with_flattening(r,flattening_ppm));
-        self.flight=self.spec.map(PlanetFlight::new);self.auto=false;self.clock=0.0;
+        self.flight=self.spec.map(PlanetFlight::new);self.auto=false;self.inertial_view=false;self.clock=0.0;
         self.expected=0;self.received=0;self.triangles=0;self.vertex_bytes=0;
         self.solid=0;self.empty=0;self.nodes=0;self.generation_cpu_ms=0.0;
         self.peak_install_ms=0.0;self.complete=false;self.failed=false;
         if let Some(spec)=self.spec {
+            self.root=Some(commands.spawn((PlanetRoot,Transform::default(),Visibility::Inherited)).id());
             let(tx,rx)=mpsc::sync_channel(2);
             if self.jobs.send(BuildRequest{spec,result:tx}).is_ok(){
                 self.results=Some(Mutex::new(rx));
@@ -96,8 +103,10 @@ impl PlanetScene {
                mouse:Vec2,settings:Settings) {
         let Some(spec)=self.spec else{return;};
         let Some(f)=&mut self.flight else{return;};
-        if keys.just_pressed(KeyCode::F5){*f=PlanetFlight::new(spec);self.auto=false;self.clock=0.0;}
-        if keys.just_pressed(KeyCode::F6){self.auto=!self.auto;self.clock=0.0;f.stop();}
+        if keys.just_pressed(KeyCode::F5){*f=PlanetFlight::new(spec);self.auto=false;self.inertial_view=false;self.clock=0.0;}
+        if keys.just_pressed(KeyCode::F6){self.auto=!self.auto;self.inertial_view=false;self.clock=0.0;f.stop();}
+        if keys.just_pressed(KeyCode::KeyH)&&!self.auto&&self.complete&&f.altitude(spec)>spec.radius() as f64*0.25 {self.inertial_view=!self.inertial_view;f.stop();}
+        if f.altitude(spec)<spec.radius() as f64*0.20{self.inertial_view=false;}
         if keys.just_pressed(KeyCode::KeyG)&&!self.auto{f.toggle_fall();}
         let axis=super::axis;
         if buttons.pressed(MouseButton::Right){
@@ -122,13 +131,14 @@ impl PlanetScene {
     pub fn hud(&self,s:FrameSummary,settings:Settings,clock:CelestialClock)->String {
         let Some(spec)=self.spec else{return String::new();};
         let Some(f)=&self.flight else{return String::new();};
-        format!("BRUME RUST | {} | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nAltitude {:.2} u | Rayon {} u | Gravite {:.2} u/s2 | {}\nRotation {}% | Temps x{} {} | Aplatissement {:.3}% | Soleil {:.0} deg\n{} / {} chunks de surface | {} triangles | {:.1} Mio sommets bruts\nOctree : {} noeuds pleins / {} vides | CPU mesh {:.0} ms | pic installation {:.2} ms\n{} | Charge {} chunks/image | Vol {:.1} u/s\nZQSD/WASD | Souris + clic droit | Espace/Ctrl : altitude | Maj\nG : chute libre / vol | F2 : carte | F5 : retour | F6 : stress {} | F8 : trace",
+        format!("BRUME RUST | {} | {:.0} FPS | 1% low {:.0} FPS\nFrame {:.2} ms | p95 {:.2} | p99 {:.2} | max {:.2} ms\nAltitude {:.2} u | Rayon {} u | Gravite {:.2} u/s2 | {}\nRotation {}% | Temps x{} {} | Aplatissement {:.3}% | Soleil {:.0} deg | Repere {}\n{} / {} chunks de surface | {} triangles | {:.1} Mio sommets bruts\nOctree : {} noeuds pleins / {} vides | CPU mesh {:.0} ms | pic installation {:.2} ms\n{} | Charge {} chunks/image | Vol {:.1} u/s\nZQSD/WASD | Souris + clic droit | Espace/Ctrl : altitude | Maj\nH : repere spatial (hauteur > R/4) | G : chute libre / vol | F2 : carte | F5 : retour | F6 : stress {} | F8 : trace",
             self.choice.name(),s.fps,s.low_1_fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
             f.altitude(spec),spec.radius(),planet::length(spec.gravity(f.position)),
             if f.falling{"Chute libre"}else{"Vol assiste"},
             SPIN_RATES[settings.sky.spin],TIME_RATES[settings.sky.time_rate],if settings.sky.paused{"PAUSE"}else{""},
             spec.flattening_ppm() as f64/10000.0,
             planet::dot(f.up(),clock.sun_direction(settings.sky)).clamp(-1.0,1.0).asin().to_degrees(),
+            if self.inertial_view{"Spatial"}else{"Sol"},
             self.received,self.expected,self.triangles,self.vertex_bytes as f64/1048576.0,
             self.solid,self.empty,self.generation_cpu_ms,self.peak_install_ms,
             if self.failed{"Erreur generation : F2 pour changer de carte"}else if self.complete{"Surface complete"}else{"Generation progressive"},
@@ -136,8 +146,8 @@ impl PlanetScene {
     }
     pub fn trace(&self,s:FrameSummary,c:Settings,clock:CelestialClock)->String {
         let radius=self.spec.map(PlanetSpec::radius).unwrap_or(0);
-        format!("{{\"scenario\":\"hybrid-planet-v2\",\"radius\":{},\"flattening_ppm\":{},\"spin_percent\":{},\"time_rate\":{},\"time_paused\":{},\"tilt_centideg\":{},\"sun_intensity_percent\":{},\"sun_visible\":{},\"moon_visible\":{},\"simulated_seconds\":{:.3},\"complete\":{},\"failed\":{},\"stress_auto\":{},\"samples\":{},\"fps\":{:.3},\"mean_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"max_ms\":{:.3},\"low_1_fps\":{:.3},\"low_01_fps\":{:.3},\"above_33_ms\":{},\"boundary_chunks\":{},\"received_chunks\":{},\"mesh_instances\":{},\"triangles\":{},\"raw_vertex_bytes\":{},\"octree_nodes\":{},\"implicit_solid_nodes\":{},\"implicit_empty_nodes\":{},\"worker_mesh_cpu_ms\":{:.3},\"peak_main_install_ms\":{:.3},\"install_budget\":{},\"speed\":{},\"boost_tenths\":{},\"smoothing_ms\":{},\"sensitivity_percent\":{},\"fov_degrees\":{},\"vsync\":{},\"msaa\":{},\"gpu_measured\":false,\"ram_measured\":false}}",
-            radius,self.spec.map(PlanetSpec::flattening_ppm).unwrap_or(0),SPIN_RATES[c.sky.spin],TIME_RATES[c.sky.time_rate],c.sky.paused,c.sky.tilt_centideg,c.sky.intensity_percent,c.sky.sun_visible,c.sky.moon_visible,clock.simulated_seconds,
+        format!("{{\"scenario\":\"hybrid-planet-v2\",\"radius\":{},\"flattening_ppm\":{},\"spin_percent\":{},\"time_rate\":{},\"time_paused\":{},\"tilt_centideg\":{},\"sun_intensity_percent\":{},\"sun_visible\":{},\"moon_visible\":{},\"simulated_seconds\":{:.3},\"inertial_view\":{},\"orbit_angle\":{:.9},\"atmosphere\":{},\"complete\":{},\"failed\":{},\"stress_auto\":{},\"samples\":{},\"fps\":{:.3},\"mean_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"max_ms\":{:.3},\"low_1_fps\":{:.3},\"low_01_fps\":{:.3},\"above_33_ms\":{},\"boundary_chunks\":{},\"received_chunks\":{},\"mesh_instances\":{},\"triangles\":{},\"raw_vertex_bytes\":{},\"octree_nodes\":{},\"implicit_solid_nodes\":{},\"implicit_empty_nodes\":{},\"worker_mesh_cpu_ms\":{:.3},\"peak_main_install_ms\":{:.3},\"install_budget\":{},\"speed\":{},\"boost_tenths\":{},\"smoothing_ms\":{},\"sensitivity_percent\":{},\"fov_degrees\":{},\"vsync\":{},\"msaa\":{},\"gpu_measured\":false,\"ram_measured\":false}}",
+            radius,self.spec.map(PlanetSpec::flattening_ppm).unwrap_or(0),SPIN_RATES[c.sky.spin],TIME_RATES[c.sky.time_rate],c.sky.paused,c.sky.tilt_centideg,c.sky.intensity_percent,c.sky.sun_visible,c.sky.moon_visible,clock.simulated_seconds,self.inertial_view,clock.orbit_angle,c.sky.atmosphere,
             self.complete,self.failed,self.auto,s.count,s.fps,s.mean_ms,s.p95_ms,s.p99_ms,s.max_ms,
             s.low_1_fps,s.low_01_fps,s.above_33_ms,self.expected,self.received,self.entities.len(),self.triangles,
             self.vertex_bytes,self.nodes,self.solid,self.empty,self.generation_cpu_ms,self.peak_install_ms,
@@ -171,6 +181,7 @@ pub(crate) fn install(mut commands:Commands,mut scene:ResMut<PlanetScene>,
                     let [x,y,z]=chunk.origin();
                     let e=commands.spawn((Mesh3d(meshes.add(bevy_mesh(mesh))),
                         MeshMaterial3d(shared.planet_material.clone()),Transform::from_xyz(x as f32,y as f32,z as f32))).id();
+                    if let Some(root)=scene.root{commands.entity(root).add_child(e);}
                     scene.entities.push(e);
                 }
                 installed+=1;
@@ -193,6 +204,23 @@ pub(crate) fn install(mut commands:Commands,mut scene:ResMut<PlanetScene>,
 mod tests {
     use super::*;
     use std::{collections::BTreeSet,time::Duration};
+    #[test]
+    fn root_is_replaced_on_map_change_and_removed_on_prairie(){
+        let mut world=World::new();
+        let mut scene=PlanetScene::default();
+        {let mut commands=world.commands();scene.select(MapChoice::Planet32,3353,&mut commands);}
+        world.flush();
+        let root=scene.root.unwrap();
+        assert!(world.get::<PlanetRoot>(root).is_some());
+        {let mut commands=world.commands();scene.select(MapChoice::Planet64,3353,&mut commands);}
+        world.flush();
+        let next=scene.root.unwrap();
+        assert_ne!(root,next);assert!(world.get::<PlanetRoot>(root).is_none());
+        assert!(world.get::<PlanetRoot>(next).is_some());
+        {let mut commands=world.commands();scene.select(MapChoice::Prairie,0,&mut commands);}
+        world.flush();
+        assert!(scene.root.is_none());assert!(world.get::<PlanetRoot>(next).is_none());
+    }
     #[test]
     fn worker_cancels_obsolete_build_and_finishes_next_plan() {
         let(jobs,rx)=mpsc::channel();let thread=std::thread::spawn(move||worker(rx));

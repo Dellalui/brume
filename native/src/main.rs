@@ -23,6 +23,7 @@ mod planet_view;
 mod planet_material;
 mod planet_smoke;
 mod sky_view;
+mod atmosphere_view;
 use sky_view::Sky as SkyClock;
 use planet_material::{PlanetMaterial,PlanetMaterialPlugin};
 use menu::{Options,Menu,Requests};
@@ -31,7 +32,7 @@ use brume_native::planet::{self,MapChoice};
 const SETTINGS_FILE:&str="brume-native-settings.txt";
 const TRACE_FILE:&str="stress-frame-timing.json";
 const PLANET_TRACE_FILE:&str="stress-planet-frame-timing.json";
-const SPACE:Color=Color::srgb(0.025,0.035,0.055);
+const SPACE:Color=Color::srgb(0.004,0.006,0.009);
 
 const SKY: Color = Color::srgb(0.63, 0.76, 0.86);
 const GRASS: &[u8] = include_bytes!("../../dist/assets/materials/grass.jpg");
@@ -107,9 +108,9 @@ fn main() {
             }),
             ..default()
         }))
-        .add_plugins(PlanetMaterialPlugin)
-        .add_systems(Startup, (setup, menu::setup, sky_view::setup))
-        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, camera, sky_view::update, hud, requests, menu::sync, planet_smoke::capture).chain())
+        .add_plugins((PlanetMaterialPlugin,atmosphere_view::AtmospherePlugin))
+        .add_systems(Startup, (setup, menu::setup, sky_view::setup,atmosphere_view::setup))
+        .add_systems(Update, (menu::keys, menu::click, switch_world, fly, stream, planet_view::install, sky_view::advance, camera, sky_view::update, atmosphere_view::update, hud, requests, menu::sync, planet_smoke::capture).chain())
         .run();
 }
 
@@ -157,7 +158,7 @@ fn setup(
     let grass = images.add(grass_texture());
     commands.insert_resource(Shared {
         mesh: meshes.add(mesh),
-        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone()),sun:Vec4::new(1.0,0.0,0.0,1.0),shape:Vec4::X}),
+        planet_material: planet_materials.add(PlanetMaterial{grass:Some(grass.clone()),sun:Vec4::new(1.0,0.0,0.0,1.0),shape:Vec4::X,inverse_rotation:Vec4::W}),
         material: materials.add(StandardMaterial {
             base_color_texture: Some(grass),
             unlit: true,
@@ -186,18 +187,19 @@ fn setup(
 fn switch_world(mut commands:Commands,keys:Res<ButtonInput<KeyCode>>,mut requests:ResMut<Requests>,
                 menu:Res<Menu>,mut planet:ResMut<PlanetScene>,mut terrain:ResMut<Terrain>,
                 mut view:ResMut<View>,mut stats:ResMut<FrameStats>,mut clear:ResMut<ClearColor>,
-                options:Res<Options>,mut sky:ResMut<SkyClock>) {
+                options:Res<Options>,mut sky:ResMut<SkyClock>,smoke:Res<planet_smoke::Smoke>) {
     let explicit=requests.map.take().or_else(||{
         if keys.just_pressed(KeyCode::F2)&&!menu.open{Some(planet.choice.next())}else{None}
     });
     let flattening=options.0.sky.flattening_ppm();
     let reshape=!menu.open&&planet.spec.is_some_and(|s|s.flattening_ppm()!=flattening);
     let Some(choice)=explicit.or_else(||reshape.then_some(planet.choice)) else{return;};
-    if explicit.is_some(){sky.0=Default::default();}
+    if explicit.is_some(){*sky=Default::default();}
     if let Some((e,_))=terrain.group.take(){commands.entity(e).despawn();}
     for (_,e) in std::mem::take(&mut terrain.entities){commands.entity(e).despawn();}
     *terrain=Terrain::default();*view=View::default();*stats=FrameStats::default();
     planet.select(choice,flattening,&mut commands);
+    if smoke.enabled(){if let Some(f)=&mut planet.flight{f.pitch=-1.05;}}
     clear.0=if planet.active(){SPACE}else{SKY};
 }
 fn axis(positive: bool, negative: bool) -> f64 {
@@ -326,7 +328,7 @@ fn stream(mut commands:Commands,mut view:ResMut<View>,mut terrain:ResMut<Terrain
     terrain.peak_stream_ms=terrain.peak_stream_ms.max(terrain.last_stream_ms);
 }
 
-fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,
+fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,sky:Res<SkyClock>,
           mut windows:Query<&mut Window,With<PrimaryWindow>>,
           mut cameras:Query<(&mut Transform,&mut DistanceFog,&mut Projection,&mut Msaa),With<Flyer>>) {
     let settings=options.0;
@@ -337,13 +339,13 @@ fn camera(view:Res<View>,options:Res<Options>,planet:Res<PlanetScene>,
         }
     }
     let pose=if let (Some(spec),Some(f))=(planet.spec,&planet.flight){
-        let p=Vec3::from_array(f.position.map(|x|x as f32));
-        let forward=Vec3::from_array(f.forward().map(|x|x as f32));
-        let up=Vec3::from_array(f.up().map(|x|x as f32));
+        let world=sky.0.body_to_inertial(f.position,settings.sky);
+        let p=Vec3::from_array(world.map(|x|x as f32));
+        let forward=Vec3::from_array(sky.0.body_to_inertial(f.forward(),settings.sky).map(|x|x as f32));
+        let up=Vec3::from_array(sky.0.body_to_inertial(f.up(),settings.sky).map(|x|x as f32));
         let q=Transform::from_translation(p).looking_to(forward,up).rotation;
         let near=(f.altitude(spec)*0.0001).clamp(0.1,1000.0) as f32;
-        let far=(planet::length(f.position)+3.0*spec.radius() as f64+100.0)
-            .max(brume_native::astronomy::sky_depth(f.position,spec)*1.25).clamp(2048.0,1.0e8) as f32;
+        let far=brume_native::astronomy::scene_far(world,spec,sky.0).max(2048.0).min(1e9) as f32;
         Some((p,q,near,far,SPACE,1.0e8,2.0e8))
     }else{
         view.origin.map(|origin|{

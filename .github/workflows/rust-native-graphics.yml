@@ -7,6 +7,8 @@ on:
       - 'native/src/planet_surface.wgsl'
       - 'native/src/main.rs'
       - 'native/src/sky_view.rs'
+      - 'native/src/atmosphere_view.rs'
+      - 'native/src/atmosphere.wgsl'
       - 'native/src/astronomy.rs'
       - 'native/src/settings.rs'
       - 'native/Cargo.toml'
@@ -40,6 +42,9 @@ jobs:
           test -s stress-planet-smoke.jpg
           grep -q BRUME_PLANET_NIGHT_SMOKE stress-planet-smoke.log
           test -s stress-planet-night.jpg
+          grep -q BRUME_PLANET_ATMOSPHERE_SMOKE stress-planet-smoke.log
+          test -s stress-planet-vacuum.jpg
+          test -s stress-planet-atmosphere.jpg
           if grep -Ei 'shader.*(error|failed)|error.*(shader|pipeline)|validation error' stress-planet-smoke.log; then exit 1; fi
       - uses: actions/upload-artifact@v7
         if: always()
@@ -48,4 +53,6 @@ jobs:
           path: |
             native/stress-planet-smoke.jpg
             native/stress-planet-night.jpg
+            native/stress-planet-vacuum.jpg
+            native/stress-planet-atmosphere.jpg
             native/stress-planet-smoke.log

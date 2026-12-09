@@ -1,21 +1,28 @@
-//! Decorative celestial spheres, actual directional light and body-fixed sky.
+//! Real celestial positions in Earth-centred, non-rotating render axes.
+//! The heliocentric translations remain f64 in the core. Only the common
+//! Earth translation is subtracted; terrain and its attached camera rotate.
 use bevy::{prelude::*,time::Real,window::PrimaryWindow};
-use brume_native::{astronomy::{self,CelestialClock},planet};
-use super::{Shared,menu::{Options,Menu},planet_view::PlanetScene,planet_material::PlanetMaterial};
+use brume_native::{astronomy::{self,CelestialClock,SkySettings},planet};
+use super::{Shared,menu::{Options,Menu},planet_view::{PlanetScene,PlanetRoot},planet_material::PlanetMaterial};
 
 #[derive(Resource,Default)]
-pub(crate) struct Sky(pub CelestialClock);
+pub(crate) struct Sky(pub CelestialClock,pub SkySettings);
 #[derive(Component)]
 pub(crate) enum Body { Sun,Moon }
 #[derive(Component)]
 pub(crate) struct SolarLight;
 
+pub(crate) fn body_rotation(clock:CelestialClock,settings:SkySettings)->Quat {
+    Quat::from_rotation_z(-settings.tilt() as f32)*Quat::from_rotation_y(clock.spin_angle as f32)
+}
 pub(crate) fn setup(mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,
                     mut materials:ResMut<Assets<StandardMaterial>>) {
-    let sphere=meshes.add(Sphere::new(1.0).mesh().uv(32,18));
+    let sphere=meshes.add(Sphere::new(1.0).mesh().uv(64,32));
     let sun=materials.add(StandardMaterial{base_color:Color::srgb(1.0,0.96,0.82),unlit:true,
         fog_enabled:false,..default()});
+    // A very small visible earthshine floor, not another scene light.
     let moon=materials.add(StandardMaterial{base_color:Color::srgb(0.76,0.77,0.79),
+        emissive:LinearRgba::new(0.012,0.014,0.018,1.0),
         perceptual_roughness:1.0,reflectance:0.1,fog_enabled:false,..default()});
     commands.spawn((Body::Sun,Mesh3d(sphere.clone()),MeshMaterial3d(sun),
         Transform::default(),Visibility::Hidden));
@@ -26,53 +33,67 @@ pub(crate) fn setup(mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,
     commands.insert_resource(AmbientLight::NONE);
 }
 
-pub(crate) fn update(time:Res<Time<Real>>,menu:Res<Menu>,options:Res<Options>,
-        windows:Query<&Window,With<PrimaryWindow>>,scene:Res<PlanetScene>,mut sky:ResMut<Sky>,
+pub(crate) fn advance(time:Res<Time<Real>>,menu:Res<Menu>,options:Res<Options>,
+        windows:Query<&Window,With<PrimaryWindow>>,mut scene:ResMut<PlanetScene>,mut sky:ResMut<Sky>,
+        mut roots:Query<&mut Transform,With<PlanetRoot>>) {
+    if !scene.active(){return;}
+    let s=options.0.sky;
+    let previous=sky.0;
+    let previous_settings=sky.1;
+    if !menu.open&&scene.ready()&&windows.get_single().map(|w|w.focused).unwrap_or(false){
+        sky.0.advance(time.delta_secs_f64(),s);
+    }
+    // H releases the observer from the spinning frame. Preserve its
+    // geocentric inertial pose as the body turns, without a camera teleport.
+    if scene.inertial_view && (previous.spin_angle!=sky.0.spin_angle||previous_settings.tilt_centideg!=s.tilt_centideg) {
+        if let Some(f)=&mut scene.flight{
+            f.position=sky.0.inertial_to_body(previous.body_to_inertial(f.position,previous_settings),s);
+            f.heading=planet::unit(sky.0.inertial_to_body(previous.body_to_inertial(f.heading,previous_settings),s));
+        }
+    }
+    sky.1=s;
+    let q=body_rotation(sky.0,s);
+    for mut root in &mut roots{if root.rotation!=q{root.rotation=q;}}
+}
+
+pub(crate) fn update(options:Res<Options>,scene:Res<PlanetScene>,sky:Res<Sky>,
         shared:Res<Shared>,mut terrain_materials:ResMut<Assets<PlanetMaterial>>,
         mut bodies:Query<(&Body,&mut Transform,&mut Visibility),Without<SolarLight>>,
         mut lights:Query<(&mut DirectionalLight,&mut Transform,&mut Visibility),(With<SolarLight>,Without<Body>)>,
         mut clear:ResMut<ClearColor>) {
-    let (Some(spec),Some(f))=(scene.spec,&scene.flight)else{
+    let Some(spec)=scene.spec else{
         for (_,_,mut v) in &mut bodies {if *v!=Visibility::Hidden{*v=Visibility::Hidden;}}
         for (mut light,_,mut v) in &mut lights {if light.illuminance!=0.0{light.illuminance=0.0;}if *v!=Visibility::Hidden{*v=Visibility::Hidden;}}
         if clear.0!=super::SKY{clear.0=super::SKY;}
         return;
     };
     let s=options.0.sky;
-    // Keep astronomical time distinct from input smoothing and flight speed.
-    // The existing pause menu/focus rule also pauses the celestial clock.
-    if !menu.open&&scene.ready()&&windows.get_single().map(|w|w.focused).unwrap_or(false){
-        sky.0.advance(time.delta_secs_f64(),s);
-    }
-    let sun=sky.0.sun_direction(s);
-    let direction=Vec3::from_array(sun.map(|v|v as f32));
-    let uniform=direction.extend(s.intensity() as f32);
+    let direction=Vec3::from_array(sky.0.sun_inertial().map(|v|v as f32));
+    let local_sun=Vec3::from_array(sky.0.sun_direction(s).map(|v|v as f32));
+    let uniform=local_sun.extend(s.intensity() as f32);
     let shape=Vec4::new(spec.polar_ratio() as f32,0.0,0.0,0.0);
-    // One shared material update, not one update or rebuild per chunk.
+    let inverse=Vec4::from_array(body_rotation(sky.0,s).inverse().to_array());
     if let Some(m)=terrain_materials.get(&shared.planet_material) {
-        if m.sun!=uniform||m.shape!=shape {
-            if let Some(m)=terrain_materials.get_mut(&shared.planet_material){m.sun=uniform;m.shape=shape;}
+        if m.sun!=uniform||m.shape!=shape||m.inverse_rotation!=inverse {
+            if let Some(m)=terrain_materials.get_mut(&shared.planet_material){
+                m.sun=uniform;m.shape=shape;m.inverse_rotation=inverse;
+            }
         }
     }
-    let p=Vec3::from_array(f.position.map(|v|v as f32));
-    let depth=astronomy::sky_depth(f.position,spec) as f32;
-    let (moon_direction,moon_angular)=astronomy::moon_apparent(sky.0,f.position,spec,s);
     for (body,mut transform,mut visibility) in &mut bodies {
-        let (visible,dir,dist,angular)=match body {
-            Body::Sun=>(s.sun_visible,direction,depth,astronomy::SUN_ANGULAR_RADIUS as f32),
-            Body::Moon=>(s.moon_visible,Vec3::from_array(moon_direction.map(|v|v as f32)),depth*0.65,moon_angular as f32),
+        let (visible,position,radius)=match body {
+            Body::Sun=>(s.sun_visible,sky.0.sun_offset(spec),astronomy::scale_reference(astronomy::SUN_RADIUS_M,spec)),
+            Body::Moon=>(s.moon_visible,sky.0.moon_offset(spec),astronomy::scale_reference(astronomy::MOON_RADIUS_M,spec)),
         };
         let v=if visible{Visibility::Inherited}else{Visibility::Hidden};
         if *visibility!=v{*visibility=v;}
-        if !visible{continue;}
-        let position=p+dir*dist;
-        let size=Vec3::splat(dist*angular);
+        let position=Vec3::from_array(position.map(|v|v as f32));
+        let size=Vec3::splat(radius as f32);
         if transform.translation!=position||transform.scale!=size {
             transform.translation=position;transform.scale=size;
         }
     }
     for (mut light,mut transform,mut visibility) in &mut lights {
-        // The visibility toggle affects the solar disk only.
         let lux=32_000.0*s.intensity() as f32;
         if light.illuminance!=lux{light.illuminance=lux;}
         if *visibility!=Visibility::Inherited{*visibility=Visibility::Inherited;}
@@ -80,11 +101,19 @@ pub(crate) fn update(time:Res<Time<Real>>,menu:Res<Menu>,options:Res<Options>,
         let q=Transform::default().looking_to(-direction,up).rotation;
         if transform.rotation!=q{transform.rotation=q;}
     }
-    // Simple sky color proxy, no atmosphere, scattering or extra light source.
-    let elevation=planet::dot(f.up(),sun);
-    let daylight=((elevation+0.12)/0.42).clamp(0.0,1.0)*s.intensity().min(1.0);
-    let air=(1.0-f.altitude(spec).max(0.0)/(spec.radius() as f64*0.55)).clamp(0.0,1.0);
-    let a=(daylight*air) as f32;
-    let color=Color::srgb(0.025+0.48*a,0.035+0.60*a,0.055+0.72*a);
-    if clear.0!=color{clear.0=color;}
+    // Vacuum remains vacuum even during daytime. The optional localized
+    // shell is handled by a separate material, never by a sky-color trick.
+    if clear.0!=super::SPACE{clear.0=super::SPACE;}
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test] fn render_quaternion_matches_core_frame(){
+        let mut c=CelestialClock::default();c.spin_angle=1.23;
+        let s=SkySettings::default();let v=[2.0,-3.0,4.0];
+        let q=body_rotation(c,s);
+        let expected=Vec3::from_array(c.body_to_inertial(v,s).map(|v|v as f32));
+        assert!((q*Vec3::from_array(v.map(|v|v as f32))-expected).length()<1e-5);
+    }
 }

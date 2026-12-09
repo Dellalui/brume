@@ -60,3 +60,7 @@ La classification cartésienne est conservée. Le prototype remplace les coupes 
 ### V0.3.0
 
 Le référentiel du corps reste stable, avec rotation relative du Soleil et de la Lune. La planète suit un champ oblate cartésien, pas un étirement de maillage. Voir [contrat astronomique](astronomy.md). Distances graphiques des astres compressées ; aucune navigation interplanétaire ni extension des coordonnées globales n'est validée.
+
+### V0.3.1
+
+Les phases héliocentriques f64 sont séparées du repère du corps. Le rendu soustrait la translation de la Terre mais conserve la rotation réelle de son parent de scène ; les données voxel et le shader travaillent dans le repère du corps. Les positions des astres et leurs rayons sont indépendants de la caméra et suivent les ratios astronomiques, sans déplacement de décor. Les petites cartes ne représentent pas une vraie Terre à résolution métrique. Le mode spatial H est un repère non tournant centré sur le corps, pas une intégration orbitale de la caméra. Voir [astronomie](astronomy.md).
