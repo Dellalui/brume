@@ -2,7 +2,7 @@ import {markSparseKey} from './sparse-history.mjs';
 import {minBlockHeight,maxBlockHeight,maxGroundHeight} from './vertical-limits.mjs';
 import {activeCell} from './chunk-index.mjs';
 import {hasGeneratedTerrain,naturalTerrainAt} from './terrain-generator.mjs';
-import {blockTops,placedBodyClear,placedRayClear} from './placed-geometry.mjs';
+import {blockTops,blockTopMax,placedBodyClear,placedRayClear} from './placed-geometry.mjs';
 // Sparse voxel columns. Heights are block coordinates, not scene floors.
 export const MAX_BLOCK_HEIGHT=32;
 export const MIN_BLOCK_HEIGHT=-16;
@@ -36,7 +36,9 @@ export function blockBase(map,x,y,z){
 }
 export const blockAt=(map,x,y,z)=>{let base=blockBase(map,x,y,z);return base===null?null:map.blocks[key(x,y)][base]};
 export const solidAt=(map,x,y,z)=>z<groundAt(map,x,y)||!!BLOCKS[blockAt(map,x,y,z)]?.solid;
-export function blockHeight(map,x,y){let c=map.blocks?.[key(x,y)];if(!c)return Math.max(groundAt(map,x,y),...blockTops(map,x,y));return Math.max(groundAt(map,x,y),...blockTops(map,x,y),...Object.keys(c).filter(z=>BLOCKS[c[z]]?.solid).map(z=>Number(z)+blockSize(map,x,y,+z)))}
+// Same maximum as Math.max(ground, ...placed tops, ...solid voxel tops), without
+// the intermediate arrays (it runs for every resident object on every frame).
+export function blockHeight(map,x,y){let h=blockTopMax(map,x,y,groundAt(map,x,y)),c=map.blocks?.[key(x,y)];if(c)for(const z in c)if(BLOCKS[c[z]]?.solid)h=Math.max(h,Number(z)+blockSize(map,x,y,+z));return h}
 export function clearBody(map,x,y,z,height=1.6){
  if(!Number.isFinite(z)||z<groundAt(map,x,y)||z>maxBlockHeight(map)||!placedBodyClear(map,x,y,z,height))return false;
  for(const [base,kind] of Object.entries(map.blocks?.[key(x,y)]||{})){

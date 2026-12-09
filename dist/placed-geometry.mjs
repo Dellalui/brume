@@ -12,6 +12,7 @@ export function nearbyBlocks(map,x,y){
  return entry.bins.get(Math.floor(x/4)+','+Math.floor(y/4))||[];
 }
 export function blockTops(map,x,y){const px=Math.floor(x)+.5,py=Math.floor(y)+.5;return nearbyBlocks(map,px,py).filter(o=>o.blocking!==false).flatMap(o=>hasBlockForm(o)?shapeIntervals(o,px,py,(o.baseZ||0)+(o.offsetZ||0)).map(s=>Math.round(s[1]*1e6)/1e6):containsBlock(o,px,py)?[Math.round(((o.baseZ||0)+o.height)*1e6)/1e6]:[])}
+export function blockTopMax(map,x,y,initial=-Infinity){const px=Math.floor(x)+.5,py=Math.floor(y)+.5;let h=initial;for(const o of nearbyBlocks(map,px,py)){if(o.blocking===false)continue;if(hasBlockForm(o)){for(const s of shapeIntervals(o,px,py,(o.baseZ||0)+(o.offsetZ||0)))h=Math.max(h,Math.round(s[1]*1e6)/1e6)}else if(containsBlock(o,px,py))h=Math.max(h,Math.round(((o.baseZ||0)+o.height)*1e6)/1e6)}return h}
 export function placedBodyClear(map,x,y,z,height){return !nearbyBlocks(map,x+.5,y+.5).some(o=>o.blocking!==false&&(hasBlockForm(o)?shapeIntervals(o,x+.5,y+.5,(o.baseZ||0)+(o.offsetZ||0)).some(([a,b])=>a<z+height-.001&&b>z+.001):containsBlock(o,x+.5,y+.5)&&(o.baseZ||0)<z+height-.001&&(o.baseZ||0)+o.height>z+.001))}
 export function placedRayClear(map,a,b,z0,z1){
  const seen=new Set();

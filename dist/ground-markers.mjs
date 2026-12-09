@@ -8,7 +8,7 @@ export function createGroundMarkers(createCanvas){
  function create(flying=false){let root=new T.Group(),canvas=flying?null:createCanvas(),texture=null;if(canvas){canvas.width=384;canvas.height=128;texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.minFilter=T.LinearFilter;texture.generateMipmaps=false;}
  let label=new T.Mesh(plane,new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,depthTest:true,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));label.renderOrder=3;
  let ring=new T.Mesh(ringGeo,new T.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:1,depthWrite:false,depthTest:false,toneMapped:false,blending:T.CustomBlending,blendSrc:T.OneMinusDstColorFactor,blendDst:T.ZeroFactor,blendEquation:T.AddEquation}));ring.renderOrder=30;root.add(label,ring);group.add(root);return{root,label,ring,canvas,texture,key:null,draws:0};}
- function update(opts,objects,camera){right.setFromMatrixColumn(camera.matrixWorld,0);right.y=0;right.normalize();away.crossVectors(up,right).normalize();basis.makeBasis(right,away,up);const alive=new Set();
+ function update(opts,objects,camera,viewportWidth=opts.viewportWidth){right.setFromMatrixColumn(camera.matrixWorld,0);right.y=0;right.normalize();away.crossVectors(up,right).normalize();basis.makeBasis(right,away,up);const alive=new Set();
  for(let[id,{root}]of objects){let o=root.userData.object;if(!o)continue;let actor=W.character(o),selected=id===opts.selection,name=!!opts.showNames&&(selected||opts.hoverId===id||o.type==='portal'),health=!!o.showHealth,p=W.center(o),detail=opts.sight?.get(W.cellKey(p.x,p.y))?.detail??1;
  let flying=['fly','third'].includes(opts.map.camera.mode);if(flying?!(actor&&selected):!(name||health||actor&&selected))continue;alive.add(id);let e=entries.get(id);if(e&&!flying&&!e.texture){remove(id,e);e=null}if(!e){e=create(flying);entries.set(id,e)}
  e.root.visible=root.visible&&root.userData.alpha>=.14&&(opts.mode==='mj'||detail>=.55);if(!e.root.visible)continue;
@@ -21,7 +21,7 @@ export function createGroundMarkers(createCanvas){
  if(opts.map.camera.mode==='fly')e.label.visible=false;
  if(opts.map.camera.mode==='third'&&o.id===(opts.map.camera.followId||opts.selection)){e.label.visible=false;e.ring.visible=false;}
  // Keep type readable through camera orbit without turning the plate into a billboard.
- let pixels=camera.isPerspectiveCamera?(opts.viewportWidth||1280)/(2*Math.tan(camera.fov*Math.PI/360)*Math.max(1,camera.position.distanceTo(e.root.position))):(opts.viewportWidth||1280)/(camera.right-camera.left),tilt=Math.max(.25,Math.hypot(camera.matrixWorld.elements[4],camera.matrixWorld.elements[6])),span=Math.min(2.6,Math.max(1.05,(selected?80:68)/pixels)),depth=span/3/tilt;e.label.quaternion.setFromRotationMatrix(basis);e.label.scale.set(span,depth,1);e.label.position.copy(away).multiplyScalar(-(.45+depth/2));e.label.position.y=.012;
+ let pixels=camera.isPerspectiveCamera?(viewportWidth||1280)/(2*Math.tan(camera.fov*Math.PI/360)*Math.max(1,camera.position.distanceTo(e.root.position))):(viewportWidth||1280)/(camera.right-camera.left),tilt=Math.max(.25,Math.hypot(camera.matrixWorld.elements[4],camera.matrixWorld.elements[6])),span=Math.min(2.6,Math.max(1.05,(selected?80:68)/pixels)),depth=span/3/tilt;e.label.quaternion.setFromRotationMatrix(basis);e.label.scale.set(span,depth,1);e.label.position.copy(away).multiplyScalar(-(.45+depth/2));e.label.position.y=.012;
  }
  for(let[id,e]of entries)if(!alive.has(id))remove(id,e);
  }
