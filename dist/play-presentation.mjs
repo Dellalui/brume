@@ -83,7 +83,7 @@ export function createLiveImpactFeed(){
 }
 export function visibleLiveEffects(map,actor,room,now,walls){
  const eye=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor),range=Math.max(1,Math.min(96,actor.vision?.far??64)),actorLevel=W.levelOf(actor);
- const inView=(p,l)=>l===actorLevel&&W.activeCell(map,p.x,p.y)&&!map.fog?.includes(W.cellKey(p.x,p.y))&&Math.hypot(p.x-eye.x,p.y-eye.y,p.z-z)<=range;
+ const inView=(p,l)=>l===actorLevel&&W.activeCell(map,p.x,p.y)&&!W.fogged(map,p.x,p.y)&&Math.hypot(p.x-eye.x,p.y-eye.y,p.z-z)<=range;
  const visible=(p,l)=>inView(p,l)&&W.terrainLineClear(map,eye,p,z,p.z)&&!W.sightHit(map,eye,p,walls,actor.id,z,p.z);
  // A projectile collision often sits exactly on or fractionally inside an
  // opaque voxel. Test the exposed surface on the observer side instead of

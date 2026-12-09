@@ -43,10 +43,10 @@ export function publicGeometry(map,{region=null,portalLinks=true}={}){
    const pub=copyKeys(o,publicObjectKeys);
    if(o.type==='portal'&&o.portalConfig){
     pub.portalConfig=publicPortalConfig(o.portalConfig);
-    const publicLink=portalLinks&&(!o.portalConfig.riftSphere||!map.fog?.includes(W.cellKey(W.center(o).x,W.center(o).y)))&&(!o.portalConfig.riftUntil||o.portalConfig.passCharacters!==false&&o.portalConfig.viewAccess==='all')&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true});
+    const publicLink=portalLinks&&(!o.portalConfig.riftSphere||!W.fogged(map,W.center(o).x,W.center(o).y))&&(!o.portalConfig.riftUntil||o.portalConfig.passCharacters!==false&&o.portalConfig.viewAccess==='all')&&o.target===map.id&&resolvePortalDestination({maps:[map]},map,o,W,{publicOnly:true});
     if(publicLink)Object.assign(pub,copyKeys(o,'target targetPortal spawnX spawnY spawnZ spawnLevel spawnFacing'));
     if(o.portalConfig.riftSphere&&!publicLink)return null;
-    if(o.portalConfig.sphereRadius&&(map.fog?.includes(W.cellKey(W.center(o).x,W.center(o).y))||!portalLinks))return null;
+    if(o.portalConfig.sphereRadius&&(W.fogged(map,W.center(o).x,W.center(o).y)||!portalLinks))return null;
    }
    return pub;
   }).filter(Boolean);
@@ -65,12 +65,12 @@ export function actorVisible(map,observer,target,walls){
  if(!observer||!target||target.secret||target.visible===false||map.groups?.some(g=>g.id===target.group&&g.visible===false)||W.levelOf(observer)!==W.levelOf(target))return false;
  if(observer.id===target.id)return true;
  const a=W.center(observer),b=W.center(target),d=Math.hypot(b.x-a.x,b.y-a.y),range=Math.max(1,Math.min(96,observer.vision?.far??64));
- if(d>range||map.fog?.includes(W.cellKey(b.x,b.y)))return false;
+ if(d>range||W.fogged(map,b.x,b.y))return false;
  const z0=W.elevation(observer,map)+W.eyeHeight(observer),z1=W.elevation(target,map)+Math.min(W.eyeHeight(target),1.4);
  return W.terrainLineClear(map,a,b,z0,z1)&&!W.sightHit(map,a,b,walls,observer.id,z0,z1);
 }
 export function allowedPoint(map,actor,p,range=64,walls=null){
- if(!validPoint(p)||!W.activeCell(map,p.x,p.y)||map.fog?.includes(W.cellKey(p.x,p.y)))return false;
+ if(!validPoint(p)||!W.activeCell(map,p.x,p.y)||W.fogged(map,p.x,p.y))return false;
  const c=W.center(actor),z=W.elevation(actor,map)+W.eyeHeight(actor);
  return Math.hypot(p.x-c.x,p.y-c.y,p.z-z)<=range&&W.terrainLineClear(map,c,p,z,p.z+.05)&&!W.sightHit(map,c,p,walls||W.obstacles(map,'blocksSight',W.levelOf(actor)),actor.id,z,p.z+.05);
 }
